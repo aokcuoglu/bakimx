@@ -45,7 +45,14 @@ test("aktif deneme: kapılı satırlar denemede açık; satın alınan etkin", (
   expect(v.vinLookup.state).toBe("trial")
   const mixed = resolveAddonRowViews(trial({ addons: ["ocrIntake"] }))
   expect(mixed.ocrIntake.state).toBe("active")
-  expect(mixed.multiBranch.state).toBe("trial")
+  expect(mixed.vinLookup.state).toBe("trial")
+})
+
+test("deneme: ek şube hakkı denemede açık değil (#1050)", () => {
+  expect(resolveAddonRowViews(trial()).multiBranch.state).toBe("locked")
+  expect(resolveAddonRowViews(trial(), { isAccountWorkshop: true }).multiBranch.state).toBe("contact")
+  // Satın alınmış (admin verdi) ek şube hakkı denemede de etkin görünür.
+  expect(resolveAddonRowViews(trial({ addons: ["multiBranch"] })).multiBranch.state).toBe("active")
 })
 
 test("süresi dolmuş deneme kilitli", () => {

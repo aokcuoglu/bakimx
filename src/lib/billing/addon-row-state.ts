@@ -85,6 +85,9 @@ export function getAddonRowView(
   const permanent = item.features.every(
     (f) => addons.includes(f) || (!plan.isTrialing && hasFeature(plan.accessTier, f)),
   )
+  // Ek şube hakkı denemede verilmez (#1050, TRIAL_BRANCH_SLOTS = 0): kapı açık olsa da
+  // yeni şube yuvası yoktur, "Denemede açık" rozeti yanıltır.
+  if (!permanent && item.unit === "extraBranch") return lockedView(item, workshop, ctx)
   return { state: permanent ? "active" : "trial", openFeatures: [] }
 }
 

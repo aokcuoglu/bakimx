@@ -5,6 +5,15 @@ import { ADDON_FEATURES, computeTrialEnd, normalizeAddons, TRIAL_BUSINESS_DAYS }
 import { diffAddons, workshopAddonsSchema, type AddonsDiff } from "../src/lib/validations/workshop-addons"
 import { planAddonFanOut, resolveAddonTargets, type AddonTargetClient } from "../src/lib/admin/addon-targets"
 import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
+import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
+import {
+  BRANCH_INHERITED_PLAN_FIELDS,
+  approveBranchInheritingPlanTx,
+  findAccountIdTx,
+  syncBranchPlanFromAccountTx,
+  syncBranchPlanIfAccountTx,
+} from "../src/lib/billing/branch-plan-sync"
+import { clampPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 
@@ -17,6 +26,8 @@ import { buildPoolConfig } from "../src/lib/pg-connection"
  *   bun run workshop reject  <workshopId|ownerEmail>
  *   bun run workshop set-plan <workshopId|ownerEmail> <starter|pro|premium> [status] [--cycle monthly|yearly] [--ends-in <gün>]
  *   bun run workshop set-seats <workshopId|ownerEmail> <ek_koltuk_sayısı>
+ *   bun run workshop branch-slots <workshopId|ownerEmail> <ek_şube_hakkı> [--apply]
+ *   bun run workshop sync-branches <workshopId|ownerEmail> [--apply]
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *
@@ -184,14 +195,27 @@ async function approve(idOrEmail: string) {
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
   const now = new Date()
-  await prisma.workshop.update({
-    where: { id },
-    data: {
-      approvalStatus: "approved",
-      subscriptionStatus: "trialing",
-      trialStartedAt: now,
-      trialEndsAt: computeTrialEnd(now),
-    },
+  await prisma.$transaction(async (tx) => {
+    // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
+    const accountId = await findAccountIdTx(tx, id)
+    if (accountId && accountId !== id) {
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+      await approveBranchInheritingPlanTx(tx, id, accountId)
+      return
+    }
+    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    await tx.workshop.update({
+      where: { id },
+      data: {
+        approvalStatus: "approved",
+        subscriptionStatus: "trialing",
+        trialStartedAt: now,
+        trialEndsAt: computeTrialEnd(now),
+      },
+    })
+    // #1050: hesap atölyesinin dönemi şubelere yazılır.
+    await syncBranchPlanIfAccountTx(tx, id)
   })
   console.log(`✅ Onaylandı: ${id} — ${TRIAL_BUSINESS_DAYS} iş günlük deneme başladı (bitiş: ${computeTrialEnd(now).toISOString().slice(0, 10)}).`)
 }
@@ -214,17 +238,27 @@ async function setPlan(idOrEmail: string, tier: string, status: string, options:
   }
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
-  await prisma.workshop.update({
-    where: { id },
-    data: {
-      planTier: tier as Tier,
-      subscriptionStatus: status as Status,
-      approvalStatus: "approved",
-      // Activation fulfils any pending upgrade request.
-      requestedPlanTier: null,
-      planRequestedAt: null,
-      ...(period ?? {}),
-    },
+  // #1050: paket hesap atölyesine aittir; şubeye doğrudan yazılmaz.
+  const account = await resolveAccount(id)
+  if (account && account.accountId !== id) {
+    return fail(`Bu iş yeri bir şube; paketi hesap atölyesinden ayarlayın: ${account.accountId}`)
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    await tx.workshop.update({
+      where: { id },
+      data: {
+        planTier: tier as Tier,
+        subscriptionStatus: status as Status,
+        approvalStatus: "approved",
+        // Activation fulfils any pending upgrade request.
+        requestedPlanTier: null,
+        planRequestedAt: null,
+        ...(period ?? {}),
+      },
+    })
+    // #1050: hesap atölyesinin paketi/dönemi şubelere yazılır.
+    await syncBranchPlanIfAccountTx(tx, id)
   })
   const periodNote = period
     ? ` — ${period.billingCycle}, dönem sonu ${period.currentPeriodEnd.toISOString().slice(0, 10)}`
@@ -239,6 +273,78 @@ async function setSeats(idOrEmail: string, nStr: string) {
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
   await prisma.workshop.update({ where: { id }, data: { extraSeats: n } })
   console.log(`✅ Ek koltuk güncellendi: ${id} → +${n} ek koltuk`)
+}
+
+/** Kuruluşun müşteri atölyeleri ve hesap atölyesi (`pickAccountWorkshopId` ile aynı kural). */
+async function resolveAccount(id: string) {
+  const self = await prisma.workshop.findUnique({ where: { id }, select: { id: true, organizationId: true } })
+  if (!self) return null
+  const rows = self.organizationId
+    ? await prisma.workshop.findMany({
+        where: { organizationId: self.organizationId, kind: "customer" },
+        select: { id: true, createdAt: true },
+      })
+    : []
+  const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
+  return { accountId, customerCount: rows.length || 1 }
+}
+
+async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
+  const n = Number(nStr)
+  if (!Number.isInteger(n) || n < 0 || n > MAX_EXTRA_BRANCH_SLOTS) {
+    return fail(`Geçersiz ek şube hakkı: ${nStr} (0–${MAX_EXTRA_BRANCH_SLOTS})`)
+  }
+  const id = await resolveWorkshopId(idOrEmail)
+  if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  const account = await resolveAccount(id)
+  if (!account) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  const current = await prisma.workshop.findUnique({
+    where: { id: account.accountId },
+    select: { extraBranchSlots: true, paidBranchSlots: true },
+  })
+  if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
+  const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
+  if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\nUygulamak için --apply ekleyin.`)
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
+    await tx.workshop.update({ where: { id: account.accountId }, data: { extraBranchSlots: n, paidBranchSlots: paid } })
+    await tx.auditLog.create({
+      data: {
+        workshopId: account.accountId,
+        actorUserId: null,
+        entityType: "Workshop",
+        entityId: account.accountId,
+        action: "admin_branch_slots_set",
+        metadataJson: JSON.stringify({ before: current.extraBranchSlots, after: n, paidBranchSlotsRemoved: current.paidBranchSlots - paid, source: "cli" }),
+      },
+    })
+  })
+  console.log(`✅ ${summary}`)
+}
+
+/** Hesap atölyesinin paket/dönem alanlarını şubelere yeniden yazar (ayrışmış şubeleri onarır). */
+async function syncBranches(idOrEmail: string, apply: boolean) {
+  const id = await resolveWorkshopId(idOrEmail)
+  if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  const account = await resolveAccount(id)
+  if (!account) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  const accountRow = await prisma.workshop.findUnique({ where: { id: account.accountId } })
+  if (!accountRow?.organizationId) return console.log("Kuruluş yok; şube yok.")
+  const branches = await prisma.workshop.findMany({
+    where: { organizationId: accountRow.organizationId, kind: "customer", id: { not: account.accountId } },
+  })
+  const lines = branches.flatMap((b) => {
+    const drift = BRANCH_INHERITED_PLAN_FIELDS.filter((f) => String(b[f]) !== String(accountRow[f]))
+    return drift.length ? [`${b.id}: ${drift.map((f) => `${f} ${String(b[f])} → ${String(accountRow[f])}`).join("; ")}`] : []
+  })
+  if (lines.length === 0) return console.log(`Ayrışma yok (${branches.length} şube).`)
+  if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${lines.join("\n")}\nUygulamak için --apply ekleyin.`)
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
+    await syncBranchPlanFromAccountTx(tx, account.accountId)
+  })
+  console.log(`✅ ${lines.length} şube eşitlendi:\n${lines.join("\n")}`)
 }
 
 async function listAddons(idOrEmail?: string) {
@@ -325,6 +431,14 @@ async function main() {
       if (!arg || tier === undefined) return fail("Kullanım: set-seats <workshopId|ownerEmail> <ek_koltuk_sayısı>")
       await setSeats(arg, tier)
       break
+    case "branch-slots":
+      if (!arg || tier === undefined) return fail("Kullanım: branch-slots <workshopId|ownerEmail> <ek_şube_hakkı> [--apply]")
+      await setBranchSlots(arg, tier, flags.includes("--apply"))
+      break
+    case "sync-branches":
+      if (!arg) return fail("Kullanım: sync-branches <workshopId|ownerEmail> [--apply]")
+      await syncBranches(arg, flags.includes("--apply"))
+      break
     case "addons":
       await listAddons(arg)
       break
@@ -345,6 +459,8 @@ async function main() {
           "              [--cycle monthly|yearly]  ücretli dönemi de yaz (bitiş = şimdi + 1 ay/yıl)",
           "              [--ends-in <gün>]         dönem sonunu elle ayarla (0/negatif = süresi dolmuş)",
           "  set-seats <workshopId|ownerEmail> <ek_koltuk_sayısı>",
+          "  branch-slots <workshopId|ownerEmail> <ek_şube_hakkı> [--apply]   hesabın ek şube hakkı (kuru çalıştırma varsayılan)",
+          "  sync-branches <workshopId|ownerEmail> [--apply]   hesap paketini/dönemini şubelere yaz (kuru çalıştırma varsayılan)",
           "  addons    [workshopId|ownerEmail]   ek özellikleri listele",
           `  set-addons <workshopId|ownerEmail> <${ADDON_FEATURES.join(",")}|none> [--apply]`,
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",

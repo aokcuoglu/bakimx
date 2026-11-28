@@ -1,0 +1,68 @@
+import { expect, test } from "bun:test"
+import { execSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const root = join(import.meta.dir, "..", "..", "..")
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+
+test("şube oluşturma hesap satırını kilitler ve hakkı transaction içinde sayar (#1050)", () => {
+  const src = read("src/app/api/branches/route.ts")
+  expect(src).toContain("FOR UPDATE")
+  expect(src).toContain("evaluateBranchSlots(")
+  expect(src).toContain("BranchSlotsExhaustedError")
+  expect(src).toContain('code: error.code }, { status: 409 }')
+  expect(src.indexOf("FOR UPDATE")).toBeLessThan(src.indexOf("evaluateBranchSlots("))
+  // Slot kontrolünde kullanılan sayım kilitten SONRA okunur (kilit öncesi okuma yarış üretir).
+  expect(src).toContain("tx.workshop.count(")
+  expect(src.indexOf("FOR UPDATE")).toBeLessThan(src.indexOf("tx.workshop.count("))
+  expect(src.indexOf("tx.workshop.count(")).toBeLessThan(src.indexOf("evaluateBranchSlots("))
+  expect(src).not.toContain("workshopIds.length")
+  expect(src.indexOf("evaluateBranchSlots(")).toBeLessThan(src.indexOf("tx.workshop.create("))
+  // Plan alanları kaynak atölyeden değil hesap atölyesinden devralınır.
+  expect(src).not.toMatch(/:\s*source\.(planTier|subscriptionStatus|currentPeriodEnd|addons)/)
+})
+
+test("şubeden paket siparişi açılamaz (#1050)", () => {
+  const src = read("src/app/(app)/billing/actions.ts")
+  expect(src).toContain("Paket ana şubeden yönetilir.")
+})
+
+test("paket/dönem yazan her yol şubelere yayar (#1050)", () => {
+  expect(read("src/lib/billing/activate.ts")).toContain("syncBranchPlanIfAccountTx(")
+  const admin = read("src/app/admin/actions.ts")
+  expect(admin.match(/syncBranchPlanIfAccountTx\(/g)?.length).toBeGreaterThanOrEqual(2)
+  const cli = read("scripts/workshop-admin.ts")
+  expect(cli.match(/syncBranchPlanIfAccountTx\(/g)?.length).toBeGreaterThanOrEqual(2)
+})
+
+test("admin ek şube hakkı yetki kapısı, kilit ve audit içerir (#1050)", () => {
+  const src = read("src/app/admin/actions.ts")
+  const body = src.slice(src.indexOf("export async function setWorkshopBranchSlots"))
+  const end = body.indexOf("\n}\n")
+  const fn = body.slice(0, end)
+  expect(fn).toContain('requireAdminCapability("manageWorkshops")')
+  expect(fn).toContain("branchSlotsSchema.safeParse")
+  expect(fn).toContain("FOR UPDATE")
+  expect(fn).toContain("clampPaidBranchSlots(")
+  expect(fn).toContain('"admin_branch_slots_set"')
+})
+
+test("şube satırı yalnız bilinen yerlerde oluşturulur (#1050)", () => {
+  const out = execSync(`grep -rlE "workshop\\.create\\(" src prisma scripts || true`, { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter((f) => f && !f.endsWith(".test.ts"))
+    .sort()
+  expect(out).toEqual([
+    "prisma/seed.ts",
+    "src/app/api/auth/register/route.ts",
+    "src/app/api/branches/route.ts",
+    "src/app/api/checkout/route.ts",
+  ])
+})
+
+test("multiBranch satın alma bu dilimde kapalı kalır (#1087)", () => {
+  const src = read("src/lib/plans-catalog.ts")
+  const item = src.slice(src.indexOf('key: "multiBranch"'))
+  expect(item.slice(0, item.indexOf("},"))).toContain("purchasable: false")
+})

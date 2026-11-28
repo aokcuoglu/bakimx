@@ -25,6 +25,11 @@ export async function getAccountBillingContext() {
     getSeatUsage(workshop.id),
     resolveBillingAccount(workshop),
   ])
+  // #1050: şubede paket/ek özellik satın alınmaz; ana şube adı bilgi notu için okunur.
+  const accountWorkshopName = account.isAccountWorkshop
+    ? null
+    : ((await prisma.workshop.findUnique({ where: { id: account.accountWorkshopId }, select: { name: true } }))?.name ??
+      "ana şube")
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   const planName = getPlanPackage(ownedTier ?? plan.tier)?.name ?? plan.tier
@@ -32,8 +37,10 @@ export async function getAccountBillingContext() {
   return {
     user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage,
     isAccountWorkshop: account.isAccountWorkshop,
+    /** Şubedeyken hesap (ana şube) atölyesinin adı; hesap atölyesinde null (#1050). */
+    accountWorkshopName,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
-    canPurchase: actorCan(user, "billing.manage"),
+    canPurchase: actorCan(user, "billing.manage") && account.isAccountWorkshop,
   }
 }

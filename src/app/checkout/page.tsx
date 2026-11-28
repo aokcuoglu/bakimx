@@ -2,10 +2,12 @@ import { Clock } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
+import { BranchCheckoutNotice } from "@/components/billing/branch-checkout-notice"
 import { PurchaseWizard } from "@/components/billing/purchase-wizard"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
+import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { describeBillingOrder, effectivePaidAddonKeys, isReleasableExpiredAddonOrder } from "@/lib/billing/addon-pricing"
 import { getPlanState, isPlanExpiredLock, type PlanTier } from "@/lib/plan"
@@ -26,7 +28,7 @@ export default async function CheckoutPage({
 }: {
   searchParams: Promise<{ tier?: string | string[]; cycle?: string | string[] }>
 }) {
-  const { workshop } = await getAppData()
+  const { user, workshop } = await getAppData()
   const sp = await searchParams
   // Satışta tek paket var (#782): `?tier=` ne gelirse gelsin Servis Paketi
   // satılır; eski bağlantılar (`?tier=premium`) kırılmaz.
@@ -34,10 +36,9 @@ export default async function CheckoutPage({
   const cycle = explicitCycle ?? "monthly"
   const ownedTier = workshop?.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   // Yenilemede tahsil edilecek satın alınmış ek özellikler yalnız hesap atölyesinde (#1049).
+  const billingAccount = workshop ? await resolveBillingAccount(workshop) : null
   const paidAddonKeys =
-    workshop && (await resolveBillingAccount(workshop)).isAccountWorkshop
-      ? effectivePaidAddonKeys(workshop)
-      : []
+    workshop && billingAccount?.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : []
   const seatUsage = workshop ? await getSeatUsage(workshop.id) : null
   // Dönem verildiyse (kilit yüzeyi, e-posta, yenileme bağlantısı) doğrudan fatura
   // adımına atla. Aynı paketin yenilenmesi kasıtlı olarak mümkündür
@@ -112,6 +113,24 @@ export default async function CheckoutPage({
   // orada bir AlertDialog ile bilgilendiriyoruz (bkz. PendingOrderAlert).
   if (pendingOrder) {
     redirect("/settings/billing?pendingBlocked=1")
+  }
+
+  // Paket hesaba aittir (#1050): şubeden satın alma yerine ana şubeye yönlendir.
+  // Bu sayfa (app) dışında olduğu için kilitli şube /checkout'a geldiğinde döngü oluşmaz.
+  if (billingAccount && !billingAccount.isAccountWorkshop) {
+    const [accountWorkshop, accountMembership] = await Promise.all([
+      prisma.workshop.findUnique({ where: { id: billingAccount.accountWorkshopId }, select: { name: true } }),
+      findActiveMembership(user.id, billingAccount.accountWorkshopId),
+    ])
+    return (
+      <main className="min-h-[100dvh] bg-background">
+        <BranchCheckoutNotice
+          accountName={accountWorkshop?.name ?? null}
+          accountWorkshopId={billingAccount.accountWorkshopId}
+          canSwitch={Boolean(accountMembership)}
+        />
+      </main>
+    )
   }
 
   return (

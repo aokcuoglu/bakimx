@@ -18,15 +18,16 @@ test("paket siparişi toplamı = paket + ek özellik kalemleri; KDV snapshot'ı 
 
 test("referans indirimi ve yükseltme kredisi yalnız paket tutarında kalır (#1049)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
-  const pkg = src.slice(src.indexOf("const packageAmountMinor"), src.indexOf("const billingAccount"))
+  const pkg = src.slice(src.indexOf("const packageAmountMinor"), src.indexOf("const addonLines"))
   expect(pkg).toContain("computeUpgradeAmountMinor(")
   expect(pkg).toContain("discountedAmountMinor")
   expect(pkg).not.toContain("addonLines")
 })
 
-test("yalnız hesap atölyesi kalem taşır; şube siparişi taşımaz (#1049)", () => {
+test("yalnız hesap atölyesi sipariş açar; şube reddedilir (#1049, #1050)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
-  expect(src).toContain("billingAccount.isAccountWorkshop")
+  expect(src).toContain("!billingAccount.isAccountWorkshop")
+  expect(src.indexOf("!billingAccount.isAccountWorkshop")).toBeLessThan(src.indexOf("duplicatePending"))
   expect(read("src/lib/billing/account-context.ts")).toContain("account.isAccountWorkshop ? effectivePaidAddonKeys(workshop)")
 })
 

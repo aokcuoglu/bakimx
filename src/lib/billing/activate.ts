@@ -7,6 +7,7 @@ import { getSeatLimit } from "@/lib/plan"
 import { activateAddonOrder, applyAddonEntitlementsTx } from "@/lib/billing/activate-addon"
 import { getOrderAmountSplit, parseAddonOrderLines } from "@/lib/billing/addon-pricing"
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
+import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
 
 export type SeatAdjustmentResult = {
@@ -146,6 +147,9 @@ export async function activateBillingOrder(
           planRequestedAt: null,
         },
       })
+      // #1050: dönem hesaba aittir; şubeler paket alanlarını yazım anında devralır.
+      // Eski şube siparişi (hesap olmayan atölye) fan-out yapmaz.
+      await syncBranchPlanIfAccountTx(tx, order.workshopId)
       if (addonLines.length > 0) {
         // Satır kilitli: paidAddons'u kilit altında taze oku (eşzamanlı ek özellik aktivasyonu).
         const account = await tx.workshop.findUnique({
