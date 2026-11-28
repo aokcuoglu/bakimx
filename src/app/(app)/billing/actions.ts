@@ -53,6 +53,12 @@ export async function createBillingOrder(input: {
   const tier = data.tier as PlanTier
   const cycle = data.cycle as BillingCycle
 
+  // #1050: paket ve dönem hesaba aittir; şubeler devralır. Şubeden sipariş açılmaz.
+  const billingAccount = await resolveBillingAccount(workshop)
+  if (!billingAccount.isAccountWorkshop) {
+    return { ok: false, error: "Paket ana şubeden yönetilir. Ana şubeye geçip yenileyin." }
+  }
+
   // Tekrar mükerrer talebi engelle: aynı workshop'un zaten bekleyen bir siparişi
   // varsa (hesap üzerinden) VEYA aynı vergi/TC no ile başka bir workshop'un
   // bekleyen siparişi varsa (kimlik üzerinden) yeni talep oluşturulamaz.
@@ -129,11 +135,8 @@ export async function createBillingOrder(input: {
       : discountedAmountMinor
   // #1049: hesap atölyesinin satın alınmış ek özellikleri paket siparişine tam
   // dönem fiyatıyla eklenir (upgrade'de de kredisiz). Şube siparişleri taşımaz.
-  const billingAccount = await resolveBillingAccount(workshop)
   // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
-  const addonLines = billingAccount.isAccountWorkshop
-    ? priceRenewalAddonLines({ keys: effectivePaidAddonKeys(workshop), cycle })
-    : []
+  const addonLines = priceRenewalAddonLines({ keys: effectivePaidAddonKeys(workshop), cycle })
   const addonAmountMinor = addonLines.reduce((sum, l) => sum + l.amountMinor, 0)
   const amountMinor = packageAmountMinor + addonAmountMinor
   const taxSnapshot = createBillingTaxSnapshot(amountMinor)

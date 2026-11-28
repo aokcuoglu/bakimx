@@ -28,11 +28,20 @@ let commissions: Record<string, unknown>[] = []
 const tx = {
   $queryRaw: async () => [],
   workshop: {
-    findUnique: async ({ where }: { where: { id: string } }) => workshops.find((w) => w.id === where.id) ?? null,
+    findUnique: async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+      const row = workshops.find((w) => w.id === where.id)
+      if (!row || !select) return row ?? null
+      return Object.fromEntries(Object.keys(select).map((k) => [k, (row as Record<string, unknown>)[k]]))
+    },
     findMany: async ({ where }: { where: { organizationId?: string; id?: { in: string[] } } }) =>
       workshops.filter((w) => (where.id ? where.id.in.includes(w.id) : w.organizationId === where.organizationId)),
     update: async ({ where, data }: { where: { id: string }; data: Partial<W> }) => {
       Object.assign(workshops.find((w) => w.id === where.id) as W, data)
+    },
+    updateMany: async ({ where, data }: { where: { organizationId: string; id: { not: string } }; data: Partial<W> }) => {
+      const rows = workshops.filter((w) => w.organizationId === where.organizationId && w.id !== where.id.not)
+      for (const w of rows) Object.assign(w, data)
+      return { count: rows.length }
     },
   },
   billingOrder: {
@@ -124,6 +133,23 @@ describe("activateBillingOrder + addonLines (#1049)", () => {
     expect(workshops[0].paidAddons).toEqual(["ocrIntake", "vinLookup"])
     expect(workshops[1].paidAddons).toEqual([])
     expect(workshops[0].planTier).toBe("pro")
+  })
+
+  test("paket ve dönem şubelere devredilir; koltuk ve ek özellik dokunulmaz (#1050)", async () => {
+    currentOrder = order({ addonLines: null, billingCycle: "yearly" })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[1].planTier).toBe("pro")
+    expect(workshops[1].billingCycle).toBe("yearly")
+    expect(workshops[1].currentPeriodEnd).toEqual(workshops[0].currentPeriodEnd)
+    expect(workshops[1].extraSeats).toBe(0)
+  })
+
+  test("şube siparişi etkinleşirse hesap atölyesine yayılma olmaz (#1050)", async () => {
+    currentOrder = order({ workshopId: "w2", addonLines: null })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].planTier).toBe("starter")
   })
 
   test("hakediş tabanı yalnız paket payının KDV hariç tutarıdır", async () => {

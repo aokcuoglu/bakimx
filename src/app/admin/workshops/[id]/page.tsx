@@ -138,6 +138,23 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   const accountPaidAddons = billingAccount.isAccountWorkshop
     ? workshop.paidAddons
     : ((await prisma.workshop.findUnique({ where: { id: billingAccount.accountWorkshopId }, select: { paidAddons: true } }))?.paidAddons ?? [])
+  // Ek şube hakkı hesap atölyesinde tutulur (#1050); şube sayfası salt okunur gösterir.
+  const accountRow = billingAccount.isAccountWorkshop
+    ? workshop
+    : await prisma.workshop.findUnique({
+        where: { id: billingAccount.accountWorkshopId },
+        select: { id: true, name: true, extraBranchSlots: true, paidBranchSlots: true },
+      })
+  const branchSlotsView = accountRow
+    ? {
+        extra: accountRow.extraBranchSlots,
+        paid: accountRow.paidBranchSlots,
+        used: Math.max(0, billingAccount.workshopIds.length - 1),
+        isAccount: billingAccount.isAccountWorkshop,
+        accountId: billingAccount.accountWorkshopId,
+        accountName: billingAccount.isAccountWorkshop ? null : accountRow.name,
+      }
+    : undefined
   const paidAddonFeatures = addonFeaturesFor(accountPaidAddons.filter(isAddonOrderKey))
   // Erişim profili ek özelliklerin hepsini zaten açıyorsa admin'e nedenini söyle (#827).
   const allUnlockedReason =
@@ -236,6 +253,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               subscriptionStatus: workshop.subscriptionStatus,
               currentPeriodEnd: workshop.currentPeriodEnd?.toISOString() ?? null,
               activeUsers,
+              branchSlots: branchSlotsView,
             }}
           />
         )}
@@ -260,6 +278,12 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             label="Talep edilen paket"
             value={workshop.requestedPlanTier ? planLabel(workshop.requestedPlanTier) : null}
           />
+          {branchSlotsView && (
+            <Field
+              label="Şube hakkı"
+              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (ücretli: ${branchSlotsView.paid})`}
+            />
+          )}
           <Field label="Fatura ünvanı" value={workshop.invoiceTitle} />
           <Field label="VKN" value={workshop.taxNumber} />
         </Section>

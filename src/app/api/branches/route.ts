@@ -8,6 +8,8 @@ import {
   ensureWorkshopOrganization,
 } from "@/lib/membership"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { BranchSlotsExhaustedError, evaluateBranchSlots } from "@/lib/billing/branch-slots"
 import { createBranchSchema } from "@/lib/validations/branch"
 import { establishSession } from "@/lib/session"
 
@@ -57,9 +59,6 @@ export async function POST(request: Request) {
         billingCycle: true,
         currentPeriodEnd: true,
         bakimxDiscountBps: true,
-        extraSeats: true,
-        extraVinQuota: true,
-        addons: true,
         email: true,
         settings: {
           select: {
@@ -90,6 +89,36 @@ export async function POST(request: Request) {
             tx,
           )
 
+          // Plan alanları ve ek özellikler hesap atölyesinden devralınır (#1050);
+          // hesap satırı kilitli okunur, böylece eşzamanlı iki istek son hakkı paylaşamaz.
+          const { accountWorkshopId, workshopIds } = await resolveBillingAccount(
+            { id: source.id, organizationId },
+            tx,
+          )
+          await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountWorkshopId} FOR UPDATE`
+          const account = await tx.workshop.findUnique({
+            where: { id: accountWorkshopId },
+            select: {
+              planTier: true,
+              subscriptionStatus: true,
+              trialStartedAt: true,
+              trialEndsAt: true,
+              liteFreeGrantedAt: true,
+              billingCycle: true,
+              currentPeriodEnd: true,
+              bakimxDiscountBps: true,
+              addons: true,
+              extraBranchSlots: true,
+            },
+          })
+          if (!account) throw new Error("WORKSHOP_MISSING")
+          const slots = evaluateBranchSlots({
+            customerWorkshopCount: workshopIds.length,
+            extraBranchSlots: account.extraBranchSlots,
+            isTrialing: account.subscriptionStatus === "trialing",
+          })
+          if (!slots.canCreate) throw new BranchSlotsExhaustedError(slots.used, slots.limit)
+
           const branch = await tx.workshop.create({
             data: {
               loginCode,
@@ -100,21 +129,23 @@ export async function POST(request: Request) {
               address: data.address,
               email: source.email,
               organizationId,
-              planTier: source.planTier,
-              subscriptionStatus: source.subscriptionStatus,
+              planTier: account.planTier,
+              subscriptionStatus: account.subscriptionStatus,
               approvalStatus: "approved",
-              trialStartedAt: source.trialStartedAt,
-              trialEndsAt: source.trialEndsAt,
-              liteFreeGrantedAt: source.liteFreeGrantedAt,
-              billingCycle: source.billingCycle,
-              currentPeriodEnd: source.currentPeriodEnd,
-              bakimxDiscountBps: source.bakimxDiscountBps,
+              trialStartedAt: account.trialStartedAt,
+              trialEndsAt: account.trialEndsAt,
+              liteFreeGrantedAt: account.liteFreeGrantedAt,
+              billingCycle: account.billingCycle,
+              currentPeriodEnd: account.currentPeriodEnd,
+              bakimxDiscountBps: account.bakimxDiscountBps,
               extraSeats: 0,
               extraVinQuota: 0,
-              // Ek özellikler hesap başınadır (#829); yeni şube kaynağın açık ek
+              extraBranchSlots: 0,
+              paidBranchSlots: 0,
+              // Ek özellikler hesap başınadır (#829); yeni şube hesap atölyesinin açık ek
               // özelliklerini devralır. Katalog kotası hesap genelinde sayılır
               // (`resolveWorkshopQuotaContext`): extraVinQuota 0 kalır, toplam kapsar.
-              addons: source.addons,
+              addons: account.addons,
               onboardingProfile: {
                 status: "completed",
                 sector: data.sector,
@@ -171,6 +202,9 @@ export async function POST(request: Request) {
       { status: 201 },
     )
   } catch (error) {
+    if (error instanceof BranchSlotsExhaustedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
     return apiErrorResponse(error)
   }
 }

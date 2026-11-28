@@ -3,6 +3,7 @@ import { Pencil, Plus } from "lucide-react"
 import { AppShell } from "@/components/layout/app-shell"
 import { SettingsPageHeader } from "@/components/settings/settings-page-header"
 import { BillingPlanManager } from "@/components/billing/billing-plan-manager"
+import { BranchManagedNotice } from "@/components/billing/branch-managed-notice"
 import { PendingOrderAlert } from "@/components/billing/pending-order-alert"
 import { PendingPaymentNotice } from "@/components/billing/pending-payment-notice"
 import { Badge } from "@/components/ui/badge"
@@ -28,7 +29,7 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, paidAddonKeys } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, paidAddonKeys } = await getAccountBillingContext()
   const sp = await searchParams
   const [quota, orders] = await Promise.all([
     resolveWorkshopQuotaContext(workshop).then((context) => getWorkshopQuotaUsage(context)),
@@ -47,9 +48,10 @@ export default async function SettingsBillingPage({ searchParams }: {
         description="Aboneliğinizi, kullanımınızı, fatura bilgilerinizi ve ödeme geçmişinizi izleyin."
       />
       <div className="space-y-7">
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} />}
         {plan.isTrialing && (
           <Alert variant="info" role="status" className="hidden flex-wrap items-center justify-between gap-3 lg:flex">
-            <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; deneme süresince ek özellikler de açık" : ""}; otomatik ücretlendirme yapılmaz.</p>
+            <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; deneme süresince ek özellikler de açık (ek şube hakkı hariç)" : ""}; otomatik ücretlendirme yapılmaz.</p>
             <Button asChild variant="outline" size="compact"><Link href="/settings/plans">Paketi incele</Link></Button>
           </Alert>
         )}

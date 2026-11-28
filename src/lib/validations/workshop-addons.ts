@@ -1,4 +1,5 @@
 import { z } from "zod/v4"
+import { MAX_EXTRA_BRANCH_SLOTS } from "@/lib/billing/branch-slots"
 import { ADDON_FEATURES, normalizeAddons, type AddonFeature } from "@/lib/plan"
 
 /**
@@ -35,6 +36,13 @@ export const extraSeatsSchema = z
   .int("Geçersiz ek koltuk sayısı.")
   .min(0, "Geçersiz ek koltuk sayısı.")
   .max(500, "Geçersiz ek koltuk sayısı.")
+
+/** Admin'in verdiği ek şube hakkı (`Workshop.extraBranchSlots`); 0–20 tam sayı (#1050). */
+export const branchSlotsSchema = z
+  .number({ error: "Geçersiz şube hakkı." })
+  .int("Geçersiz şube hakkı.")
+  .min(0, "Geçersiz şube hakkı.")
+  .max(MAX_EXTRA_BRANCH_SLOTS, "Geçersiz şube hakkı.")
 
 /** Admin formunun değerleri: anahtar başına aç/kapa + ek kota. */
 export const workshopAddonsFormSchema = z.object({
