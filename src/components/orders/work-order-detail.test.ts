@@ -352,7 +352,11 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   const addDialog = GRID.slice(GRID.indexOf('className="sm:max-w-2xl"'), GRID.indexOf('className="sm:max-w-2xl"') + 200)
   expect(addDialog).toContain("onCloseAutoFocus={handleAddCloseAutoFocus}")
   expect(GRID).toContain("onAddDialogCloseAutoFocus?.(event)")
-  expect(GRID).toContain("onCloseAutoFocus={onAddDialogCloseAutoFocus}")
+  // #1091: dış alım formu kendi işleyicisiyle kapanır; Parça Ekle'ye geri dönüş
+  // dışında aynı dışarıdan gelen işleyiciye düşer.
+  expect(GRID).toContain("onCloseAutoFocus={handlePurchaseCloseAutoFocus}")
+  const purchaseClose = GRID.slice(GRID.indexOf("const handlePurchaseCloseAutoFocus"), GRID.indexOf("const closePurchase"))
+  expect(purchaseClose).toContain("onAddDialogCloseAutoFocus?.(event)")
   const MODAL = readFileSync(join(import.meta.dir, "..", "cashbox", "collection-quick-modal.tsx"), "utf8")
   expect(MODAL).toContain("onCloseAutoFocus={onCloseAutoFocus}>")
   expect(PANEL).toContain("onCloseAutoFocus={onCollectionModalCloseAutoFocus}")

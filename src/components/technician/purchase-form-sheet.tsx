@@ -144,6 +144,7 @@ export function PurchaseFormSheet({
   onOpenChange,
   surface = "dialog",
   onCloseAutoFocus,
+  onCancel,
 }: {
   orderId: string
   vehicle: PickerVehicle
@@ -158,6 +159,12 @@ export function PurchaseFormSheet({
   surface?: FormSurfaceKind
   /** Diyalog kapanınca odağın döneceği yer (ofis Parça ekle → Dış Alım, #1070). */
   onCloseAutoFocus?: (event: Event) => void
+  /**
+   * Verilirse **İptal** formu kapatmak yerine bunu çağırır — ör. ofis Parça ekle →
+   * Dış Alım'da Parça Ekle formuna geri dönüş (#1091). ✕ / Escape / dışarı tıklama
+   * yine `onOpenChange(false)` ile tamamen kapatır.
+   */
+  onCancel?: () => void
 }) {
   const router = useRouter()
   const editing = item != null
@@ -277,6 +284,12 @@ export function PurchaseFormSheet({
     onOpenChange(false)
   }
 
+  function cancel() {
+    if (!onCancel) return close()
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    onCancel()
+  }
+
   async function handleSubmit() {
     setError(null)
     if (!name.trim()) {
@@ -374,7 +387,7 @@ export function PurchaseFormSheet({
             size="lg"
             className="touch-manipulation"
             disabled={submitting}
-            onClick={close}
+            onClick={cancel}
           >
             İptal
           </Button>
