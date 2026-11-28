@@ -93,7 +93,7 @@ export function SettingsNav({
         </SidebarGroup>
       ))}
       {visibleGroups.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-muted-foreground">Eşleşen ayar bulunamadı.</p>
+        <p className={shellStyles.searchEmpty}>Eşleşen ayar bulunamadı.</p>
       ) : null}
     </>
   )
