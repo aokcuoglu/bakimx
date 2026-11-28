@@ -524,8 +524,8 @@ export function TecdocPartPicker({
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="p-0 gap-0 sm:max-w-md max-h-[85vh] flex flex-col">
-          <DialogHeader className="border-b px-4 py-3 gap-0">
-            <div className="flex items-center gap-2 pr-8">
+          <DialogHeader className="border-b py-3 pr-14 pl-4 gap-0">
+            <div className="flex items-center gap-2">
               {(stack.length > 0 || inCategory) && (
                 <Button type="button" variant="ghost" size="icon" onClick={goBack} className="-ml-2" aria-label="Geri">
                   <ChevronLeft className="size-5" />
