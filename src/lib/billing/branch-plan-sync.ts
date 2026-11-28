@@ -46,18 +46,47 @@ export async function syncBranchPlanFromAccountTx(
   return result.count
 }
 
+/** Atölyenin kuruluşundaki hesap atölyesi id'si; kuruluşsuz/bulunamayan için null. */
+export async function findAccountIdTx(tx: Prisma.TransactionClient, workshopId: string): Promise<string | null> {
+  const self = await tx.workshop.findUnique({ where: { id: workshopId }, select: { organizationId: true } })
+  if (!self?.organizationId) return null
+  const rows = await tx.workshop.findMany({
+    where: { organizationId: self.organizationId, kind: "customer" },
+    select: { id: true, createdAt: true },
+  })
+  return rows.length > 0 ? pickAccountWorkshopId(rows) : null
+}
+
 /**
  * `workshopId` kendi kuruluşunun hesap atölyesiyse paket alanlarını şubelere yayar;
  * şube (ya da kuruluşsuz atölye) ise hiçbir şey yapmaz. Plan yazan her yol
  * (aktivasyon, admin, CLI) transaction içinde yazımdan SONRA bunu çağırır.
  */
 export async function syncBranchPlanIfAccountTx(tx: Prisma.TransactionClient, workshopId: string): Promise<number> {
-  const self = await tx.workshop.findUnique({ where: { id: workshopId }, select: { organizationId: true } })
-  if (!self?.organizationId) return 0
-  const rows = await tx.workshop.findMany({
-    where: { organizationId: self.organizationId, kind: "customer" },
-    select: { id: true, createdAt: true },
+  const accountId = await findAccountIdTx(tx, workshopId)
+  return accountId === workshopId ? syncBranchPlanFromAccountTx(tx, workshopId) : 0
+}
+
+/**
+ * Şube onaylanırken yalnız `approvalStatus` değişir; paket alanları hesap
+ * atölyesinden yeniden kopyalanır (şubenin kendi denemesi/dönemi başlatılmaz).
+ */
+export async function approveBranchInheritingPlanTx(
+  tx: Prisma.TransactionClient,
+  branchId: string,
+  accountId: string,
+): Promise<void> {
+  const account = await tx.workshop.findUnique({
+    where: { id: accountId },
+    select: {
+      planTier: true,
+      subscriptionStatus: true,
+      billingCycle: true,
+      currentPeriodEnd: true,
+      trialStartedAt: true,
+      trialEndsAt: true,
+    },
   })
-  if (rows.length === 0 || pickAccountWorkshopId(rows) !== workshopId) return 0
-  return syncBranchPlanFromAccountTx(tx, workshopId)
+  if (!account) throw new Error("WORKSHOP_MISSING")
+  await tx.workshop.update({ where: { id: branchId }, data: { ...account, approvalStatus: "approved" } })
 }

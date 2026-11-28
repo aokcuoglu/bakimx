@@ -125,7 +125,7 @@ export default async function CheckoutPage({
     return (
       <main className="min-h-[100dvh] bg-background">
         <BranchCheckoutNotice
-          accountName={accountWorkshop?.name ?? "ana şube"}
+          accountName={accountWorkshop?.name ?? null}
           accountWorkshopId={billingAccount.accountWorkshopId}
           canSwitch={Boolean(accountMembership)}
         />

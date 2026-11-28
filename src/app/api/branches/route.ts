@@ -91,7 +91,7 @@ export async function POST(request: Request) {
 
           // Plan alanları ve ek özellikler hesap atölyesinden devralınır (#1050);
           // hesap satırı kilitli okunur, böylece eşzamanlı iki istek son hakkı paylaşamaz.
-          const { accountWorkshopId, workshopIds } = await resolveBillingAccount(
+          const { accountWorkshopId } = await resolveBillingAccount(
             { id: source.id, organizationId },
             tx,
           )
@@ -112,8 +112,12 @@ export async function POST(request: Request) {
             },
           })
           if (!account) throw new Error("WORKSHOP_MISSING")
+          // Sayım kilitten SONRA okunur: kilit öncesi sayım eşzamanlı iki isteği geçirirdi.
+          const customerWorkshopCount = await tx.workshop.count({
+            where: { organizationId, kind: "customer" },
+          })
           const slots = evaluateBranchSlots({
-            customerWorkshopCount: workshopIds.length,
+            customerWorkshopCount,
             extraBranchSlots: account.extraBranchSlots,
             isTrialing: account.subscriptionStatus === "trialing",
           })

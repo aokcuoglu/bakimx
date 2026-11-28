@@ -10,6 +10,7 @@ export function QuantityStepper({
   max,
   disabled,
   onChange,
+  label,
   decreaseLabel,
   increaseLabel,
 }: {
@@ -18,15 +19,17 @@ export function QuantityStepper({
   max: number
   disabled?: boolean
   onChange: (next: number) => void
+  /** Grup adı (ekran okuyucu): "Ek koltuk", "Ek şube hakkı". */
+  label: string
   decreaseLabel: string
   increaseLabel: string
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div role="group" aria-label={label} className="flex items-center gap-2">
       <Button size="icon" variant="outline" disabled={disabled || value <= min} onClick={() => onChange(value - 1)} aria-label={decreaseLabel}>
         <Minus />
       </Button>
-      <span className="w-6 text-center tabular-nums">{value}</span>
+      <output aria-live="polite" className="min-w-8 text-center tabular-nums">{value}</output>
       <Button size="icon" variant="outline" disabled={disabled || value >= max} onClick={() => onChange(value + 1)} aria-label={increaseLabel}>
         <Plus />
       </Button>

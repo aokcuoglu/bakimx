@@ -228,7 +228,7 @@ function AddonList({
             ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; deneme bitince yalnız “Etkin” olanlar açık kalır."
             : <>
                 Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir.
-                {TRIAL_INCLUDES_ADDONS && " Deneme süresince ek şube hakkı hariç ücretsiz deneyebilirsiniz."}
+                {TRIAL_INCLUDES_ADDONS && " Ek şube hakkı denemede açık değildir; diğer ek özellikleri deneme süresince ücretsiz deneyebilirsiniz."}
               </>}
         </p>
       </div>

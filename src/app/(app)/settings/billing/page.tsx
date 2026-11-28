@@ -51,7 +51,7 @@ export default async function SettingsBillingPage({ searchParams }: {
         {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} />}
         {plan.isTrialing && (
           <Alert variant="info" role="status" className="hidden flex-wrap items-center justify-between gap-3 lg:flex">
-            <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; deneme süresince ek özellikler de açık (ek şube hakkı hariç)" : ""}; otomatik ücretlendirme yapılmaz.</p>
+            <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; ek şube hakkı denemede açık değildir, diğer ek özellikler deneme süresince açıktır" : ""}; otomatik ücretlendirme yapılmaz.</p>
             <Button asChild variant="outline" size="compact"><Link href="/settings/plans">Paketi incele</Link></Button>
           </Alert>
         )}

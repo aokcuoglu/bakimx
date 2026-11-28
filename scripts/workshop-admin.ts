@@ -8,6 +8,8 @@ import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import {
   BRANCH_INHERITED_PLAN_FIELDS,
+  approveBranchInheritingPlanTx,
+  findAccountIdTx,
   syncBranchPlanFromAccountTx,
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
@@ -194,6 +196,14 @@ async function approve(idOrEmail: string) {
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
   const now = new Date()
   await prisma.$transaction(async (tx) => {
+    // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
+    const accountId = await findAccountIdTx(tx, id)
+    if (accountId && accountId !== id) {
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+      await approveBranchInheritingPlanTx(tx, id, accountId)
+      return
+    }
     await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
     await tx.workshop.update({
       where: { id },
@@ -228,6 +238,11 @@ async function setPlan(idOrEmail: string, tier: string, status: string, options:
   }
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  // #1050: paket hesap atölyesine aittir; şubeye doğrudan yazılmaz.
+  const account = await resolveAccount(id)
+  if (account && account.accountId !== id) {
+    return fail(`Bu iş yeri bir şube; paketi hesap atölyesinden ayarlayın: ${account.accountId}`)
+  }
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
     await tx.workshop.update({

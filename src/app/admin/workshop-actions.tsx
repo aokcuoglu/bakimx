@@ -210,6 +210,7 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
                   max={500}
                   disabled={pending}
                   onChange={setSeats}
+                  label="Ek koltuk"
                   decreaseLabel="Ek koltuğu azalt"
                   increaseLabel="Ek koltuğu artır"
                 />
@@ -229,13 +230,14 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
                       max={MAX_EXTRA_BRANCH_SLOTS}
                       disabled={pending}
                       onChange={setBranchSlots}
+                      label="Ek şube hakkı"
                       decreaseLabel="Ek şube hakkını azalt"
                       increaseLabel="Ek şube hakkını artır"
                     />
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground-strong">
-                  Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} (ücretli: {w.branchSlots.paid}). Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.
+                <p className="text-xs text-muted-foreground">
+                  Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} (satın alınan: {w.branchSlots.paid}). Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.
                 </p>
                 {w.branchSlots.isAccount ? (
                   <Button variant="outline" disabled={pending || branchSlots === w.branchSlots.extra} onClick={() => run(() => setWorkshopBranchSlots(w.id, branchSlots), "Ek şube hakkı kaydedildi")}>

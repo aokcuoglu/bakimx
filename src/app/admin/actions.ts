@@ -25,7 +25,7 @@ import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
-import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
+import { approveBranchInheritingPlanTx, findAccountIdTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { clampPaidBranchSlots } from "@/lib/billing/branch-slots"
 import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
@@ -110,6 +110,14 @@ export async function approveWorkshop(workshopId: string): Promise<Result> {
   const pendingRegistration = currentPlan?.approvalStatus === "pending"
   const lifetimeLite = currentPlan && !pendingRegistration ? hasLifetimeLite(currentPlan) : false
   const ws = await prisma.$transaction(async (tx) => {
+    // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
+    const accountId = await findAccountIdTx(tx, workshopId)
+    if (accountId && accountId !== workshopId) {
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
+      await approveBranchInheritingPlanTx(tx, workshopId, accountId)
+      return tx.workshop.findUniqueOrThrow({ where: { id: workshopId } })
+    }
     await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
     const updated = await tx.workshop.update({
       where: { id: workshopId },

@@ -13,6 +13,11 @@ test("şube oluşturma hesap satırını kilitler ve hakkı transaction içinde 
   expect(src).toContain("BranchSlotsExhaustedError")
   expect(src).toContain('code: error.code }, { status: 409 }')
   expect(src.indexOf("FOR UPDATE")).toBeLessThan(src.indexOf("evaluateBranchSlots("))
+  // Slot kontrolünde kullanılan sayım kilitten SONRA okunur (kilit öncesi okuma yarış üretir).
+  expect(src).toContain("tx.workshop.count(")
+  expect(src.indexOf("FOR UPDATE")).toBeLessThan(src.indexOf("tx.workshop.count("))
+  expect(src.indexOf("tx.workshop.count(")).toBeLessThan(src.indexOf("evaluateBranchSlots("))
+  expect(src).not.toContain("workshopIds.length")
   expect(src.indexOf("evaluateBranchSlots(")).toBeLessThan(src.indexOf("tx.workshop.create("))
   // Plan alanları kaynak atölyeden değil hesap atölyesinden devralınır.
   expect(src).not.toMatch(/:\s*source\.(planTier|subscriptionStatus|currentPeriodEnd|addons)/)
