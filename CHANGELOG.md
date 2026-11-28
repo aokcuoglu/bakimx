@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.18.0 hazırlandı.
+Henüz yok — v0.19.0 hazırlandı.
+
+## 0.19.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.19.0 | Ek özellik satışı ve yenilemede tahsilat, tek paket ₺1.499, e-santral tasarımı, teknisyen kiosk ekranı | [v0.19.0](./docs/releases/v0.19.0.md) |
+
+0.19.0 öne çıkanlar: tek paket **Servis Paketi ₺1.499** (#782); ek özellikler atölye bazında (#827), **uygulama içinden satın alınır** ve katalog kotası hesap genelinde paylaşılır (#829); **paket yenilemesi satın alınmış ek özellikleri de tahsil eder** (#1049). Uygulama **e-santral tasarım diline** geçti (kabuk, araç kabulü detayı tek sayfa, ortak sayfa başlığı). Teknisyen **kiosk ana ekranı ve iş ekranı** (#1035, #1036), iş emri başına tek açık işçilik oturumu (#1062). Tarih/saat her yerde **Türkiye saatiyle** (#861, #874). **4 geriye uyumlu migration.** Elle eklenecek env yok. Deploy sonrası RDS snapshot + `bun run db:backfill-order-grand-total`.
 
 ## 0.18.x
 
