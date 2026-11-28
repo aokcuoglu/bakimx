@@ -385,3 +385,47 @@ describe("köşe yarıçapı", () => {
     }
   })
 })
+
+/**
+ * #1077 — Dialog ve Sheet'in hazır kapatma düğmesi dokunma ölçüsünde (`icon`:
+ * telefonda 44px, md+ 36px). Düğme `absolute top-2 right-2`, yani telefonda
+ * içerik kenarından 52px'i kaplar: varsayılan `DialogHeader` (`p-4` içerikte)
+ * `pr-10` ile, kendi kenar dolgusunu veren başlık (`p-0` içerik) `pr-14` ile
+ * başlığı düğmenin altından çeker.
+ */
+describe("diyalog kapatma düğmesi dokunma ölçüsünde (#1077)", () => {
+  const srcRoot = fileURLToPath(new URL("../../", import.meta.url))
+
+  test("Dialog ve Sheet kapatma düğmesi size=icon, varsayılan başlık pr-10", () => {
+    for (const [file, slot] of [["./dialog.tsx", "dialog-close"], ["./sheet.tsx", "sheet-close"]] as const) {
+      const source = read(file)
+      const close = source.slice(source.indexOf(`data-slot="${slot}" asChild`))
+      expect(close.slice(0, close.indexOf("</Button>"))).toMatch(/size="icon"\s/)
+    }
+    expect(read("./dialog.tsx")).toContain('"flex flex-col gap-1.5 border-b border-border pb-3 pr-10"')
+  })
+
+  /** Kendi kapatma düğmesini çizen (`showCloseButton={false}`) diyaloglar. */
+  const OWN_CLOSE_BUTTON = [
+    `components${sep}shared${sep}photo-lightbox.tsx`,
+    `components${sep}billing${sep}manage-plan-dialog.tsx`,
+  ]
+
+  test("kenar dolgusunu kendi veren DialogHeader sağda en az pr-14 bırakır", () => {
+    const offenders: string[] = []
+    eachTsx(
+      srcRoot,
+      (path, source) => {
+        for (const tag of jsxOpeningTags(source, ["DialogHeader"], path)) {
+          const tokens = tag.classLiterals.join(" ").split(/\s+/)
+          const ownsEdge = tokens.some((t) => /^(p|px|pl)-/.test(t))
+          if (!ownsEdge) continue
+          const pr = tokens.map((t) => /^pr-(\d+)$/.exec(t)?.[1]).find(Boolean)
+          if (!pr || Number(pr) < 14) offenders.push(`${relative(srcRoot, path)}:${tag.line}`)
+        }
+      },
+      (path) => path.includes(`components${sep}ui${sep}`) || OWN_CLOSE_BUTTON.some((f) => path.endsWith(f)),
+    )
+    expect(offenders).toEqual([])
+  })
+})
