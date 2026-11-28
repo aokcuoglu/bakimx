@@ -8,6 +8,7 @@ import { Wallet, ChevronRight, Info, AlertTriangle, Search, Building2, Filter } 
 import { Input } from "@/components/ui/input"
 import { CustomerTypeBadge, CustomerTagBadge } from "@/components/customers/customer-badges"
 import { formatTRY } from "@/lib/format"
+import { formatTrDate } from "@/lib/format-date"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { cn } from "@/lib/utils"
 import { FilterSelect } from "@/components/shared/filter-select"
@@ -251,7 +252,7 @@ function DesktopBalanceTable({ rows }: { rows: Array<{ id: string; type: string;
             <tr>
               <th className="px-4 py-3 text-left font-semibold">Müşteri</th>
               <th className="px-4 py-3 text-left font-semibold">Telefon</th>
-              <th className="px-4 py-3 text-right font-semibold">İş Emri</th>
+              <th className="px-4 py-3 text-right font-semibold">Araç Kabul</th>
               <th className="px-4 py-3 text-right font-semibold">Toplam</th>
               <th className="px-4 py-3 text-right font-semibold">Tahsil Edilen</th>
               <th className="px-4 py-3 text-right font-semibold">Kalan Bakiye</th>
@@ -264,7 +265,7 @@ function DesktopBalanceTable({ rows }: { rows: Array<{ id: string; type: string;
               <tr key={row.id} className="hover:bg-muted/60 transition-colors">
                 <td className="px-4 py-3">
                   <Link href={`/customers/${row.id}`} className="flex items-center gap-2.5 min-w-0 hover:text-primary">
-                    <div className="size-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-xs font-semibold shrink-0">
+                    <div className="size-8 rounded-md bg-muted text-muted-foreground flex items-center justify-center text-xs font-semibold shrink-0">
                       {row.type === "corporate" ? <Building2 className="size-4" /> : nameFor(row).slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
@@ -290,7 +291,7 @@ function DesktopBalanceTable({ rows }: { rows: Array<{ id: string; type: string;
                   {row.remainingAmount > 0 ? formatTRY(row.remainingAmount) : formatTRY(0)}
                 </td>
                 <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                  {row.lastPaymentDate ? new Date(row.lastPaymentDate).toLocaleDateString("tr-TR") : "—"}
+                  {row.lastPaymentDate ? formatTrDate(row.lastPaymentDate) : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <BalanceStatusBadge remaining={row.remainingAmount} grandTotal={row.grandTotal} />
@@ -314,7 +315,7 @@ function MobileBalanceCards({ rows }: { rows: Array<{ id: string; type: string; 
           className="block rounded-lg border border-border bg-card p-3.5 active:bg-muted touch-manipulation"
         >
           <div className="flex items-start gap-3">
-            <div className="size-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
+            <div className="size-10 rounded-md bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
               {row.type === "corporate" ? <Building2 className="size-4" /> : nameFor(row).slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
@@ -327,7 +328,7 @@ function MobileBalanceCards({ rows }: { rows: Array<{ id: string; type: string; 
             <ChevronRight className="size-4 text-muted-foreground shrink-0 mt-1" />
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
-            <MiniStat label="İş Emri" value={row.ordersCount.toString()} />
+            <MiniStat label="Araç Kabul" value={row.ordersCount.toString()} />
             <MiniStat label="Toplam" value={row.grandTotal > 0 ? formatTRY(row.grandTotal) : "—"} />
             <MiniStat label="Tahsilat" value={row.paidAmount > 0 ? formatTRY(row.paidAmount) : "—"} tone="emerald" />
             <MiniStat
@@ -350,7 +351,7 @@ function MiniStat({ label, value, tone = "slate" }: { label: string; value: stri
       ? "text-destructive-strong"
       : "text-foreground"
   return (
-    <div className="rounded-lg bg-muted px-2 py-1.5">
+    <div className="rounded-md bg-muted px-2 py-1.5">
       <p className="text-muted-foreground">{label}</p>
       <p className={cn("text-sm font-semibold tabular-nums truncate", color)}>{value}</p>
     </div>

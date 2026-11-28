@@ -22,7 +22,6 @@ import {
   CircleDot,
   ArrowRight,
   Download,
-  BarChart3,
 } from "lucide-react"
 
 export const metadata = { title: "Kasa" }
@@ -41,29 +40,8 @@ export default async function CashboxPage() {
   ])
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Kasa">
+    <AppShell workshopName={workshop?.name}>
       <div className="space-y-5 sm:space-y-6 max-w-full">
-
-
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted-foreground mt-0.5">Tahsilat ve alacak takibi</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="lg" asChild>
-              <Link href="/cashbox/aging">
-                <BarChart3 className="size-4" />
-                Yaşlandırma
-              </Link>
-            </Button>
-            <Button variant="foreground" size="lg" className="touch-manipulation" asChild>
-              <Link href="/cashbox/payments/new">
-                <Plus className="size-4" />
-                Yeni Tahsilat
-              </Link>
-            </Button>
-          </div>
-        </div>
 
         <div className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
           <Info className="size-3.5 mt-0.5 shrink-0" />
@@ -143,7 +121,7 @@ function KpiCard({ label, value, icon: Icon, accent, accentBg }: { label: string
     <div className="rounded-lg border border-border bg-card p-3.5">
       <div className="flex items-center justify-between mb-1">
         <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider truncate">{label}</span>
-        <div className={`size-7 rounded-lg ${accentBg} flex items-center justify-center`}>
+        <div className={`size-7 rounded-md ${accentBg} flex items-center justify-center`}>
           <Icon className={`size-3.5 ${accent}`} />
         </div>
       </div>
@@ -185,7 +163,7 @@ function RecentCollectionsSection({ collections }: { collections: import("@/lib/
                   <tr>
                     <th className="px-4 py-3 text-left font-semibold">Tarih</th>
                     <th className="px-4 py-3 text-left font-semibold">Müşteri</th>
-                    <th className="px-4 py-3 text-left font-semibold">İş Emri</th>
+                    <th className="px-4 py-3 text-left font-semibold">Araç Kabul</th>
                     <th className="px-4 py-3 text-right font-semibold">Tutar</th>
                     <th className="px-4 py-3 text-left font-semibold">Yöntem</th>
                     <th className="px-4 py-3 text-left font-semibold">Durum</th>
@@ -329,7 +307,7 @@ function MethodBreakdownSection({ breakdown }: { breakdown: import("@/lib/cashbo
             return (
               <div key={b.method} className="px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="size-7 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                  <div className="size-7 rounded-md bg-muted flex items-center justify-center shrink-0">
                     <Icon className="size-3.5 text-muted-foreground" />
                   </div>
                   <div className="min-w-0">

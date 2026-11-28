@@ -1,0 +1,143 @@
+/*
+ * Ortak sayfa başlığı çerçevesi (#823). Ölçüler dashboard hero'sundan
+ * (surface.module.css) türetildi; orası ayrı bir dalda değişiyor, o yüzden
+ * kopyalanır, içe aktarılmaz.
+ */
+.frame {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/*
+ * Yalnız lg+ (64rem) çizilen başlık (`desktopOnly`). Modül CSS'i katmansızdır ve
+ * Tailwind v4 yardımcı sınıflarını (katmanlı) ezer; bu yüzden `max-lg:hidden`
+ * `.header { display: flex }`e yenilir — gizleme burada, aynı katmanda yazılır.
+ */
+@media (max-width: 63.999rem) {
+  .desktopOnly {
+    display: none;
+  }
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.title {
+  min-width: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: var(--foreground);
+}
+
+/*
+ * Kayıt adı başlığı (#855): telefonda en çok iki satır, ≥640px tek satır;
+ * taşarsa üç nokta. Uzun ad telefonda alttaki içeriği iter, başlığın üst
+ * kenarı yerinde kalır.
+ */
+.titleRecord {
+  flex: 1 1 auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  /*
+   * lh 1.08'de 2. satırın inişleri (Ş, Ç) ile 3. satırın aksanları (İ, Ü, Ğ)
+   * aynı şeride düşer: kesme kutusunu büyütmek 3. satırın izini gösterir,
+   * büyütmemek çengelleri keser. lh 1.25 ikisini ayırır. Negatif kenar
+   * boşlukları (her biri satır farkının yarısı) ilk satırın glifini ve
+   * alttaki içeriği liste başlığıyla (lh 1.08) aynı yerde tutar.
+   */
+  line-height: 1.25;
+  margin-block: calc((1.08 - 1.25) * 0.5em);
+}
+
+.subline {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  /* Ayrılmış satır metin boşken de yüksekliğini korur. */
+  min-height: calc(1em * 1.35);
+  min-height: 1lh;
+  color: var(--muted-foreground);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.secondary > * {
+  flex: 1;
+}
+
+@media (min-width: 640px) {
+  .frame {
+    gap: 32px;
+  }
+
+  .row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    /* Düğmesiz sayfada da satır düğme (`size="lg"`) boyunda kalır: başlık
+       sayfalar arası kaymaz. */
+    min-height: var(--control-h-lg);
+  }
+
+  .title {
+    font-size: 36px;
+  }
+
+  /*
+   * Tek satır: 3. satır yok, kesme kutusu dikeyde 0,12em genişler ki iniş
+   * çizgileri kırpılmasın; negatif kenar boşluğu konumu korur.
+   */
+  .titleRecord {
+    display: block;
+    -webkit-line-clamp: none;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 1.08;
+    padding-block: 0.12em;
+    margin-block: -0.12em;
+  }
+
+  .subline {
+    font-size: 19px;
+  }
+
+  .actions {
+    flex-direction: row;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  .secondary > * {
+    flex: none;
+  }
+}

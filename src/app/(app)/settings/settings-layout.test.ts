@@ -73,3 +73,34 @@ describe("Ayarlar nav IA", () => {
     expect(navSource).toContain("WORKSPACE_SETTINGS_ITEMS")
   })
 })
+
+describe("Ayarlar kabuğu e-santral kalıbında (#1071)", () => {
+  const shellSource = readFileSync(join(process.cwd(), "src/components/layout/app-shell.tsx"), "utf8")
+  const settingsNavSource = readFileSync(join(process.cwd(), "src/components/settings/settings-nav.tsx"), "utf8")
+
+  test("ayarlar ayrı sidebar modülü ve bg-card içerik zemini kullanmaz", () => {
+    expect(shellSource).not.toContain("settings-sidebar.module.css")
+    expect(shellSource).not.toMatch(/inSettings\s*&&\s*"bg-card"/)
+  })
+
+  test("ayar menüsü satır/ikon/grup ölçülerini kabuk CSS'inden alır", () => {
+    expect(settingsNavSource).not.toMatch(/h-7|rounded-\[9px\]|size-4"\s*\/>\s*<span/)
+    expect(settingsNavSource).toContain("shellStyles.search")
+  })
+})
+
+describe("Ayarlar kenar çubuğu koyu tema (#1078)", () => {
+  const shellCss = readFileSync(join(process.cwd(), "src/components/layout/app-shell.module.css"), "utf8")
+  const navTsx = readFileSync(join(process.cwd(), "src/components/settings/settings-nav.tsx"), "utf8")
+
+  test("ikincil metin kabuk değişkeninden gelir, koyuda bir ton açılır (AA 4.5:1)", () => {
+    expect(shellCss).toMatch(/--sidebar-muted:\s*var\(--muted-foreground\)/)
+    expect(shellCss).toMatch(/:global\(\.dark\) \.sidebar\s*\{[^}]*--sidebar-muted:[^}]*muted-foreground-strong/)
+    expect(shellCss).toMatch(/\.search::placeholder\s*\{[^}]*var\(--sidebar-muted\)/)
+  })
+
+  test("boş arama durumu çıplak text-muted-foreground kullanmaz", () => {
+    expect(navTsx).toContain("shellStyles.searchEmpty")
+    expect(navTsx).not.toMatch(/className="[^"]*text-muted-foreground[^"]*">Eşleşen/)
+  })
+})

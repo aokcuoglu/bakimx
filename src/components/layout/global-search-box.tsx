@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import type { UserRole } from "@prisma/client"
 import { ArrowDown, ArrowLeft, ArrowUp, BellRing, CornerDownLeft, CalendarClock, Car, FileText, Search, Settings2, UserRound, Users, Wrench, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,11 +9,13 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useSidebar } from "@/components/ui/sidebar"
 import { CREATE_OPTIONS } from "@/components/layout/create-center"
+import { newIntakeHref } from "@/lib/intake/entry-links"
 import { fetchGlobalSearchResults, fetchOrderSearchResults, resultHref, type OrderSearchResult } from "@/components/layout/global-search"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { trIncludes } from "@/lib/tr-search"
 import type { GatedFeature } from "@/lib/plan"
+import { lockedFeatureLabels } from "@/lib/feature-catalog"
 import { cn } from "@/lib/utils"
 import styles from "./global-search-box.module.css"
 
@@ -53,6 +55,7 @@ export function GlobalSearch({
   role?: UserRole
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const { setOpenMobile } = useSidebar()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
@@ -132,7 +135,8 @@ export function GlobalSearch({
       return !feature || enabledFeatures.includes(feature)
     }).map((option) => ({
       id: `create-${option.id}`,
-      href: option.href,
+      // Araç kabulü açıldığı sayfaya geri döner (#842).
+      href: option.id === "order" ? newIntakeHref({ back: pathname }) : option.href,
       label: `Yeni ${option.title.toLocaleLowerCase("tr")}`,
       sublabel: option.description,
       icon: CREATE_ICONS[option.id],
@@ -216,7 +220,7 @@ export function GlobalSearch({
             aria-expanded={open}
             aria-controls="global-search-results"
             aria-activedescendant={selectedIndex >= 0 ? `global-search-option-${selectedIndex}` : undefined}
-            placeholder={scope === "records" ? "Müşteri, araç veya iş emri ara..." : "Sayfaları, işlemleri ve kayıtları ara..."}
+            placeholder={scope === "records" ? "Müşteri, araç veya araç kabulü ara..." : "Sayfaları, işlemleri ve kayıtları ara..."}
             value={query}
             onChange={(event) => changeQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
@@ -256,14 +260,14 @@ export function GlobalSearch({
                       <span className="block truncate text-sm font-medium leading-5 tracking-[-0.005em] text-foreground">{item.label}</span>
                       {q && item.sublabel ? <span className="block truncate text-xs leading-4 text-muted-foreground">{item.sublabel}</span> : null}
                     </span>
-                    {locked ? <span className="text-xs font-medium text-muted-foreground">PRO</span> : null}
+                    {locked && item.feature ? <span className="text-xs font-medium text-muted-foreground">{lockedFeatureLabels(item.feature).label}</span> : null}
                   </Button>
                 )
               })}
             </div>
           ))}
           {q.length >= 2 && loading ? <p className="px-2 py-3 text-sm text-muted-foreground">Kayıtlar aranıyor…</p> : null}
-          {scope === "records" && !q ? <p className="px-2 py-8 text-center text-sm text-muted-foreground">Müşteri, araç veya iş emri arayın.</p> : null}
+          {scope === "records" && !q ? <p className="px-2 py-8 text-center text-sm text-muted-foreground">Müşteri, araç veya araç kabulü arayın.</p> : null}
           {q && !loading && allItems.length === 0 ? <p className="px-2 py-8 text-center text-sm text-muted-foreground">Sonuç bulunamadı.</p> : null}
         </div>
 
@@ -273,7 +277,7 @@ export function GlobalSearch({
             <span>Gezin<span className={styles.desktopHint}> · Esc kapat</span></span>
           </span>
           {selectedIndex >= 0 ? (
-            <Button type="button" variant="foreground" onClick={() => navigate(allItems[selectedIndex]!)} className={styles.action}>
+            <Button type="button" variant="foreground" onClick={() => navigate(allItems[selectedIndex]!)} className="min-w-0 max-w-[60%] gap-1.5 pr-1.5 pl-2">
               <span className="truncate">{allItems[selectedIndex]!.label}</span>
               <span className={styles.enterKey} aria-hidden><CornerDownLeft className="size-3" /></span>
             </Button>

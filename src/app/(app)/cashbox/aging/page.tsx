@@ -28,10 +28,8 @@ export default async function AgingReportPage() {
   const totalAging = aging.reduce((sum, b) => sum + b.totalAmount, 0)
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Yaşlandırma Raporu">
+    <AppShell workshopName={workshop?.name}>
       <div className="space-y-5 sm:space-y-6 max-w-full">
-        <p className="text-sm text-muted-foreground">Müşteri alacaklarının vade gruplarına göre dağılımı</p>
-
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-lg border border-border bg-card p-3.5">
             <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Toplam Alacak</p>
@@ -47,7 +45,7 @@ export default async function AgingReportPage() {
 
         <div className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
           <Clock className="size-3.5 mt-0.5 shrink-0" />
-          <span>Yaşlandırma, iş emri oluşturma tarihine göre hesaplanır. 0-7 gün arası en yeni alacakları, 60+ gün arası en gecikmiş alacakları gösterir.</span>
+          <span>Yaşlandırma, araç kabulü oluşturma tarihine göre hesaplanır. 0-7 gün arası en yeni alacakları, 60+ gün arası en gecikmiş alacakları gösterir.</span>
         </div>
 
         <div className="space-y-4">
@@ -68,7 +66,7 @@ function AgingBucketCard({ bucket, colorIndex }: { bucket: Awaited<ReturnType<ty
     return (
       <div className="rounded-lg border border-border bg-card p-4">
         <div className="flex items-center gap-3 mb-3">
-          <div className={cn("size-9 rounded-lg flex items-center justify-center", color.accentBg)}>
+          <div className={cn("size-9 rounded-md flex items-center justify-center", color.accentBg)}>
             <Icon className={cn("size-4", color.text)} />
           </div>
           <div>
@@ -85,7 +83,7 @@ function AgingBucketCard({ bucket, colorIndex }: { bucket: Awaited<ReturnType<ty
     <div className="rounded-lg border border-border bg-card overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-border">
         <div className="flex items-center gap-3">
-          <div className={cn("size-9 rounded-lg flex items-center justify-center", color.accentBg)}>
+          <div className={cn("size-9 rounded-md flex items-center justify-center", color.accentBg)}>
             <Icon className={cn("size-4", color.text)} />
           </div>
           <div>

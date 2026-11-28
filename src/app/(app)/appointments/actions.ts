@@ -13,6 +13,8 @@ import { generateUniqueWorkOrderNo } from "@/lib/work-order-number"
 import { AuditLogAction } from "@/lib/audit"
 import { notifyAppointmentCreated } from "@/lib/communications/triggers"
 import { syncAppointmentToCalendar } from "@/lib/calendar/sync"
+import { parseIstanbulLocalDateTime } from "@/lib/istanbul-time"
+import { appointmentTodayBounds, resolveAppointmentDateWindow } from "@/lib/appointments/date-filter"
 
 async function requireAuth() {
   return (await requireFeatureWorkshop("appointments")).user
@@ -45,10 +47,12 @@ export async function createAppointmentAction(formData: FormData) {
     if (!vehicle) return { error: "Araç bulunamadı veya müşteriyle eşleşmiyor" }
   }
 
-  const appointmentDate = new Date(`${appointmentAt}T${appointmentTime}:00`)
-  if (isNaN(appointmentDate.getTime())) return { error: "Geçersiz tarih/saat" }
+  // Girilen saat Türkiye duvar saatidir; sunucunun TZ'si değil (#861).
+  const appointmentDate = parseIstanbulLocalDateTime(`${appointmentAt}T${appointmentTime}`)
+  if (!appointmentDate) return { error: "Geçersiz tarih/saat" }
 
-  if (appointmentDate < new Date(new Date().toDateString())) {
+  // Bugünün başı Türkiye takvimine göre (#904), sürecin saat diliminden bağımsız.
+  if (appointmentDate < appointmentTodayBounds().today) {
     return { error: "Randevu tarihi geçmiş olamaz" }
   }
 
@@ -108,7 +112,7 @@ export async function updateAppointmentStatusAction(formData: FormData) {
   const appointment = await prisma.appointment.findFirst({ where: { id: appointmentId, workshopId } })
   if (!appointment) return { error: "Randevu bulunamadı" }
 
-  if (appointment.status === "converted") return { error: "İş emrine çevrilmiş randevunun durumu değiştirilemez" }
+  if (appointment.status === "converted") return { error: "Araç kabulüne çevrilmiş randevunun durumu değiştirilemez" }
   if (appointment.status === "cancelled") return { error: "İptal edilmiş randevunun durumu değiştirilemez" }
 
   await prisma.appointment.update({
@@ -132,8 +136,8 @@ export async function convertAppointmentToWorkOrderAction(formData: FormData) {
     where: { id: appointmentId, workshopId },
   })
   if (!appointment) return { error: "Randevu bulunamadı" }
-  if (appointment.status === "converted") return { error: "Bu randevu zaten iş emrine çevrilmiş" }
-  if (appointment.status === "cancelled") return { error: "İptal edilmiş randevu iş emrine çevrilemez" }
+  if (appointment.status === "converted") return { error: "Bu randevu zaten araç kabulüne çevrilmiş" }
+  if (appointment.status === "cancelled") return { error: "İptal edilmiş randevu araç kabulüne çevrilemez" }
 
   const customer = await prisma.customer.findFirst({ where: { id: appointment.customerId, workshopId } })
   if (!customer) return { error: "Müşteri bulunamadı" }
@@ -200,24 +204,9 @@ export async function getAppointmentsAction(search?: string, status?: string, da
 
   if (status && status !== "all") where.status = status
 
-  if (dateFilter && dateFilter !== "all") {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const tomorrow = new Date(today)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-
-    if (dateFilter === "today") {
-      where.appointmentAt = { gte: today, lt: tomorrow }
-    } else if (dateFilter === "tomorrow") {
-      const dayAfter = new Date(tomorrow)
-      dayAfter.setDate(dayAfter.getDate() + 1)
-      where.appointmentAt = { gte: tomorrow, lt: dayAfter }
-    } else if (dateFilter === "week") {
-      const weekEnd = new Date(today)
-      weekEnd.setDate(weekEnd.getDate() + 7)
-      where.appointmentAt = { gte: today, lt: weekEnd }
-    }
-  }
+  // Gün sınırları Türkiye takvimine göre (#874).
+  const dateWindow = dateFilter ? resolveAppointmentDateWindow(dateFilter) : null
+  if (dateWindow) where.appointmentAt = dateWindow
 
   if (search) {
     where.OR = [
@@ -251,10 +240,7 @@ export async function getAppointmentCountsByStatus() {
   const user = await requireAuth()
   const workshopId = user.workshopId
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
+  const { today, tomorrow } = appointmentTodayBounds()
 
   const [todayCount, upcoming, confirmed, arrived, noShow, cancelled] = await Promise.all([
     prisma.appointment.count({

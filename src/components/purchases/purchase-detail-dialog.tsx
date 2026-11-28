@@ -21,6 +21,8 @@ import { PurchaseFormSheet } from "@/components/technician/purchase-form-sheet"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { toast } from "sonner"
+import { formatTrDate } from "@/lib/format-date"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 export type PurchaseDetailItem = {
   id: string
@@ -41,16 +43,13 @@ function isoToTr(iso: string | null): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
-  const dd = String(d.getDate()).padStart(2, "0")
-  const mm = String(d.getMonth() + 1).padStart(2, "0")
-  return `${dd}.${mm}.${d.getFullYear()}`
+  return formatTrDate(d)
 }
 
 /** dd.MM.yyyy / ISO → tr-TR görüntü. */
 function displayDate(iso: string | null): string {
   if (!iso) return "—"
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("tr-TR")
+  return formatTrDate(iso)
 }
 
 /**
@@ -176,9 +175,9 @@ export function PurchaseDetailDialog({
         </DialogHeader>
 
         {error && (
-          <p className="text-sm text-destructive-strong bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {editing ? (
@@ -219,7 +218,7 @@ export function PurchaseDetailDialog({
               {previewUrl ? (
                 <div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={previewUrl} alt="Yeni foto" className="w-full max-h-48 object-contain rounded-lg border border-border bg-muted" />
+                  <img src={previewUrl} alt="Yeni foto" className="w-full max-h-48 object-contain rounded-md border border-border bg-muted" />
                   <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => onPickFile(null)}>
                     <Trash2 className="size-3.5" />
                     Kaldır
@@ -229,8 +228,9 @@ export function PurchaseDetailDialog({
                 <Button
                   type="button"
                   variant="outline"
+                  size="row"
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-auto w-full flex-col gap-1.5 border-dashed bg-muted/40 py-5 text-muted-foreground"
+                  className="w-full flex-col justify-center gap-1.5 border-dashed text-center text-muted-foreground"
                 >
                   <Camera className="size-5" />
                   {item.purchasePhotoId ? "Fotoğrafı değiştir" : "Fotoğraf ekle"}
@@ -256,7 +256,7 @@ export function PurchaseDetailDialog({
                 <img
                   src={`/api/photos?id=${item.purchasePhotoId}`}
                   alt="Parça kutusu"
-                  className="w-full max-h-56 object-contain rounded-lg border border-border bg-muted"
+                  className="w-full max-h-56 object-contain rounded-md border border-border bg-muted"
                 />
                 {editable && (
                   <PhotoDeleteButton

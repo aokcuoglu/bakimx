@@ -8,6 +8,7 @@ import {
   communicationStatusLabel,
   type CommunicationStatus,
 } from "@/lib/communications/status-labels"
+import { formatTrDateTime } from "@/lib/format-date"
 
 type LogEntry = {
   id: string
@@ -89,16 +90,16 @@ export function CommunicationLogList({ logs, stats }: { logs: LogEntry[]; stats:
         {/* flex-wrap şart: ToggleGroup varsayılanda `w-fit flex-row` ve içeride
             sarmıyor — beşinci durum butonu eklenince 390px ekranda grup 456px'e
             çıkıp taşıyordu (buton erişilemez hâle geliyordu). */}
-        <ToggleGroup type="single" className="flex-wrap" value={filter} onValueChange={(v) => { if (v) setFilter(v as "all" | "sms" | "whatsapp" | "email") }} variant="outline">
+        <ToggleGroup type="single" className="flex-wrap" value={filter} onValueChange={(v) => { if (v) setFilter(v as "all" | "sms" | "whatsapp" | "email") }} variant="outline" size="control" aria-label="Kanal">
           {(["all", "sms", "whatsapp", "email"] as const).map((f) => (
-            <ToggleGroupItem key={f} value={f} className="px-3 py-1.5 text-xs">
+            <ToggleGroupItem key={f} value={f}>
               {f === "all" ? "Tümü" : TYPE_LABELS[f] || f}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <ToggleGroup type="single" className="flex-wrap" value={statusFilter} onValueChange={(v) => { if (v) setStatusFilter(v as "all" | StatusKey) }} variant="outline">
+        <ToggleGroup type="single" className="flex-wrap" value={statusFilter} onValueChange={(v) => { if (v) setStatusFilter(v as "all" | StatusKey) }} variant="outline" size="control" aria-label="Durum">
           {(["all", ...STATUSES] as const).map((s) => (
-            <ToggleGroupItem key={s} value={s} className="px-3 py-1.5 text-xs">
+            <ToggleGroupItem key={s} value={s}>
               {s === "all" ? "Tüm Durum" : communicationStatusLabel(s)}
             </ToggleGroupItem>
           ))}
@@ -146,7 +147,7 @@ export function CommunicationLogList({ logs, stats }: { logs: LogEntry[]; stats:
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">{log.provider}</td>
                     <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">
-                      {new Date(log.sentAt).toLocaleString("tr-TR")}
+                      {formatTrDateTime(log.sentAt)}
                     </td>
                   </tr>
                 ))}
@@ -184,7 +185,7 @@ export function CommunicationLogList({ logs, stats }: { logs: LogEntry[]; stats:
               )}
 
               <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2">
-                <span>{new Date(log.sentAt).toLocaleString("tr-TR")}</span>
+                <span>{formatTrDateTime(log.sentAt)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{log.provider}</span>
               </div>

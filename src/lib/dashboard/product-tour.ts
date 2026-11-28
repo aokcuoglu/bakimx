@@ -1,8 +1,6 @@
 export type TourTargetId =
   | "welcome-banner"
   | "nav-orders"
-  | "mobile-nav-orders"
-  | "create-center"
   | "global-search"
   | "sidebar-trigger"
   | "first-order"
@@ -22,7 +20,7 @@ const INTRO_STEP: TourStepDef = {
   id: "intro",
   title: "Panele hoş geldiniz",
   description:
-    "Kısa bir turla iş emirlerini ve aramayı tanıyalım. İstediğiniz zaman Atla diyebilirsiniz.",
+    "Kısa bir turla araç kabullerini ve aramayı tanıyalım. İstediğiniz zaman Atla diyebilirsiniz.",
   targets: [],
   side: "bottom",
 }
@@ -31,7 +29,7 @@ const DESKTOP_STEPS: TourStepDef[] = [
   INTRO_STEP,
   {
     id: "orders",
-    title: "İş Emirleri",
+    title: "Araç Kabulleri",
     description:
       "Servisin omurgası burası. Açık işleri takip eder, durum günceller ve teslimata kadar ilerlersiniz.",
     targets: ["nav-orders"],
@@ -46,9 +44,9 @@ const DESKTOP_STEPS: TourStepDef[] = [
   },
   {
     id: "first-order",
-    title: "İlk iş emriniz",
+    title: "İlk araç kabulünüz",
     description:
-      "İlk müşteriyi ve aracı kaydedip iş emri açarak başlayın. Hazırsanız buradan devam edin.",
+      "İlk müşteriyi ve aracı kaydedip araç kabulü açarak başlayın. Hazırsanız buradan devam edin.",
     targets: ["first-order", "welcome-cta", "welcome-banner"],
     side: "bottom",
   },
@@ -57,33 +55,17 @@ const DESKTOP_STEPS: TourStepDef[] = [
 const MOBILE_STEPS: TourStepDef[] = [
   INTRO_STEP,
   {
-    id: "orders",
-    title: "İş Emirleri",
-    description:
-      "Alt menüden iş emirlerine geçin. Açık işleri takip eder ve teslimata kadar ilerlersiniz.",
-    targets: ["mobile-nav-orders"],
-    side: "top",
-  },
-  {
-    id: "create",
-    title: "Yeni kayıt",
-    description:
-      "Alttaki oluştur düğmesiyle müşteri, araç veya iş emrini hızlıca ekleyin.",
-    targets: ["create-center"],
-    side: "top",
-  },
-  {
     id: "search",
     title: "Arama",
-    description: "Menüyü açarak plaka veya müşteri arayın.",
+    description: "Menüyü açarak araç kabullerine geçin, plaka veya müşteri arayın.",
     targets: ["sidebar-trigger"],
     side: "bottom",
   },
   {
     id: "first-order",
-    title: "İlk iş emriniz",
+    title: "İlk araç kabulünüz",
     description:
-      "İlk müşteriyi ve aracı kaydedip iş emri açarak başlayın. Hazırsanız buradan devam edin.",
+      "İlk müşteriyi ve aracı kaydedip araç kabulü açarak başlayın. Hazırsanız buradan devam edin.",
     targets: ["first-order", "welcome-cta", "welcome-banner"],
     side: "top",
   },

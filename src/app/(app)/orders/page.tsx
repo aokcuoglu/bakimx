@@ -2,20 +2,31 @@ import { getAppData } from "@/app/(app)/data"
 import { AppShell } from "@/components/layout/app-shell"
 import { prisma } from "@/lib/db"
 import Link from "next/link"
-import { Plus, ClipboardList, Search, Filter, X } from "lucide-react"
+import { Plus, ClipboardList, Filter, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { OrderList } from "@/components/orders/order-list"
 import { FilterSelect } from "@/components/shared/filter-select"
-import { formatWorkOrderNo } from "@/lib/work-order-number"
-import { calculateOrderTotals } from "@/lib/totals"
-import { currentWorkOrderCustomer } from "@/lib/orders/current-customer"
+import { OrderFiltersDisclosure } from "@/components/orders/order-filters-disclosure"
+import { NEW_INTAKE_HREF } from "@/lib/intake/entry-links"
+import {
+  buildOrderListOrderBy,
+  buildOrderListWhere,
+  buildOrderSearchWhere,
+  nextOrderListLimit,
+  ORDER_LIST_MAX_ROWS,
+  ORDER_LIST_SELECT,
+  resolveOrderListLimit,
+  resolveOrderListSort,
+  toOrderListRow,
+} from "@/lib/orders/list-query"
 import { getAssignableTechnicians } from "@/lib/technician/queries"
 import { resolveTechnicianFilter, UNASSIGNED_TECHNICIAN } from "@/lib/orders/technician-filter"
-import { INVOICE_WITH, INVOICE_WITHOUT, isInvoiceMissing, resolveInvoiceFilter } from "@/lib/orders/invoice-filter"
-import { ACTIVE_ORDER_FILTER, ACTIVE_ORDER_STATUSES, resolveOrderStatusFilter } from "@/lib/orders/status-filter"
+import { INVOICE_WITH, INVOICE_WITHOUT, resolveInvoiceFilter } from "@/lib/orders/invoice-filter"
+import { ACTIVE_ORDER_FILTER, ACTIVE_ORDER_STATUSES, IN_SERVICE_ORDER_FILTER, resolveOrderStatusFilter } from "@/lib/orders/status-filter"
+import { DELIVERY_OVERDUE, DELIVERY_TODAY, resolveDeliveryFilter } from "@/lib/orders/delivery-filter"
 
-export const metadata = { title: "İş Emirleri" }
+export const metadata = { title: "Araç Kabulleri" }
 
 export default async function OrdersPage({
   searchParams,
@@ -26,6 +37,10 @@ export default async function OrdersPage({
     payment?: string
     technician?: string
     invoice?: string
+    delivery?: string
+    limit?: string
+    sort?: string
+    dir?: string
   }>
 }) {
   const params = await searchParams
@@ -35,6 +50,13 @@ export default async function OrdersPage({
   const payment = (params.payment || "").trim()
   // Fatura filtresi statüden bağımsız, saf veri filtresi: "?invoice=with|without".
   const invoiceFilter = resolveInvoiceFilter(params.invoice)
+  // Teslim tarihi filtresi: "?delivery=today|overdue" — Genel Bakış'taki
+  // "Bugün teslim" / "Geciken teslim" kartları buraya gelir.
+  const deliveryFilter = resolveDeliveryFilter(params.delivery)
+  // Büyüyen pencere: en yeni `limit` kayıt yüklenir (#803).
+  const limit = resolveOrderListLimit(params.limit)
+  // Kolon sıralaması sunucuda: tüm kayıtlar üzerinde, `id` ile kararlı (#831).
+  const sort = resolveOrderListSort(params.sort, params.dir)
 
   const { user, workshop } = await getAppData()
   // Usta filtresi, atölyenin kendi usta listesine karşı doğrulanır; client'tan
@@ -45,33 +67,23 @@ export default async function OrdersPage({
     technicians.map((t) => t.id)
   )
 
-  const [orders, statusGroups] = await Promise.all([
+  const where = buildOrderListWhere(user.workshopId, [
+    statusFilter.where,
+    payment ? { paymentStatus: payment as import("@prisma/client").PaymentStatus } : {},
+    technicianFilter.where,
+    invoiceFilter.where,
+    deliveryFilter.where,
+    buildOrderSearchWhere(q),
+  ])
+
+  const [orders, totalCount, statusGroups] = await Promise.all([
     prisma.serviceOrder.findMany({
-      where: {
-        workshopId: user.workshopId,
-        ...statusFilter.where,
-        ...(payment ? { paymentStatus: payment as import("@prisma/client").PaymentStatus } : {}),
-        ...technicianFilter.where,
-        ...invoiceFilter.where,
-        ...(q
-          ? {
-              OR: [
-                { workOrderNo: { contains: q, mode: "insensitive" as const } },
-                { intakeForm: { vehicle: { plate: { contains: q, mode: "insensitive" as const } } } },
-                { intakeForm: { vehicle: { customer: { firstName: { contains: q, mode: "insensitive" as const } } } } },
-                { intakeForm: { vehicle: { customer: { lastName: { contains: q, mode: "insensitive" as const } } } } },
-                { intakeForm: { vehicle: { customer: { phone: { contains: q } } } } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        intakeForm: { include: { customer: true, vehicle: { include: { customer: true } } } },
-        items: true,
-        assignedTechnician: { select: { id: true, fullName: true, role: true } },
-      },
-      orderBy: { createdAt: "desc" },
+      where,
+      select: ORDER_LIST_SELECT,
+      orderBy: buildOrderListOrderBy(sort),
+      take: limit,
     }),
+    prisma.serviceOrder.count({ where }),
     prisma.serviceOrder.groupBy({
       by: ["status"],
       where: { workshopId: user.workshopId },
@@ -79,7 +91,8 @@ export default async function OrdersPage({
     }),
   ])
 
-  const hasAnyFilter = Boolean(q || status || payment || technicianFilter.value || invoiceFilter.value)
+  const activeFilterCount = [status, payment, technicianFilter.value, invoiceFilter.value, deliveryFilter.value].filter(Boolean).length
+  const hasAnyFilter = Boolean(q || status || payment || technicianFilter.value || invoiceFilter.value || deliveryFilter.value)
 
   const statusCountMap = new Map(statusGroups.map((g) => [g.status, g._count._all]))
   const kpis = {
@@ -90,89 +103,49 @@ export default async function OrdersPage({
     waitingApproval: statusCountMap.get("waiting_approval" as import("@prisma/client").OrderStatus) ?? 0,
   }
 
-  const serializedOrders = orders.map((o) => {
-    const currentCustomer = currentWorkOrderCustomer(o.intakeForm)
-    const totals = calculateOrderTotals(o.items, {
-      discountAmount: o.discountAmount,
-      taxRate: o.taxRate,
-    })
-    return {
-      id: o.id,
-      workOrderNo: formatWorkOrderNo(o),
-      status: o.status,
-      paymentStatus: o.paymentStatus,
-      technicianName: o.technicianName,
-      assignedTechnicianId: o.assignedTechnicianId,
-      assignedTechnicianName: o.assignedTechnician?.fullName || null,
-      estimatedDeliveryAt: o.estimatedDeliveryAt ? o.estimatedDeliveryAt.toISOString() : null,
-      createdAt: o.createdAt.toISOString(),
-      grandTotal: totals.grandTotal,
-      itemsCount: o.items.length,
-      hasPrice: totals.hasAnyPrice,
-      invoiceNo: o.invoiceNo,
-      invoiceMissing: isInvoiceMissing(o.status, o.invoiceNo),
-      vehicle: {
-        id: o.intakeForm.vehicle.id,
-        plate: o.intakeForm.vehicle.plate,
-        brand: o.intakeForm.vehicle.brand,
-        model: o.intakeForm.vehicle.model,
-      },
-      customer: {
-        id: currentCustomer.id,
-        firstName: currentCustomer.firstName,
-        lastName: currentCustomer.lastName,
-        fullName: currentCustomer.fullName,
-        companyName: currentCustomer.companyName,
-        type: currentCustomer.type,
-        phone: currentCustomer.phone,
-      },
-    }
-  })
+  const serializedOrders = orders.map(toOrderListRow)
 
   return (
-    <AppShell
-      workshopName={workshop?.name}
-      pageTitle="İş Emirleri"
-      pageActions={
-        <Button variant="foreground" size="icon" asChild aria-label="Yeni iş emri">
-          <Link href="/orders/new">
-            <Plus className="size-5" />
-          </Link>
-        </Button>
-      }
-    >
-      <div className="space-y-4">
+    <AppShell workshopName={workshop?.name}>
+      <div className="space-y-5 sm:space-y-6">
         <OrderList
           orders={serializedOrders}
+          totalCount={totalCount}
+          nextLimit={nextOrderListLimit(limit, totalCount)}
+          maxRows={ORDER_LIST_MAX_ROWS}
           kpis={kpis}
           activeStatus={status}
           activePayment={payment}
           activeTechnician={technicianFilter.value}
           activeInvoice={invoiceFilter.value}
+          activeDelivery={deliveryFilter.value}
           technicians={technicians}
           searchQuery={q}
+          sort={sort}
           toolbar={
-            <form id="order-list-filters" action="/orders" method="get" className="space-y-3">
-              <div className="flex items-center gap-2">
-              <div className="relative min-w-0 flex-1 sm:max-w-md">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                <Input
-                  name="q"
-                  defaultValue={q}
-                  placeholder="İş emri, plaka veya müşteri ara…"
-                  aria-label="İş emri ara"
-                  className="pl-8"
-                />
-              </div>
-              <Button variant="foreground" size="sm" className="ml-auto" asChild>
-                <Link href="/orders/new"><Plus className="size-3.5" /><span className="hidden sm:inline">Yeni İş Emri</span><span className="sm:hidden">Yeni</span></Link>
-              </Button>
-              </div>
-              {/* Dört filtre dar ekranda 2'li ızgaraya düşüp geniş ekranda satıra
+            // Sabit anahtar: anahtarsız hâliyle OrderList'te React "unique key"
+            // uyarısı veriyordu (#717; e2e/order-list-keys.e2e.ts). `key={q}`
+            // kullanılamaz — her aramada formu yeniden kurup yazarken odağı
+            // düşürür (#724).
+            <form key="order-list-filters" id="order-list-filters" action="/orders" method="get" className="space-y-3">
+              {/* Arama boydan boya (sidebar arama kutusu gibi dolgulu); filtreler
+                  varsayılan kapalı, kutudaki "Filtreler" düğmesi açar. */}
+              <OrderFiltersDisclosure
+                activeCount={activeFilterCount}
+                search={
+                  <Input
+                    name="q"
+                    defaultValue={q}
+                    placeholder="Araç kabulü, plaka veya müşteri ara…"
+                    aria-label="Araç kabulü ara"
+                    className="pl-10 pr-36"
+                  />
+                }
+              >
+              {/* Filtreler dar ekranda 2'li ızgaraya düşüp geniş ekranda satıra
                   dönüyor; seçimler anında uygulandığı için görünür buton yok. */}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground sm:inline-flex"><Filter className="size-3.5" />Filtreler</span>
-                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
                 <FilterSelect
                   name="status"
                   autoSubmit
@@ -182,6 +155,7 @@ export default async function OrdersPage({
                   placeholder="Tüm Durumlar"
                   options={[
                     { value: "", label: "Tüm Durumlar" },
+                    { value: IN_SERVICE_ORDER_FILTER, label: "Serviste" },
                     { value: ACTIVE_ORDER_FILTER, label: "Aktif" },
                     { value: "draft", label: "Taslak" },
                     { value: "waiting_approval", label: "Onay Bekliyor" },
@@ -233,6 +207,19 @@ export default async function OrdersPage({
                     { value: INVOICE_WITHOUT, label: "Fatura kesilmedi" },
                   ]}
                 />
+                <FilterSelect
+                  name="delivery"
+                  autoSubmit
+                  singleLine
+                  className="col-span-2 w-full sm:col-span-1 sm:w-auto"
+                  defaultValue={deliveryFilter.value}
+                  placeholder="Tüm Teslimler"
+                  options={[
+                    { value: "", label: "Tüm Teslimler" },
+                    { value: DELIVERY_TODAY, label: "Bugün teslim" },
+                    { value: DELIVERY_OVERDUE, label: "Geciken teslim" },
+                  ]}
+                />
                 </div>
                 {hasAnyFilter && (
                   <Button variant="ghost" size="sm" asChild>
@@ -251,25 +238,26 @@ export default async function OrdersPage({
                   Filtrele
                 </Button>
               </div>
+              </OrderFiltersDisclosure>
             </form>
           }
           emptyState={
-            <div className="px-4 py-12 text-center text-muted-foreground">
+            <div key="order-list-empty" className="px-4 py-12 text-center text-muted-foreground">
               <ClipboardList className="size-8 mx-auto mb-3 text-muted-foreground" />
               <p className="text-base font-medium">
                 {hasAnyFilter
-                  ? "Filtrelere uyan iş emri bulunamadı"
-                  : "Henüz iş emri yok"}
+                  ? "Filtrelere uyan araç kabulü bulunamadı"
+                  : "Henüz araç kabulü yok"}
               </p>
               <p className="text-sm mt-1">
                 {hasAnyFilter
                   ? "Farklı bir filtre deneyin"
-                  : "Yeni bir iş emri oluşturarak başlayabilirsiniz"}
+                  : "Yeni bir araç kabulü oluşturarak başlayabilirsiniz"}
               </p>
               <Button variant={hasAnyFilter ? "outline" : "foreground"} size="sm" className="mt-4" asChild>
-                <Link href={hasAnyFilter ? "/orders" : "/orders/new"}>
+                <Link href={hasAnyFilter ? "/orders" : NEW_INTAKE_HREF}>
                   {hasAnyFilter ? <X className="size-3.5" /> : <Plus className="size-3.5" />}
-                  {hasAnyFilter ? "Filtreleri temizle" : "Yeni İş Emri"}
+                  {hasAnyFilter ? "Filtreleri temizle" : "Yeni Araç Kabul"}
                 </Link>
               </Button>
             </div>

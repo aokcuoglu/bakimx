@@ -4,6 +4,7 @@ import { apiErrorResponse } from "@/lib/api-errors"
 import { prisma } from "@/lib/db"
 import {
   activateWorkshopForUser,
+  ensureMembership,
   ensureWorkshopOrganization,
 } from "@/lib/membership"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
@@ -58,6 +59,7 @@ export async function POST(request: Request) {
         bakimxDiscountBps: true,
         extraSeats: true,
         extraVinQuota: true,
+        addons: true,
         email: true,
         settings: {
           select: {
@@ -109,6 +111,10 @@ export async function POST(request: Request) {
               bakimxDiscountBps: source.bakimxDiscountBps,
               extraSeats: 0,
               extraVinQuota: 0,
+              // Ek özellikler hesap başınadır (#829); yeni şube kaynağın açık ek
+              // özelliklerini devralır. Katalog kotası hesap genelinde sayılır
+              // (`resolveWorkshopQuotaContext`): extraVinQuota 0 kalır, toplam kapsar.
+              addons: source.addons,
               onboardingProfile: {
                 status: "completed",
                 sector: data.sector,
@@ -131,6 +137,13 @@ export async function POST(request: Request) {
             select: { id: true, name: true, loginCode: true },
           })
 
+          // Kaynak atölyedeki koltuk korunur; değiştirici ana atölyeye dönebilsin (#900).
+          await ensureMembership({
+            userId: user.id,
+            workshopId: source.id,
+            role: "owner",
+            tx,
+          })
           await activateWorkshopForUser({
             userId: user.id,
             workshopId: branch.id,

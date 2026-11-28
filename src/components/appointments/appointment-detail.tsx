@@ -1,5 +1,6 @@
 "use client"
 
+import { StatusPill } from "@/components/shared/status-badge"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -7,18 +8,16 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { AppointmentStatusBadge } from "@/components/appointments/appointment-status-badge"
-import { PlateBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { APPOINTMENT_STATUS, type AppointmentStatusKey, REMINDER_STATUS } from "@/lib/constants"
 import { customerDisplayName } from "@/lib/format"
 import { formatDateTime } from "@/lib/utils-client"
-import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   updateAppointmentStatusAction,
   convertAppointmentToWorkOrderAction,
 } from "@/app/(app)/appointments/actions"
 import {
-  ArrowLeft,
   CalendarClock,
   User,
   Car,
@@ -125,7 +124,7 @@ export function AppointmentDetail({
       if (result.success && result.orderId) {
         router.push(`/orders/${result.orderId}`)
       } else {
-        setConvertError(result.error || "İş emrine çevrilemedi")
+        setConvertError(result.error || "Araç kabulüne çevrilemedi")
       }
     } catch {
       setConvertError("Bir hata oluştu")
@@ -138,21 +137,6 @@ export function AppointmentDetail({
 
   return (
     <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
-      <div className="flex items-center text-sm text-muted-foreground">
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={() => router.push("/appointments")}
-          className="px-0 text-muted-foreground"
-        >
-          <ArrowLeft className="size-3.5" />
-          Randevular
-        </Button>
-        <span className="mx-2">/</span>
-        <span className="text-foreground font-medium">{appointment.appointmentNo}</span>
-      </div>
-
       {(statusUpdateError || convertError) && (
         <Alert variant="destructive">
           <Info />
@@ -162,7 +146,6 @@ export function AppointmentDetail({
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-bold text-foreground">{appointment.appointmentNo}</span>
           <AppointmentStatusBadge status={appointment.status} size="md" />
         </div>
         <h2 className="text-xl font-bold text-foreground">
@@ -253,7 +236,7 @@ export function AppointmentDetail({
               <CardContent>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <PlateBadge plate={appointment.vehicle.plate} />
+                    <Plate plate={appointment.vehicle.plate} />
                     <span className="text-sm text-foreground">
                       {appointment.vehicle.brand} {appointment.vehicle.model}
                     </span>
@@ -328,14 +311,7 @@ export function AppointmentDetail({
               </div>
               <div className="pt-2 border-t">
                 <span className="text-xs text-muted-foreground block mb-1">Hatırlatma</span>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border font-medium whitespace-nowrap h-6 px-2.5 text-xs",
-                    reminderInfo?.color || "bg-muted text-muted-foreground border-border"
-                  )}
-                >
-                  {reminderInfo?.label || appointment.reminderStatus}
-                </span>
+                <StatusPill label={reminderInfo?.label || appointment.reminderStatus} tone={reminderInfo?.tone} size="md" />
                 <p className="text-[11px] text-muted-foreground mt-2">
                   Hatırlatma entegrasyonu yakında. Bu sürümde gerçek SMS/WhatsApp gönderimi yapılmaz.
                 </p>
@@ -363,7 +339,7 @@ export function AppointmentDetail({
                   ) : (
                     <Wrench className="size-4" />
                   )}
-                  Randevuyu İş Emrine Çevir
+                  Randevuyu Araç Kabulüne Çevir
                 </Button>
               )}
 
@@ -371,7 +347,7 @@ export function AppointmentDetail({
                 <Button variant="outline" size="sm" className="w-full" asChild>
                   <Link href={`/orders/${appointment.convertedServiceOrder.id}`}>
                     <Wrench className="size-4" />
-                    İş Emrine Git
+                    Araç Kabulüne Git
                     {appointment.convertedServiceOrder.workOrderNo && (
                       <span className="font-mono text-xs">({appointment.convertedServiceOrder.workOrderNo})</span>
                     )}
@@ -385,9 +361,9 @@ export function AppointmentDetail({
                   <input type="hidden" name="status" value="cancelled" />
                   <Button
                     type="submit"
-                    variant="outline"
+                    variant="destructive-outline"
                     size="compact"
-                    className="w-full border-destructive/20 text-destructive-strong hover:bg-destructive/10"
+                    className="w-full"
                   >
                     <XCircle className="size-4" />
                     Randevuyu İptal Et

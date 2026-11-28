@@ -1,19 +1,16 @@
-import Link from "next/link"
 import { getAppData } from "@/app/(app)/data"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
-import { Button } from "@/components/ui/button"
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { prisma } from "@/lib/db"
-import { TechnicianDashboard } from "@/components/technician/technician-dashboard"
+import { TechnicianEmptyState, TechnicianKioskHome } from "@/components/technician/technician-dashboard"
+import { groupKioskOrders } from "@/lib/technician/kiosk-home"
 import {
-  getRecentCompletedTechnicianOrders,
-  getTechnicianDashboardStats,
+  getCompletedTodayTechnicianOrders,
   getTechnicianOrders,
 } from "@/lib/technician/queries"
 import {
   canSelectAnyTechnician,
-  resolveSelectedTechnicianId,
+  resolveKioskFocusTechnicianId,
   TECHNICIAN_PARAM,
 } from "@/lib/technician/selected-technician"
 
@@ -38,64 +35,55 @@ export default async function TechnicianPage({
 
   // Yönetici hesapları da birleşik personel yapısında bir teknisyen kaydına
   // bağlıdır; bu bağ ekip içinden başka birini seçmelerini engellemez. Saha
-  // rollerinde seçim yoktur; KPI'lar kendi atamalarını, liste ise atölyenin
-  // tüm iş emirlerini gösterir (BAK-157).
+  // rollerinde seçim yoktur: odak kendisidir (kaydı yoksa ya da pasifse boş),
+  // atölyenin geri kalanı yine listelenir (BAK-157).
   const canSelectTechnician = canSelectAnyTechnician(user.role)
-  const selectedTechnicianId = resolveSelectedTechnicianId(
-    canSelectTechnician
-      ? params[TECHNICIAN_PARAM]
-      : user.technicianId,
-    technicians.map((t) => t.id)
-  )
+  const technicianIds = technicians.map((t) => t.id)
+  const focusTechnicianId = resolveKioskFocusTechnicianId({
+    canSelect: canSelectTechnician,
+    requested: params[TECHNICIAN_PARAM],
+    ownTechnicianId: user.technicianId,
+    activeIds: technicianIds,
+  })
 
-  if (!selectedTechnicianId) {
+  if (canSelectTechnician && !focusTechnicianId) {
     return (
-      <AppShell workshopName={workshop?.name} pageTitle="Teknisyen Paneli">
-        <div className="space-y-5 sm:space-y-6">
-          <div>
-            <h2 className="text-page-title text-foreground">Teknisyen Paneli</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">İş atamalarınızı ve görevlerinizi yönetin</p>
-          </div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Henüz teknisyen kaydı yok</CardTitle>
-              <CardDescription>Ayarlar &gt; Ekip sayfasından bir teknisyen ekleyin</CardDescription>
-            </CardHeader>
-            <CardFooter className="justify-center border-t-0 bg-transparent">
-              <Button variant="foreground" asChild>
-                <Link href="/settings/team">
-                  Ekip Sayfasına Git
-                </Link>
-              </Button>
-            </CardFooter>
-          </Card>
-        </div>
+      <AppShell workshopName={workshop?.name}>
+        <TechnicianEmptyState />
       </AppShell>
     )
   }
 
-  const technicianFilter = canSelectTechnician ? selectedTechnicianId : undefined
-  const [stats, orders, recentCompletedOrders] = await Promise.all([
-    getTechnicianDashboardStats(user.workshopId, selectedTechnicianId),
-    getTechnicianOrders(user.workshopId, technicianFilter),
-    getRecentCompletedTechnicianOrders(user.workshopId, technicianFilter),
+  const [mine, workshopOrders, completedToday] = await Promise.all([
+    focusTechnicianId
+      ? getTechnicianOrders(user.workshopId, focusTechnicianId)
+      : Promise.resolve([]),
+    getTechnicianOrders(user.workshopId),
+    getCompletedTodayTechnicianOrders(
+      user.workshopId,
+      canSelectTechnician ? focusTechnicianId ?? undefined : undefined
+    ),
   ])
+  const groups = groupKioskOrders(mine, workshopOrders, focusTechnicianId)
+
+  // lg+ PageFrame alt başlığı = kiosk selamı (telefonda başlık içerikte kalır).
+  const focusName = technicians.find((t) => t.id === focusTechnicianId)?.fullName
+  const who = canSelectTechnician
+    ? (focusName ?? "Teknisyen")
+    : user.firstName
+      ? `Merhaba ${user.firstName}`
+      : "Merhaba"
+  const subtitle = `${who} · ${groups.mine.length} iş`
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Teknisyen Paneli">
-      <TechnicianDashboard
-        technicians={technicians.map((t) => ({
-          id: t.id,
-          fullName: t.fullName,
-          phone: t.phone,
-          role: t.role,
-          isActive: t.isActive,
-        }))}
-        selectedTechnicianId={selectedTechnicianId}
+    <AppShell workshopName={workshop?.name} subtitle={subtitle}>
+      <TechnicianKioskHome
+        technicians={technicians.map((t) => ({ id: t.id, fullName: t.fullName, role: t.role }))}
+        focusTechnicianId={focusTechnicianId}
         canSelectTechnician={canSelectTechnician}
-        stats={stats}
-        orders={orders}
-        recentCompletedOrders={recentCompletedOrders}
+        greetingName={user.firstName}
+        groups={groups}
+        completedToday={completedToday}
       />
     </AppShell>
   )

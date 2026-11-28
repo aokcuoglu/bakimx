@@ -2,6 +2,12 @@ import { getAppData } from "@/app/(app)/data"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { getCollections } from "@/lib/cashbox/queries"
+import {
+  COLLECTION_PERIOD_PRESETS,
+  collectionExportParams,
+  collectionPeriodInput,
+  resolveCollectionRange,
+} from "@/lib/cashbox/period"
 import { PaymentMethodBadge, CollectionStatusBadge } from "@/components/shared/status-badge"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
@@ -9,65 +15,11 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { PrintButton } from "@/components/shared/print-button"
 import { FilterSelect } from "@/components/shared/filter-select"
-import { Plus, Search, Filter, Wallet, Eye, Download } from "lucide-react"
+import { COLLECTION_PAGE_SIZE, computeCollectionPage, parsePageParam } from "@/lib/cashbox/pagination"
+import { Search, Filter, Wallet, Eye, Download, ChevronLeft, ChevronRight } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
-type SP = { q?: string; method?: string; status?: string; period?: string; dateFrom?: string; dateTo?: string }
-
-const DATE_PRESETS = [
-  { value: "", label: "Tüm Dönem" },
-  { value: "today", label: "Bugün" },
-  { value: "yesterday", label: "Dün" },
-  { value: "this_week", label: "Bu Hafta" },
-  { value: "last_week", label: "Geçen Hafta" },
-  { value: "this_month", label: "Bu Ay" },
-  { value: "last_month", label: "Geçen Ay" },
-  { value: "last_30", label: "Son 30 Gün" },
-  { value: "last_90", label: "Son 90 Gün" },
-  { value: "custom", label: "Özel" },
-]
-
-function getDateRange(period: string, dateFromStr?: string, dateToStr?: string): { dateFrom?: Date; dateTo?: Date } {
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
-
-  switch (period) {
-    case "today":
-      return { dateFrom: today }
-    case "yesterday": {
-      const yesterday = new Date(today.getTime() - 86400000)
-      return { dateFrom: yesterday, dateTo: today }
-    }
-    case "this_week": {
-      const day = now.getDay() || 7
-      return { dateFrom: new Date(today.getTime() - (day - 1) * 86400000) }
-    }
-    case "last_week": {
-      const day = now.getDay() || 7
-      const endOfLastWeek = new Date(today.getTime() - day * 86400000)
-      const startOfLastWeek = new Date(endOfLastWeek.getTime() - 6 * 86400000)
-      return { dateFrom: startOfLastWeek, dateTo: endOfLastWeek }
-    }
-    case "this_month":
-      return { dateFrom: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0) }
-    case "last_month": {
-      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0)
-      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0)
-      return { dateFrom: startOfLastMonth, dateTo: endOfLastMonth }
-    }
-    case "last_30":
-      return { dateFrom: new Date(today.getTime() - 29 * 86400000) }
-    case "last_90":
-      return { dateFrom: new Date(today.getTime() - 89 * 86400000) }
-    case "custom": {
-      const dateFrom = dateFromStr ? new Date(dateFromStr) : undefined
-      const dateTo = dateToStr ? new Date(dateToStr) : undefined
-      return { dateFrom, dateTo }
-    }
-    default:
-      return {}
-  }
-}
+type SP = { page?: string; q?: string; method?: string; status?: string; period?: string; dateFrom?: string; dateTo?: string }
 
 export const metadata = { title: "Ödemeler" }
 
@@ -79,47 +31,64 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
   const q = (params.q || "").trim()
   const method = params.method || ""
   const status = params.status || ""
-  const period = params.period || ""
+  // Dönem girdisi dışa aktarım rotasıyla aynı okuyucudan: `period`'suz tarih
+  // bağlantısı ikisinde de özel aralıktır.
+  const periodInput = collectionPeriodInput(params)
+  const period = periodInput.period
 
-  const { dateFrom, dateTo } = getDateRange(period, params.dateFrom, params.dateTo)
+  const range = resolveCollectionRange(periodInput)
 
-  const { rows: collections, total } = await getCollections(user.workshopId, {
+  const filters = {
     q: q || undefined,
     method: method || undefined,
     status: status || undefined,
-    dateFrom,
-    dateTo,
-    limit: 200,
+    rangeStart: range.start,
+    rangeEnd: range.end,
+    limit: COLLECTION_PAGE_SIZE,
+  }
+  const requestedPage = parsePageParam(params.page)
+  let result = await getCollections(user.workshopId, {
+    ...filters,
+    offset: (requestedPage - 1) * COLLECTION_PAGE_SIZE,
+  })
+  let pageInfo = computeCollectionPage(requestedPage, result.total)
+  // Filtre daraldıysa istenen sayfa boş kalabilir; son sayfaya düş.
+  if (pageInfo.page !== requestedPage) {
+    result = await getCollections(user.workshopId, { ...filters, offset: pageInfo.offset })
+    pageInfo = computeCollectionPage(requestedPage, result.total)
+  }
+  const { rows: collections, total } = result
+
+  // Dışa aktarım ham filtreleri alır ve aralığı aynı `resolveCollectionRange` ile
+  // kendisi kurar — ekran ve CSV aynı aralığı ve filtreleri kullanır (#906).
+  // Liste sayfalıdır (#936); CSV aynı süzülmüş kümeyi 5000 kayda kadar verir.
+  const exportParams = collectionExportParams({
+    q,
+    method,
+    status,
+    period,
+    dateFrom: periodInput.dateFrom,
+    dateTo: periodInput.dateTo,
   })
 
-  const exportParams = new URLSearchParams()
-  if (method) exportParams.set("method", method)
-  if (status) exportParams.set("status", status)
-  if (dateFrom) exportParams.set("dateFrom", dateFrom.toISOString().slice(0, 10))
-  if (dateTo) exportParams.set("dateTo", dateTo.toISOString().slice(0, 10))
+  const pageHref = (page: number) => {
+    const sp = new URLSearchParams(exportParams)
+    if (page > 1) sp.set("page", String(page))
+    const qs = sp.toString()
+    return qs ? `/cashbox/payments?${qs}` : "/cashbox/payments"
+  }
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Tahsilatlar">
+    <AppShell workshopName={workshop?.name} subtitle={`${total} kayıt bulundu`}>
       <div className="space-y-5 sm:space-y-6 max-w-full">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted-foreground">{total} kayıt bulundu</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="print:hidden" asChild>
-              <a href={`/api/cashbox/export?type=collections&${exportParams.toString()}`} download>
-                <Download className="size-4" />
-                CSV
-              </a>
-            </Button>
-            <PrintButton className="print:hidden" />
-            <Button variant="foreground" size="default" asChild>
-              <Link href="/cashbox/payments/new">
-                <Plus className="size-4" />
-                Yeni Tahsilat
-              </Link>
-            </Button>
-          </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" className="print:hidden" asChild>
+            <a href={`/api/cashbox/export?type=collections&${exportParams.toString()}`} download>
+              <Download className="size-4" />
+              CSV
+            </a>
+          </Button>
+          <PrintButton className="print:hidden" />
         </div>
 
         <form action="/cashbox/payments" method="get" className="space-y-3">
@@ -129,7 +98,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
               <Input
                 name="q"
                 defaultValue={q}
-                placeholder="Müşteri, telefon, iş emri no, referans ara…"
+                placeholder="Müşteri, telefon, araç kabul no, referans ara…"
                 className="pl-10"
               />
             </div>
@@ -161,7 +130,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
               name="period"
               defaultValue={period}
               placeholder="Tüm Dönem"
-              options={DATE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+              options={COLLECTION_PERIOD_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
             />
             {period === "custom" && (
               <>
@@ -199,7 +168,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
                     <tr>
                       <th className="px-4 py-3 text-left font-semibold">Tarih</th>
                       <th className="px-4 py-3 text-left font-semibold">Müşteri</th>
-                      <th className="px-4 py-3 text-left font-semibold">İş Emri</th>
+                      <th className="px-4 py-3 text-left font-semibold">Araç Kabul</th>
                       <th className="px-4 py-3 text-right font-semibold">Tutar</th>
                       <th className="px-4 py-3 text-left font-semibold">Yöntem</th>
                       <th className="px-4 py-3 text-left font-semibold">Referans</th>
@@ -272,7 +241,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
                         {c.serviceOrder && (
                           <p className="text-xs text-muted-foreground mt-0.5 font-mono">{c.serviceOrder.workOrderNo} &bull; {c.serviceOrder.vehicle.plate}</p>
                         )}
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{formatDate(c.paymentDate)}{c.referenceNo ? ` &bull; Ref: ${c.referenceNo}` : ""}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{formatDate(c.paymentDate)}{c.referenceNo ? ` • Ref: ${c.referenceNo}` : ""}</p>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-sm font-bold text-foreground">{formatTRY(c.amount)}</p>
@@ -282,6 +251,46 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
                 )
               })}
             </div>
+
+            <nav
+              aria-label="Sayfalama"
+              className="flex items-center justify-between gap-3 print:hidden"
+            >
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {pageInfo.from}–{pageInfo.to} / {total} kayıt
+              </p>
+              <div className="flex items-center gap-2">
+                {pageInfo.page > 1 ? (
+                  <Button variant="outline" asChild>
+                    <Link href={pageHref(pageInfo.page - 1)} rel="prev">
+                      <ChevronLeft className="size-4" />
+                      Önceki
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button variant="outline" disabled>
+                    <ChevronLeft className="size-4" />
+                    Önceki
+                  </Button>
+                )}
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {pageInfo.page} / {pageInfo.pageCount}
+                </span>
+                {pageInfo.page < pageInfo.pageCount ? (
+                  <Button variant="outline" asChild>
+                    <Link href={pageHref(pageInfo.page + 1)} rel="next">
+                      Sonraki
+                      <ChevronRight className="size-4" />
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button variant="outline" disabled>
+                    Sonraki
+                    <ChevronRight className="size-4" />
+                  </Button>
+                )}
+              </div>
+            </nav>
           </>
         )}
       </div>

@@ -7,6 +7,7 @@ const base = {
   approvalStatus: "approved" as const,
   trialEndsAt: null,
   currentPeriodEnd: null,
+  addons: [] as string[],
 }
 
 describe("canCreateBranch", () => {
@@ -29,7 +30,23 @@ describe("canCreateBranch", () => {
     ).toBe(false)
   })
 
-  test("allows trialing owners (trial accessTier is premium)", () => {
+  test("allows Servis Paketi owners whose workshop has multiBranch add-on (#827)", () => {
+    expect(canCreateBranch({ ...base, planTier: "pro", addons: ["multiBranch"], role: "owner" })).toBe(true)
+    expect(canCreateBranch({ ...base, planTier: "pro", addons: ["ocrIntake"], role: "owner" })).toBe(false)
+    expect(canCreateBranch({ ...base, planTier: "pro", addons: ["multiBranch"], role: "manager" })).toBe(false)
+  })
+
+  test("blocks paid Servis Paketi owners — çoklu şube ek özellik (#782)", () => {
+    expect(
+      canCreateBranch({
+        ...base,
+        planTier: "pro",
+        role: "owner",
+      }),
+    ).toBe(false)
+  })
+
+  test("allows trialing owners (trial includes add-ons)", () => {
     expect(
       canCreateBranch({
         ...base,

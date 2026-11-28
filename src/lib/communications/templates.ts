@@ -36,7 +36,7 @@ export const COMMUNICATION_TEMPLATES: CommunicationTemplate[] = [
   },
   {
     key: "work_order_completed",
-    label: "İş Emri Tamamlandı",
+    label: "Araç Kabul Tamamlandı",
     description: "Araç teslimata hazır olduğunda müşteriye bildirim ve portal linki gönderilir",
     channels: ["sms", "email"],
   },
@@ -49,7 +49,7 @@ export const COMMUNICATION_TEMPLATES: CommunicationTemplate[] = [
   {
     key: "payment_reminder",
     label: "Ödeme Hatırlatması",
-    description: "Ödeme bekleyen iş emirleri için hatırlatma gönderilir",
+    description: "Ödeme bekleyen araç kabulleri için hatırlatma gönderilir",
     channels: ["sms", "email"],
   },
   {
@@ -66,7 +66,7 @@ const TEMPLATE_DEFAULTS: Record<CommunicationTemplateKey, Record<TemplateChannel
     email: `<h2>Merhaba {customerName},</h2><p>{workshopName} tarafından <strong>{appointmentDate} {appointmentTime}</strong> tarihinde randevunuz oluşturulmuştur.</p><p>Araç: {vehiclePlate}</p><p><a href="{portalLink}">Detayları Görüntüle</a></p>`,
   },
   appointment_reminder: {
-    sms: "Sayın {customerName}, {workshopName} - yarın ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır.",
+    sms: "Sayın {customerName}, {workshopName} - {appointmentDay} ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır.",
     email: `<h2>Randevu Hatırlatması</h2><p>Sayın {customerName},</p><p><strong>{appointmentDate} {appointmentTime}</strong> tarihindeki randevunuzu hatırlatmak isteriz.</p><p>Araç: {vehiclePlate}</p><p>{customMessage}</p>`,
   },
   intake_approval: {
@@ -79,7 +79,7 @@ const TEMPLATE_DEFAULTS: Record<CommunicationTemplateKey, Record<TemplateChannel
   },
   work_order_completed: {
     sms: "Sayın {customerName}, {workshopName} - aracınız ({vehiclePlate}) teslimata hazırdır. Detaylar: {portalLink}",
-    email: `<h2>Aracınız Teslimata Hazır</h2><p>Sayın {customerName},</p><p>{workshopName} - aracınız (<strong>{vehiclePlate}</strong>) teslimata hazırdır.</p><p><strong>İş Emri No:</strong> {workOrderNo}</p><p><a href="{portalLink}">Detayları Görüntüle</a></p>`,
+    email: `<h2>Aracınız Teslimata Hazır</h2><p>Sayın {customerName},</p><p>{workshopName} - aracınız (<strong>{vehiclePlate}</strong>) teslimata hazırdır.</p><p><strong>Araç Kabul No:</strong> {workOrderNo}</p><p><a href="{portalLink}">Detayları Görüntüle</a></p>`,
   },
   maintenance_reminder: {
     sms: "Sayın {customerName}, {workshopName} - aracınızın ({vehiclePlate}) {maintenanceType} bakımı yaklaştı. Son tarih: {dueDate}",
@@ -93,6 +93,34 @@ const TEMPLATE_DEFAULTS: Record<CommunicationTemplateKey, Record<TemplateChannel
     sms: "Sayın {customerName}, {workshopName} - araç pasaportunuz: {passportLink}",
     email: `<h2>Araç Pasaportunuz</h2><p>Sayın {customerName},</p><p>{workshopName} - aracınızın ({vehiclePlate}) servis geçmişini görüntüleyebilirsiniz.</p><p><a href="{passportLink}">Araç Pasaportunu Görüntüle</a></p>`,
   },
+}
+
+/**
+ * #890 öncesi varsayılan hatırlatma SMS'i ("yarın" sabit). Ayarlarda "Kaydet"e
+ * basan atölyelerde bu metin birebir saklı kaldı (#908).
+ */
+const LEGACY_APPOINTMENT_REMINDER_SMS =
+  "Sayın {customerName}, {workshopName} - yarın ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır."
+
+/**
+ * Kayıtlı şablonu çözer. Eski varsayılanla birebir aynı olan kayıt hiç
+ * özelleştirilmemiştir; güncel varsayılana düşer. Özelleştirilmiş metne
+ * dokunulmaz.
+ */
+export function resolveTemplateContent(
+  key: CommunicationTemplateKey,
+  channel: TemplateChannel,
+  saved: string | null | undefined,
+): string {
+  if (!saved) return getDefaultTemplate(key, channel)
+  if (
+    key === "appointment_reminder" &&
+    channel === "sms" &&
+    saved.trim() === LEGACY_APPOINTMENT_REMINDER_SMS
+  ) {
+    return getDefaultTemplate(key, channel)
+  }
+  return saved
 }
 
 export function getDefaultTemplate(key: CommunicationTemplateKey, channel: TemplateChannel): string {

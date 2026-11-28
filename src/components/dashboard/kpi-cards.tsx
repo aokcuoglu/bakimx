@@ -1,92 +1,65 @@
-import styles from "./summary-cards.module.css"
-import { HighlightCard } from "@/components/shared/highlight-card"
+import type { ComponentType } from "react"
+import { AlertTriangle, CalendarCheck, MessageCircle, Wrench } from "lucide-react"
 import type { DashboardStats } from "@/lib/dashboard/queries"
-import { Wrench, Clock, MessageCircle, Camera, AlertTriangle, Calendar } from "lucide-react"
+import { DashStat, DashStatGrid } from "@/components/dashboard/surface"
+import { IN_SERVICE_ORDER_FILTER } from "@/lib/orders/status-filter"
+import { DELIVERY_OVERDUE, DELIVERY_TODAY } from "@/lib/orders/delivery-filter"
 
-interface KpiCardProps {
+type KpiItem = {
   label: string
   value: number
-  icon: React.ComponentType<{ className?: string }>
   href: string
+  icon: ComponentType
+  /** Kartın kimlik rengi — ikon dairesi her zaman bu renktedir. */
+  accent: "info" | "success" | "warning" | "destructive"
+  /** Uyarı anlamı: değer sıfırdan büyükken rakam da bu tona boyanır. */
   tone?: "warning" | "destructive"
-  subtitle?: string
 }
 
-function KpiCard({ label, value, icon: Icon, href, tone, subtitle }: KpiCardProps) {
-  const iconTone = value > 0 && tone === "warning"
-    ? "text-warning-strong"
-    : value > 0 && tone === "destructive"
-      ? "text-destructive-strong"
-      : "text-muted-foreground"
-
-  return (
-    <HighlightCard
-      className={styles.card}
-      label={label}
-      value={value}
-      href={href}
-      accessory={<Icon className={iconTone} aria-hidden />}
-      description={subtitle}
-    />
-  )
-}
-
+/**
+ * Güne başlarken bakılan dört sayı. Eksik fotoğraf ve dönemsel sayımlar
+ * (son 7 gün, bu ay) burada yok: ilki "Dikkat gerektiren işler"de zaten
+ * eyleme dönük satır olarak duruyor, dönemsel sayımlar Raporlar'ın işi.
+ *
+ * Her kart Araç Kabulleri listesini kendi sayımının filtresiyle açar; sayım
+ * da aynı filtre tanımından gelir (bkz. getDashboardStats).
+ */
 export function KpiCards({
   stats,
   showQuotes,
-  showPhotoChecklist,
 }: {
   stats: DashboardStats
   showQuotes: boolean
-  showPhotoChecklist: boolean
 }) {
+  const items: KpiItem[] = [
+    { label: "Serviste", value: stats.activeOrders, href: `/orders?status=${IN_SERVICE_ORDER_FILTER}`, icon: Wrench, accent: "info" },
+    { label: "Bugün teslim", value: stats.todayDeliveries, href: `/orders?delivery=${DELIVERY_TODAY}`, icon: CalendarCheck, accent: "success" },
+    ...(showQuotes
+      ? [{
+          label: "Onay bekleyen",
+          value: stats.waitingApprovals,
+          href: "/orders?status=waiting_approval",
+          icon: MessageCircle,
+          accent: "warning" as const,
+          tone: "warning" as const,
+        }]
+      : []),
+    { label: "Geciken teslim", value: stats.overdueDeliveries, href: `/orders?delivery=${DELIVERY_OVERDUE}`, icon: AlertTriangle, accent: "destructive", tone: "destructive" },
+  ]
+
   return (
-    <div className={styles.summary} aria-label="Operasyon özeti">
-      <div className={styles.kpis}>
-        <KpiCard
-          label="Aktif İş Emri"
-          value={stats.activeOrders}
-          icon={Wrench}
-          href="/orders"
+    <DashStatGrid label="Operasyon özeti" count={items.length}>
+      {items.map(({ icon: Icon, ...item }) => (
+        <DashStat
+          key={item.label}
+          label={item.label}
+          value={item.value}
+          href={item.href}
+          icon={<Icon />}
+          accent={item.accent}
+          tone={item.value > 0 ? item.tone : undefined}
         />
-        <KpiCard
-          label="Bugün Teslim"
-          value={stats.todayDeliveries}
-          icon={Clock}
-          href="/orders"
-        />
-        {showQuotes && (
-          <KpiCard
-            label="Onay Bekleyen"
-            value={stats.waitingApprovals}
-            icon={MessageCircle}
-            href="/orders?status=waiting_approval"
-            tone="warning"
-          />
-        )}
-        {showPhotoChecklist && (
-          <KpiCard
-            label="Eksik Fotoğraf"
-            value={stats.missingPhotoIntakes}
-            icon={Camera}
-            href="/orders"
-            tone="destructive"
-          />
-        )}
-        <KpiCard
-          label="Geciken Teslim"
-          value={stats.overdueDeliveries}
-          icon={AlertTriangle}
-          href="/orders"
-          tone="destructive"
-        />
-        <KpiCard
-          label="Son 7 Gün"
-          value={stats.lastWeekOrders}
-          icon={Calendar}
-          href="/orders"
-        />
-      </div>
-    </div>
+      ))}
+    </DashStatGrid>
   )
 }

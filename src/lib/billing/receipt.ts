@@ -1,4 +1,5 @@
 import { formatTRY } from "@/lib/format"
+import { formatTrDate } from "@/lib/format-date"
 import { escapeHtml } from "@/lib/html-escape"
 import { bakimxPdfFooterBar } from "@/lib/pdf/brand-footer"
 import { renderWorkshopContactHtml } from "@/lib/pdf/workshop-contact"
@@ -6,7 +7,8 @@ import type { WorkshopPublicContact } from "@/lib/workshop-contact"
 
 interface ReceiptData {
   reference: string
-  planName: string
+  /** `describeBillingOrder` çıktısı: paket tek satır (tutar = toplam), ek özellik kalem satırları. */
+  lines: { label: string; amountMinor: number | null }[]
   cycleLabel: string
   amountMinor: number
   confirmedAt: Date | null
@@ -22,8 +24,8 @@ interface ReceiptData {
 /** Simple, self-contained HTML receipt (makbuz). NOT a legal e-invoice — that
  *  is issued offline. VAT-included amount. */
 export function generateReceiptHtml(d: ReceiptData): string {
-  const tl = formatTRY(d.amountMinor / 100)
-  const date = (d.confirmedAt ?? new Date()).toLocaleDateString("tr-TR")
+  const tl = formatTRY(d.amountMinor)
+  const date = formatTrDate(d.confirmedAt ?? new Date())
   return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Makbuz ${escapeHtml(d.reference)}</title>
@@ -41,7 +43,12 @@ export function generateReceiptHtml(d: ReceiptData): string {
   ${d.address ? `<p class="muted">${escapeHtml(d.address)}</p>` : ""}
   ${renderWorkshopContactHtml(d.contact, { fontSize: "12px", color: "#64748b" })}
   <table>
-    <tr><td>${escapeHtml(d.planName)} paketi (${escapeHtml(d.cycleLabel)})</td><td class="r">${escapeHtml(tl)}</td></tr>
+    ${d.lines
+      .map(
+        (l) =>
+          `<tr><td>${escapeHtml(l.label)} (${escapeHtml(d.cycleLabel)})</td><td class="r">${escapeHtml(l.amountMinor === null ? tl : formatTRY(l.amountMinor))}</td></tr>`,
+      )
+      .join("\n    ")}
     <tr class="total"><td>Toplam (KDV dahil)</td><td class="r">${escapeHtml(tl)}</td></tr>
   </table>
   <p class="muted">Bu bir bilgilendirme makbuzudur; yasal fatura ayrıca düzenlenir.</p>

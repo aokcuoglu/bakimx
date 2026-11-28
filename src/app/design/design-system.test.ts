@@ -19,24 +19,35 @@ function walkSrc(dir = join(root, "src"), out: string[] = []) {
 }
 
 describe("design system radius contract", () => {
-  test("globals.css locks control=6px surface=10px xl=12px", () => {
+  // e-santral kalıbının bir kademe altı (karar 25-11, #878; kaynak kalıp
+  // docs/design-pattern-esantral.md): düğme hap, girdi 10px (md+ 8px),
+  // kart 12px, panel/KPI 14px, diyalog ve mobil sheet 18px.
+  test("globals.css locks surface=12px panel=14px dialog=18px", () => {
     const css = read("src/app/globals.css")
     expect(css).toContain("--radius-sm: 0.375rem")
     expect(css).toContain("--radius-md: 0.5rem")
     expect(css).toContain("--radius-xl: 0.75rem")
-    expect(css).toContain("--radius: 0.625rem")
+    expect(css).toContain("--radius: 0.75rem;")
+    expect(css).toContain("--radius-panel: 0.875rem;")
+    expect(css).toContain("--radius-dialog: 1.125rem;")
   })
 
   test("shared controls and surfaces keep their measured radii", () => {
-    expect(read("src/components/ui/button.tsx")).toContain("rounded-[8px]")
-    expect(read("src/components/ui/input.tsx")).toContain("rounded-[8px]")
-    expect(read("src/components/ui/textarea.tsx")).toContain("rounded-[8px]")
+    // Düğme köşesi = telefon yüksekliğinin yarısı (hap); ikon düğmeleri daire.
+    expect(read("src/components/ui/button.tsx")).toContain("rounded-[22px]")
+    expect(read("src/components/ui/button.tsx")).toContain("rounded-full")
+    expect(read("src/components/ui/input.tsx")).toContain("rounded-(--control-radius)")
+    expect(read("src/components/ui/textarea.tsx")).toContain("rounded-(--control-radius)")
     expect(read("src/components/ui/select.tsx")).toContain(
-      "gap-1.5 rounded-[9px] border border-foreground/6"
+      "gap-1.5 rounded-(--control-radius) border border-input"
+    )
+    expect(read("src/components/ui/alert.tsx")).toContain("rounded-(--control-radius)")
+    expect(read("src/components/shared/bottom-sheet.tsx")).toContain(
+      "rounded-t-(--radius-dialog)"
     )
 
     const card = read("src/components/ui/card.tsx")
-    expect(card).toContain("rounded-xl")
+    expect(card).toContain("rounded-lg")
     expect(card).not.toContain("ring-foreground/10")
 
     const dialog = read("src/components/ui/dialog.tsx")
@@ -48,6 +59,8 @@ describe("design system radius contract", () => {
     const designMd = read("DESIGN.md")
     expect(designMd).toContain("## Design Palette")
     expect(designMd).toContain("`/design`")
+    expect(designMd).toContain("Karar geçmişi — geçersiz (#878, #898)")
+    expect(read("docs/ui-control-sizing.md")).toContain("İç içe köşe")
 
     const page = read("src/app/design/page.tsx")
     expect(page).toContain("Design System Analysis of BakımX")
@@ -56,12 +69,43 @@ describe("design system radius contract", () => {
     expect(page).toContain('id="components"')
     expect(page).toContain('id="cards"')
     expect(page).toContain('id="forms"')
+    // #888: Input ölçek varyantları galeride görünür.
+    expect(page).toContain('data-testid="input-sizes"')
+    for (const size of ["lg", "default", "sm", "compact"]) expect(page).toContain(`["${size}", "`)
     expect(page).toContain('id="spacing"')
     expect(page).toContain('id="elevation"')
     expect(page).toContain('id="responsive"')
     expect(page).toContain('index="01"')
     expect(page).toContain("ColorCard")
     expect(page).toContain("Brand & Accent")
+  })
+
+  test("panel yarıçapı tek kaynaktan: --radius-panel (#878)", () => {
+    expect(read("src/components/dashboard/surface.module.css")).toContain("var(--radius-panel)")
+    expect(read("src/components/orders/order-detail.module.css")).toContain("var(--radius-panel)")
+
+    // Uygulama panelleri 14px'in üstüne literal köşe yazmaz; yeni panel token'ı kullanır.
+    for (const rel of [
+      "src/components/dashboard/surface.module.css",
+      "src/components/orders/order-detail.module.css",
+      "src/components/orders/parts-labor.module.css",
+      "src/components/layout/app-shell.module.css",
+    ]) {
+      expect({ rel, offenders: read(rel).match(/border-radius:\s*(?:1[4-9]|[2-9]\d)px/g) ?? [] }).toEqual({
+        rel,
+        offenders: [],
+      })
+    }
+
+    // 22px yalnız düğme hap köşesidir (telefon yüksekliğinin yarısı); pazarlama kendi ölçeğinde.
+    const hint = "rounded-[22px] yerine düğmede rounded-full, panelde rounded-(--radius-panel) kullan"
+    const offenders: string[] = []
+    for (const file of walkSrc()) {
+      const rel = file.replace(root + "/", "")
+      if (rel === "src/components/ui/button.tsx" || rel.startsWith("src/components/marketing/")) continue
+      if (readFileSync(file, "utf8").includes("rounded-[22px]")) offenders.push(`${rel}: ${hint}`)
+    }
+    expect(offenders).toEqual([])
   })
 
   test("src has no panel-scale rounded-2xl/3xl outside Badge pills", () => {
@@ -79,5 +123,43 @@ describe("design system radius contract", () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+})
+
+describe("pazarlama köşeleri değişmedi (#878)", () => {
+  // Uygulama ölçeği bir kademe indi; landing ve pazarlama kiti piksel piksel aynı kalır.
+  test("--mk-r-* değerleri e-santral kaynağında", () => {
+    const css = read("src/app/globals.css")
+    expect(css).toContain("--mk-r-input: 12px;")
+    expect(css).toContain("--mk-r-card: 24px;")
+    expect(css).toContain("--mk-r-tile: 28px;")
+    expect(css).toContain("--mk-r-box: 32px;")
+    expect(css).toContain("--mk-r-modal: 30px;")
+  })
+
+  test("/design pazarlama vitrini --radius'u 16px'e sabitler", () => {
+    expect(read("src/app/design/marketing-kit.tsx")).toContain("[--radius:1rem]")
+  })
+
+  test("çerez bandı ikon kutusu daire kalır (32px kutuda eski 16px köşe)", () => {
+    const cookie = read("src/components/cookie-consent/cookie-consent.tsx")
+    expect(cookie).toContain("size-8 shrink-0 items-center justify-center rounded-full border")
+  })
+})
+
+describe("pazarlama kiti vitrini (#781)", () => {
+  test("/design pazarlama kiti bölümünü ve tüm kit bileşenlerini gösterir", () => {
+    expect(read("src/app/design/page.tsx")).toContain('id="marketing"')
+    const showcase = read("src/app/design/marketing-kit.tsx")
+    for (const name of ["PillButton", "TextLink", "RoundIconButton", "Wordmark", "FeatureTile", "PhotoCard", "NumberedSteps", "CheckList", "PriceBlock", "FaqAccordion", "FloatingField", "SuccessState"]) {
+      expect(showcase).toContain(name)
+    }
+  })
+
+  test("tasarım belgesi pazarlama ölçeğini ve token'ları belgeler", () => {
+    const doc = read("docs/design-pattern-esantral.md")
+    expect(doc).toContain("## 7. Pazarlama ölçeği")
+    const css = read("src/app/globals.css")
+    for (const token of css.match(/--mk-[a-z0-9-]+(?=:)/g) ?? []) expect(doc).toContain(token)
   })
 })

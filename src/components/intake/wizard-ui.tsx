@@ -52,8 +52,8 @@ export function WizardStepper({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="h-auto min-h-8 w-full flex-col items-stretch gap-1 px-1 py-1"
+                  size="xs"
+                  className="w-full flex-col items-stretch gap-1 px-1"
                   onClick={() => onStepClick(s.id)}
                 >
                   {bar}
@@ -108,8 +108,8 @@ export function WizardStepper({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="h-7 justify-start px-1 text-left font-medium text-muted-foreground hover:text-foreground"
+                  size="xs"
+                  className="justify-start px-1 text-left text-muted-foreground hover:text-foreground"
                   onClick={() => onStepClick(s.id)}
                 >
                   {s.label}
@@ -135,65 +135,20 @@ export function WizardHeading({
   eyebrow,
   title,
   description,
+  large = false,
 }: {
   eyebrow?: string
   title: string
   description?: string
+  /** Odaklı (tek iş) ekranlar için büyük ölçek. */
+  large?: boolean
 }) {
   return (
-    <div className="space-y-1">
+    <div className={large ? "space-y-2" : "space-y-1"}>
       {eyebrow && <p className="text-sm text-muted-foreground">{eyebrow}</p>}
-      <h2 className="text-xl font-bold text-foreground sm:text-2xl">{title}</h2>
-      {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      <h2 className={large ? "text-2xl font-bold tracking-tight text-foreground sm:text-3xl" : "text-xl font-bold text-foreground sm:text-2xl"}>{title}</h2>
+      {description && <p className={large ? "text-lg leading-snug text-muted-foreground" : "text-sm text-muted-foreground"}>{description}</p>}
     </div>
-  )
-}
-
-/**
- * Seçenek kartı: büyük dokunma alanı, ikon, başlık, açıklama ve sağ üstte seçim
- * göstergesi. Kartın kendisi düğmedir — mobilde tüm kart tıklanabilir olsun diye.
- */
-export function WizardChoiceCard({
-  icon,
-  title,
-  description,
-  selected = false,
-  onClick,
-}: {
-  icon: ReactNode
-  title: string
-  description: string
-  selected?: boolean
-  onClick: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      aria-pressed={selected}
-      onClick={onClick}
-      className={`relative h-auto md:h-auto w-full flex-col items-start gap-2 whitespace-normal p-4 text-left ${
-        selected ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/50 hover:bg-primary/5"
-      }`}
-    >
-      <span
-        aria-hidden
-        className={`absolute top-3 right-3 flex size-5 items-center justify-center rounded-full border ${
-          selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"
-        }`}
-      >
-        {selected && <Check className="size-3" />}
-      </span>
-      <span
-        className={`flex size-10 items-center justify-center rounded-lg ${
-          selected ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary-strong"
-        }`}
-      >
-        {icon}
-      </span>
-      <span className="block pr-6 text-sm font-semibold text-foreground">{title}</span>
-      <span className="block text-xs font-normal text-muted-foreground">{description}</span>
-    </Button>
   )
 }
 

@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Input } from "@/components/ui/input"
@@ -11,42 +10,22 @@ import { Label } from "@/components/ui/label"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
-} from "@/components/ui/alert-dialog"
-import { PaymentBadge } from "@/components/shared/status-badge"
-import { TechnicianAssign, type AssignableTechnician } from "@/components/orders/technician-assign"
+import { DetailPanel, DetailRow, detail } from "@/components/orders/order-detail-surface"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
-import { formatTRY } from "@/lib/format"
-import { ORDER_STATUS, ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, arrivalReasonLabel, type OrderStatusKey } from "@/lib/constants"
-import { isOrderLocked, orderStatusOptions } from "@/lib/status-transitions"
+import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, arrivalReasonLabel } from "@/lib/constants"
+import { isOrderLocked } from "@/lib/status-transitions"
 import type { OrderStatus } from "@prisma/client"
 import { cn } from "@/lib/utils"
-import { Calendar, Loader2, Pencil, Receipt } from "lucide-react"
+import { Loader2, Pencil } from "lucide-react"
 import type { OrderDetailData } from "@/components/orders/order-management-panel"
 
-export function OrderInfoCard({
-  order,
-  technicians,
-  onRequestDelivery,
-  deliveryBlocked,
-  partsDecisionBlocked,
-}: {
-  order: OrderDetailData
-  technicians?: AssignableTechnician[]
-  onRequestDelivery?: () => void
-  /** Fiyatsız kalem ya da karar bekleyen parça talebi → teslim kapalı. */
-  deliveryBlocked?: boolean
-  /** Karar bekleyen parça talebi → "Teslime Hazır" da kapalı (BAK-85). */
-  partsDecisionBlocked?: boolean
-}) {
+/**
+ * "Araç Kabul Bilgileri" — yalnız başlıkta OLMAYAN kabul bilgileri (#912):
+ * iş no, tarihler, notlar, fatura ve geliş nedeni. Durum, ödeme, atanan usta
+ * ve toplam başlıkta / raydaki Ödeme kartında; burada tekrar etmez. Durum
+ * yalnız başlık aksiyonlarından değişir (iptal onayı orada).
+ */
+export function OrderInfoCard({ order }: { order: OrderDetailData }) {
   const locked = isOrderLocked(order.status as OrderStatus)
 
   const router = useRouter()
@@ -89,61 +68,7 @@ export function OrderInfoCard({
     }
   }
 
-  const [changingStatus, setChangingStatus] = useState(false)
   const [changingReason, setChangingReason] = useState(false)
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
-  const statusOptions = orderStatusOptions(order.status as OrderStatus)
-
-  // Sıradan geçişlerle "İptal" onayından gelen geçiş aynı isteği paylaşır —
-  // fetch mantığı tek yerde, iki çağıran arasında kopyalanmaz.
-  async function postStatusChange(next: string) {
-    setChangingStatus(true)
-    try {
-      const res = await fetch(`/api/orders/${order.id}/status`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: next }),
-      })
-      const data = await res.json()
-      if (data.success) {
-        router.refresh()
-        return true
-      }
-      toast.error(data.error || "Durum güncellenemedi")
-      return false
-    } catch {
-      toast.error("Bir hata oluştu")
-      return false
-    } finally {
-      setChangingStatus(false)
-    }
-  }
-
-  async function handleStatusSelect(next: string) {
-    if (!next || next === order.status) return
-    // Teslim müşteri onaylı (OTP) verilir — dropdown'dan doğrudan yazılmaz.
-    // OTP paneli sekme şeridinin ÜSTÜNDE açılıyor, bu dropdown ise sekme
-    // içeriğinin altında; mobilde hiçbir şey olmamış gibi görünmesin diye
-    // kullanıcıya nereye bakacağını söylüyoruz.
-    if (next === "delivered") {
-      onRequestDelivery?.()
-      toast.info("Teslim onay kodu paneli sayfanın üstünde açıldı")
-      return
-    }
-    // İptal terminal ve kilitleyici bir aksiyon — sayfa başlığındaki eylem
-    // haritası da (NEXT_STATUSES) bu üç durumdan doğrudan iptali esirger.
-    // Tek dokunuşla yazmak yerine onay iste; POST yalnız onaylanınca gider.
-    if (next === "cancelled") {
-      setConfirmCancelOpen(true)
-      return
-    }
-    await postStatusChange(next)
-  }
-
-  async function handleConfirmCancel() {
-    const ok = await postStatusChange("cancelled")
-    if (ok) setConfirmCancelOpen(false)
-  }
 
   async function handleReasonSelect(next: string) {
     if (next === (order.arrivalReason ?? "")) return
@@ -168,120 +93,74 @@ export function OrderInfoCard({
 
   return (
     <>
-      <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <Receipt className="size-4 text-muted-foreground" />
-          İş Emri Bilgileri
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="text-sm">
-        <div className="grid grid-cols-1 gap-y-2.5 md:grid-cols-2 md:gap-x-8">
-          {/* SOL: mevcut iş emri kimliği ve atama bilgileri */}
-          <div className="space-y-2.5">
+      <DetailPanel title="Araç Kabul Bilgileri">
+        <div className={detail.kvWrap}>
+        <div className={detail.kvCols}>
+          {/* SOL: iş emri kimliği, tarihler, notlar */}
+          <div>
             <InfoRow label="İş No" value={order.workOrderNo} mono />
-            <InfoRow label="Oluşturulma" value={formatDateTime(order.createdAt)} icon={Calendar} />
+            <InfoRow label="Oluşturulma" value={formatDateTime(order.createdAt)} />
             <InfoRow
               label="Tahmini Teslim"
               value={order.estimatedDeliveryAt ? formatDateTime(order.estimatedDeliveryAt) : "—"}
-              icon={Calendar}
             />
             {order.completedAt && (
-              <InfoRow label="Tamamlanma" value={formatDateTime(order.completedAt)} icon={Calendar} />
+              <InfoRow label="Tamamlanma" value={formatDateTime(order.completedAt)} />
             )}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">Atanan Usta</span>
-              {/* Atama tek bir yerden yürür (technician-assign); burada yalnız tetikleyici durur. */}
-              <TechnicianAssign
-                orderId={order.id}
-                assignedTechnicianId={order.assignedTechnicianId}
-                assignedTechnicianName={order.assignedTechnicianName}
-                technicians={technicians ?? []}
-                locked={locked}
-              />
-            </div>
             {order.technicianName && order.technicianName !== order.assignedTechnicianName && (
               <InfoRow label="Teknisyen (eski)" value={order.technicianName} />
             )}
             {order.notes && (
-              <div className="pt-2 border-t">
-                <p className="text-xs text-muted-foreground mb-1">Notlar</p>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{order.notes}</p>
-              </div>
+              <DetailRow label="Notlar" stack>
+                {order.notes}
+              </DetailRow>
             )}
-            <div className="pt-2 border-t">
-              <p className="text-xs text-muted-foreground mb-1.5">Ödeme</p>
-              <PaymentBadge status={order.paymentStatus} size="md" />
-            </div>
           </div>
 
-          {/* SAĞ: fatura, tutar, durum, geliş nedeni.
-              Mobilde dikey çizgi yerine üst kenarlık — kolonlar alt alta düşüyor. */}
-          <div className="space-y-2.5 border-t pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-            <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">Fatura Numarası</span>
-                  <span className="flex items-center gap-2">
-                    <span className="font-mono text-xs text-foreground">{order.invoiceNo || "—"}</span>
-                    {invoiceEditable && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Fatura bilgilerini düzenle"
-                            onClick={startEditInvoice}
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Fatura bilgilerini düzenle</TooltipContent>
-                      </Tooltip>
-                    )}
-                  </span>
-                </div>
-                <InfoRow
-                  label="Fatura Tarihi"
-                  value={order.invoiceDate ? formatDate(order.invoiceDate) : "—"}
-                  icon={Calendar}
-                />
-            </>
+          {/* SAĞ: fatura ve geliş nedeni. */}
+          <div>
+            <DetailRow label="Fatura Numarası">
+              <span className="flex items-center justify-end gap-2">
+                <span className="font-mono text-sm">{order.invoiceNo || "—"}</span>
+                {invoiceEditable && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Fatura bilgilerini düzenle"
+                        onClick={startEditInvoice}
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Fatura bilgilerini düzenle</TooltipContent>
+                  </Tooltip>
+                )}
+              </span>
+            </DetailRow>
             <InfoRow
-              label="Toplam Tutar"
-              value={order.totals.hasAnyPrice ? formatTRY(order.totals.grandTotal) : "—"}
+              label="Fatura Tarihi"
+              value={order.invoiceDate ? formatDate(order.invoiceDate) : "—"}
             />
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">Durum</span>
-              <Select value={order.status} onValueChange={handleStatusSelect} disabled={changingStatus || statusOptions.length <= 1}>
-                <SelectTrigger className="w-[170px]" aria-label="Durum"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((s) => (
-                    <SelectItem key={s} value={s} disabled={(s === "delivered" && deliveryBlocked) || (s === "ready_for_delivery" && partsDecisionBlocked)}>
-                      {ORDER_STATUS[s as OrderStatusKey]?.label ?? s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">Servise Geliş Nedeni</span>
+            <DetailRow label="Servise Geliş Nedeni">
               {locked ? (
-                <span className="text-sm text-foreground">{arrivalReasonLabel(order.arrivalReason)}</span>
+                <span>{arrivalReasonLabel(order.arrivalReason)}</span>
               ) : (
                 <Select value={order.arrivalReason ?? ""} onValueChange={handleReasonSelect} disabled={changingReason}>
-                  <SelectTrigger className="w-[170px]" aria-label="Servise geliş nedeni"><SelectValue placeholder="Belirtilmedi" /></SelectTrigger>
+                  <SelectTrigger className="w-full max-w-[170px] min-w-0" aria-label="Servise geliş nedeni"><SelectValue placeholder="Belirtilmedi" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="">Belirtilmedi</SelectItem>
                     {ARRIVAL_REASON_ORDER.map((r) => <SelectItem key={r} value={r}>{ARRIVAL_REASONS[r].label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               )}
-            </div>
+            </DetailRow>
           </div>
         </div>
-      </CardContent>
-      </Card>
+        </div>
+      </DetailPanel>
 
       <Dialog open={editingInvoice} onOpenChange={(open) => { if (!savingInvoice) setEditingInvoice(open) }}>
         <DialogContent>
@@ -307,51 +186,14 @@ export function OrderInfoCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <AlertDialog
-        open={confirmCancelOpen}
-        onOpenChange={(open) => {
-          if (!open && !changingStatus) setConfirmCancelOpen(false)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>İş emri iptal edilsin mi?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Kalemler, fiyatlar, fotoğraflar ve usta ataması kilitlenir; iş emri
-              daha sonra &quot;Taslak&quot; seçilerek yeniden açılabilir.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={changingStatus}>Vazgeç</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmCancel} disabled={changingStatus}>
-              {changingStatus ? "İptal ediliyor…" : "İptal Et"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   )
 }
 
-function InfoRow({
-  label,
-  value,
-  mono,
-  icon: Icon,
-}: {
-  label: string
-  value: string
-  mono?: boolean
-  icon?: React.ComponentType<{ className?: string }>
-}) {
+function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={cn("text-sm text-foreground flex items-center gap-1.5", mono && "font-mono text-xs")}>
-        {Icon && <Icon className="size-3.5 text-muted-foreground" />}
-        {value}
-      </span>
-    </div>
+    <DetailRow label={label}>
+      <span className={cn(mono && "font-mono text-sm")}>{value}</span>
+    </DetailRow>
   )
 }

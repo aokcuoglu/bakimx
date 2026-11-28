@@ -3,7 +3,8 @@
 .landingSite {
   background: var(--card);
   color: var(--foreground);
-  min-height: 100vh;
+  /* Üst bant (site) layout'unda, bu kabuğun üstünde (#798). */
+  min-height: calc(100vh - var(--site-header-h, 0px));
   --public-width: 1124px;
 }
 .landingSite {
@@ -21,14 +22,9 @@
   border-inline: 1px solid var(--border);
   opacity: 0.72;
 }
-.landingSite > :not(.landingFrame):not(header) {
+.landingSite > :not(.landingFrame) {
   position: relative;
   z-index: 1;
-}
-.landingSite > header {
-  position: sticky;
-  top: 0;
-  z-index: 3;
 }
 .landingSite > .progress {
   z-index: 60;
@@ -41,6 +37,25 @@
   transform-origin: left;
   z-index: 60;
   pointer-events: none;
+  /* Okuma ilerlemesi: saf CSS kaydırma zaman çizelgesi (JS yok, framer-motion yok).
+     Desteklemeyen tarayıcıda çubuk gizli kalır — başlangıç ölçeği 0. */
+  transform: scaleX(0);
+  display: none;
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .progress {
+      display: block;
+      animation: public-read-progress linear both;
+      animation-duration: auto;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+@keyframes public-read-progress {
+  to {
+    transform: scaleX(1);
+  }
 }
 .site :global(main) {
   overflow: clip;
@@ -182,7 +197,6 @@
   }
 }
 @media print {
-  .site > header,
   .site > footer {
     display: none;
   }

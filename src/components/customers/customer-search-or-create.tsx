@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
@@ -23,6 +24,7 @@ import {
 } from "@/lib/customers/duplicate-phone"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
@@ -190,7 +192,7 @@ export function CustomerSearchOrCreate({
 
   if (creating) {
     return (
-      <div className="space-y-3 rounded-lg border border-border p-3">
+      <div className="space-y-3 rounded-md border border-border p-3">
         <div className="flex gap-2">
           <Button type="button" size="sm" variant={type === "individual" ? "secondary" : "outline"} className="flex-1" onClick={() => setType("individual")}>Bireysel</Button>
           <Button type="button" size="sm" variant={type === "corporate" ? "secondary" : "outline"} className="flex-1" onClick={() => setType("corporate")}>Kurumsal</Button>
@@ -204,47 +206,46 @@ export function CustomerSearchOrCreate({
           <div className="space-y-1"><Label>Şirket adı *</Label><Input autoFocus value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
         )}
         <div className="space-y-1"><Label>Telefon *</Label><Input value={phone} onChange={(e) => { setPhone(formatPhoneTR(e.target.value)); setDuplicates([]); setError("") }} inputMode="tel" placeholder="0544 515 74 08" /></div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setShowExtra((s) => !s)}
-          className="h-auto w-full justify-between px-3 py-2 text-foreground"
-        >
-          <span>Ek bilgiler (opsiyonel)</span>
-          <ChevronDown className={`size-4 transition-transform ${showExtra ? "rotate-180" : ""}`} />
-        </Button>
+        <Collapsible open={showExtra} onOpenChange={setShowExtra}>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="outline" size="row" className="w-full justify-between text-foreground">
+              <span>Ek bilgiler (opsiyonel)</span>
+              <ChevronDown className={`size-4 transition-transform ${showExtra ? "rotate-180" : ""}`} />
+            </Button>
+          </CollapsibleTrigger>
 
-        {showExtra && (
-          <div className="space-y-3 rounded-lg border border-border p-3">
-            <TaxIdentityFields
-              identityNumber={identityNumber}
-              taxNumber={taxNumber}
-              taxOffice={taxOffice}
-              onIdentityChange={setIdentityNumber}
-              onTaxNumberChange={setTaxNumber}
-              onTaxOfficeChange={setTaxOffice}
-            />
-            <CityDistrictFields
-              city={city}
-              district={district}
-              onCityChange={setCity}
-              onDistrictChange={setDistrict}
-            />
-            <div className="space-y-1.5">
-              <Label>Adres</Label>
-              <Textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder="Mahalle / Sokak / No" />
+          <CollapsibleContent>
+            <div className="mt-3 space-y-3 rounded-sm border border-border p-3">
+              <TaxIdentityFields
+                identityNumber={identityNumber}
+                taxNumber={taxNumber}
+                taxOffice={taxOffice}
+                onIdentityChange={setIdentityNumber}
+                onTaxNumberChange={setTaxNumber}
+                onTaxOfficeChange={setTaxOffice}
+              />
+              <CityDistrictFields
+                city={city}
+                district={district}
+                onCityChange={setCity}
+                onDistrictChange={setDistrict}
+              />
+              <div className="space-y-1.5">
+                <Label>Adres</Label>
+                <Textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder="Mahalle / Sokak / No" />
+              </div>
             </div>
-          </div>
-        )}
+          </CollapsibleContent>
+        </Collapsible>
         {duplicates.length > 0 ? (
-          <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5">
-            <p className="text-sm text-foreground">
+          <Alert variant="warning" role="status" className="space-y-2">
+            <AlertDescription>
               {duplicates.length === 1 ? (
                 <>Bu telefon <span className="font-medium">{duplicates[0].label}</span> adlı müşteriye ait. Mevcut kaydı seçebilir veya yine de yeni müşteri oluşturabilirsiniz.</>
               ) : (
                 <>Bu telefon {duplicates.length} müşteriye ait. Mevcut kayıtlardan birini seçebilir veya yine de yeni müşteri oluşturabilirsiniz.</>
               )}
-            </p>
+            </AlertDescription>
             {duplicates.map((customer) => (
               <Button
                 key={customer.id}
@@ -257,7 +258,7 @@ export function CustomerSearchOrCreate({
                 <User className="size-4 mr-1" /> {customer.label} müşterisini seç
               </Button>
             ))}
-          </div>
+          </Alert>
         ) : error ? (
           <p className="text-sm text-destructive-strong">{error}</p>
         ) : null}

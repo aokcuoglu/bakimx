@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import { formatMinor, getPlanPriceMinor } from "@/lib/billing/pricing"
-import type { PlanTier } from "@/lib/plan"
+import { getEffectiveSeatLimit, hasLifetimeLite, type PlanTier } from "@/lib/plan"
 import type { BillingCycle } from "@prisma/client"
 import type { AdminWorkshopRow } from "@/app/admin/admin-workshops"
 import type { AdminDemoRequestRow, AdminSupportRequestRow } from "@/app/admin/admin-requests"
@@ -11,6 +11,10 @@ import {
   type WorkshopListQuery,
 } from "@/lib/admin-workshop-filters"
 import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
+import { istanbulMonthStart } from "@/lib/istanbul-time"
+import { formatTrDate } from "@/lib/format-date"
+import { describeBillingOrder } from "@/lib/billing/addon-pricing"
+import { computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
 
 export interface WorkshopListResult {
   rows: AdminWorkshopRow[]
@@ -49,7 +53,7 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
         planTier: true,
         requestedPlanTier: true,
         trialEndsAt: true,
-      liteFreeGrantedAt: true,
+        liteFreeGrantedAt: true,
         currentPeriodEnd: true,
         extraSeats: true,
         acquisitionSource: true,
@@ -79,6 +83,8 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
     trialEndsAt: w.trialEndsAt ? w.trialEndsAt.toISOString() : null,
     currentPeriodEnd: w.currentPeriodEnd ? w.currentPeriodEnd.toISOString() : null,
     extraSeats: w.extraSeats,
+    includedSeats: getEffectiveSeatLimit(w) - w.extraSeats,
+    lifetimeLite: hasLifetimeLite(w),
     acquisitionSource: w.acquisitionSource,
     acquisitionAdvisorId: w.acquisitionAdvisorId,
     createdAt: w.createdAt.toISOString(),
@@ -104,7 +110,7 @@ export async function getAcquisitionSummary() {
   const rows = await Promise.all(groups.map(async (group) => {
     const [active, purchased, revenue] = await Promise.all([
       prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, subscriptionStatus: { in: ["active", "trialing"] } } }),
-      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, billingOrders: { some: { status: "confirmed" } } } }),
+      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, billingOrders: { some: { status: "confirmed", type: { not: "addon" } } } } }),
       prisma.billingOrder.aggregate({ where: { status: "confirmed", workshop: { kind: "customer", acquisitionSource: group.acquisitionSource } }, _sum: { amountMinor: true } }),
     ])
     return { source: group.acquisitionSource, workshops: group._count._all, active, purchased, revenueMinor: revenue._sum.amountMinor ?? 0 }
@@ -242,7 +248,13 @@ export interface BillingData {
   recentOrders: AdminOrderRow[]
   stuckTransactions: AdminStuckTxnRow[]
   subscriptions: AdminSubRow[]
-  revenue: { activeCount: number; mrrLabel: string; monthLabel: string }
+  revenue: {
+    activeCount: number
+    mrrLabel: string
+    addonMrrLabel: string
+    monthLabel: string
+    monthAddonLabel: string
+  }
 }
 
 /** Son 15 (aktif/pasif fark etmez) siparişte gösterilecek deneme geçmişi. */
@@ -262,6 +274,7 @@ type OrderWithTxns = {
   confirmedByEmail: string | null
   reference: string
   billingSnapshot: unknown
+  addonLines?: unknown
   createdAt: Date
   paymentTransactions: Array<{
     id: string
@@ -295,6 +308,7 @@ function toOrderRow(o: OrderWithTxns): AdminOrderRow {
     workshopName: o.workshop.name,
     type: o.type,
     planTier: o.planTier,
+    orderLabel: describeBillingOrder({ ...o, amountMinor: o.amountMinor, billingCycle: o.billingCycle === "yearly" ? "yearly" : "monthly" }).title,
     billingCycle: o.billingCycle,
     amountLabel: formatMinor(o.amountMinor),
     reference: o.reference,
@@ -317,7 +331,7 @@ function toOrderRow(o: OrderWithTxns): AdminOrderRow {
  *  aktif abonelikler ve gelir özeti. Ops home (sayaçlar) ve billing sayfası
  *  paylaşıyor. Admin-taraflı: tenant filtresi yok, requireAdmin çağıran tarafta. */
 export async function getBillingData(): Promise<BillingData> {
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  const monthStart = istanbulMonthStart()
   const orderInclude = {
     workshop: { select: { id: true, name: true, currentPeriodEnd: true } },
     paymentTransactions: { orderBy: { createdAt: "desc" as const }, take: TXN_HISTORY_TAKE },
@@ -345,11 +359,11 @@ export async function getBillingData(): Promise<BillingData> {
     }),
     prisma.billingOrder.findMany({
       where: { status: "confirmed", confirmedAt: { gte: monthStart }, workshop: { kind: "customer" } },
-      select: { amountMinor: true },
+      select: { amountMinor: true, type: true, addonLines: true },
     }),
     prisma.workshop.findMany({
       where: { kind: "customer", subscriptionStatus: "active", currentPeriodEnd: { not: null } },
-      select: { id: true, name: true, planTier: true, billingCycle: true, currentPeriodEnd: true },
+      select: { id: true, name: true, planTier: true, billingCycle: true, currentPeriodEnd: true, paidAddons: true },
     }),
   ])
 
@@ -405,12 +419,13 @@ export async function getBillingData(): Promise<BillingData> {
       name: w.name,
       planTier: w.planTier,
       billingCycle: w.billingCycle ?? null,
-      periodEnd: end.toLocaleDateString("tr-TR"),
+      periodEnd: formatTrDate(end),
       daysLeft: Math.max(0, Math.ceil((end.getTime() - now) / 86_400_000)),
     }
   })
 
-  const monthRevenueMinor = monthOrders.reduce((sum, o) => sum + o.amountMinor, 0)
+  const monthSplit = splitMonthRevenue(monthOrders)
+  const addonMrrMinor = computeAddonMrrMinor(activeWorkshops)
   const mrrMinor = activeWorkshops.reduce((sum, w) => {
     const minor = getPlanPriceMinor(w.planTier as PlanTier, (w.billingCycle ?? "monthly") as BillingCycle)
     return sum + (w.billingCycle === "yearly" ? Math.round(minor / 12) : minor)
@@ -424,7 +439,9 @@ export async function getBillingData(): Promise<BillingData> {
     revenue: {
       activeCount: subscriptions.length,
       mrrLabel: formatMinor(mrrMinor),
-      monthLabel: formatMinor(monthRevenueMinor),
+      addonMrrLabel: formatMinor(addonMrrMinor),
+      monthLabel: formatMinor(monthSplit.totalMinor),
+      monthAddonLabel: formatMinor(monthSplit.addonMinor),
     },
   }
 }

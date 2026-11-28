@@ -1,13 +1,15 @@
 "use client"
 
+import { StatusPill } from "@/components/shared/status-badge"
 import Link from "next/link"
 import { AppointmentStatusBadge } from "@/components/appointments/appointment-status-badge"
-import { PlateBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { ActionsMenu, MobileActionsMenu } from "@/components/shared/actions-menu"
 import { REMINDER_STATUS } from "@/lib/constants"
 import { customerDisplayName } from "@/lib/format"
 import { formatDateTime } from "@/lib/utils-client"
 import { cn } from "@/lib/utils"
+import { newIntakeHref } from "@/lib/intake/entry-links"
 
 type AppointmentRow = {
   id: string
@@ -47,13 +49,7 @@ type StatusCounts = {
 
 function ReminderStatusBadge({ status }: { status: string }) {
   const info = REMINDER_STATUS[status as keyof typeof REMINDER_STATUS]
-  const label = info?.label || status
-  const color = info?.color || "bg-muted text-muted-foreground border-border"
-  return (
-    <span className={cn("inline-flex items-center gap-1 rounded-full border font-medium whitespace-nowrap h-5 px-2 text-[11px]", color)}>
-      {label}
-    </span>
-  )
+  return <StatusPill label={info?.label || status} tone={info?.tone} />
 }
 
 export function AppointmentList({
@@ -151,7 +147,7 @@ export function AppointmentList({
                     {a.vehicle ? (
                       <div className="flex flex-col gap-1.5">
                         <Link href={`/vehicles/${a.vehicle.id}`}>
-                          <PlateBadge plate={a.vehicle.plate} />
+                          <Plate plate={a.vehicle.plate} />
                         </Link>
                         <span className="text-xs text-muted-foreground">{a.vehicle.brand} {a.vehicle.model}</span>
                       </div>
@@ -174,7 +170,7 @@ export function AppointmentList({
                     <div className="flex items-center justify-end">
                       <ActionsMenu
                         viewHref={`/appointments/${a.id}`}
-                        workOrderHref={a.vehicle ? `/orders/new?vehicleId=${a.vehicle.id}&customerId=${a.customer.id}` : `/orders/new?customerId=${a.customer.id}`}
+                        workOrderHref={a.vehicle ? newIntakeHref({ vehicleId: a.vehicle.id, customerId: a.customer.id, back: "/appointments" }) : newIntakeHref({ customerId: a.customer.id, back: "/appointments" })}
                       />
                     </div>
                   </td>
@@ -202,7 +198,7 @@ export function AppointmentList({
                   </Link>
                   {a.vehicle && (
                     <Link href={`/vehicles/${a.vehicle.id}`}>
-                      <PlateBadge plate={a.vehicle.plate} />
+                      <Plate plate={a.vehicle.plate} />
                     </Link>
                   )}
                 </div>
@@ -226,7 +222,7 @@ export function AppointmentList({
               </div>
               <MobileActionsMenu
                 viewHref={`/appointments/${a.id}`}
-                workOrderHref={a.vehicle ? `/orders/new?vehicleId=${a.vehicle.id}&customerId=${a.customer.id}` : `/orders/new?customerId=${a.customer.id}`}
+                workOrderHref={a.vehicle ? newIntakeHref({ vehicleId: a.vehicle.id, customerId: a.customer.id, back: "/appointments" }) : newIntakeHref({ customerId: a.customer.id, back: "/appointments" })}
               />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">

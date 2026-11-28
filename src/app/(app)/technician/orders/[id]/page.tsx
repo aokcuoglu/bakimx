@@ -11,13 +11,13 @@ import { calculateOrderTotals } from "@/lib/totals"
 import { computeRemainingAmount } from "@/lib/cashbox/status"
 import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { ensureChecklistSeeded } from "@/lib/technician/checklist-seed"
-import { actorCan } from "@/lib/roles"
 import { getLaborCatalog } from "@/lib/labor/queries"
-import { ORDER_ITEM_PERMISSION } from "@/lib/technician/item-editing"
+import { hasWorkshopFeature } from "@/lib/plan"
+import { workScreenPermissions } from "@/lib/technician/work-screen"
 import { technicianOrderDetailWhere } from "@/lib/technician/order-visibility"
 import { currentWorkOrderCustomer } from "@/lib/orders/current-customer"
 
-export const metadata = { title: "Teknisyen İş Emri" }
+export const metadata = { title: "Teknisyen Araç Kabul" }
 
 export const dynamic = "force-dynamic"
 
@@ -61,7 +61,7 @@ export default async function TechnicianOrderPage({ params }: { params: Promise<
       // silinen maddelerin `templateKey`ine muhtaç ve panel silinenleri "geri
       // al" bölümünde gösteriyor. Ayrım bellekte `deletedAt` ile yapılır.
       checklistItems: { orderBy: { sortOrder: "asc" } },
-      internalNotes: { orderBy: { createdAt: "desc" } },
+      internalNotes: { orderBy: { createdAt: "desc" }, include: { author: { select: { fullName: true } } } },
       partsRequests: { orderBy: { createdAt: "desc" } },
       laborSessions: {
         orderBy: { startTime: "desc" },
@@ -263,6 +263,7 @@ export default async function TechnicianOrderPage({ params }: { params: Promise<
       content: n.content,
       isPinned: n.isPinned,
       createdAt: n.createdAt.toISOString(),
+      authorName: n.author?.fullName ?? null,
     })),
     partsRequests: order.partsRequests.map((p) => ({
       id: p.id,
@@ -300,7 +301,7 @@ export default async function TechnicianOrderPage({ params }: { params: Promise<
   }
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle={`İş ${safeOrder.workOrderNo}`} showGlobalSearch={false}>
+    <AppShell workshopName={workshop?.name} recordTitle={safeOrder.vehicle.plate} showGlobalSearch={false}>
       <TechnicianOrderDetail
         order={safeOrder}
         technicians={allTechnicians.map((t) => ({
@@ -310,11 +311,9 @@ export default async function TechnicianOrderPage({ params }: { params: Promise<
         }))}
         suppliers={suppliers}
         laborCatalog={laborCatalog}
-        // İki eksende kullanılır: dış alım silme kuralının rol ekseni (BAK-83 —
-        // teslime hazır iş emrinde kaydı yalnız düzenleyebilenler kaldırır) ve
-        // "Parça & İşçilik" düzenleyicisinin görünürlüğü (BAK-141). İkisi de aynı
-        // izne (`order.edit`) dayanır; bkz. src/lib/technician/item-editing.ts.
-        canEditOrder={actorCan(user, ORDER_ITEM_PERMISSION)}
+        // Kutucuk görünürlüğü, birincil eylem ve düzenleyici izni tek yerden:
+        // sunucu kapıları ayrıca action'larda durur (bkz. work-screen.ts).
+        permissions={workScreenPermissions(user, !!workshop && hasWorkshopFeature(workshop, "procurement"))}
       />
     </AppShell>
   )

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
+import { istanbulDayKey, istanbulDayStart, istanbulMonthStart, istanbulRecentDays } from "@/lib/istanbul-time"
 
 export type CashboxStats = {
   todayCollected: number
@@ -64,19 +65,15 @@ export type PaymentMethodBreakdown = {
   total: number
 }
 
-function todayStart(): Date {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
-}
-
-function monthStart(): Date {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0)
-}
-
 export async function getCashboxStats(workshopId: string): Promise<CashboxStats> {
-  const today = todayStart()
-  const monthStartD = monthStart()
+  // Bugün ve bu ay Türkiye takvimine göre, sunucunun saat diliminden bağımsız (#874).
+  // Aralıklar kapalı `[start, end)`: ileri tarihli tahsilat girilebildiği için
+  // açık uçlu sayım tahsilat listesinin "Bugün"/"Bu Ay"ından fazlasını verirdi (#905).
+  const now = new Date()
+  const today = istanbulDayStart(now)
+  const tomorrow = istanbulDayStart(now, 1)
+  const monthStartD = istanbulMonthStart(now)
+  const nextMonthStartD = istanbulMonthStart(now, 1)
 
   const [
     todayCollections,
@@ -88,7 +85,7 @@ export async function getCashboxStats(workshopId: string): Promise<CashboxStats>
       where: {
         workshopId,
         status: "completed",
-        paymentDate: { gte: today },
+        paymentDate: { gte: today, lt: tomorrow },
       },
       _sum: { amount: true },
       _count: true,
@@ -97,7 +94,7 @@ export async function getCashboxStats(workshopId: string): Promise<CashboxStats>
       where: {
         workshopId,
         status: "completed",
-        paymentDate: { gte: monthStartD },
+        paymentDate: { gte: monthStartD, lt: nextMonthStartD },
       },
       _sum: { amount: true },
     }),
@@ -131,7 +128,6 @@ export async function getCashboxStats(workshopId: string): Promise<CashboxStats>
   let openReceivable = 0
   let overdueReceivable = 0
   let partialPayments = 0
-  const now = new Date()
 
   for (const order of activeOrders) {
     const totals = calculateOrderTotalsFromMinimal(order.items, {
@@ -329,13 +325,16 @@ export async function getCollections(
     q?: string
     method?: string
     status?: string
-    dateFrom?: Date
-    dateTo?: Date
+    /** Aralık başı (dahil). */
+    rangeStart?: Date
+    /** Aralık sonu (HARİÇ) — `[rangeStart, rangeEnd)`. Kullanıcı girdisinden
+     * `resolveCollectionRange` kurar; burada gün eklenmez (#905). */
+    rangeEnd?: Date
     limit?: number
     offset?: number
   } = {}
 ): Promise<{ rows: CollectionListRow[]; total: number }> {
-  const { q, method, status, dateFrom, dateTo, limit = 100, offset = 0 } = options
+  const { q, method, status, rangeStart, rangeEnd, limit = 100, offset = 0 } = options
 
   const where: import("@prisma/client").Prisma.CollectionPaymentWhereInput = {
     workshopId,
@@ -343,10 +342,10 @@ export async function getCollections(
 
   if (method) where.method = method as import("@prisma/client").PaymentMethod
   if (status) where.status = status as import("@prisma/client").CollectionStatus
-  if (dateFrom || dateTo) {
+  if (rangeStart || rangeEnd) {
     where.paymentDate = {
-      ...(dateFrom ? { gte: dateFrom } : {}),
-      ...(dateTo ? { lt: new Date(dateTo.getTime() + 86400000) } : {}),
+      ...(rangeStart ? { gte: rangeStart } : {}),
+      ...(rangeEnd ? { lt: rangeEnd } : {}),
     }
   }
 
@@ -623,9 +622,10 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
 }
 
 export async function getCashboxDailyCollections(workshopId: string, days = 30): Promise<Array<{ date: string; label: string; amount: number; count: number }>> {
-  const start = new Date()
-  start.setDate(start.getDate() - (days - 1))
-  start.setHours(0, 0, 0, 0)
+  // Günlük kovalar Türkiye günüdür (#874).
+  const buckets = istanbulRecentDays(days)
+  if (buckets.length === 0) return []
+  const start = buckets[0].start
 
   const collections = await prisma.collectionPayment.findMany({
     where: { workshopId, status: "completed", paymentDate: { gte: start } },
@@ -634,27 +634,20 @@ export async function getCashboxDailyCollections(workshopId: string, days = 30):
 
   const dayNames = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"]
   const dayMap = new Map<string, { amount: number; count: number }>()
-  for (let i = 0; i < days; i++) {
-    const d = new Date(start.getTime() + i * 86400000)
-    const key = d.toISOString().slice(0, 10)
-    dayMap.set(key, { amount: 0, count: 0 })
+  for (const bucket of buckets) {
+    dayMap.set(bucket.key, { amount: 0, count: 0 })
   }
 
   for (const c of collections) {
-    const key = c.paymentDate.toISOString().slice(0, 10)
-    const entry = dayMap.get(key)
+    const entry = dayMap.get(istanbulDayKey(c.paymentDate))
     if (entry) {
       entry.amount += c.amount
       entry.count += 1
     }
   }
 
-  const result: Array<{ date: string; label: string; amount: number; count: number }> = []
-  for (let i = 0; i < days; i++) {
-    const d = new Date(start.getTime() + i * 86400000)
-    const key = d.toISOString().slice(0, 10)
-    const entry = dayMap.get(key) || { amount: 0, count: 0 }
-    result.push({ date: key, label: dayNames[d.getDay()], amount: entry.amount, count: entry.count })
-  }
-  return result
+  return buckets.map((bucket) => {
+    const entry = dayMap.get(bucket.key) || { amount: 0, count: 0 }
+    return { date: bucket.key, label: dayNames[bucket.weekday], amount: entry.amount, count: entry.count }
+  })
 }

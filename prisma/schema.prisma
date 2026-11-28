@@ -58,7 +58,17 @@ model Workshop {
   // (paid overage / custom deals — charged offline until usage billing lands).
   extraSeats         Int                    @default(0)
   // Extra monthly VIN/katalog kotası (satın alınan ek kota — base tier kotasının üzerine eklenir).
+  // Yazan tek yer admin `setWorkshopExtraVinQuota` (#827).
   extraVinQuota      Int                    @default(0)
+  // Atölye bazında açılmış ek özellikler (#827). Geçerli değerler
+  // `ADDON_FEATURES` (src/lib/plan.ts); bütünlük kodda tutulur — okuma
+  // `normalizeAddons()` ile yapılır, bilinmeyen dize yok sayılır. Bugün yazan
+  // tek yer admin `setWorkshopAddons`; uygulama içi satın alma (#829) da
+  // buraya yazacak. Self-serve paket yenilemesi (`activate.ts`) bu alana
+  // dokunmaz.
+  addons             String[]               @default([])
+  // #829: satın alınmış (ücretli) ek özellik anahtarları, hesap atölyesinde. Admin anahtarı `addons`'tan ayrıdır.
+  paidAddons         String[]               @default([])
 
   acquisitionSource    AcquisitionSource @default(unknown)
   acquisitionAdvisorId String?
@@ -227,6 +237,8 @@ model BillingOrder {
   confirmedByEmail String?
   periodStart      DateTime?
   periodEnd        DateTime?
+  // #829: type=addon siparişlerinde kalem satırları (AddonOrderLine[]).
+  addonLines       Json?
 
   paymentTransactions PaymentTransaction[]
 
@@ -244,6 +256,7 @@ enum BillingOrderType {
   upgrade
   downgrade
   renewal
+  addon
 }
 
 enum BillingOrderStatus {
@@ -937,6 +950,11 @@ model ServiceOrder {
   estimatedDeliveryAt  DateTime?
   discountAmount       Int? // kuruş
   taxRate              Int? // bps (2000 = %20)
+  /// Saklanan genel toplam (kuruş) — YALNIZ liste sıralaması içindir (#831).
+  /// Gösterim hâlâ kalemlerden hesaplanır (`calculateOrderTotals`); bu kolon
+  /// `recalcOrderPayment` ile her kalem/indirim/KDV yazımında yenilenir.
+  /// `null` = hiç fiyatlı kalem yok (listede "—").
+  grandTotal           Int?
   notes                String?
   /// Fatura entegrasyonu yok — kullanıcı kendi fatura uygulamasından okuyup elle girer.
   /// Bu iki alan, teslim edilmiş iş emrinde de yazılabilir (bkz. updateOrderInvoiceAction);
@@ -1766,6 +1784,11 @@ enum PartsRequestStatus {
   cancelled
 }
 
+/// DİKKAT — şemada görünmeyen HAM dizin: `LaborSession_one_open_per_order`,
+/// `("serviceOrderId") WHERE "endTime" IS NULL` üzerinde kısmi UNIQUE (#1062;
+/// migration 20261128100000). Emir başına en fazla bir açık sayaç. Prisma kısmi
+/// dizini ifade edemez, `migrate dev` bunu "drift" diye düşürmeyi önerebilir —
+/// KABUL ETME, dizin bilinçlidir.
 model LaborSession {
   id              String       @id @default(cuid())
   workshopId      String

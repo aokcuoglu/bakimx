@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/select"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ChevronLeft, ChevronRight, PackageSearch, Search, Store, X } from "lucide-react"
+import { AddonLockedNote } from "@/components/billing/addon-gate"
+import { useAddonAccess } from "@/components/billing/addon-access"
 import { TecdocArticleRow } from "./tecdoc-article-row"
 import { BakimxProductRow } from "./bakimx-product-row"
 import { TecdocSearchResults } from "./tecdoc-search-results"
@@ -141,6 +143,12 @@ export function TecdocPartPicker({
   const [searchBrand, setSearchBrand] = useState("")
 
   const vehicleTypeId = vehicle?.catalogVehicleTypeId ?? null
+  // Parça kataloğu ek özellik (#853): kapalıysa TecDoc uçları (403) hiç çağrılmaz,
+  // kilit notu çizilir. BakımX/GetirBakım dalları kendi kapılarıyla sürer. Yetkiyi
+  // sunucu verir; bu yalnız görünürlük.
+  const access = useAddonAccess()
+  const catalogLocked = !access.has("partsCatalog")
+  const tecdocTypeId = catalogLocked ? null : vehicleTypeId
   /** Parça/ürün listesi yüklü → arama o kategoriye kapsamlı. */
   const inCategory = articles != null || bakimxLeafProducts != null
   const trimmedQuery = query.trim()
@@ -176,11 +184,11 @@ export function TecdocPartPicker({
   })
 
   const loadCategories = useCallback(async (supplierId?: number | null) => {
-    if (vehicleTypeId == null) return
+    if (tecdocTypeId == null) return
     setLoading(true)
     setError("")
     try {
-      const base = `/api/tecdoc/categories?vehicleId=${vehicleTypeId}`
+      const base = `/api/tecdoc/categories?vehicleId=${tecdocTypeId}`
       const res = await fetch(supplierId != null ? `${base}&supplierId=${supplierId}` : base)
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Katalog yüklenemedi.")
@@ -199,7 +207,7 @@ export function TecdocPartPicker({
     } finally {
       setLoading(false)
     }
-  }, [vehicleTypeId])
+  }, [tecdocTypeId])
 
   // Açılış davranışı (her açılışta bir kez — initedRef guard'ı). `open` controlled
   // prop'tan (grid'in 🔍 butonu setTecdocOpen(true) ile doğrudan set eder) gelince
@@ -252,7 +260,7 @@ export function TecdocPartPicker({
   // Debounce 300 ms — part-search-input ile aynı kalıp. Kategori içindeyken
   // çalışmaz (orada yüklü liste client-side süzülür).
   useEffect(() => {
-    if (!open || vehicleTypeId == null || !globalSearch) {
+    if (!open || tecdocTypeId == null || !globalSearch) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSearching(false)
       return
@@ -264,7 +272,7 @@ export function TecdocPartPicker({
       setSearching(true)
       try {
         const qs = new URLSearchParams({
-          vehicleId: String(vehicleTypeId),
+          vehicleId: String(tecdocTypeId),
           q: trimmedQuery,
           limit: String(SEARCH_LIMIT),
         })
@@ -286,7 +294,7 @@ export function TecdocPartPicker({
       active = false
       clearTimeout(t)
     }
-  }, [open, vehicleTypeId, globalSearch, trimmedQuery])
+  }, [open, tecdocTypeId, globalSearch, trimmedQuery])
 
   // NOT: Kategori eşleşmeleri client'taki ağaçtan gelir. Ağaç, "kategoriye atla"
   // açılışında atlandığı için null olabilir; tembel yüklemesi goBack/clearScope/
@@ -296,7 +304,7 @@ export function TecdocPartPicker({
     // BakımX yaprağı: parçalar TecDoc'tan değil kendi kataloğumuzdan gelir ve
     // araç bağı aranmaz.
     if (isBakimxNode(node)) return openBakimxLeaf(node)
-    if (vehicleTypeId == null) return
+    if (tecdocTypeId == null) return
     setStack((s) => [...s, node])
     setLoading(true)
     setError("")
@@ -304,7 +312,7 @@ export function TecdocPartPicker({
     try {
       // TecDoc parçalarını ve kategoriyle bağlı BakımX ürünlerini paralel yükle
       const [articlesRes, bakimxRes] = await Promise.all([
-        fetch(`/api/tecdoc/articles?vehicleId=${vehicleTypeId}&categoryId=${node.id}`),
+        fetch(`/api/tecdoc/articles?vehicleId=${tecdocTypeId}&categoryId=${node.id}`),
         fetchBakimxProductsByTecdocCategory(node.id, vehicleTypeId),
       ])
 
@@ -491,10 +499,10 @@ export function TecdocPartPicker({
   // Araç kataloğa bağlı değil: TecDoc tarafı yok. BakımX yazımı açıksa modal yine
   // de kullanılabilir (ürünler araçtan bağımsız) ve VIN bağlama yolu içeride
   // durur; değilse eski davranış — yalnız VinLinkPrompt.
-  const bakimxOnly = vehicleTypeId == null
+  const bakimxOnly = tecdocTypeId == null
   if (bakimxOnly && !bakimxEnabled) {
     if (hideTrigger) return null
-    return <VinLinkPrompt vehicle={vehicle} />
+    return catalogLocked ? <CatalogLockedNote showUpsell={access.showUpsell} /> : <VinLinkPrompt vehicle={vehicle} />
   }
 
   const leafCount = articles?.length ?? bakimxLeafProducts?.length ?? 0
@@ -516,8 +524,8 @@ export function TecdocPartPicker({
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="p-0 gap-0 sm:max-w-md max-h-[85vh] flex flex-col">
-          <DialogHeader className="border-b px-4 py-3 gap-0">
-            <div className="flex items-center gap-2 pr-8">
+          <DialogHeader className="border-b py-3 pr-14 pl-4 gap-0">
+            <div className="flex items-center gap-2">
               {(stack.length > 0 || inCategory) && (
                 <Button type="button" variant="ghost" size="icon" onClick={goBack} className="-ml-2" aria-label="Geri">
                   <ChevronLeft className="size-5" />
@@ -560,7 +568,7 @@ export function TecdocPartPicker({
                     size="icon-xs"
                     onClick={clearScope}
                     aria-label="Kategori kapsamını kaldır, tüm araçta ara"
-                    className="size-6 shrink-0 rounded-full"
+                    className="shrink-0"
                   >
                     <X className="size-3" />
                   </Button>
@@ -602,7 +610,7 @@ export function TecdocPartPicker({
                 query={trimmedQuery}
                 categories={categoryMatches.visible}
                 categoryOverflow={categoryMatches.overflow}
-                articles={searchResults}
+                articles={catalogLocked ? [] : searchResults}
                 searching={searching}
                 bakimxProducts={bakimxSearchResults}
                 bakimxSearching={bakimxSearching}
@@ -624,7 +632,12 @@ export function TecdocPartPicker({
                 {/* Araç kataloğa bağlı değilken TecDoc dalı yok; kullanıcı neden
                     yalnız BakımX gördüğünü ve VIN'i nasıl bağlayacağını burada
                     görsün (composer'daki notun modal içindeki karşılığı). */}
-                {bakimxOnly && stack.length === 0 && (
+                {bakimxOnly && stack.length === 0 && catalogLocked && (
+                  <div className="space-y-2 border-b border-border/60 bg-muted/40 px-4 py-3">
+                    <CatalogLockedNote showUpsell={access.showUpsell} />
+                  </div>
+                )}
+                {bakimxOnly && stack.length === 0 && !catalogLocked && (
                   <div className="space-y-2 border-b border-border/60 bg-muted/40 px-4 py-3">
                     <p className="text-xs text-muted-foreground">
                       Araç katalogla eşleşmediği için araca özel parçalar listelenemiyor —
@@ -633,13 +646,16 @@ export function TecdocPartPicker({
                     <VinLinkPrompt vehicle={vehicle} />
                   </div>
                 )}
+                {/* Satır hover'ı diyalog kenarına değmesin: liste 4px içeride (#889). */}
+                <div className="p-1">
                 {currentNodes.map((node) => (
                   <Button
                     key={node.id}
                     type="button"
                     variant="ghost"
+                    size="row"
                     onClick={() => (node.children.length > 0 ? setStack((s) => [...s, node]) : void openLeaf(node))}
-                    className="h-auto min-h-7 w-full justify-between gap-2 rounded-none border-b border-border/60 px-4 py-2 text-left whitespace-normal"
+                    className="w-full justify-between gap-2"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       {isBakimxNode(node) && <Store className="size-3.5 shrink-0 text-primary" />}
@@ -651,6 +667,7 @@ export function TecdocPartPicker({
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   </Button>
                 ))}
+                </div>
                 {currentNodes.length === 0 && (
                   <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                     {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
@@ -683,7 +700,7 @@ export function TecdocPartPicker({
                 {supplierOptions.length > 1 && (
                   <div className="sticky top-0 z-10 bg-popover px-3 py-2 border-b">
                     <Select value={supplierFilter || "all"} onValueChange={(v) => setSupplierFilter(v && v !== "all" ? v : "")}>
-                      <SelectTrigger className="h-8">
+                      <SelectTrigger size="sm">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -729,5 +746,22 @@ export function TecdocPartPicker({
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/**
+ * Parça kataloğu (TecDoc) kapalıyken seçicinin yerine/üstüne çizilen not. Saha
+ * rolü satın alma kararı vermez: ona açıklama yok, yalnız sade bir cümle.
+ */
+export function CatalogLockedNote({ showUpsell }: { showUpsell: boolean }) {
+  return showUpsell ? (
+    <div className="space-y-1">
+      <AddonLockedNote feature="partsCatalog" />
+      <p className="text-xs text-muted-foreground">
+        Araca özel parça araması bu ek özellikle açılır; parçayı elle ekleyebilirsiniz.
+      </p>
+    </div>
+  ) : (
+    <p className="text-xs text-muted-foreground">Araca özel parça araması bu atölyede açık değil; parçayı elle ekleyebilirsiniz.</p>
   )
 }

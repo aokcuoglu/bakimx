@@ -21,6 +21,7 @@ import { PaymentBadge } from "@/components/shared/status-badge"
 import { computePaymentStatus } from "@/lib/cashbox/status"
 import { formatTRY } from "@/lib/format"
 import { liraToKurus } from "@/lib/money"
+import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
 import {
   ArrowLeft,
   Loader2,
@@ -90,7 +91,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
       serviceOrderId: preselectedOrderId || "",
       amount: 0,
       method: "cash",
-      paymentDate: new Date().toISOString().slice(0, 16),
+      paymentDate: istanbulDateTimeInputValue(new Date()),
       referenceNo: "",
       note: "",
     },
@@ -139,7 +140,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
     formData.set("serviceOrderId", values.serviceOrderId || "")
     formData.set("amount", String(liraToKurus(values.amount)))
     formData.set("method", values.method)
-    formData.set("paymentDate", new Date(values.paymentDate).toISOString())
+    formData.set("paymentDate", values.paymentDate)
     formData.set("referenceNo", values.referenceNo || "")
     formData.set("note", values.note || "")
 
@@ -165,7 +166,8 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
         <div className="flex items-center text-sm text-muted-foreground">
           <Button
             variant="link"
-            className="p-0 h-auto text-muted-foreground hover:text-foreground inline-flex items-center gap-1 touch-manipulation"
+            size="inline"
+            className="text-muted-foreground hover:text-foreground touch-manipulation"
             asChild
           >
             <Link href="/cashbox/payments">
@@ -187,7 +189,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
           <div className="lg:col-span-2 space-y-5">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Müşteri & İş Emri</CardTitle>
+                <CardTitle className="text-base">Müşteri & Araç Kabul</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <FormField
@@ -208,7 +210,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                         />
                       </div>
                       {customerSearch && !customerId && (
-                        <div className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-border bg-background shadow-sm">
+                        <div className="mt-1.5 max-h-48 overflow-y-auto rounded-md border border-border bg-background p-1 shadow-sm">
                           {filteredCustomers.length === 0 ? (
                             <div className="px-3 py-3 text-sm text-muted-foreground">Sonuç bulunamadı</div>
                           ) : (
@@ -217,7 +219,8 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                                 key={c.id}
                                 type="button"
                                 variant="ghost"
-                                className="w-full justify-start px-3 py-2.5 h-auto text-sm hover:bg-muted border-b border-border last:border-0 rounded-none"
+                                size="row"
+                                className="w-full"
                                 onClick={() => { field.onChange(c.id); setCustomerSearch(""); form.setValue("serviceOrderId", "") }}
                               >
                                 <span className="font-medium text-foreground">{nameFor(c)}</span>
@@ -228,16 +231,17 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                         </div>
                       )}
                       {selectedCustomer && (
-                        <div className="mt-1.5 flex items-center gap-2 px-3 py-2 rounded-lg bg-muted border border-border text-sm">
+                        <div className="mt-1.5 flex items-center gap-2 px-3 py-2 rounded-md bg-muted border border-border text-sm">
                           <span className="font-medium text-foreground">{nameFor(selectedCustomer)}</span>
                           <span className="text-muted-foreground">{selectedCustomer.phone}</span>
                           <Button
                             type="button"
                             variant="link"
-                            className="ml-auto p-0 h-auto text-xs text-muted-foreground hover:text-foreground"
+                            size="inline"
+                            className="ml-auto text-muted-foreground hover:text-foreground"
                             onClick={() => { field.onChange(""); form.setValue("serviceOrderId", "") }}
                           >
-                            Değiştir
+                            <span className="text-xs">Değiştir</span>
                           </Button>
                         </div>
                       )}
@@ -252,15 +256,15 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                     name="serviceOrderId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-medium text-muted-foreground">İş Emri (opsiyonel)</FormLabel>
+                        <FormLabel className="text-xs font-medium text-muted-foreground">Araç Kabul (opsiyonel)</FormLabel>
                         <Select value={field.value} onValueChange={(v) => field.onChange(v)}>
                           <FormControl>
                             <SelectTrigger className="w-full mt-1.5">
-                              <SelectValue placeholder="İş emri seçin (opsiyonel)" />
+                              <SelectValue placeholder="Araç kabulü seçin (opsiyonel)" />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            <SelectItem value="">İş emri seçin (opsiyonel)</SelectItem>
+                            <SelectItem value="">Araç kabulü seçin (opsiyonel)</SelectItem>
                             {filteredOrders.map((o) => (
                               <SelectItem key={o.id} value={o.id}>
                                 {o.workOrderNo || "—"} &bull; {o.vehicle.plate} &bull; Kalan: {formatTRY(o.remainingAmount)}
@@ -275,7 +279,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                 )}
 
                 {selectedOrder && (
-                  <div className="p-3 rounded-lg bg-muted border border-border space-y-1.5 text-sm">
+                  <div className="p-3 rounded-md bg-muted border border-border space-y-1.5 text-sm">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">İş No</span>
                       <span className="font-mono font-medium text-foreground">{selectedOrder.workOrderNo || "—"}</span>
@@ -323,7 +327,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                           value={field.value ?? ""}
                           onChange={(e) => field.onChange(e.target.value)}
                           placeholder="0.00"
-                          className="mt-1.5 text-lg font-semibold"
+                          className="mt-1.5"
                         />
                       </FormControl>
                       <FormMessage />
@@ -418,7 +422,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
               <CardContent className="space-y-2.5">
                 {selectedOrder ? (
                   <>
-                    <SummaryRow label="İş Emri Toplamı" value={formatTRY(orderTotal)} />
+                    <SummaryRow label="Araç Kabul Toplamı" value={formatTRY(orderTotal)} />
                     <SummaryRow label="Daha Önce Tahsil Edilen" value={formatTRY(previousPaid)} tone="emerald" />
                     <SummaryRow label="Yeni Tahsilat" value={amountKurus > 0 ? formatTRY(amountKurus) : "—"} bold tone="primary" />
                     <div className="border-t pt-2">
@@ -438,7 +442,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                       </div>
                     )}
                     {isOverpayment && (
-                      <div className="p-2.5 rounded-lg bg-muted border border-border text-muted-foreground text-xs flex items-start gap-2">
+                      <div className="p-2.5 rounded-md bg-muted border border-border text-muted-foreground text-xs flex items-start gap-2">
                         <Info className="size-3.5 mt-0.5 shrink-0" />
                         <span>Fazla ödeme: kalan bakiyeyi aşıyor ({formatTRY(amountKurus - remaining)} fazla)</span>
                       </div>
@@ -447,7 +451,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
                 ) : (
                   <div className="text-center py-4 text-sm text-muted-foreground">
                     <Calculator className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                    <p>İş emri seçilirse ödeme özeti görüntülenir</p>
+                    <p>Araç kabulü seçilirse ödeme özeti görüntülenir</p>
                   </div>
                 )}
 

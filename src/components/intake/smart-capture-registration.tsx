@@ -13,6 +13,7 @@ import type { OcrFieldConfidence, OcrProviderName } from "@/lib/ocr/types"
 import { LOW_CONFIDENCE_THRESHOLD } from "@/lib/ocr/types"
 import { prepareRegistrationImage } from "@/lib/ocr/prepare-registration-image"
 import { formatPhoneTR } from "@/lib/format"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 type Step = "upload" | "processing" | "confirm" | "saving"
 
@@ -226,20 +227,20 @@ export function SmartCaptureRegistration() {
         </Card>
 
         {saveResult.warnings && saveResult.warnings.length > 0 && (
-          <div className="rounded-lg border border-warning/20 bg-warning/10 p-4 space-y-1">
+          <Alert variant="warning" className="space-y-1">
             {saveResult.warnings.map((w, i) => (
-              <p key={i} className="text-sm text-foreground flex items-start gap-2">
-                <AlertTriangle className="size-4 text-warning-strong shrink-0 mt-0.5" />
+              <p key={i} className="flex items-start gap-2 text-sm">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 {w}
               </p>
             ))}
-          </div>
+          </Alert>
         )}
 
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <CardContent className="flex items-start gap-3 py-5">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-strong">
                 <User className="size-5" />
               </div>
               <div className="min-w-0">
@@ -257,7 +258,7 @@ export function SmartCaptureRegistration() {
 
           <Card>
             <CardContent className="flex items-start gap-3 py-5">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-strong">
                 <Car className="size-5" />
               </div>
               <div className="min-w-0">
@@ -273,7 +274,7 @@ export function SmartCaptureRegistration() {
                 {saveResult.catalogLinked && (
                   <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary-strong">
                     <CheckCircle2 className="size-3 shrink-0" />
-                    Şase eşleşti — araca uygun parçalar iş emrinde hazır
+                    Şase eşleşti — araca uygun parçalar araç kabulünde hazır
                   </p>
                 )}
                 <Link href={`/vehicles/${saveResult.vehicleId}`} className="mt-3 flex text-sm font-medium text-primary hover:underline">
@@ -288,11 +289,11 @@ export function SmartCaptureRegistration() {
           <CardContent className="py-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-strong">
                   <ClipboardList className="size-5" />
                 </div>
                 <div>
-                  <p className="font-semibold text-foreground">Sıradaki adım: İş emri</p>
+                  <p className="font-semibold text-foreground">Sıradaki adım: Araç kabulü</p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     Kilometre, müşteri şikayeti, fotoğraflar, hasar ve onay bilgilerini tamamlayın.
                   </p>
@@ -300,7 +301,7 @@ export function SmartCaptureRegistration() {
               </div>
               <Button variant="foreground" size="lg" asChild className="shrink-0 gap-2">
                 <Link href={saveResult.intakeUrl}>
-                  İş Emrine Devam Et
+                  Araç Kabulüne Devam Et
                   <ArrowRight className="size-4" />
                 </Link>
               </Button>
@@ -353,23 +354,21 @@ export function SmartCaptureRegistration() {
   if ((step === "confirm" || step === "saving") && ocrResult) {
     return (
       <div className="space-y-5">
-        <div className="rounded-lg border border-warning/20 bg-warning/10 p-4 flex items-start gap-3">
-          <AlertTriangle className="size-5 text-warning-strong shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              Ruhsat okuma sonucu otomatik öneridir. Lütfen bilgileri kontrol edip onaylayın.
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Hatalı alanları düzelttikten sonra &quot;Onayla ve Kaydet&quot; butonuna basın.
-            </p>
-          </div>
-        </div>
+        <Alert variant="warning">
+          <AlertTriangle />
+          <AlertTitle>
+            Ruhsat okuma sonucu otomatik öneridir. Lütfen bilgileri kontrol edip onaylayın.
+          </AlertTitle>
+          <AlertDescription>
+            Hatalı alanları düzelttikten sonra &quot;Onayla ve Kaydet&quot; butonuna basın.
+          </AlertDescription>
+        </Alert>
 
         {ocrProvider && (
-          <div className="rounded-lg border border-primary/20 bg-primary/10 p-3 flex items-center gap-2 text-sm text-foreground">
-            <Info className="size-4 text-primary shrink-0" />
-            <span>Okuma servisi: <strong>{PROVIDER_LABELS[ocrProvider] || ocrProvider}</strong></span>
-          </div>
+          <Alert variant="info" role="status">
+            <Info />
+            <AlertDescription>Okuma servisi: <strong>{PROVIDER_LABELS[ocrProvider] || ocrProvider}</strong></AlertDescription>
+          </Alert>
         )}
 
         {imagePreview && (
@@ -384,7 +383,7 @@ export function SmartCaptureRegistration() {
                 width={1200}
                 height={600}
                 unoptimized
-                className="max-h-48 rounded-lg border border-border object-contain"
+                className="max-h-48 rounded-md border border-border object-contain"
               />
             </CardContent>
           </Card>
@@ -419,7 +418,7 @@ export function SmartCaptureRegistration() {
                       onChange={(e) => handleInputChange(field.key, field.key === "phone" ? formatPhoneTR(e.target.value) : field.uppercase ? e.target.value.toUpperCase() : e.target.value)}
                       placeholder={field.placeholder}
                       required={field.required}
-                      className={lowConf ? "border-warning/30 bg-warning/10 focus:border-warning" : ""}
+                      tone={lowConf ? "warning" : "default"}
                     />
                     {field.helperText && (
                       <p className="text-xs text-muted-foreground">{field.helperText}</p>
@@ -438,7 +437,9 @@ export function SmartCaptureRegistration() {
         </Card>
 
         {error && (
-          <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-foreground text-sm">{error}</div>
+          <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
         )}
 
         <div className="flex flex-col sm:flex-row gap-3">
@@ -487,7 +488,9 @@ export function SmartCaptureRegistration() {
         />
       )}
       {error && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-foreground text-sm">{error}</div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       <Card>
@@ -500,7 +503,7 @@ export function SmartCaptureRegistration() {
             <Button variant="foreground"
               type="button"
               size="lg"
-              className="w-full max-w-md gap-2 text-base"
+              className="w-full max-w-md gap-2"
               onClick={() => setScannerOpen(true)}
             >
               <Camera className="size-5" />
@@ -513,7 +516,7 @@ export function SmartCaptureRegistration() {
             </div>
 
             <div
-              className="w-full max-w-md rounded-lg border-2 border-dashed border-border bg-muted/50 p-8 cursor-pointer hover:bg-muted/60 hover:bg-primary/5 transition-colors"
+              className="w-full max-w-md rounded-md border-2 border-dashed border-border bg-muted/50 p-8 cursor-pointer hover:bg-muted/60 hover:bg-primary/5 transition-colors"
               onClick={() => fileInputRef.current?.click()}
             >
               <div className="flex flex-col items-center gap-3">

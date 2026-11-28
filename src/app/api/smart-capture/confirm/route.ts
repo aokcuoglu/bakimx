@@ -5,14 +5,14 @@ import { assertWritableOr403 } from "@/lib/plan-guard"
 import { prisma } from "@/lib/db"
 import { normalizePhone, normalizePlate } from "@/lib/format"
 import { AuditLogAction } from "@/lib/audit"
-import { hasWorkshopFeature } from "@/lib/plan"
+import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 import { resolveVinToCatalog } from "@/lib/vin/resolve"
 import { isValidVin } from "@/lib/vin/types"
 import { prefetchCommonVehicleParts } from "@/lib/tecdoc/prefetch"
 import type { RuhsatHints } from "@/lib/vin/types"
 import type { Customer, Prisma, Vehicle } from "@prisma/client"
 import { classifyCustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
-import { getWorkshopQuotaContext } from "@/lib/rapidapi-quota"
+import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : ""
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     if (locked) return locked
     if (!hasWorkshopFeature(workshop, "ocrIntake")) {
       return NextResponse.json(
-        { error: "Bu pakette OCR özelliği bulunmuyor. Paketinizi yükseltin.", code: "feature_locked" },
+        { error: featureLockedMessage("ocrIntake"), code: "feature_locked" },
         { status: 403 },
       )
     }
@@ -313,17 +313,19 @@ export async function POST(request: Request) {
           where: { id: user.workshopId },
           select: {
             id: true,
+            organizationId: true,
             planTier: true,
             subscriptionStatus: true,
             approvalStatus: true,
             trialEndsAt: true,
       liteFreeGrantedAt: true,
             currentPeriodEnd: true,
+            addons: true,
             extraVinQuota: true,
           },
         })
         if (workshop != null && hasWorkshopFeature(workshop, "vinLookup")) {
-          const quotaContext = getWorkshopQuotaContext(workshop)
+          const quotaContext = await resolveWorkshopQuotaContext(workshop)
           const resolution = await resolveVinToCatalog(
             vin,
             buildVinHints(ocrLog.extractedJson, modelYear),
@@ -341,7 +343,7 @@ export async function POST(request: Request) {
             catalogLinked = true
             // Tip daralmasını (autoSelected != null) closure'a taşımak için yakala.
             const linkedVehicleTypeId = resolution.autoSelected
-            after(() => prefetchCommonVehicleParts(linkedVehicleTypeId, quotaContext))
+            after(() => prefetchCommonVehicleParts(linkedVehicleTypeId, workshop))
             await AuditLogAction(
               user.workshopId,
               user.id,

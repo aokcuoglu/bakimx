@@ -12,9 +12,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 import { getVehicleGeometry, type BodyType } from "./vehicle-geometry"
 import { modelForBody } from "./vehicle-3d-models"
+import { formatTrDateTime } from "@/lib/format-date"
 
 // three.js stays out of every other bundle: it is fetched only when the 3D view renders.
-const Vehicle3DViewer = dynamic(() => import("./vehicle-3d-viewer"), { ssr: false, loading: () => <div className="grid h-[320px] place-items-center rounded-xl border bg-card sm:h-[400px]"><BrandSpinner size={40} label="3B model yükleniyor" /></div> })
+const Vehicle3DViewer = dynamic(() => import("./vehicle-3d-viewer"), { ssr: false, loading: () => <div className="grid h-[320px] place-items-center rounded-md bg-muted sm:h-[400px]"><BrandSpinner size={40} label="3B model yükleniyor" /></div> })
 
 let webglSupport: boolean | undefined
 function detectWebGL() {
@@ -40,23 +41,23 @@ export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [],
   damageMarks.forEach((m,i) => { (marksByZone[m.zone] ??= []).push(m.number ?? i+1) })
   return <div className="space-y-3">
     {showSummary && vehicle && <p className="font-medium">{vehicle.plate} · {vehicle.brand} {vehicle.model}</p>}
-    {showSummary && <p className="text-sm text-muted-foreground">{damageMarks.length ? `${damageMarks.length} hasar kaydı` : inspectionStatus === "no_visible_damage" ? "Kontrol edildi, görünür hasar gözlenmedi" : "Kontrol kaydı yok"}{inspectedAt && ` · ${new Date(inspectedAt).toLocaleString("tr-TR")}`}</p>}
+    {showSummary && <p className="text-sm text-muted-foreground">{damageMarks.length ? `${damageMarks.length} hasar kaydı` : inspectionStatus === "no_visible_damage" ? "Kontrol edildi, görünür hasar gözlenmedi" : "Kontrol kaydı yok"}{inspectedAt && ` · ${formatTrDateTime(inspectedAt)}`}</p>}
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="min-w-0 space-y-2">
-        {bodyType !== "unsupported" && <div className="relative space-y-2">
-          {model && webgl && <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={v => v && setMode(v as "3d" | "plan")} aria-label="Hasar görünümü" className="absolute left-3 top-3 z-10 bg-card print:hidden">
+        {bodyType !== "unsupported" && <div className="space-y-2">
+          {model && webgl && <ToggleGroup type="single" variant="outline" size="control" value={mode} onValueChange={v => v && setMode(v as "3d" | "plan")} aria-label="Hasar görünümü" className="print:hidden">
             <ToggleGroupItem value="3d">3B</ToggleGroupItem>
             <ToggleGroupItem value="plan">Açılım</ToggleGroupItem>
           </ToggleGroup>}
           {show3d && <div className="print:hidden"><Vehicle3DViewer model={model} marks={marksByZone} onZoneClick={onZoneClick} /></div>}
-          <div className={cn("rounded-xl border bg-card p-3 sm:p-4", model && webgl && "pt-12 sm:pt-12", show3d && "hidden print:block")}>
+          <div className={cn("rounded-md bg-card print:border p-3 sm:p-4", show3d && "hidden print:block")}>
             <svg viewBox={geometry.viewBox} role={onZoneClick ? "group" : "img"} aria-label="Araç hasar şeması" className="mx-auto block h-auto w-full max-w-[380px]" strokeLinejoin="round">
               {geometry.labels.map(l => <text key={l.text} x={l.x} y={l.y} transform={l.rotate ? `rotate(${l.rotate} ${l.x} ${l.y})` : undefined} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} letterSpacing="0.12em" className="fill-muted-foreground">{l.text}</text>)}
               {geometry.panels.map(p => {
                 const damaged = damageMarks.some(m => m.zone === p.id)
                 const shape = <path d={p.path} strokeWidth={1.2} className={cn("transition-colors", damaged ? "fill-warning/40 stroke-warning-strong" : cn("stroke-foreground/55", p.tire ? "fill-foreground/80" : p.glass ? "fill-muted" : "fill-card"), onZoneClick && cn("cursor-pointer group-focus-visible/button:stroke-ring group-focus-visible/button:stroke-[3]", p.tire ? "hover:fill-foreground/60" : "hover:fill-primary/15"))} />
                 if (!onZoneClick) return <g key={p.id}>{shape}</g>
-                return <Button asChild variant="ghost" key={p.id} className="p-0"><g role="button" tabIndex={0} aria-label={`${VEHICLE_ZONES[p.id as keyof typeof VEHICLE_ZONES]} — hasar ekle`} onClick={()=>onZoneClick(p.id)} onKeyDown={event=>{if(event.key === "Enter" || event.key === " "){event.preventDefault();onZoneClick(p.id)}}}>{shape}</g></Button>
+                return <Button asChild variant="ghost" size="inline" key={p.id}><g role="button" tabIndex={0} aria-label={`${VEHICLE_ZONES[p.id as keyof typeof VEHICLE_ZONES]} — hasar ekle`} onClick={()=>onZoneClick(p.id)} onKeyDown={event=>{if(event.key === "Enter" || event.key === " "){event.preventDefault();onZoneClick(p.id)}}}>{shape}</g></Button>
               })}
               {geometry.details.map((d,i)=><path key={i} d={d} strokeWidth={1} className="fill-muted stroke-foreground/45" pointerEvents="none" />)}
               {geometry.panels.map(p => {
@@ -71,16 +72,16 @@ export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [],
           </div>
           <p className={cn("text-xs text-muted-foreground", show3d && "hidden print:block")}>Temsili açılım şeması. Sol ve sağ, aracın sürüş yönüne göredir.</p>
         </div>}
-        {onZoneClick && <Accordion type="single" collapsible><AccordionItem value="zones"><AccordionTrigger>Bölge listesinden hasar ekle</AccordionTrigger><AccordionContent><div className="grid grid-cols-2 gap-1">{Object.entries(VEHICLE_ZONES).map(([key,label])=><Button key={key} type="button" variant="outline" size="sm" onClick={()=>onZoneClick(key)}>{label}</Button>)}</div></AccordionContent></AccordionItem></Accordion>}
+        {onZoneClick && <Accordion type="single" collapsible><AccordionItem value="zones"><AccordionTrigger>Bölge listesinden hasar ekle</AccordionTrigger><AccordionContent><div className="grid grid-cols-2 gap-2">{Object.entries(VEHICLE_ZONES).map(([key,label])=><Button key={key} type="button" variant="outline" onClick={()=>onZoneClick(key)}>{label}</Button>)}</div></AccordionContent></AccordionItem></Accordion>}
       </div>
       <div className="min-w-0" aria-label="Hasar kayıtları">
         {damageMarks.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          <p className="rounded-md bg-muted p-6 text-center text-sm text-muted-foreground">
             {inspectionStatus === "no_visible_damage" ? "Kontrol edildi, görünür hasar gözlenmedi." : onZoneClick ? "Henüz hasar kaydı yok. Araç üzerinde bir panele dokunarak ekleyin." : "Hasar kaydı yok."}
           </p>
         ) : (
-          <ul className="divide-y rounded-xl border bg-card">
-            {damageMarks.map((m,index)=>{ const number = m.number ?? index+1; const linked = photos.filter(p=>m.photoIds?.includes(p.id)); return <li key={m.id} className="break-inside-avoid space-y-2 p-3" data-damage-number={number}>
+          <ul className="divide-y">
+            {damageMarks.map((m,index)=>{ const number = m.number ?? index+1; const linked = photos.filter(p=>m.photoIds?.includes(p.id)); return <li key={m.id} className="break-inside-avoid space-y-2 py-3" data-damage-number={number}>
               <div className="flex items-start gap-3">
                 <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-foreground text-xs font-semibold tabular-nums text-background" aria-hidden="true">{number}</span>
                 <div className="min-w-0 flex-1">
@@ -93,7 +94,7 @@ export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [],
                 </div>}
               </div>
               {m.note && <p className="pl-9 text-sm whitespace-pre-wrap">{m.note}</p>}
-              {linked.length ? <div className="flex flex-wrap gap-2 pl-9">{linked.map((p,i)=><Button key={p.id} type="button" variant="outline" className="size-16 overflow-hidden p-0 print:h-36 print:w-44" aria-label={`Hasar ${number}, ${p.label} fotoğrafını aç`} onClick={()=>{setActivePhotos(linked);setPhotoIndex(i)}}>{p.fileUrl ? <Image unoptimized width={64} height={64} src={p.fileUrl} alt={p.label} className="h-full w-full object-cover" /> : p.label}</Button>)}</div> : <p className="pl-9 text-xs text-muted-foreground">{photosVisible ? "Fotoğraf eklenmedi" : "Fotoğraflar bu paylaşımda gösterilmiyor"}</p>}
+              {linked.length ? <div className="flex flex-wrap gap-2 pl-9">{linked.map((p,i)=><Button key={p.id} type="button" variant="outline" size="tile" className="aspect-square w-16 print:aspect-[11/9] print:w-44" aria-label={`Hasar ${number}, ${p.label} fotoğrafını aç`} onClick={()=>{setActivePhotos(linked);setPhotoIndex(i)}}>{p.fileUrl ? <Image unoptimized width={64} height={64} src={p.fileUrl} alt={p.label} className="h-full w-full object-cover" /> : p.label}</Button>)}</div> : <p className="pl-9 text-xs text-muted-foreground">{photosVisible ? "Fotoğraf eklenmedi" : "Fotoğraflar bu paylaşımda gösterilmiyor"}</p>}
             </li>})}
           </ul>
         )}

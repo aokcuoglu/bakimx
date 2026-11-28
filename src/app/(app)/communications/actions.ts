@@ -11,8 +11,6 @@ export async function getCommunicationLogs(filters?: {
   type?: string
   status?: string
   search?: string
-  dateFrom?: string
-  dateTo?: string
 }) {
   const { workshopId } = await requireAuth()
   // `internal: false` workshopId kadar kritik: platform yöneticilerine giden
@@ -22,13 +20,6 @@ export async function getCommunicationLogs(filters?: {
 
   if (filters?.type) where.type = filters.type
   if (filters?.status) where.status = filters.status
-
-  if (filters?.dateFrom || filters?.dateTo) {
-    const sentAt: Record<string, Date> = {}
-    if (filters.dateFrom) sentAt.gte = new Date(filters.dateFrom)
-    if (filters.dateTo) sentAt.lte = new Date(filters.dateTo)
-    where.sentAt = sentAt
-  }
 
   if (filters?.search) {
     const q = filters.search

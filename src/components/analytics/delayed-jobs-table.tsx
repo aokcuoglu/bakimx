@@ -1,4 +1,6 @@
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table"
+import { statusToneBadgeVariant, type StatusTone } from "@/lib/status-tone"
+import { Badge } from "@/components/ui/badge"
 import type { DelayedJobRow } from "@/lib/analytics/queries"
 import Link from "next/link"
 import { formatTRY } from "@/lib/format"
@@ -11,10 +13,10 @@ function daysLabel(days: number): string {
   return `${days} gün`
 }
 
-function statusBadge(status: string): { label: string; color: string } | null {
+function statusBadge(status: string): { label: string; tone: StatusTone } | null {
   const s = ORDER_STATUS[status as keyof typeof ORDER_STATUS]
   if (!s) return null
-  return { label: s.label, color: s.color }
+  return { label: s.label, tone: s.tone }
 }
 
 export function DelayedJobsTable({ jobs }: { jobs: DelayedJobRow[] }) {
@@ -24,8 +26,8 @@ export function DelayedJobsTable({ jobs }: { jobs: DelayedJobRow[] }) {
         <div className="inline-flex size-12 items-center justify-center rounded-full bg-success/10 text-success-strong mb-3">
           <Clock className="size-6" />
         </div>
-        <h3 className="text-sm font-medium text-foreground">Geciken İş Emri Yok</h3>
-        <p className="text-sm text-muted-foreground mt-1">Tüm iş emirleri planlanan sürede.</p>
+        <h3 className="text-sm font-medium text-foreground">Geciken Araç Kabul Yok</h3>
+        <p className="text-sm text-muted-foreground mt-1">Tüm araç kabulleri planlanan sürede.</p>
       </div>
     )
   }
@@ -34,15 +36,15 @@ export function DelayedJobsTable({ jobs }: { jobs: DelayedJobRow[] }) {
     <div className="min-w-0 rounded-xl border border-border bg-card overflow-hidden">
       <div className="px-4 py-3 border-b border-border">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-foreground">Geciken İş Emirleri</h3>
+          <h3 className="text-sm font-medium text-foreground">Geciken Araç Kabulleri</h3>
           <span className="text-sm text-destructive-strong font-medium">{jobs.length} geciken</span>
         </div>
       </div>
       <div className="min-w-0">
-        <Table aria-label="Geciken İş Emirleri">
+        <Table aria-label="Geciken Araç Kabulleri">
           <TableHeader>
             <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead className="px-4 text-xs text-muted-foreground">İş Emri</TableHead>
+              <TableHead className="px-4 text-xs text-muted-foreground">Araç Kabul</TableHead>
               <TableHead className="px-4 text-xs text-muted-foreground">Gecikme</TableHead>
               <TableHead className="px-4 text-xs text-muted-foreground hidden sm:table-cell">Müşteri</TableHead>
               <TableHead className="px-4 text-xs text-muted-foreground hidden md:table-cell">Araç</TableHead>
@@ -60,9 +62,9 @@ export function DelayedJobsTable({ jobs }: { jobs: DelayedJobRow[] }) {
                       {job.workOrderNo}
                     </Link>
                     {badge && (
-                      <span className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}>
+                      <Badge variant={statusToneBadgeVariant(badge.tone)} className="ml-2 rounded-md px-1.5 text-[10px]">
                         {badge.label}
-                      </span>
+                      </Badge>
                     )}
                   </TableCell>
                   <TableCell className="px-4 py-2">

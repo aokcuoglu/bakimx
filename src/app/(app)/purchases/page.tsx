@@ -14,6 +14,7 @@ import { isOrderLocked } from "@/lib/status-transitions"
 import type { OrderStatus, Prisma } from "@prisma/client"
 import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { getPlanState, hasWorkshopFeature } from "@/lib/plan"
+import { istanbulMonthStart } from "@/lib/istanbul-time"
 
 export const metadata = { title: "Dış Alımlar" }
 
@@ -102,8 +103,7 @@ export default async function PurchasesPage({
     },
   }))
 
-  const now = new Date()
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  const monthStart = istanbulMonthStart().getTime()
   const kpis = {
     count: rows.length,
     totalKurus: rows.reduce((s, r) => s + Math.round((r.purchasePriceKurus ?? 0) * r.quantity), 0),
@@ -114,14 +114,8 @@ export default async function PurchasesPage({
   const hasFilters = !!(q || from || to)
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Dış Alımlar" wide>
+    <AppShell workshopName={workshop?.name} wide>
       <div className="space-y-5 sm:space-y-6">
-
-
-        <div>
-          <p className="text-sm text-muted-foreground mt-0.5">Teknisyenlerin iş emrine dışarıdan aldığı parçalar</p>
-        </div>
-
         {!canCreate && (
           <InlineFeatureUpsell feature="procurement" currentTier={currentTier} />
         )}
@@ -132,7 +126,7 @@ export default async function PurchasesPage({
             <Input
               name="q"
               defaultValue={q}
-              placeholder="İş emri no, plaka, şase veya tedarikçi ile ara..."
+              placeholder="Araç kabul no, plaka, şase veya tedarikçi ile ara..."
               className="pl-10"
             />
           </div>

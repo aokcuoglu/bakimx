@@ -8,6 +8,7 @@ import { CalendarIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
+import type { FieldTone } from "@/components/ui/field-tone"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 // Ruhsat tarih alanları DB'de GG.AA.YYYY (dd.MM.yyyy) string tutulur; bu bileşen
@@ -27,6 +28,7 @@ export interface DatePickerProps {
   id?: string
   disabled?: boolean
   className?: string
+  tone?: FieldTone
 }
 
 export function DatePicker({
@@ -36,6 +38,7 @@ export function DatePicker({
   id,
   disabled,
   className,
+  tone,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
   const selected = parseTrDate(value)
@@ -47,16 +50,17 @@ export function DatePicker({
         <Button
           id={id}
           type="button"
-          variant="outline"
+          variant="field"
+          data-tone={tone === "warning" ? tone : undefined}
           disabled={disabled}
           className={cn(
-            "w-full justify-start gap-2 font-normal",
+            "w-full min-w-0 justify-start gap-2",
             !selected && "text-muted-foreground",
             className
           )}
         >
-          <CalendarIcon className="size-4 opacity-60" />
-          {selected ? format(selected, STORAGE_FORMAT) : placeholder}
+          <CalendarIcon className="size-4 shrink-0 opacity-60" />
+          <span className="min-w-0 truncate">{selected ? format(selected, STORAGE_FORMAT) : placeholder}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

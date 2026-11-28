@@ -18,6 +18,7 @@ import {
   suggestPhotoPhase,
 } from "@/lib/technician/photo-upload"
 import { compressImageForUpload } from "@/lib/image/compress-image"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 /**
  * Teknisyen ekranında fotoğraf ekleme — iş emri ekranındaki akışın mobil
@@ -29,16 +30,29 @@ export function TechnicianPhotoUpload({
   intakeFormId,
   orderStatus,
   existingPhotoTypes,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   intakeFormId: string
   orderStatus: string
   /** İş emrinde hâlihazırda bulunan fotoğrafların türleri (eksik rozetleri için). */
   existingPhotoTypes: string[]
+  /** Verilirse sayfa dışarıdan yönetilir (iş ekranı kutucuğu). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Yerleşik "Fotoğraf Ekle" tuşu ve eksik rozetleri çizilmez. */
+  hideTrigger?: boolean
 }) {
   const router = useRouter()
   const defaultPhase = suggestPhotoPhase(orderStatus)
 
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  function setOpen(next: boolean) {
+    setOwnOpen(next)
+    onOpenChange?.(next)
+  }
   const [type, setType] = useState<string>("")
   const [phase, setPhase] = useState<string>(defaultPhase)
   const [note, setNote] = useState("")
@@ -119,18 +133,18 @@ export function TechnicianPhotoUpload({
   }
 
   return (
-    <div className="mt-3 space-y-2">
-      {missing.length > 0 && (
+    <div className={hideTrigger ? undefined : "mt-3 space-y-2"}>
+      {!hideTrigger && missing.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Eksik:</span>
           {missing.map((key) => (
             <Button
               key={key}
               type="button"
-              variant="outline"
-              size="sm"
+              variant="destructive"
+              size="xs"
               onClick={() => openWith(key)}
-              className="h-7 rounded-full border-destructive/20 bg-destructive/10 px-2 text-[11px] font-medium text-destructive-strong touch-manipulation"
+              className="touch-manipulation"
             >
               <Camera className="size-3" />
               {PHOTO_TYPES[key].label}
@@ -139,16 +153,18 @@ export function TechnicianPhotoUpload({
         </div>
       )}
 
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        onClick={() => openWith()}
-        className="w-full touch-manipulation"
-      >
-        <Plus className="size-4" />
-        Fotoğraf Ekle
-      </Button>
+      {!hideTrigger && (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => openWith()}
+          className="w-full touch-manipulation"
+        >
+          <Plus className="size-4" />
+          Fotoğraf Ekle
+        </Button>
+      )}
 
       <BottomSheet
         open={open}
@@ -157,7 +173,7 @@ export function TechnicianPhotoUpload({
           if (!next) resetForm()
         }}
         title="Fotoğraf Ekle"
-        description="Çektiğiniz fotoğrafı bu iş emrinin kanıtlarına ekleyin."
+        description="Çektiğiniz fotoğrafı bu araç kabulünün kanıtlarına ekleyin."
         footer={
           <div className="flex gap-2">
             <Button variant="foreground"
@@ -188,9 +204,9 @@ export function TechnicianPhotoUpload({
       >
         <div className="space-y-3 py-1">
           {error && (
-            <p className="text-sm text-destructive-strong bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
           <div className="space-y-1.5">
@@ -257,8 +273,9 @@ export function TechnicianPhotoUpload({
               <Button
                 type="button"
                 variant="outline"
+                size="row"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-auto w-full flex-col gap-1.5 border-dashed py-6 text-muted-foreground touch-manipulation"
+                className="w-full flex-col justify-center gap-1.5 border-dashed text-center text-muted-foreground touch-manipulation"
               >
                 <Camera className="size-6" />
                 Kamera ile çek veya galeriden seç

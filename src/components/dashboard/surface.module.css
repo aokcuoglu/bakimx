@@ -1,0 +1,717 @@
+/*
+ * Dashboard yüzeyi — e-santral.com/bakimx kalıbı (docs/design-pattern-esantral.md).
+ * iOS gruplu liste dili: açık gri zemin, çerçevesiz/gölgesiz beyaz kartlar,
+ * kart dışındaki gri bölüm başlıkları, pastel durum hapları.
+ *
+ * Kapsam bilinçli olarak Dashboard ile sınırlı: global token'lara dokunulmaz.
+ * Kullanıcı onayından sonra değerler globals.css'e taşınacak.
+ * Renkler mevcut token'lardan türetilir; tek yeni değer gruplu zemindir.
+ */
+
+/* İçerik alanının zemini — yalnız bu yüzeyi taşıyan sayfada. */
+:global(main):has(.root) {
+  background: #f2f2f7;
+}
+
+:global(.dark) :global(main):has(.root) {
+  background: var(--background);
+}
+
+.root {
+  --dash-sep: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --dash-hover: color-mix(in oklab, var(--foreground) 3%, var(--card));
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  width: 100%;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Başlık ─────────────────────────────────────────────── */
+.heroTitle {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: var(--foreground);
+}
+
+.heroSub {
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+@media (min-width: 640px) {
+  .root {
+    gap: 44px;
+  }
+
+  .heroTitle {
+    font-size: 36px;
+  }
+
+  .heroSub {
+    font-size: 19px;
+  }
+}
+
+/* ── İstatistik kutuları ────────────────────────────────── */
+/* Etiket + ikon üstte, rakam altta. Telefonda 2×2; kutu sayısı kadar kolon
+   konteyner 640px'i geçince açılır. Üçlü dizide telefonda son kutu satırı
+   kaplar, 480px'ten sonra üçü yan yana durur. */
+.stats {
+  container-type: inline-size;
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@container (max-width: 479px) {
+  .statGrid[data-count="3"] > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (min-width: 480px) {
+  .statGrid[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 640px) {
+  .statGrid {
+    gap: 14px;
+  }
+
+  .statGrid[data-count="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Beş kart: orta genişlikte 3+2, geniş alanda tek sıra. */
+@container (min-width: 480px) {
+  .statGrid[data-count="5"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 880px) {
+  .statGrid[data-count="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Kompakt kart şeridi (DashStatGrid size="compact"): liste sayfalarının
+   filtre kartları. Tek sıra; sığmazsa alt alta yığılmak yerine yana kayar.
+   Telefonda şerit ekran kenarına kadar taşar. */
+.statGrid[data-size="compact"] {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.statGrid[data-size="compact"]::-webkit-scrollbar {
+  display: none;
+}
+
+.statGrid[data-size="compact"] > * {
+  flex: 1 0 172px;
+  scroll-snap-align: start;
+}
+
+@container (max-width: 559px) {
+  .statGrid[data-size="compact"] {
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scroll-padding-inline: 16px;
+  }
+
+  /* Kart içeriği kadar genişler: etiket ("Onay Bekliyor") kırpılmasın. */
+  .statGrid[data-size="compact"] > * {
+    flex: 0 0 auto;
+    min-width: 140px;
+  }
+}
+
+/* KPI kartı: [ikon dairesi] ........ [rakam]
+              [etiket — koyu, kalın, tam genişlik] */
+.stat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "icon value"
+    "label label";
+  align-items: center;
+  gap: 14px 12px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border-radius: var(--radius-panel);
+  background: var(--card);
+  outline: none;
+  transition: background-color 0.15s;
+}
+
+.stat:hover {
+  background: var(--dash-hover);
+}
+
+.stat:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent);
+}
+
+/* Kompakt kart: [ikon] etiket ............ rakam — tek satır, ~56px. */
+.stat[data-size="compact"] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon label value";
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.stat[data-size="compact"] > .statIcon {
+  width: 30px;
+  height: 30px;
+}
+
+.stat[data-size="compact"] > .statIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.stat[data-size="compact"] > .statLabel {
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stat[data-size="compact"] > .statValue {
+  font-size: 20px;
+  line-height: 24px;
+}
+
+/* Filtre sekmesi olarak seçili kart: mavi iç çerçeve (aria-current="page"). */
+.stat[data-active] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.stat[data-active]:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--primary),
+    0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent);
+}
+
+/* Yerleşim ve okunur etiket yalnız KPI kartının içinde: teknisyen kartları
+   da statLabel/statValue kullanıyor ve kendi düzenini !important ile kuruyor. */
+.stat > .statIcon {
+  grid-area: icon;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+}
+
+.stat > .statIcon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.stat > .statValue {
+  grid-area: value;
+  text-align: right;
+}
+
+/* Genel Bakış KPI rakamı (#815): display fontu (kpi-font.ts). Kompakt filtre
+   kartları (Araç Kabulleri) sistem fontunda kalır. Dar fontta sıkı harf
+   aralığı rakamları birbirine yapıştırır, aralık nötre yakın tutulur. */
+.stat:not([data-size="compact"]) > .statValue {
+  font-family: var(--font-kpi, var(--font-sans));
+  letter-spacing: -0.005em;
+}
+
+.stat > .statLabel {
+  grid-area: label;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--foreground);
+}
+
+/* Kartın kimlik rengi: dolu daire, üstünde zıt renk ikon (iOS akıllı liste). */
+.accent-info {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.accent-success {
+  background: var(--success);
+  color: var(--success-foreground);
+}
+
+.accent-warning {
+  background: var(--warning);
+  color: var(--warning-foreground);
+}
+
+.accent-destructive {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+
+/* Arşiv anlamındaki kart (ör. Teslim Edildi): gri dolu daire. */
+.accent-neutral {
+  background: var(--muted-foreground);
+  color: var(--card);
+}
+
+.statLabel {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.statIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.statIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.statValue {
+  display: block;
+  overflow: hidden;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 40px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--foreground);
+}
+
+.statValue[data-tone="warning"] {
+  color: var(--warning-strong);
+}
+
+.statValue[data-tone="destructive"] {
+  color: var(--destructive-strong);
+}
+
+@media (min-width: 640px) {
+  .stat {
+    gap: 16px;
+    padding: 18px 20px 20px;
+  }
+
+  .statLabel {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .statValue {
+    font-size: 52px;
+    line-height: 52px;
+  }
+
+  .stat > .statIcon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .stat > .statIcon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .stat > .statLabel {
+    font-size: 16px;
+    line-height: 22px;
+  }
+}
+
+/* ── Panel: kart dışında gri bölüm başlığı + beyaz kart ─── */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panelHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 26px;
+  margin: 0 4px 12px;
+}
+
+.panelTitle {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: -0.025em;
+  color: var(--foreground);
+}
+
+.panelMeta {
+  margin-left: 8px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.panelAction {
+  flex: none;
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--primary-strong);
+  border-radius: 4px;
+  outline: none;
+}
+
+.panelAction:hover {
+  text-decoration: underline;
+}
+
+.panelAction:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.card {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--card);
+}
+
+.cardBody {
+  padding: 20px 22px;
+}
+
+.empty {
+  padding: 20px 22px;
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--muted-foreground);
+}
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--dash-sep);
+}
+
+/* ── Satır ──────────────────────────────────────────────── */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 12px 18px;
+  color: inherit;
+  outline: none;
+  transition: background-color 0.15s;
+}
+
+.row + .row {
+  border-top: 1px solid var(--dash-sep);
+}
+
+a.row:hover {
+  background: var(--dash-hover);
+}
+
+a.row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.rowStart {
+  display: inline-flex;
+  flex: none;
+}
+
+/* Büyük plakalı listede ad sütunu aynı hizadan başlasın: plaka doğal
+   genişliğinde kalır, başlangıç kolonu en uzun TR plaka boyuna sabitlenir
+   ("34 ABC 123", "34 AB 1234", "34 A 12345" — hepsi 10 karakter). Bantta "TR"
+   yazdığı için (#834) bu plaka macOS sistem fontunda 143px ölçüldü; 150px,
+   daha geniş platform fontlarına ve "CA 1234 AB" gibi yabancı plakalara pay
+   bırakır. */
+.rowStart:has(> [data-plate-country][data-size="lg"]) {
+  min-width: 150px;
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Telefonda plakalı satır: üstte plaka + durum, altta tam genişlik ad/araç. */
+@media (max-width: 559px) {
+  .row[data-stack] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "start end chevron"
+      "main main main";
+    row-gap: 8px;
+    column-gap: 10px;
+  }
+
+  .row[data-stack] > .rowStart {
+    grid-area: start;
+  }
+
+  .row[data-stack] > .rowMain {
+    grid-area: main;
+  }
+
+  .row[data-stack] > .rowEnd {
+    grid-area: end;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .row[data-stack] > .chevron {
+    grid-area: chevron;
+  }
+}
+
+.rowTitle {
+  display: block;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--foreground);
+}
+
+.rowTitle[data-wrap] {
+  font-weight: 500;
+  white-space: normal;
+}
+
+.rowTitle[data-plain] {
+  font-weight: 400;
+}
+
+.rowSub {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+
+.rowEnd {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+.rowEndText {
+  font-size: 15px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.rowValue {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+/* Oran çubuğu (meter list — Atölye durumu). İnce, uçları tam yuvarlak; dolgu
+   tek renk (marka mavisi), iz aynı rengin açık tonu. Sıfır parça listeye hiç
+   girmez; çok küçük pay da en az bir nokta kadar görünür. */
+.meter {
+  display: block;
+  height: 8px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 14%, var(--card));
+}
+
+.meterFill {
+  display: block;
+  height: 100%;
+  min-width: 8px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+/* Sabit genişlikli rakam: sütun satırdan satıra değişirse izler farklı yerde
+   biter ve çubuklar ortak ölçekte okunmaz. */
+.meterFigure {
+  min-width: 3ch;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+}
+
+/* Geniş ekranda satıra eklenen kolonlar */
+.rowWide {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .rowWide {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    min-width: 128px;
+    text-align: right;
+  }
+}
+
+.mdOnly {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .mdOnly {
+    display: inline-flex;
+  }
+}
+
+/* ── Hap ve ikon kutusu tonları ─────────────────────────── */
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tile[data-shape="circle"] {
+  border-radius: 50%;
+}
+
+.tone-info {
+  background: color-mix(in oklab, var(--primary) 10%, var(--card));
+  color: var(--primary-strong);
+}
+
+.tone-warning {
+  background: color-mix(in oklab, var(--warning) 16%, var(--card));
+  color: var(--warning-strong);
+}
+
+.tone-success {
+  background: color-mix(in oklab, var(--success) 14%, var(--card));
+  color: var(--success-strong);
+}
+
+.tone-destructive {
+  background: color-mix(in oklab, var(--destructive) 10%, var(--card));
+  color: var(--destructive-strong);
+}
+
+.tone-neutral {
+  background: color-mix(in oklab, var(--foreground) 6%, var(--card));
+  color: var(--muted-foreground);
+}
+
+/* ── Aktivite kartı (dikkat gerektiren işler) ───────────── */
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius-panel);
+  background: var(--card);
+  color: inherit;
+  outline: none;
+  transition: background-color 0.15s;
+}
+
+a.note:hover {
+  background: var(--dash-hover);
+}
+
+a.note:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent);
+}
+
+/* ── Grafik ─────────────────────────────────────────────── */
+.bar {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--primary);
+}

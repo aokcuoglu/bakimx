@@ -13,6 +13,7 @@ import { generateUniqueWorkOrderNo } from "@/lib/work-order-number"
 import { AuditLogAction } from "@/lib/audit"
 import { notifyQuoteReady } from "@/lib/communications/triggers"
 import { calculateOrderTotals } from "@/lib/totals"
+import { recalcOrderPayment } from "@/lib/cashbox/recalc"
 import { reserveStockInTx, getActiveWorkshopPart } from "@/lib/parts/stock-movement"
 
 async function requireAuth() {
@@ -149,7 +150,7 @@ export async function updateQuoteStatusAction(formData: FormData) {
   const quote = await prisma.quote.findFirst({ where: { id: quoteId, workshopId } })
   if (!quote) return { error: "Teklif bulunamadı" }
 
-  if (quote.status === "converted") return { error: "İş emrine çevrilmiş teklifin durumu değiştirilemez" }
+  if (quote.status === "converted") return { error: "Araç kabulüne çevrilmiş teklifin durumu değiştirilemez" }
   if (quote.status === "cancelled") return { error: "İptal edilmiş teklifin durumu değiştirilemez" }
 
   await prisma.quote.update({
@@ -198,8 +199,8 @@ export async function convertQuoteToWorkOrderAction(formData: FormData) {
     include: { items: true },
   })
   if (!quote) return { error: "Teklif bulunamadı" }
-  if (quote.status === "converted") return { error: "Bu teklif zaten iş emrine çevrilmiş" }
-  if (quote.status === "cancelled") return { error: "İptal edilmiş teklif iş emrine çevrilemez" }
+  if (quote.status === "converted") return { error: "Bu teklif zaten araç kabulüne çevrilmiş" }
+  if (quote.status === "cancelled") return { error: "İptal edilmiş teklif araç kabulüne çevrilemez" }
 
   const customer = await prisma.customer.findFirst({ where: { id: quote.customerId, workshopId } })
   if (!customer) return { error: "Müşteri bulunamadı" }
@@ -297,6 +298,10 @@ export async function convertQuoteToWorkOrderAction(formData: FormData) {
         )
       }
     }
+
+    // Kalemler yazıldı: saklanan toplam (liste sıralaması, #831) ve ödeme
+    // alanları aynı işlemde türetilir.
+    await recalcOrderPayment(tx, createdOrder.id, workshopId)
 
     await tx.quote.update({
       where: { id: quoteId },

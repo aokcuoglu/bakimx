@@ -44,20 +44,6 @@ export function workshopApprovedEmail(p: { firstName: string; workshopName: stri
   }
 }
 
-export function welcomeLiteEmail(p: { firstName: string; workshopName: string }): BuiltEmail {
-  return {
-    subject: "BakımX Lite hesabınız hazır",
-    html: renderEmailLayout({
-      heading: "Lite hesabınız hazır",
-      bodyHtml: `<p>Merhaba ${escapeHtml(p.firstName || "Yetkili")},</p>` +
-        `<p>${escapeHtml(p.workshopName)} için Lite paket kapsamını süresiz 0 TL kullanabilirsiniz. Yeni Lite kayıtları kapansa da ücretsiz hakkınız devam eder.</p>` +
-        `<p>Lite süreli deneme değildir; otomatik ücretli pakete dönüşmez. İlk müşteri, araç ve iş emrinizi oluşturarak başlayabilirsiniz.</p>`,
-      cta: { label: "Giriş Yap", url: `${appUrl()}/login` },
-      footerNote: "Bu e-postayı BakımX hesabınızı doğruladığınız için aldınız.",
-    }),
-  }
-}
-
 export function workshopRejectedEmail(p: { firstName: string; workshopName: string }): BuiltEmail {
   const name = escapeHtml(p.firstName || "Yetkili")
   const ws = escapeHtml(p.workshopName)
@@ -167,7 +153,7 @@ export function trialExpiryWarningEmail(p: {
   const bodyHtml = isExpired
     ? `<p style="margin:0 0 12px;">Merhaba ${name},</p>` +
       `<p style="margin:0 0 12px;"><strong>${ws}</strong> için 7 iş günlük ücretsiz deneme süreniz ${trialEndsFormatted} tarihinde sona erdi.</p>` +
-      `<p style="margin:0 0 12px;">Üyeliğiniz donduruldu; mevcut verileriniz (müşteri, araç ve iş emri kayıtlarınız) güvende. Bir paket seçtiğinizde kaldığınız yerden devam edebilirsiniz.</p>`
+      `<p style="margin:0 0 12px;">Üyeliğiniz donduruldu; mevcut verileriniz (müşteri, araç ve araç kabul kayıtlarınız) güvende. Bir paket seçtiğinizde kaldığınız yerden devam edebilirsiniz.</p>`
     : `<p style="margin:0 0 12px;">Merhaba ${name},</p>` +
       `<p style="margin:0 0 12px;"><strong>${ws}</strong> için 7 iş günlük ücretsiz deneme süreniz <strong>${trialEndsFormatted}</strong> tarihinde sona erecek.</p>` +
       `<p style="margin:0 0 12px;">Kesintisiz kullanmaya devam etmek için şimdi bir paket seçebilirsiniz.</p>`
@@ -229,6 +215,8 @@ export function paymentReceiptEmail(p: {
   maskedPan: string | null
   periodEnd: Date
   reference: string
+  /** Ek özellik makbuzu: "Paket" / "Yeni dönem bitişi" yerine ek özellik etiketleri. */
+  isAddon?: boolean
 }): BuiltEmail {
   const ws = escapeHtml(p.workshopName)
   const planLabel = escapeHtml(p.planLabel)
@@ -247,11 +235,11 @@ export function paymentReceiptEmail(p: {
       bodyHtml:
         `<p style="margin:0 0 12px;">Merhaba,</p>` +
         `<p style="margin:0 0 12px;"><strong>${ws}</strong> için ödemeniz başarıyla alındı.</p>` +
-        `<p style="margin:0 0 4px;"><strong>Paket:</strong> ${planLabel} (${cycleLabel})</p>` +
+        `<p style="margin:0 0 4px;"><strong>${p.isAddon ? "Ek özellik" : "Paket"}:</strong> ${planLabel} (${cycleLabel})</p>` +
         `<p style="margin:0 0 4px;"><strong>Tutar:</strong> ${amount}</p>` +
         maskedPanHtml +
         `<p style="margin:0 0 4px;"><strong>Referans:</strong> ${reference}</p>` +
-        `<p style="margin:0 0 12px;"><strong>Yeni dönem bitişi:</strong> ${periodEndFormatted}</p>`,
+        `<p style="margin:0 0 12px;"><strong>${p.isAddon ? "Geçerlilik bitişi" : "Yeni dönem bitişi"}:</strong> ${periodEndFormatted}</p>`,
       footerNote: "Bu bir bilgilendirme makbuzudur; yasal fatura ayrıca düzenlenir.",
     }),
   }

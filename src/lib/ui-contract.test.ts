@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import ts from "typescript"
+import { PAGE_HEADERS, SUB_PAGE_HEADERS } from "./navigation/page-headers"
+import { stripComments } from "@/lib/testing/strip-comments"
 
 const SRC = join(import.meta.dir, "..")
 const SCOPES = [
@@ -60,6 +62,14 @@ test("Button çağrıları eylem rengini açıkça seçiyor ve mavi default'u be
         const attioPrimary = [
           "components/settings/referral-share.tsx",
           "components/orders/detail-header.tsx",
+          // e-santral kalıbı Dashboard prototipi (docs/design-pattern-esantral.md):
+          // birincil eylem mavi hap. Kalıp onaylanınca kural DESIGN.md ile birlikte güncellenecek.
+          "app/(app)/dashboard/page.tsx",
+          // Pazarlama kiti hap düğmesi (#781): e-santral `.d-blue` birincil eylemi —
+          // tüm ana sayfa CTA'ları bu tek bileşenden geçer, rengi kit CSS'i verir.
+          "components/marketing/kit/pill-button.tsx",
+          // Ortak sayfa başlığı (#823): her sidebar sayfasında birincil eylem mavi hap.
+          "components/layout/page-header.tsx",
         ].includes(relative(SRC, file)) && variant?.initializer?.getText(parsed) === '"default"'
         if (!variant || (/["']default["']/.test(variant.initializer?.getText(parsed) ?? "") && !attioPrimary)) {
           const line = parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1
@@ -127,13 +137,6 @@ test("yönetim yüzeylerinde sabit durum rengi yok", () => {
  * ve o gerçekten beyaz zeminde siyah metindir, tema değişkeni değil.
  */
 const RAW_PALETTE_EXCEPTIONS: { file: string; line: number; reason: string }[] = [
-  // macOS pencere düğmelerinin birebir taklidi: kırmızı/sarı/yeşil daireler bir
-  // durum göstermiyor, tarayıcı çerçevesinin kendisini çiziyorlar (landing
-  // sayfası ürün görseli). Token'a bağlamak resmi bozar, dekoratif oldukları
-  // için kontrast şartı da yok.
-  { file: "components/sections/DeviceFrame.tsx", line: 5, reason: "macOS pencere düğmesi taklidi (dekoratif)" },
-  { file: "components/sections/DeviceFrame.tsx", line: 6, reason: "macOS pencere düğmesi taklidi (dekoratif)" },
-  { file: "components/sections/DeviceFrame.tsx", line: 7, reason: "macOS pencere düğmesi taklidi (dekoratif)" },
 ]
 
 test("src içinde ham palet rengi yok", () => {
@@ -429,7 +432,7 @@ test("Radix overlay'leri ilk Escape'i açık Base UI popup'ına bırakıyor", ()
   // Radix'in tek kaçış kapısı `preventDefault`; `stopPropagation` işe yaramaz
   // (olay capture fazında Radix'e zaten ulaşmıştır). Yorumda geçen ANLATIM bulgu
   // değil — yalnız kodda çağrılması yanlış.
-  const code = helper.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
+  const code = stripComments(helper)
   expect(code).toContain("event.preventDefault()")
   expect(code).not.toContain("stopPropagation")
 
@@ -456,4 +459,87 @@ test("Escape guard'ı call-site'lara geri sızmadı", () => {
     })
   }
   expect(offenders).toEqual([])
+})
+
+/**
+ * Basılma efekti konum `translate`'ini ezmemeli (#819, tarayıcıda ölçüldü).
+ *
+ * Upstream nova'nın 1px'lik translate basılma efekti Tailwind v4'te
+ * `--tw-translate-y: 1px` yazar. Düğmeyi `absolute top-1/2
+ * -translate-y-1/2` ile ortalayan call-site'lar da AYNI değişkene `-50%`
+ * yazıyor ve `:active` kuralı daha özgül: basılıyken düğme yarı boyu + 1px
+ * aşağı kayıyordu (Araç Kabulleri'ndeki Filtreler, şifre göz düğmeleri…).
+ * Üst yarısına basılınca `mouseup` artık input'a düştüğü için tıklama hiç
+ * işlemiyordu.
+ *
+ * Efekt bu yüzden ayrı bir CSS özelliğinde, `transform`'da durur: `translate`
+ * ile `transform` bağımsızdır ve üst üste biner (-50% + 1px). Button sınıf
+ * dizelerinde `translate` özelliğini yazan hiçbir yardımcı sınıf olmamalı.
+ */
+test("Button basılma efekti konum translate'ini ezmiyor", () => {
+  const source = readFileSync(join(SRC, "components", "ui", "button.tsx"), "utf8")
+  const classTokens = [...source.matchAll(/"([^"\n]*)"/g)].flatMap((m) => m[1].split(/\s+/))
+  const writesTranslate = classTokens.filter((token) => /(?:^|:)-?translate-/.test(token))
+
+  expect(writesTranslate).toEqual([])
+  expect(classTokens).toContain("active:not-aria-[haspopup]:[transform:translateY(1px)]")
+})
+
+/**
+ * Kayıtlı sayfa başlığını, breadcrumb'ını ve geri bağlantısını `PageFrame`'e
+ * bırakır. Alt sayfaların detay bileşenleri de içerikte ikinci bir yol satırı
+ * (`ArrowLeft` geri bağlantısı, `<span>/</span>` ayıracı) çizmez (#855).
+ */
+test("kayıtlı sayfalar başlığı PageFrame'e bırakır — alt sayfalar dahil (#823, #855)", () => {
+  const FORBIDDEN = ["surface.hero", "<h1", "pageActions=", "pageTitle=", "text-page-title", "ArrowLeft", ">/</span>"]
+  const offenders: string[] = []
+  for (const href of [...Object.keys(PAGE_HEADERS), ...Object.keys(SUB_PAGE_HEADERS)]) {
+    const file = join(SRC, "app", "(app)", href, "page.tsx")
+    const source = readFileSync(file, "utf8")
+    const found = FORBIDDEN.filter((token) => source.includes(token))
+    if (found.length > 0) offenders.push(`${href}: ${found.join(", ")}`)
+  }
+  const FRAMED_CONTENT_FILES = [
+    join("components", "customers", "customer-detail.tsx"),
+    join("components", "vehicles", "vehicle-detail.tsx"),
+    join("components", "quotes", "quote-detail.tsx"),
+    join("components", "appointments", "appointment-detail.tsx"),
+    join("components", "reminders", "reminder-detail.tsx"),
+  ]
+  for (const file of FRAMED_CONTENT_FILES) {
+    const source = readFileSync(join(SRC, file), "utf8")
+    const found = ["ArrowLeft", ">/</span>"].filter((token) => source.includes(token))
+    if (found.length > 0) offenders.push(`${file}: ${found.join(", ")}`)
+  }
+  // Kayıt adı başlıkta (sabit başlık yok) ya da üst halkada (üst dinamik) →
+  // sayfa `recordTitle` vermezse başlık boş kalır / zincir hiç tamamlanmaz.
+  for (const [pattern, config] of Object.entries(SUB_PAGE_HEADERS)) {
+    const needsRecord = !config.title || Object.hasOwn(SUB_PAGE_HEADERS, config.parent)
+    if (!needsRecord) continue
+    const source = readFileSync(join(SRC, "app", "(app)", pattern, "page.tsx"), "utf8")
+    if (!source.includes("recordTitle=")) offenders.push(`${pattern}: recordTitle= yok`)
+  }
+  expect(offenders).toEqual([])
+})
+
+/*
+ * Ayarlar yol satırı (#856) AppShell'in Ayarlar dalında ve `settings/loading.tsx`te
+ * bir kez çizilir. Sayfalar PageTrail/Breadcrumb çağırmaz, kendi "geri" bağlantısını
+ * çizmez (aksi halde iki yol satırı ya da iki geri bağlantısı görünür).
+ */
+test("Ayarlar yol satırı tek yerden çizilir, sayfalar kendi geri bağlantısını çizmez (#856)", () => {
+  const settingsFiles = [
+    ...tsxFiles(join(SRC, "app", "(app)", "settings")),
+    join(SRC, "components", "settings", "team-detail-shell.tsx"),
+  ]
+  const offenders: string[] = []
+  for (const file of settingsFiles) {
+    const path = relative(SRC, file)
+    const source = readFileSync(file, "utf8")
+    if (/\b(PageTrail|Breadcrumb)\b/.test(source)) offenders.push(`${path}: PageTrail/Breadcrumb`)
+    if (/\bArrowLeft\b/.test(source) && /(Geri\b|dön\b)/.test(source)) offenders.push(`${path}: geri bağlantısı`)
+  }
+  expect(offenders).toEqual([])
+  expect(readFileSync(join(SRC, "components", "layout", "app-shell.tsx"), "utf8")).toContain("<SettingsTrail />")
+  expect(readFileSync(join(SRC, "app", "(app)", "settings", "loading.tsx"), "utf8")).toContain("<SettingsTrail />")
 })

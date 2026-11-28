@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
-import { hasLifetimeLite } from "@/lib/lite-campaign"
-import { computeTrialEnd, type PlanTier } from "@/lib/plan"
+import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
+import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
+import { manualPlanActivationSchema } from "@/lib/validations/plan-activation"
+import { computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
+import { extraSeatsSchema, extraVinQuotaSchema, workshopAddonsSchema } from "@/lib/validations/workshop-addons"
 import { activateBillingOrder } from "@/lib/billing/activate"
 import { activateVerifiedWorkshop } from "@/lib/billing/verify-activation"
+import { verifiedRegistrationTrialData } from "@/lib/billing/registration-trial"
 import type { DemoRequestStatus, SupportRequestStatus, UserRole } from "@prisma/client"
 import { workshopApprovedEmail, workshopRejectedEmail } from "@/lib/emails/system-emails"
 import { sendSystemEmail } from "@/lib/emails/send-system-email"
@@ -21,6 +25,7 @@ import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
+import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 
 type Result = { ok: true } | { ok: false; error: string }
 
@@ -81,9 +86,6 @@ async function sendOwnerDecisionEmail(
   }
 }
 
-const TIERS: PlanTier[] = ["starter", "pro", "premium"]
-const STATUSES = ["trialing", "active", "past_due", "canceled"] as const
-type SubStatus = (typeof STATUSES)[number]
 
 const DEMO_STATUSES: DemoRequestStatus[] = ["new", "contacted", "qualified", "converted", "archived"]
 const SUPPORT_STATUSES: SupportRequestStatus[] = ["new", "in_progress", "resolved", "archived"]
@@ -99,15 +101,21 @@ export async function approveWorkshop(workshopId: string): Promise<Result> {
 
   const now = new Date()
   const currentPlan = await prisma.workshop.findUnique({ where: { id: workshopId } })
-  const lifetimeLite = currentPlan ? hasLifetimeLite(currentPlan) : false
+  // #782: hiç doğrulanmamış (pending) kayıt, eski Lite hakkı işaretli olsa bile
+  // Servis Paketi denemesiyle açılır; askıdan geri alınan etkin eski Lite
+  // atölyesi ise süresiz hakkını korur.
+  const pendingRegistration = currentPlan?.approvalStatus === "pending"
+  const lifetimeLite = currentPlan && !pendingRegistration ? hasLifetimeLite(currentPlan) : false
   const ws = await prisma.workshop.update({
     where: { id: workshopId },
-    data: {
-      approvalStatus: "approved",
-      subscriptionStatus: lifetimeLite ? "active" : "trialing",
-      trialStartedAt: lifetimeLite ? null : now,
-      trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
-    },
+    data: pendingRegistration
+      ? verifiedRegistrationTrialData(now)
+      : {
+          approvalStatus: "approved",
+          subscriptionStatus: lifetimeLite ? "active" : "trialing",
+          trialStartedAt: lifetimeLite ? null : now,
+          trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
+        },
   })
   await AuditLogAction(workshopId, ctx.user.id, "Workshop", workshopId, "admin_workshop_approved")
   if (!lifetimeLite) await sendOwnerDecisionEmail(workshopId, ws.name, ws.email, "approved")
@@ -130,18 +138,24 @@ export async function rejectWorkshop(workshopId: string): Promise<Result> {
   return { ok: true }
 }
 
-/** Activate a paid plan (fulfils any pending upgrade request). */
+/** Activate a paid plan (fulfils any pending upgrade request). Elle
+ *  etkinleştirme yalnız satıştaki pakete yapılır (#830); eski `starter` /
+ *  `premium` satırı buradan yeniden verilemez, ek özellikler `addons`'la açılır. */
 export async function activateWorkshopPlan(
   workshopId: string,
   tier: string,
-  status: string = "active"
+  input: unknown,
 ): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
-  if (!TIERS.includes(tier as PlanTier)) return { ok: false, error: "Geçersiz paket." }
-  if (!STATUSES.includes(status as SubStatus)) return { ok: false, error: "Geçersiz durum." }
+  if (!isSalePlanTier(tier)) return { ok: false, error: "Geçersiz paket." }
+  const parsed = manualPlanActivationSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz dönem." }
 
-  const current = await prisma.workshop.findUnique({ where: { id: workshopId }, select: { currentPeriodEnd: true, subscriptionStatus: true } })
+  const current = await prisma.workshop.findUnique({
+    where: { id: workshopId },
+    select: { currentPeriodEnd: true, subscriptionStatus: true, planTier: true, liteFreeGrantedAt: true },
+  })
   if (!current) return { ok: false, error: "İş yeri bulunamadı." }
   // A confirmed paid period is a commercial commitment: changing or downgrading
   // it midway must go through the renewal/billing flow, not this manual tool.
@@ -149,11 +163,16 @@ export async function activateWorkshopPlan(
     return { ok: false, error: "Aktif ücretli abonelik dönem ortasında değiştirilemez. Yenileme/faturalandırma akışını kullanın." }
   }
 
+  // Dönem ya da açık "süresiz" seçimi yazılır (#1040); sessiz süresiz erişim yok.
+  const period = resolveManualActivationPeriod(parsed.data, new Date())
+
   await prisma.workshop.update({
     where: { id: workshopId },
     data: {
-      planTier: tier as PlanTier,
-      subscriptionStatus: status as SubStatus,
+      planTier: tier,
+      subscriptionStatus: "active",
+      billingCycle: period.billingCycle,
+      currentPeriodEnd: period.currentPeriodEnd,
       approvalStatus: "approved",
       requestedPlanTier: null,
       planRequestedAt: null,
@@ -165,7 +184,7 @@ export async function activateWorkshopPlan(
     "Workshop",
     workshopId,
     "admin_plan_activated",
-    JSON.stringify({ tier, status })
+    JSON.stringify(planActivationAuditMetadata(current, tier, "active", period))
   )
   revalidatePath("/admin", "layout")
   return { ok: true }
@@ -216,20 +235,79 @@ export async function deleteEmptyWorkshop(workshopId: string, confirmationName: 
 export async function setWorkshopExtraSeats(workshopId: string, extraSeats: number): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
-  if (!Number.isInteger(extraSeats) || extraSeats < 0 || extraSeats > 500) {
-    return { ok: false, error: "Geçersiz ek koltuk sayısı." }
-  }
+  const parsedSeats = extraSeatsSchema.safeParse(extraSeats)
+  if (!parsedSeats.success) return { ok: false, error: "Geçersiz ek koltuk sayısı." }
 
-  await prisma.workshop.update({ where: { id: workshopId }, data: { extraSeats } })
+  // Yalnız koltuk yazılır; paket/durum bu action'da değişmez (#939).
+  await prisma.workshop.update({ where: { id: workshopId }, data: { extraSeats: parsedSeats.data } })
   await AuditLogAction(
     workshopId,
     ctx.user.id,
     "Workshop",
     workshopId,
     "admin_extra_seats_set",
-    JSON.stringify({ extraSeats })
+    JSON.stringify({ extraSeats: parsedSeats.data })
   )
   revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Atölyenin ek özelliklerini (add-on) tek tek aç/kapa (#827). Tam liste gönderilir;
+ * gelmeyen anahtar kapanır. Paket (`planTier`) ve self-serve yenileme bu alana
+ * dokunmaz — `Workshop.addons`'ın yazım yolları bu eylem ve CLI'dır
+ * (`scripts/workshop-admin.ts`).
+ *
+ * Ek özellikler hesap başınadır (#829): değişiklik organizasyonun tüm müşteri
+ * şubelerine yayılır; her şube için ayrı denetim kaydı, updateMany ile aynı
+ * transaction'da yazılır. Hiçbir hedef değişmiyorsa no-op; aynı listeyi yeniden
+ * kaydetmek ayrışmış şubeleri onarır.
+ */
+export async function setWorkshopAddons(workshopId: string, addons: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = workshopAddonsSchema.safeParse(addons)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek özellik." }
+
+  // Kilit + okuma + yazım tek interaktif transaction'da (aktivasyonla aynı kilit sırası).
+  const result = await prisma.$transaction((tx) =>
+    applyAdminAddonsTx(tx, { workshopId, next: parsed.data, actorUserId: ctx.user.id }),
+  )
+  if (result.status === "not_found") return { ok: false, error: "İş yeri bulunamadı." }
+  if (result.status === "noop") return { ok: true }
+  const { workshopIds } = result.plan
+  for (const id of workshopIds) revalidatePath(`/admin/workshops/${id}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Atölyenin aylık ek katalog kotasını (`Workshop.extraVinQuota`) ayarla (#827).
+ * Taban kotanın üzerine eklenir; bağımsız ek kota satışı açılana kadar tek
+ * yazım yolu budur.
+ */
+export async function setWorkshopExtraVinQuota(workshopId: string, extraVinQuota: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = extraVinQuotaSchema.safeParse(extraVinQuota)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek kota." }
+
+  const workshop = await prisma.workshop.findFirst({
+    where: { id: workshopId, kind: "customer" },
+    select: { extraVinQuota: true },
+  })
+  if (!workshop) return { ok: false, error: "İş yeri bulunamadı." }
+  if (workshop.extraVinQuota === parsed.data) return { ok: true }
+
+  await prisma.workshop.update({ where: { id: workshopId }, data: { extraVinQuota: parsed.data } })
+  await AuditLogAction(
+    workshopId,
+    ctx.user.id,
+    "Workshop",
+    workshopId,
+    "admin_extra_vin_quota_set",
+    JSON.stringify({ before: workshop.extraVinQuota, after: parsed.data }),
+  )
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }
 

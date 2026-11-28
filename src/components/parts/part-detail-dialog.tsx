@@ -158,7 +158,7 @@ export function PartDetailDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-lg">
-          <DialogHeader className="border-b p-4 text-left">
+          <DialogHeader className="border-b p-4 pr-14 text-left">
             <DialogTitle className="text-base">{target?.productName ?? "Parça detayı"}</DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {target?.articleNo && (
@@ -183,7 +183,7 @@ export function PartDetailDialog({
               <div className="space-y-5">
                 {/* --- Uygunluk: en üstte, çünkü ustanın ilk sorusu bu --- */}
                 {vehicleTypeId != null && compatibility && (
-                  <div className="rounded-lg border bg-muted/30 p-3">
+                  <div className="rounded-md border bg-muted/30 p-3">
                     {compatibility.status === "linked" ? (
                       <>
                         <Badge className="gap-1">
@@ -227,22 +227,23 @@ export function PartDetailDialog({
                     <Button
                       type="button"
                       variant="outline"
+                      size="tile"
                       onClick={() => setLightboxOpen(true)}
-                      className="group relative h-auto bg-card p-2"
+                      className="group relative"
                       aria-label="Görseli büyüt"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={imageUrl}
                         alt={detail.productName}
-                        className="h-44 w-full max-w-xs object-contain sm:h-52"
+                        className="h-44 w-full max-w-xs object-contain p-2 sm:h-52"
                       />
                       <span className="absolute right-2 bottom-2 inline-flex size-8 items-center justify-center rounded-full bg-foreground/70 text-background opacity-80 transition-opacity group-hover:opacity-100">
                         <ZoomIn className="size-4" />
                       </span>
                     </Button>
                   ) : (
-                    <div className="flex h-44 w-full max-w-xs items-center justify-center rounded-lg border bg-muted">
+                    <div className="flex h-44 w-full max-w-xs items-center justify-center rounded-md border bg-muted">
                       <PackageSearch className="size-8 text-muted-foreground/40" />
                     </div>
                   )}
@@ -301,7 +302,7 @@ export function PartDetailDialog({
                     if (value.length > 0) void loadCrossRefs()
                   }}
                 >
-                  <AccordionItem value="cross-refs" className="border-b-0">
+                  <AccordionItem value="cross-refs">
                     <AccordionTrigger>Muadil parçalar</AccordionTrigger>
                     <AccordionContent>
                       {crossRefsLoading && (

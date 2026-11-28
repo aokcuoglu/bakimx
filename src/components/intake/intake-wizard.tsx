@@ -1,7 +1,8 @@
 /* eslint-disable react-hooks/incompatible-library */
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
+import { toast } from "sonner"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -22,13 +23,16 @@ import { useForm } from "react-hook-form"
 import { intakeSchema, type IntakeFormValues } from "@/lib/validations/intake"
 import { typedResolver } from "@/lib/validations/resolver"
 import { VehicleEntryWizard } from "@/components/intake/vehicle-entry-wizard"
+import type { PendingVehiclePhoto } from "@/components/intake/vehicle-photo-capture"
+import { resolveInitialCustomer, type EntryMethod } from "@/lib/intake/entry-wizard"
 import { WizardStepper } from "@/components/intake/wizard-ui"
 import { FuelLevelPicker } from "@/components/intake/fuel-gauge"
 import { PhotoAnnotate } from "@/components/intake/photo-annotate"
 import { DamageCapture } from "@/components/intake/damage-capture"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS } from "@/lib/constants"
-import { hasFeature, type PlanTier } from "@/lib/plan"
+import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, PHOTO_TYPES } from "@/lib/constants"
+import type { IntakeEntitlements } from "@/lib/intake/entitlements"
+import { isTechnicianFlow } from "@/lib/sidebarless-route"
 
 type Customer = {
   id: string
@@ -68,13 +72,17 @@ export function IntakeWizard({
   prefillCustomerId,
   prefillVehicleId,
   source,
-  planTier,
+  entitlements,
+  initialEntryMethod,
 }: {
   customers: Customer[]
   prefillCustomerId?: string
   prefillVehicleId?: string
   source?: string
-  planTier?: string
+  /** Sunucuda atölye ve rolden çözülen giriş yetkileri (#828). */
+  entitlements: IntakeEntitlements
+  /** Araç girişi bu yöntemin adımında açılır (ör. teknisyen panelinden plaka). */
+  initialEntryMethod?: EntryMethod | null
 }) {
   const [step, setStep] = useState(1)
   const [error, setError] = useState("")
@@ -85,6 +93,10 @@ export function IntakeWizard({
   const searchParams = useSearchParams()
 
   const [intakeId, setIntakeId] = useState("")
+  // Araç girişinde (plaka taraması ya da araç bilgileri kartı) çekilen araç
+  // karesi. Fotoğraf kabul kaydına bağlandığı için kabul oluşana kadar burada
+  // bekler; kabul oluşunca "Ön" fotoğrafı olarak yüklenir.
+  const pendingVehiclePhoto = useRef<PendingVehiclePhoto | null>(null)
   const [orderId, setOrderId] = useState("")
   const [vehicleInfo, setVehicleInfo] = useState<VehicleInfo | null>(null)
 
@@ -132,6 +144,18 @@ export function IntakeWizard({
   const completedSteps = new Set<number>()
   if (selectedCustomerId && selectedVehicleId) completedSteps.add(1)
   if (customerComplaint.trim()) completedSteps.add(3)
+
+  // Müşteriden açılan kabul (#822, #832): araçsız `?customerId=` ile gelindiyse
+  // araç girişi o müşteriyle başlar (odaklı akışta yeni plakanın sahibi olarak,
+  // değilse seçili müşteri + araç listesi). Müşteri, sunucunun
+  // atölyeye göre süzdüğü listeden çözülür. "Kaydet & Yeni"de tüketilir: sonraki
+  // araç aynı müşteriyle başlamasın (URL temizlenmeden yeniden mount olur).
+  const [prefillCustomerConsumed, setPrefillCustomerConsumed] = useState(false)
+  const prefillCustomer = resolveInitialCustomer(customers, {
+    customerId: prefillCustomerId,
+    vehicleId: prefillVehicleId,
+    consumed: prefillCustomerConsumed,
+  })
 
   // Prefill from OCR redirect (registration scanner)
   useEffect(() => {
@@ -186,10 +210,43 @@ export function IntakeWizard({
     setOrderId("")
     setVehicleInfo(null)
     setError("")
+    setPrefillCustomerConsumed(true)
     setStep(1)
-    // URL'deki önceki müşteri/araç seçimini temizle (rehydrate/prefill tetiklenmesin)
-    router.replace(pathname, { scroll: false })
+    // URL'deki önceki müşteri/araç seçimini temizle (rehydrate/prefill tetiklenmesin).
+    // Giriş yöntemi (`entry`) ve kaynak (`from=technician`) KALIR: yoksa ikinci
+    // araçta odaklı/sidebar'sız görünüm kaybolur.
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete("customerId")
+    params.delete("vehicleId")
+    const qs = params.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  /**
+   * Bekleyen araç karesini kabulün "Ön" fotoğrafı olarak yükler. Kabul zaten
+   * oluştuğu için hata akışı DURDURMAZ: kullanıcı uyarılır, fotoğrafı sonraki
+   * adımdan ekleyebilir. `requestId` aynı karenin iki kez kaydedilmesini önler.
+   */
+  async function uploadPendingVehiclePhoto(intakeFormId: string) {
+    const photo = pendingVehiclePhoto.current
+    if (!photo) return
+    try {
+      const fd = new FormData()
+      fd.set("intakeFormId", intakeFormId)
+      fd.set("type", "front")
+      fd.set("phase", "intake")
+      fd.set("label", PHOTO_TYPES.front.label)
+      fd.set("requestId", photo.requestId)
+      fd.set("file", photo.file, photo.file.name || "arac-on.jpg")
+      const res = await fetch("/api/intakes/photos", { method: "POST", body: fd })
+      const data = (await res.json().catch(() => null)) as { success?: boolean; error?: string } | null
+      if (!res.ok || !data?.success) throw new Error(data?.error || "")
+      pendingVehiclePhoto.current = null
+    } catch (err) {
+      const reason = err instanceof Error && err.message ? ` (${err.message})` : ""
+      toast.error(`Araç fotoğrafı kaydedilemedi${reason}. Fotoğraflar adımından ekleyebilirsiniz.`)
+    }
   }
 
   async function handleCreateIntake() {
@@ -221,6 +278,7 @@ export function IntakeWizard({
       const res = await fetch("/api/intakes", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success && data.id) {
+        await uploadPendingVehiclePhoto(data.id)
         setIntakeId(data.id)
         if (data.orderId) setOrderId(data.orderId)
         setStep(4)
@@ -234,25 +292,54 @@ export function IntakeWizard({
     }
   }
 
+  /**
+   * Odaklı plaka akışının "Onayla"sı: kabul detayları (km, yakıt, şikayet)
+   * sorulmadan iş emri açılır; bunlar sonradan iş emrinde girilir. Bekleyen araç
+   * karesi "Ön" fotoğrafı olarak yüklenir, sonra iş emri ekranına gidilir.
+   * Hata metni döner (sihirbaz kendi ekranında gösterir); başarıda `null`.
+   */
+  async function handleConfirmOrder(v: { customerId: string; vehicleId: string }): Promise<string | null> {
+    const formData = new FormData()
+    formData.set("customerId", v.customerId)
+    formData.set("vehicleId", v.vehicleId)
+    const res = await fetch("/api/intakes", { method: "POST", body: formData })
+    const data = (await res.json().catch(() => null)) as { success?: boolean; id?: string; orderId?: string; error?: string } | null
+    if (!data?.success || !data.id) return data?.error || "İş emri oluşturulamadı"
+    await uploadPendingVehiclePhoto(data.id)
+    const base = fromTechnician ? "/technician/orders" : "/orders"
+    router.push(data.orderId ? `${base}/${data.orderId}` : fromTechnician ? "/technician" : "/orders")
+    return null
+  }
+
   // Sihirbaz rayı: üst seviye üç adım. Araç girişinin kendi alt adımları
-  // (yöntem → yakalama → araç → müşteri → onay) 1. adımın içinde yaşar (#309).
+  // (yakalama → araç → müşteri → onay) 1. adımın içinde yaşar (#309, #822).
   const railSteps = STEPS.map((s) => ({ id: String(s.id), label: s.label }))
   const railCompleted = [...completedSteps].map(String)
+  // Doğrudan giriş (?entry=…): adım rayı yok, tek kolon.
+  const focused = initialEntryMethod != null
+  // Teknisyen panelinden açılan kabul, panelin iş emri ekranına döner; ofis
+  // detayı (/orders/[id]) saha rollerine kapalı ve sidebar'lı kabuktadır.
+  const fromTechnician = isTechnicianFlow(searchParams)
+  const completedOrderHref = fromTechnician
+    ? (orderId ? `/technician/orders/${orderId}` : "/technician")
+    : (orderId ? `/orders/${orderId}` : "/orders")
 
   return (
     <Form {...form}>
-      <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <WizardStepper
-          className="lg:sticky lg:top-20"
-          steps={railSteps}
-          currentId={String(step)}
-          completedIds={railCompleted}
-          onStepClick={(id) => setStep(Number(id))}
-        />
+      <div className={focused ? "grid items-start gap-6" : "grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]"}>
+        {!focused && (
+          <WizardStepper
+            className="lg:sticky lg:top-20"
+            steps={railSteps}
+            currentId={String(step)}
+            completedIds={railCompleted}
+            onStepClick={(id) => setStep(Number(id))}
+          />
+        )}
 
         <div className="min-w-0 space-y-6">
           {source === "registration" && selectedCustomerId && selectedVehicleId && (
-            <Alert className="border-primary/30 bg-primary/5 text-primary">
+            <Alert variant="info" role="status">
               <Check className="size-4" />
               <AlertDescription>Ruhsattan kaydedilen müşteri ve araç seçildi. Kabul detaylarından devam edin.</AlertDescription>
             </Alert>
@@ -267,16 +354,24 @@ export function IntakeWizard({
         {/* Step 1: Customer & Vehicle */}
         {step === 1 && (
           <Card>
-            <CardContent className="space-y-4 pt-6">
+            <CardContent className={focused ? "space-y-4" : "space-y-4 pt-6"}>
               <VehicleEntryWizard
                 value={{ customerId: selectedCustomerId, vehicleId: selectedVehicleId }}
                 onChange={(v) => {
                   form.setValue("selectedCustomerId", v.customerId, { shouldValidate: true })
                   form.setValue("selectedVehicleId", v.vehicleId, { shouldValidate: true })
-                  syncSelectionToUrl(v.customerId, v.vehicleId)
+                  // Odaklı akışta seçim URL'e yazılmaz: seçim anında iş emri
+                  // açılıp sayfadan çıkılıyor; geri tuşu id'li bir ara ekrana
+                  // değil, temiz araç kabul aramasına dönsün.
+                  if (!focused) syncSelectionToUrl(v.customerId, v.vehicleId)
                 }}
                 onComplete={() => setStep(3)}
-                planTier={planTier}
+                entitlements={entitlements}
+                initialMethod={initialEntryMethod}
+                initialCustomer={prefillCustomer}
+                hasPrefilledVehicle={!!prefillVehicleId}
+                onVehiclePhotoChange={(photo) => { pendingVehiclePhoto.current = photo }}
+                onConfirmOrder={focused ? handleConfirmOrder : undefined}
               />
             </CardContent>
           </Card>
@@ -347,7 +442,7 @@ export function IntakeWizard({
                         <Textarea
                           {...field}
                           placeholder="Müşterinin şikayetini detaylı olarak yazınız..."
-                          className="min-h-[100px]"
+                          className="min-h-25"
                         />
                       </FormControl>
                       <FormMessage />
@@ -381,7 +476,7 @@ export function IntakeWizard({
                     <FormItem>
                       <FormLabel>İç Not</FormLabel>
                       <FormControl>
-                        <Textarea {...field} placeholder="Servis içi notlar (opsiyonel)..." className="min-h-[80px]" />
+                        <Textarea {...field} placeholder="Servis içi notlar (opsiyonel)..." className="min-h-20" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -390,7 +485,7 @@ export function IntakeWizard({
                 {/* #196 — aracı müşteri değil başkası getirdiyse kaydedilsin.
                     Opsiyonel ve akışı tıkamayacak şekilde en alta konuldu:
                     vakaların çoğunda müşteri aracı kendi getiriyor. */}
-                <div className="rounded-lg border border-border p-3 space-y-3">
+                <div className="rounded-md border border-border p-3 space-y-3">
                   <p className="text-sm font-medium text-foreground">Aracı getiren kişi</p>
                   <p className="text-xs text-muted-foreground">
                     Aracı müşterinin kendisi getirdiyse boş bırakın.
@@ -453,7 +548,7 @@ export function IntakeWizard({
                 {vehicleInfo ? (
                   <div className="space-y-4">
                     {/* Son kayıtlı km — vurgulu referans */}
-                    <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
+                    <div className="flex items-center gap-3 rounded-md border bg-muted/40 p-3">
                       <Gauge className="h-5 w-5 shrink-0 text-primary" />
                       <div>
                         <div className="text-xs text-muted-foreground">Son kayıtlı kilometre</div>
@@ -491,13 +586,13 @@ export function IntakeWizard({
           <Card className={step === 4 ? undefined : "hidden"}>
             <CardHeader><CardTitle>Fotoğraf & Hasar İşaretleme</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              {hasFeature((planTier ?? "pro") as PlanTier, "damageMap") && (
+              {entitlements.damageMap && (
                 <DamageCapture
                   intakeFormId={intakeId}
                   vehicle={vehicleInfo ? { plate: vehicleInfo.plate, brand: vehicleInfo.brand, model: vehicleInfo.model } : null}
                 />
               )}
-              {hasFeature((planTier ?? "pro") as PlanTier, "photoChecklist") && (
+              {entitlements.photoChecklist && (
                 <>
                   <div className="border-t pt-4">
                     <h3 className="font-medium">Hasar fotoğrafları</h3>
@@ -506,10 +601,9 @@ export function IntakeWizard({
                   <PhotoAnnotate intakeFormId={intakeId} />
                 </>
               )}
-              {!hasFeature((planTier ?? "pro") as PlanTier, "damageMap") &&
-               !hasFeature((planTier ?? "pro") as PlanTier, "photoChecklist") && (
+              {!entitlements.damageMap && !entitlements.photoChecklist && (
                 <p className="text-sm text-muted-foreground">
-                  Hasar işaretleme ve fotoğraf annotation özellikleri paketinizde bulunmuyor. Paketinizi yükselterek bu özelliklere erişebilirsiniz.
+                  Hasar işaretleme ve fotoğraf üzerine işaretleme paketinizde bulunmuyor; bu özellikler Servis Paketi&apos;ne dahildir.
                 </p>
               )}
               <div className="pt-4 flex flex-wrap items-center justify-between gap-2">
@@ -521,8 +615,8 @@ export function IntakeWizard({
                     <Plus className="size-4" /> Kaydet & Yeni
                   </Button>
                   <Button variant="foreground" size="lg" className="gap-2" asChild>
-                    <Link href={orderId ? `/orders/${orderId}` : "/orders"}>
-                      İş Emrine Git
+                    <Link href={completedOrderHref}>
+                      Araç Kabulüne Git
                     </Link>
                   </Button>
                 </div>

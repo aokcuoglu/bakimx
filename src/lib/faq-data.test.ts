@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FAQ_ITEMS, LANDING_FAQ_ITEMS } from "./faq-data";
+import { FAQ_ITEMS } from "./faq-data";
 
 test("FAQ_ITEMS doludur ve her öğe soru+cevap içerir", () => {
   expect(FAQ_ITEMS.length).toBeGreaterThanOrEqual(8);
@@ -9,8 +9,11 @@ test("FAQ_ITEMS doludur ve her öğe soru+cevap içerir", () => {
   }
 });
 
-test("landing SSS'i kısa bir editoryal seçimdir, tam SSS korunur", () => {
-  expect(LANDING_FAQ_ITEMS.length).toBe(6);
-  expect(LANDING_FAQ_ITEMS.length).toBeLessThan(FAQ_ITEMS.length);
-  expect(LANDING_FAQ_ITEMS.every((item) => item.showOnLanding)).toBe(true);
+test("fiyat cevabı tek paketi anlatır ve satıştan kalkan paketleri anmaz (#782)", () => {
+  const pricing = FAQ_ITEMS.find((item) => item.question === "Fiyatlandırma nasıl çalışıyor?")
+  expect(pricing?.answer).toContain("Servis Paketi")
+  expect(pricing?.answer).toContain("₺1.499")
+  expect(pricing?.answer).toContain("₺14.990")
+  const all = FAQ_ITEMS.map((item) => item.answer).join(" ")
+  expect(all).not.toMatch(/\bLite\b|Profesyonel|Premium/)
 });

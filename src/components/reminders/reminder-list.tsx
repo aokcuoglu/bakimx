@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
-import { PlateBadge } from "@/components/shared/plate-badge"
+import { Plate } from "@/components/shared/plate"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -27,6 +27,7 @@ import { formatDate } from "@/lib/utils-client"
 import { MAINTENANCE_REMINDER_TYPES } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 import type { ReminderRow } from "@/lib/reminders/queries"
+import { resolveReminderDueWindow } from "@/lib/reminders/date-filter"
 import {
   completeReminderAction,
   cancelReminderAction,
@@ -74,28 +75,16 @@ export function ReminderList({ initialReminders, stats }: Props) {
       items = items.filter((r) => r.type === typeFilter)
     }
     if (dateFilter) {
-      const now = new Date()
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
-      switch (dateFilter) {
-        case "today": {
-          const tomorrow = new Date(today.getTime() + 86400000)
-          items = items.filter((r) => r.dueDate && new Date(r.dueDate) >= today && new Date(r.dueDate) < tomorrow)
-          break
-        }
-        case "week": {
-          const weekEnd = new Date(today.getTime() + 7 * 86400000)
-          items = items.filter((r) => r.dueDate && new Date(r.dueDate) >= today && new Date(r.dueDate) < weekEnd)
-          break
-        }
-        case "month": {
-          const monthEnd = new Date(today.getTime() + 30 * 86400000)
-          items = items.filter((r) => r.dueDate && new Date(r.dueDate) >= today && new Date(r.dueDate) < monthEnd)
-          break
-        }
-        case "overdue": {
-          items = items.filter((r) => r.status === "overdue")
-          break
-        }
+      // Sunucu sorgusuyla aynı pencere; günler Türkiye takvimine göre (#904).
+      const window = resolveReminderDueWindow(dateFilter)
+      if (window) {
+        items = items.filter((r) => {
+          if (!r.dueDate) return false
+          const due = new Date(r.dueDate)
+          return due >= window.gte && due < window.lt
+        })
+      } else if (dateFilter === "overdue") {
+        items = items.filter((r) => r.status === "overdue")
       }
     }
     return items
@@ -148,12 +137,6 @@ export function ReminderList({ initialReminders, stats }: Props) {
             Hatırlatmalar
             <span className="text-xs text-muted-foreground font-normal">({filtered.length})</span>
           </CardTitle>
-          <Button variant="foreground" size="sm" className="gap-1.5" asChild>
-            <Link href="/reminders/new">
-              <Plus className="size-4" />
-              Yeni Hatırlatma
-            </Link>
-          </Button>
         </CardHeader>
         <CardContent className="pt-0 space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
@@ -163,12 +146,12 @@ export function ReminderList({ initialReminders, stats }: Props) {
                 placeholder="Müşteri, plaka, başlık ara..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 text-sm"
+                className="pl-9"
               />
             </div>
             <div className="flex gap-2 flex-wrap">
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v || "")}>
-                <SelectTrigger className="w-[130px] text-sm">
+                <SelectTrigger className="w-[130px]">
                   <SelectValue placeholder="Durum" />
                 </SelectTrigger>
                 <SelectContent>
@@ -182,7 +165,7 @@ export function ReminderList({ initialReminders, stats }: Props) {
                 </SelectContent>
               </Select>
               <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v || "")}>
-                <SelectTrigger className="w-[140px] text-sm">
+                <SelectTrigger className="w-[140px]">
                   <SelectValue placeholder="Bakım Türü" />
                 </SelectTrigger>
                 <SelectContent>
@@ -193,7 +176,7 @@ export function ReminderList({ initialReminders, stats }: Props) {
                 </SelectContent>
               </Select>
               <Select value={dateFilter} onValueChange={(v) => setDateFilter(v || "")}>
-                <SelectTrigger className="w-[130px] text-sm">
+                <SelectTrigger className="w-[130px]">
                   <SelectValue placeholder="Tarih" />
                 </SelectTrigger>
                 <SelectContent>
@@ -254,7 +237,7 @@ export function ReminderList({ initialReminders, stats }: Props) {
                         </td>
                         <td className="py-3 px-3">
                           <Link href={`/vehicles/${r.vehicle.id}`} className="flex items-center gap-2">
-                            <PlateBadge plate={r.vehicle.plate} />
+                            <Plate plate={r.vehicle.plate} />
                             <span className="text-xs text-muted-foreground">{r.vehicle.brand} {r.vehicle.model}</span>
                           </Link>
                         </td>
@@ -293,18 +276,16 @@ export function ReminderList({ initialReminders, stats }: Props) {
                             {r.status === "upcoming" || r.status === "due_soon" || r.status === "overdue" ? (
                               <>
                                 <Button
-                                  variant="ghost"
+                                  variant="success-ghost"
                                   size="sm"
-                                  className="text-success-strong"
                                   onClick={() => handleAction("complete", r.id)}
                                   disabled={actionLoading === r.id}
                                 >
                                   {actionLoading === r.id ? <Loader2 className="size-3 animate-spin" /> : "Tamamla"}
                                 </Button>
                                 <Button
-                                  variant="ghost"
+                                  variant="tint-ghost"
                                   size="sm"
-                                  className="text-primary"
                                   onClick={() => handleAction("create-appointment", r.id)}
                                   disabled={actionLoading === r.id}
                                 >
@@ -314,9 +295,8 @@ export function ReminderList({ initialReminders, stats }: Props) {
                             ) : null}
                             {r.status !== "cancelled" && r.status !== "completed" ? (
                               <Button
-                                variant="ghost"
+                                variant="destructive-ghost"
                                 size="sm"
-                                className="text-destructive-strong"
                                 onClick={() => handleAction("cancel", r.id)}
                                 disabled={actionLoading === r.id}
                               >
@@ -336,12 +316,12 @@ export function ReminderList({ initialReminders, stats }: Props) {
                   <Link
                     key={r.id}
                     href={`/reminders/${r.id}`}
-                    className="block rounded-lg border border-border bg-card p-4 hover:border-border transition-colors"
+                    className="block rounded-md border border-border bg-card p-4 hover:border-border transition-colors"
                   >
                     <div className="flex items-start justify-between gap-3 mb-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <PlateBadge plate={r.vehicle.plate} />
+                          <Plate plate={r.vehicle.plate} />
                           <ReminderTypeBadge type={r.type} />
                         </div>
                         <h3 className="text-sm font-semibold text-foreground mt-1">{r.title}</h3>
@@ -367,18 +347,16 @@ export function ReminderList({ initialReminders, stats }: Props) {
                       {r.status === "upcoming" || r.status === "due_soon" || r.status === "overdue" ? (
                         <>
                           <Button
-                            variant="ghost"
+                            variant="success-ghost"
                             size="sm"
-                            className="text-success-strong"
                             onClick={(e) => { e.preventDefault(); handleAction("complete", r.id) }}
                             disabled={actionLoading === r.id}
                           >
                             Tamamla
                           </Button>
                           <Button
-                            variant="ghost"
+                            variant="tint-ghost"
                             size="sm"
-                            className="text-primary"
                             onClick={(e) => { e.preventDefault(); handleAction("create-appointment", r.id) }}
                             disabled={actionLoading === r.id}
                           >

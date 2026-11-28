@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db"
 import { getSalesAccess, salesLeadScope } from "@/lib/sales/access"
 import { istanbulDayBounds } from "@/lib/sales/time"
 import { salesLeadAdminHref, salesAdvisorDisplayName } from "@/lib/sales/links"
+import { salesLeadDisplayName } from "@/lib/sales/crm"
 import { salesLeadFilterSchema } from "@/lib/validations/sales"
 import { SalesLeadFilters, type SalesLeadFilterValues } from "@/components/sales/sales-lead-filters"
 import { Badge } from "@/components/ui/badge"
@@ -122,7 +123,7 @@ export default async function SalesLeadsPage({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <Button asChild variant="link" className="mb-1 h-auto p-0 text-muted-foreground">
+          <Button asChild variant="link" size="inline" className="mb-1 text-muted-foreground">
             <Link href="/admin/sales"><ArrowLeft className="size-4" /> Bugünüm</Link>
           </Button>
           <h1 className="text-page-title text-foreground">Satış Adayları</h1>
@@ -146,15 +147,14 @@ export default async function SalesLeadsPage({
           {leads.map((lead) => (
             <article key={lead.id} className="rounded-xl border bg-card p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <Button asChild variant="link" className="h-auto justify-start p-0 text-base font-semibold">
-                    <Link href={salesLeadAdminHref(lead.id)}>{lead.businessName}</Link>
+                <div className="text-base">
+                  <Button asChild variant="link" size="inline">
+                    <Link href={salesLeadAdminHref(lead.id)}>{salesLeadDisplayName(lead)}</Link>
                   </Button>
                   <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground"><UserRound className="size-3.5" />{lead.contactName}</p>
                 </div>
                 <Badge
-                  variant={lead.status === "lost" ? "destructive" : "outline"}
-                  className={lead.status === "won" ? "border-success/20 bg-success/10 text-success-strong" : undefined}
+                  variant={lead.status === "lost" ? "destructive" : lead.status === "won" ? "success-tint" : "outline"}
                 >
                   {STATUS_LABELS[lead.status]}
                 </Badge>

@@ -6,9 +6,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Info,
+  Wrench,
 } from "lucide-react"
 import { BrandLogo } from "@/components/shared/brand-logo"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { StatusBadge, PaymentBadge, CollectionStatusBadge } from "@/components/shared/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -20,11 +22,16 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { PRIVATE_ROBOTS, brandedTitle } from "@/lib/seo"
+import { MarketingKitShowcase } from "./marketing-kit"
 import { RecordPatterns } from "./record-patterns"
 import { ColorCard } from "./copyable-swatch"
+import { ORDER_STATUS, PAYMENT_STATUS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = {
@@ -255,20 +262,38 @@ const RADIUS = [
     token: "sm",
     px: "6",
     className: "rounded-sm",
-    use: "Kontrol (Button, Input)",
+    use: "Küçük iç öğe",
   },
   { token: "md", px: "8", className: "rounded-md", use: "Menü satırı" },
   {
+    token: "control",
+    px: "10 / 8",
+    className: "rounded-(--control-radius)",
+    use: "Input, Select, Textarea, Alert",
+  },
+  {
     token: "lg",
-    px: "10",
+    px: "12",
     className: "rounded-lg",
-    use: "Yüzey (Card, Dialog)",
+    use: "Card, Popover",
   },
   {
     token: "xl",
     px: "12",
     className: "rounded-xl",
-    use: "Büyük panel üst sınır",
+    use: "Sabit 12px — --radius'tan bağımsız; açılır menü/liste",
+  },
+  {
+    token: "panel",
+    px: "14",
+    className: "rounded-(--radius-panel)",
+    use: "Panel, KPI kartı",
+  },
+  {
+    token: "dialog",
+    px: "18",
+    className: "rounded-[var(--radius-dialog)]",
+    use: "Dialog, mobil sheet",
   },
   {
     token: "full",
@@ -470,8 +495,15 @@ export default function DesignSystemPage() {
                 ["default", "Default primary — kaçın"],
                 ["whatsapp", "WhatsApp"],
                 ["destructive", "Destructive"],
+                ["destructive-outline", "Destructive outline — ikincil yıkıcı eylem (İptal, Pasif Yap)"],
+                ["destructive-ghost", "Destructive ghost — satır içi sil / kaldır / iptal"],
+                ["tint", "Tint — birincil tonlu seçili / önerilen eylem"],
+                ["tint-ghost", "Tint ghost — satır içi birincil eylem (ekle, değiştir)"],
+                ["success-ghost", "Success ghost — satır içi tamamla / onayla"],
+                ["warning-tint", "Warning tint — dikkat isteyen seçim (düşük güvenli OCR önerisi)"],
                 ["success", "Success"],
                 ["warning", "Warning"],
+                ["field", "Field — alan görünümlü seçici (tarih)"],
               ] as const
             ).map(([variant, label]) => (
               <div
@@ -488,25 +520,114 @@ export default function DesignSystemPage() {
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-4">
-            <p className="mr-2 font-mono text-[11px] text-muted-foreground">
-              sizes
+          <div className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="button-on-photo">
+            <p className="font-mono text-[11px] text-muted-foreground">
+              on-photo · on-photo-scrim · fotoğraf / kamera katmanı üstünde (koyu zemin)
             </p>
-            <Button variant="navy" size="xs">
-              xs
-            </Button>
-            <Button variant="navy" size="sm">
-              sm · 28px
-            </Button>
-            <Button variant="navy" size="lg">
-              lg · 28px
-            </Button>
-            <Button variant="navy" size="compact">
-              compact · 20px
-            </Button>
-            <Badge variant="outline">status</Badge>
-            <Badge>default</Badge>
-            <Badge variant="secondary">secondary</Badge>
+            <div className="flex flex-wrap items-center gap-2 rounded-md bg-black p-4">
+              <Button variant="on-photo">on-photo</Button>
+              <Button variant="on-photo-ghost">on-photo-ghost</Button>
+              <Button variant="on-photo-scrim">on-photo-scrim</Button>
+            </div>
+          </div>
+          <div className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="button-sizes">
+            <p className="font-mono text-[11px] text-muted-foreground">
+              sizes · telefon / md+ (docs/ui-control-sizing.md)
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["xl", "52 / 48"],
+                  ["lg", "50 / 44"],
+                  ["default", "44 / 36"],
+                  ["sm", "36 / 32"],
+                  ["toolbar", "36 / 32"],
+                  ["xs", "32 / 28"],
+                  ["compact", "32 / 28"],
+                ] as const
+              ).map(([size, px]) => (
+                <Button key={size} variant="navy" size={size}>
+                  {size} · {px}
+                </Button>
+              ))}
+            </div>
+            <div className="grid items-start gap-3 sm:grid-cols-3">
+              <p className="text-sm text-muted-foreground">
+                inline — metin içinde{" "}
+                <Button variant="link" size="inline">
+                  bağlantı
+                </Button>
+                , boyu çevreden
+              </p>
+              <Button variant="outline" size="row" className="w-full">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-foreground">row</span>
+                  <span className="block text-xs text-muted-foreground">liste satırı, seçenek kartı, bırakma alanı</span>
+                </span>
+              </Button>
+              <Button variant="secondary" size="tile" className="aspect-[4/3] w-full justify-center text-muted-foreground">
+                tile · görsel karosu
+              </Button>
+              <Button variant="outline" size="kiosk" className="w-full">
+                <Wrench />
+                kiosk · iş ekranı kutucuğu
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">status</Badge>
+              <Badge>default</Badge>
+              <Badge variant="secondary">secondary</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" data-testid="badge-tints">
+              <Badge variant="success-tint">success-tint</Badge>
+              <Badge variant="warning-tint">warning-tint</Badge>
+              <Badge variant="destructive-tint">destructive-tint</Badge>
+              <Badge variant="primary-tint">primary-tint</Badge>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3" data-testid="status-badge-surfaces">
+              {(["bg-card", "bg-background", "bg-muted"] as const).map((surface) => (
+                <div key={surface} className={cn("flex flex-wrap items-center gap-1.5 rounded-md border border-border p-2", surface)}>
+                  {Object.keys(ORDER_STATUS).map((key) => (
+                    <StatusBadge key={key} status={key} />
+                  ))}
+                  {Object.keys(PAYMENT_STATUS).map((key) => (
+                    <PaymentBadge key={key} status={key} />
+                  ))}
+                  <CollectionStatusBadge status="refunded" />
+                  <Badge variant="destructive">destructive</Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="selector-sizes">
+            <p className="font-mono text-[11px] text-muted-foreground">
+              seçiciler · size=&quot;control&quot; 44 / 36 — telefonda dokunulan sekme ve seçici (#854)
+            </p>
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              <Tabs defaultValue="parts">
+                <TabsList variant="line" size="control" className="w-full justify-start border-b border-border" aria-label="Örnek sayfa sekmesi">
+                  <TabsTrigger value="parts">line · control</TabsTrigger>
+                  <TabsTrigger value="labor">İşçilikler</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Tabs defaultValue="intake">
+                <TabsList size="control" className="w-full" aria-label="Örnek segment sekmesi">
+                  <TabsTrigger value="intake">segment · control</TabsTrigger>
+                  <TabsTrigger value="delivery">Teslim</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <ToggleGroup type="single" defaultValue="all" variant="outline" size="control" className="flex-wrap" aria-label="Örnek seçim">
+                <ToggleGroupItem value="all">outline · control</ToggleGroupItem>
+                <ToggleGroupItem value="sms">SMS</ToggleGroupItem>
+              </ToggleGroup>
+              <ToggleGroup type="single" defaultValue="monthly" variant="segment" size="control" aria-label="Örnek dönem">
+                <ToggleGroupItem value="monthly">segment · control</ToggleGroupItem>
+                <ToggleGroupItem value="yearly">Yıllık</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Varsayılan line sekme (28px) ve Toggle (32px) yalnız masaüstü yoğun yüzeyde kalır; örnek: aşağıdaki kayıt kalıbı.
+            </p>
           </div>
         </Section>
 
@@ -585,6 +706,54 @@ export default function DesignSystemPage() {
                 rows={3}
               />
             </div>
+            <div className="space-y-2" data-testid="input-sizes">
+              <p className="font-mono text-[11px] text-muted-foreground">
+                input sizes · telefon / md+
+              </p>
+              {(
+                [
+                  ["lg", "50 / 44px — plaka, teslim kodu"],
+                  ["default", "44 / 36px — form, diyalog, arama"],
+                  ["sm", "36 / 32px — filtre araç çubuğu"],
+                  ["compact", "32 / 28px — tablo satırı düzenleyici"],
+                ] as const
+              ).map(([size, use]) => (
+                <Input
+                  key={size}
+                  size={size}
+                  aria-label={`Input size ${size}`}
+                  placeholder={`size="${size}" · ${use}`}
+                />
+              ))}
+            </div>
+            <div className="space-y-2" data-testid="input-appearances">
+              <p className="font-mono text-[11px] text-muted-foreground">
+                appearance · dinlenme / odak için alana tıkla
+              </p>
+              {(["default", "ghost", "inline"] as const).map((appearance) => (
+                <Input
+                  key={appearance}
+                  appearance={appearance}
+                  aria-label={`Input appearance ${appearance}`}
+                  defaultValue={`Input appearance="${appearance}"`}
+                />
+              ))}
+              {(["default", "ghost", "quiet", "soft"] as const).map((appearance) => (
+                <div key={appearance} className="group/field-row">
+                  <InputGroup appearance={appearance}>
+                    <InputGroupInput
+                      aria-label={`InputGroup appearance ${appearance}`}
+                      defaultValue={`InputGroup appearance="${appearance}"`}
+                    />
+                  </InputGroup>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                Hayalet alan görünümü <code className="font-mono">appearance</code>{" "}
+                varyantından gelir; ata seçicisiyle (
+                <code className="font-mono">[&amp;_input]:…</code>) yazılmaz.
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="foreground" size="sm">
                 Kaydet
@@ -597,8 +766,10 @@ export default function DesignSystemPage() {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Kontrol köşesi <code className="font-mono">rounded-sm</code>{" "}
-              (6px). Yükseklik size prop&apos;undan gelir.
+              Köşe, yükseklik ve metin bileşenden ve{" "}
+              <code className="font-mono">size</code> prop&apos;undan gelir;
+              çağrı yerinde <code className="font-mono">className</code> ile
+              ezilmez (docs/ui-control-sizing.md).
             </p>
           </div>
         </Section>
@@ -632,7 +803,7 @@ export default function DesignSystemPage() {
             <div className="space-y-3">
               <h3 className="text-sm font-medium text-foreground">Radius</h3>
               <p className="text-xs text-muted-foreground">
-                Kontrol = 6px (sm), yüzey = 10px (lg). 2xl+ yeni işte yok.
+                Girdi 10px (md+ 8px), Card 12px, panel 14px, diyalog 18px. Düğmeler hap.
               </p>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {RADIUS.map((row) => (
@@ -723,6 +894,15 @@ export default function DesignSystemPage() {
             Dokunma hedefleri ≥38–44px. Mobil ana CTA{" "}
             <code className="font-mono text-[12px]">size=&quot;xl&quot;</code>.
           </p>
+        </Section>
+
+        <Section id="marketing" index="09" title="Pazarlama kiti (e-santral)" eyebrow="Marketing">
+          <p className="text-sm text-muted-foreground">
+            Ana sayfa (#781) bileşenleri: <code className="font-mono text-[12px]">src/components/marketing/kit</code>,
+            token&apos;lar <code className="font-mono text-[12px]">--mk-*</code> (yalnız açık tema). Belge:
+            docs/design-pattern-esantral.md §7.
+          </p>
+          <MarketingKitShowcase />
         </Section>
 
         <footer className="border-t border-border pt-8 text-sm text-muted-foreground">

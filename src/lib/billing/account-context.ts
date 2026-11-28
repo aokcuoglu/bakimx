@@ -2,7 +2,9 @@ import "server-only"
 
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
+import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
+import { effectivePaidAddonKeys } from "@/lib/billing/addon-pricing"
 import { getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getSeatUsage } from "@/lib/rbac"
@@ -15,12 +17,13 @@ export async function getAccountBillingContext() {
   if (isTechnicianRestrictedRole(user.role)) redirect("/settings/account")
   if (!workshop) redirect("/dashboard")
 
-  const [pendingOrder, seatUsage] = await Promise.all([
+  const [pendingOrder, seatUsage, account] = await Promise.all([
     prisma.billingOrder.findFirst({
       where: { workshopId: workshop.id, status: "pending_payment" },
       orderBy: { createdAt: "desc" },
     }),
     getSeatUsage(workshop.id),
+    resolveBillingAccount(workshop),
   ])
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
@@ -28,6 +31,9 @@ export async function getAccountBillingContext() {
 
   return {
     user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage,
+    isAccountWorkshop: account.isAccountWorkshop,
+    /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
+    paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
     canPurchase: actorCan(user, "billing.manage"),
   }
 }

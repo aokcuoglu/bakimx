@@ -13,6 +13,14 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* Duyarlı yazı ölçeği (e-santral, 22-11): telefonda iOS ölçeği, masaüstünde
+     kompakt. Değerler :root'taki --fs-* değişkenlerinden gelir. */
+  --text-xs: var(--fs-xs);
+  --text-xs--line-height: 1.35;
+  --text-sm: var(--fs-sm);
+  --text-sm--line-height: 1.4;
+  --text-base: var(--fs-base);
+  --text-base--line-height: 1.47;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
@@ -79,14 +87,16 @@
      kopyalayarak yeni bir marka rengi tanımlama — istisna WhatsApp'a özgü. */
   --color-whatsapp: #25D366;
   --color-whatsapp-foreground: #FFFFFF;
-  /* Radius sözleşmesi (DESIGN.md → Design Palette):
-     kontrol = sm 6px, yüzey = lg 10px (= --radius), üst sınır = xl 12px.
-     2xl+ yalnız legacy / bilinçli istisna (FAB, pill); yeni işte kullanılmaz. */
+  /* Radius sözleşmesi — uygulama içi bir kademe yumuşak (karar 25-11, #878;
+     kaynak kalıp docs/design-pattern-esantral.md): düğme hap (rounded-full),
+     girdi 10px / md+ 8px (--control-radius), kart lg 12px (= --radius),
+     panel 14px (--radius-panel), diyalog 18px (--radius-dialog). Pazarlama
+     yüzeyi bunlara bağlı değil; kendi --mk-r-* değerlerini kullanır. */
   --radius-xs: 0.25rem; /* 4px */
-  --radius-sm: 0.375rem; /* 6px — Button, Input, Select */
+  --radius-sm: 0.375rem; /* 6px — küçük iç öğe */
   --radius-md: 0.5rem; /* 8px — menü satırı */
-  --radius-lg: var(--radius); /* 10px — Card, Dialog, Alert */
-  --radius-xl: 0.75rem; /* 12px — büyük panel üst sınırı */
+  --radius-lg: var(--radius); /* 12px — Card, Popover (= --radius-xl) */
+  --radius-xl: 0.75rem; /* 12px — sabit; --radius'tan bağımsız */
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -282,299 +292,6 @@
   animation: ruhsat-scan 1.6s ease-in-out infinite;
 }
 
-/* Hero'daki soru→cevap kart şeridi (BAK-80).
-
-   Neden Tailwind sınıfı değil de burada: kurgu üç kırılımda ÜÇ AYRI düzen
-   kullanıyor (mobil yatay snap / desktop sonsuz kayma / hareket azaltmada
-   statik grid) ve her birinde `display` değişiyor. Bunu `lg:motion-reduce:`
-   yığınlarıyla yazmak, çakışan `display` utility'lerinin kaynak sırasına
-   bağlı kalmasına yol açıyordu. Açık media query'ler deterministik.
-
-   Kritik: DOM her kırılımda AYNI — düzen yalnız CSS ile değişiyor. Bu sayede
-   şerit JS gerektirmiyor, hidrasyondan önce doğru görünüyor ve hareket azaltma
-   tercihi için ikinci bir ağaç render edilmiyor. */
-@keyframes objection-scroll {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-50%);
-  }
-}
-
-/* Varsayılan (mobil/tablet): yatay swipe + snap. Otomatik kaydırma YOK —
-   pil harcar ve kullanıcının kendi kaydırmasıyla çakışır. */
-/* `min-width: 0` şart: yatay kaydırıcının içindeki 16 kartın max-content
-   genişliği, grid/flex öğesinin varsayılan `min-width: auto`u yüzünden sütunu
-   şişiriyor ve TÜM sayfaya yatay taşma bindiriyordu (mobilde H1 ve CTA'lar
-   ekran dışına taşıyordu). Kaydırıcı ancak sıfır minimum genişlikle kendi
-   kabına hapsolur. */
-.objection-strip {
-  position: relative;
-  min-width: 0;
-}
-
-.objection-track {
-  display: flex;
-  min-width: 0;
-  gap: 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 1rem;
-  padding-bottom: 0.75rem;
-}
-
-.objection-track > li {
-  flex: 0 0 min(85%, 20rem);
-  scroll-snap-align: center;
-}
-
-/* Kopya set yalnız desktop'taki kesintisiz döngü için var; başka her yerde
-   ekran okuyucudan da düzenden de tamamen çıkar. */
-.objection-track > li[data-objection-clone] {
-  display: none;
-}
-
-@media (min-width: 1024px) {
-  .objection-strip {
-    height: 34rem;
-    overflow: hidden;
-    /* Üst/alt maske: kartlar şeridin ucunda kesilmiş gibi değil, soluyarak biter. */
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 10%,
-      #000 90%,
-      transparent
-    );
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 10%,
-      #000 90%,
-      transparent
-    );
-  }
-
-  .objection-track {
-    flex-direction: column;
-    /* Boşluk `gap` değil `margin-bottom` — translateY(-50%) ancak şeridin
-       yüksekliği tam olarak "iki özdeş set" olduğunda kusursuz döner. `gap`
-       setler ARASINA da bir boşluk koyup son kartın altına koymadığı için
-       yarım boşluk kayması bırakır ve her turda gözle görülür bir sıçrama olur. */
-    gap: 0;
-    overflow: visible;
-    padding-bottom: 0;
-    scroll-snap-type: none;
-    animation: objection-scroll 72s linear infinite;
-    will-change: transform;
-  }
-
-  .objection-track > li {
-    flex: none;
-    margin-bottom: 1rem;
-  }
-
-  .objection-track > li[data-objection-clone] {
-    display: revert;
-  }
-
-  /* Okumak isteyen dursun: fare üstündeyken ve klavyeyle kart odaklandığında. */
-  .objection-strip:hover .objection-track,
-  .objection-strip:focus-within .objection-track {
-    animation-play-state: paused;
-  }
-}
-
-/* Hareket azaltma tercihi: hiç animasyon yok, maske yok — kartlar okunabilir
-   statik bir grid olur ve kaydırmayı kullanıcı yapar.
-
-   Yükseklik neden hâlâ sınırlı: 8 kart iki sütunda ~1430 px tutuyor. Sınır
-   kalkınca hero o boya uzuyor, `items-center` yüzünden H1 sayfanın ortasına
-   iniyor ve ilk ekranda görünmüyordu. Yani sınırsız grid, hareketi azaltmak
-   isteyen kullanıcıyı sayfanın asıl mesajından ediyor. Kutu aynı boyda kalır,
-   otomatik kayma yerine normal dikey kaydırma gelir. */
-@media (prefers-reduced-motion: reduce) {
-  .objection-track {
-    animation: none;
-  }
-
-  @media (min-width: 1024px) {
-    .objection-strip {
-      overflow-y: auto;
-      -webkit-mask-image: none;
-      mask-image: none;
-    }
-
-    .objection-track {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1rem;
-    }
-
-    .objection-track > li {
-      margin-bottom: 0;
-    }
-
-    .objection-track > li[data-objection-clone] {
-      display: none;
-    }
-  }
-}
-
-/* Hero'nun hareketli atölye fonu (`components/sections/hero-workshop.tsx`).
-   Üç katman: sürüklenen marka blob'ları (yalnız desktop — 1lookup.io
-   referansındaki `animate-drift` deseninin karşılığı), blueprint ızgara ve
-   atölye sahnesi. Sahnenin lit kopyası `--spot-x/y` ile konumlanan radial
-   maskeyle yalnız imlecin çevresinde belirir; `--spot-strength` JS'te lerp
-   ile yumuşatılır (değişkenler rAF'ta yazılır, React render tetiklenmez).
-   İnce imleci olmayan cihazda ve hareket azaltma tercihinde değişkenler
-   başlangıç değerinde kalır: lit katman ve halo görünmez, fon statik. */
-.hero-workshop {
-  --spot-x: 62%;
-  --spot-y: 38%;
-  --spot-strength: 0;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.hero-workshop-glow {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    ellipse 60% 46% at 50% 0%,
-    color-mix(in srgb, var(--color-brand) 9%, transparent),
-    transparent 70%
-  );
-}
-
-.hero-workshop-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--color-navy) 7%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--color-navy) 7%, transparent) 1px, transparent 1px);
-  background-size: 44px 44px;
-  -webkit-mask-image: radial-gradient(ellipse 90% 82% at 50% 18%, #000 35%, transparent 78%);
-  mask-image: radial-gradient(ellipse 90% 82% at 50% 18%, #000 35%, transparent 78%);
-}
-
-.hero-workshop-blob {
-  display: none;
-  position: absolute;
-  aspect-ratio: 1;
-  border-radius: 9999px;
-  filter: blur(80px);
-  will-change: transform;
-}
-
-.hero-workshop-blob-a {
-  left: -10%;
-  top: -18%;
-  width: 46%;
-  background: color-mix(in srgb, var(--color-brand) 14%, transparent);
-  animation: workshop-drift-a 26s ease-in-out infinite alternate;
-}
-
-.hero-workshop-blob-b {
-  right: -12%;
-  bottom: -25%;
-  width: 40%;
-  background: color-mix(in srgb, var(--color-brand) 10%, transparent);
-  animation: workshop-drift-b 32s ease-in-out infinite alternate;
-}
-
-@keyframes workshop-drift-a {
-  from {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  to {
-    transform: translate3d(9%, 12%, 0) scale(1.12);
-  }
-}
-
-@keyframes workshop-drift-b {
-  from {
-    transform: translate3d(0, 0, 0) scale(1.08);
-  }
-  to {
-    transform: translate3d(-8%, -10%, 0) scale(0.96);
-  }
-}
-
-@media (min-width: 1024px) {
-  .hero-workshop-blob {
-    display: block;
-  }
-}
-
-.hero-workshop-particles {
-  position: absolute;
-  inset: 0;
-  opacity: var(--spot-strength);
-  -webkit-mask-image: radial-gradient(
-    circle 22rem at var(--spot-x) var(--spot-y),
-    #000 0%,
-    rgba(0, 0, 0, 0.4) 50%,
-    transparent 75%
-  );
-  mask-image: radial-gradient(
-    circle 22rem at var(--spot-x) var(--spot-y),
-    #000 0%,
-    rgba(0, 0, 0, 0.4) 50%,
-    transparent 75%
-  );
-}
-
-.hero-particle {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  will-change: transform;
-}
-
-.hero-particle-dot {
-  width: 3px;
-  height: 3px;
-  background: var(--color-navy);
-  opacity: 0.1;
-  animation: ws-float var(--particle-dur, 16s) ease-in-out var(--particle-delay, 0s) infinite alternate;
-}
-
-.hero-particle-line {
-  width: 1px;
-  height: 16px;
-  background: var(--color-navy);
-  opacity: 0.06;
-  animation: ws-float var(--particle-dur, 18s) ease-in-out var(--particle-delay, 0s) infinite alternate;
-}
-
-@keyframes ws-float {
-  from { transform: translate3d(0, 0, 0) rotate(0deg); }
-  to   { transform: translate3d(4px, -14px, 0) rotate(6deg); }
-}
-
-.hero-workshop-halo {
-  position: absolute;
-  inset: 0;
-  opacity: var(--spot-strength);
-  background: radial-gradient(
-    circle 24rem at var(--spot-x) var(--spot-y),
-    color-mix(in srgb, var(--color-brand) 10%, transparent),
-    transparent 70%
-  );
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-workshop-blob-a,
-  .hero-workshop-blob-b,
-  .hero-particle {
-    animation: none;
-  }
-}
-
 /* Mobil-öncelikli yardımcı sınıflar — gerçek safe-area inset'leri (önceden no-op'tu). */
 @utility safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
@@ -612,30 +329,74 @@
 }
 
 :root {
-  --background: oklch(0.985 0 0);
-  --foreground: #171717;
-  --card: oklch(1 0 0);
-  --card-foreground: #171717;
-  --popover: oklch(1 0 0);
-  --popover-foreground: #171717;
-  --primary: #266df0;
+  /* Kontrol ölçüsü (docs/ui-control-sizing.md): telefonda iOS dokunma ölçüsü,
+     md+ kompakt. Bileşenler bu değişkenleri okur; çağrı yerindeki h-/px-/text-
+     düzeltmeleri aynı sınıf grubunda olduğu için temizce kazanır (md: sınıfı
+     olsaydı masaüstünde ezilirdi). */
+  --control-h: 2.75rem; /* 44 */
+  --control-h-sm: 2.25rem; /* 36 */
+  --control-h-lg: 3.125rem; /* 50 */
+  --control-h-xl: 3.25rem; /* 52 */
+  --control-h-xs: 2rem; /* 32 */
+  --control-px: 1.25rem;
+  --control-px-sm: 1rem;
+  --control-px-lg: 1.75rem;
+  --control-px-xs: 0.75rem;
+  --control-fs: 17px;
+  --control-fs-sm: 15px;
+  /* compact metin girdisi (Input/InputGroup size="compact"): iOS Safari 16px
+     altı girdide odakta sayfayı yakınlaştırır, telefonda 16px'in altına inmez. */
+  --control-fs-field-xs: 16px;
+  --control-fs-xs: 14px;
+  --field-px: 0.875rem;
+  /* Girdi köşesi (Input, Select, Textarea, InputGroup, Alert) — #878. */
+  --control-radius: 0.625rem; /* 10 */
+  --fs-xs: 0.8125rem; /* 13px */
+  --fs-sm: 1rem; /* 16px */
+  --fs-base: 1.0625rem; /* 17px — iOS gövde */
+  /* Sistem fontu — e-santral.com/bakimx style.css ile birebir aynı yığın
+     (docs/design-pattern-esantral.md). Apple'da SF Pro; diğer platformlarda
+     system-ui (Windows Segoe UI, Android Roboto). Web fontu indirilmez. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter",
+    "Helvetica Neue", system-ui, sans-serif;
+  /* e-santral kalıbı (22 Kasım 2026): iOS gruplu zemin, Apple mürekkep/gri/mavi. */
+  --background: #f2f2f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #0071e3;
   --primary-foreground: #ffffff;
+  /* Yabancı plaka renkleri (`Plate`, #818) — fiziksel plakanın rengi: Hollanda
+     sarı zemin, Belçika kırmızı yazı + çerçeve. `.dark` bloğunda bilinçli olarak
+     YOK: koyu temada da plaka kendi renginde kalır (TR plakası ise --card ile
+     temaya uyar). Çiftlerin kontrastını `theme-tokens.test.ts` ölçer. */
+  --plate-nl: #f7c600;
+  --plate-nl-foreground: #111111;
+  --plate-be: #ffffff;
+  --plate-be-foreground: #a6192e;
   /* AÇIK YÜZEY ÜZERİNDEKİ METİN/İKON tonu — success/warning/destructive ile
      aynı desen ve aynı L ölçeği (0.47). Temel --primary dolgu olarak canlı
      kalmak zorunda, ama METİN olarak `bg-primary/10` tonlu zeminde AA'nın
      altına düşüyordu: kartta 4.51:1 (kılpayı), sayfa zemininde 4.27:1,
      bg-muted panelde 4.05:1. Yani aynı sınıf çifti yerine göre geçip yerine
      göre kalıyordu (BAK-160). -strong bu dört yüzeyin dördünde de ≥5.5:1. */
-  --primary-strong: #215bc4;
-  --secondary: oklch(0.975 0 0);
-  --secondary-foreground: #171717;
-  --muted: oklch(0.975 0 0);
+  /* #0071e3 için yeniden ölçüldü (22-11): kart 6.95, gruplu zemin 6.23,
+     muted 6.38, primary/10 tonlu zemin 6.07 ve gruplu zeminde tonlu 5.46:1. */
+  --primary-strong: #0058b0;
+  /* Nötr dolgu düğmesi (e-santral #e8e8ed). */
+  --secondary: #e8e8ed;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f5f5f7;
   /* #682: Attio hiyerarşisi, açık yüzeylerde AA kontrastlı nötr gri.
      Tonlu yüzeylerde -strong sözleşmesi korunur (BAK-189). */
-  --muted-foreground: #60646c;
-  --muted-foreground-strong: #171717;
-  --accent: oklch(0.96 0 0);
-  --accent-foreground: #171717;
+  /* e-santral grisi: kart 5.07, gruplu zemin 4.54, muted 4.66:1. Tonlu
+     yüzeylerde (4.43:1) -strong sözleşmesi geçerli (BAK-189). */
+  --muted-foreground: #6e6e73;
+  --muted-foreground-strong: #1d1d1f;
+  --accent: #ededf0;
+  --accent-foreground: #1d1d1f;
   --destructive: oklch(0.577 0.245 27.325);
   /* Dolu destructive zemin üzerindeki metin/ikon. Koyu temadaki karşılığı .dark
      bloğunda lacivert-siyaha döner (kırmızı orada açıldığı için) — success ve
@@ -652,14 +413,16 @@
      3.99:1). Bu yüzden metin için ayrı, koyulaştırılmış ton: L=0.47.
      Koyu temada temel renkler zaten AA geçiyor, orada -strong = temel renk. */
   --destructive-strong: oklch(0.47 0.245 27.325);
-  --border: oklch(0.94 0.002 260);
-  --input: oklch(0.88 0.002 260);
-  --ring: #266df0;
-  --success: oklch(0.60 0.18 145);
-  /* Yeşil zeminde beyaza yakın metin yalnız 3.47:1 veriyordu (AA altı). Yeşili
-     değiştirmek yerine metni koyulaştırdık: 4.94:1. warning ile aynı değer ve
-     aynı mantık (açık renkli çip → koyu metin); koyu tema zaten böyleydi. */
-  --success-foreground: oklch(0.20 0.04 260);
+  --border: #e5e5ea;
+  --input: #d2d2d7;
+  --ring: #0071e3;
+  /* Apple'ın yüksek kontrastlı systemGreen ailesi (22-11, e-santral). Birebir
+     iOS yeşili #34C759 beyaz metinle yalnız 2.22:1 veriyor; yeşil zeminde
+     BEYAZ metin istendiği için ton AA'yı geçecek kadar koyulaştırıldı:
+     #238636 + beyaz = 4.63:1. (Önceki yeşil oklch(0.60 0.18 145) beyazla 3.47:1
+     kaldığı için metni koyu lacivertti.) */
+  --success: #238636;
+  --success-foreground: #ffffff;
   --success-strong: oklch(0.47 0.18 145);
   --warning: oklch(0.70 0.18 85);
   --warning-foreground: oklch(0.20 0.04 260);
@@ -676,19 +439,90 @@
   --chart-3: oklch(0.45 0.15 260);
   --chart-4: oklch(0.35 0.10 260);
   --chart-5: oklch(0.15 0.05 260);
-  --radius: 0.625rem;
-  --radius-dialog: 1rem;
+  /* Köşe ölçeği (karar 25-11, #878 — e-santral'in bir kademe altı): kart 12px
+     (--radius), panel/KPI 14px (--radius-panel), diyalog ve mobil sheet 18px
+     (--radius-dialog); düğme hap (rounded-full). Girdi köşesi --control-radius. */
+  --radius: 0.75rem;
+  --radius-panel: 0.875rem;
+  --radius-dialog: 1.125rem;
   --shadow-dialog: 0 8px 28px -6px rgb(28 40 64 / 12%), 0 18px 88px -4px rgb(28 40 64 / 16%), 0 0 1px rgb(28 40 64 / 16%);
   --shadow-dropdown: 0 0 0 1px rgb(28 40 64 / 4%), 0 4px 8px -4px rgb(28 40 64 / 12%), 0 4px 12px -2px rgb(24 41 75 / 16%);
   /* Uygulama navigasyonu: açık yüzey, nötr seçim ve ince ayraç. */
-  --sidebar: #fafafa;
-  --sidebar-foreground: #171717;
-  --sidebar-primary: #171717;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-primary: #1d1d1f;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #efefef;
-  --sidebar-accent-foreground: #171717;
-  --sidebar-border: #e5e5e5;
+  --sidebar-accent: #f0f0f3;
+  --sidebar-accent-foreground: #1d1d1f;
+  --sidebar-border: #e5e5ea;
   --sidebar-ring: oklch(0.54 0.20 258);
+
+  /* Pazarlama kiti (#781) — e-santral.com/bakimx style.css?v=12 değerleri
+     (docs/design/esantral-reference/style.css). Pazarlama yüzeyi kaynaktaki gibi
+     YALNIZ AÇIK temadır: bu değişkenler .dark bloğunda bilinçli olarak yeniden
+     tanımlanmaz (src/components/marketing/kit/tokens.test.ts bekçiler).
+     Kaynaktan iki sapma, ikisi de WCAG AA için:
+     - --mk-gray-hero: hero alt metni kaynakta #6e6e73/#e7e9ed = 4.17:1 → 4.84:1.
+     - --mk-blue-hover: kaynakta #0077ed, beyaz metinle 4.32:1 → #0066cc 5.57:1. */
+  --mk-ink: #1d1d1f;
+  --mk-gray: #6e6e73;
+  --mk-gray-hero: #646469;
+  --mk-gray-3: #86868b;
+  --mk-surface: #ffffff;
+  --mk-soft: #f5f5f7;
+  --mk-hero: #e7e9ed;
+  --mk-line: #d2d2d7;
+  --mk-link: #0066cc;
+  --mk-blue: #0071e3;
+  --mk-blue-hover: #0066cc;
+  --mk-neutral: #e8e8ed;
+  --mk-neutral-hover: #dcdce1;
+  --mk-focus-ring: 0 0 0 4px rgb(0 113 227 / 0.18);
+  --mk-error: #e30000;
+  --mk-error-text: #d70015;
+  --mk-error-ring: 0 0 0 4px rgb(227 0 0 / 0.1);
+  --mk-success-bg: #e6f5ea;
+  --mk-success: #1b7a3d;
+  --mk-info-bg: #e8f0fe;
+  --mk-warn-bg: #fff4e0;
+  --mk-warn: #a05a00;
+  --mk-app-bg: #f2f2f7;
+  --mk-row-line: #f0f0f3;
+  --mk-tab-line: #e5e5ea;
+  --mk-tab-idle: #8e8e93;
+  --mk-avatar-bg: #dfe7ff;
+  --mk-whatsapp: #25d366;
+  --mk-r-input: 12px;
+  --mk-r-card: 24px;
+  --mk-r-tile: 28px;
+  --mk-r-box: 32px;
+  --mk-r-modal: 30px;
+  --mk-h1: clamp(32px, min(5.4vw, 7svh), 76px);
+  --mk-h2: clamp(32px, 3.4vw, 48px);
+}
+
+/* Masaüstü veri ekranları kompakt (kullanıcı kararı 22-11). */
+@media (min-width: 768px) {
+  :root {
+    --control-h: 2.25rem; /* 36 */
+    --control-h-sm: 2rem; /* 32 */
+    --control-h-lg: 2.75rem; /* 44 */
+    --control-h-xl: 3rem; /* 48 */
+    --control-h-xs: 1.75rem; /* 28 */
+    --control-px: 1rem;
+    --control-px-sm: 0.75rem;
+    --control-px-lg: 1.5rem;
+    --control-px-xs: 0.625rem;
+    --control-fs: 15px;
+    --control-fs-sm: 14px;
+    --control-fs-field-xs: 14px;
+    --control-fs-xs: 12px;
+    --field-px: 0.75rem;
+    --control-radius: 0.5rem; /* 8 */
+    --fs-xs: 0.75rem; /* 12px */
+    --fs-sm: 0.9375rem; /* 15px */
+    --fs-base: 1rem; /* 16px */
+  }
 }
 
 .dark {
@@ -801,8 +635,9 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-sm leading-5 text-foreground;
-    letter-spacing: -0.005em;
+    @apply bg-background text-base text-foreground;
+    /* e-santral kalıbı: gövde harf aralığı −0.01em (SF Pro ile ölçüldü). */
+    letter-spacing: -0.01em;
   }
   html {
     @apply font-sans scroll-smooth;
@@ -823,9 +658,10 @@
 }
 
 /* Live Attio reference, #682: compact application titles. */
+/* e-santral ekran başlığı (22-11): kalın, sıkı harf aralığı. */
 @utility text-page-title {
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }

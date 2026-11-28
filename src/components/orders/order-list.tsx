@@ -1,24 +1,22 @@
 "use client"
 
-import { useMemo, type ReactNode } from "react"
+import { useMemo, type MouseEvent, type ReactNode } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { orderDetailHref, readOrderListState, type OrderListState } from "@/lib/orders/list-state"
 import type { Updater } from "@tanstack/react-table"
-import { ChevronDown, FileWarning } from "lucide-react"
+import { CarFront, ChevronDown, CircleCheck, CircleX, FileWarning, MessageCircle, Wrench } from "lucide-react"
 import {
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
-  getSortedRowModel,
   useReactTable,
   type ColumnDef,
-  type ColumnFiltersState,
   type SortingState,
   type VisibilityState,
 } from "@tanstack/react-table"
 
-import { StatusBadge, PlateBadge } from "@/components/shared/status-badge"
+import { DashOrderStatus, DashStat, DashStatGrid, type Tone } from "@/components/dashboard/surface"
+import { Plate } from "@/components/shared/plate"
 import { OrderTableColumnHeader } from "@/components/orders/order-table-column-header"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,41 +30,18 @@ import { ActionsMenu, MobileActionsMenu } from "@/components/shared/actions-menu
 import { TechnicianAssign, type AssignableTechnician } from "@/components/orders/technician-assign"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatTRY } from "@/lib/format"
-import { ORDER_STATUS, PAYMENT_STATUS } from "@/lib/constants"
-import { matchesColumnFilter, ORDER_LIST_COLUMN_LABELS, ORDER_LIST_DATA_COLUMN_ORDER } from "@/lib/orders/list-columns"
+import { PAYMENT_STATUS } from "@/lib/constants"
+import { ORDER_LIST_COLUMN_LABELS, ORDER_LIST_DATA_COLUMN_ORDER } from "@/lib/orders/list-columns"
 import { isOrderLocked } from "@/lib/status-transitions"
 import type { OrderStatus } from "@prisma/client"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { useOrderListNavigation } from "@/components/orders/use-order-list-navigation"
+import type { OrderListSort } from "@/lib/orders/list-query"
 import { ACTIVE_ORDER_FILTER } from "@/lib/orders/status-filter"
+import type { OrderListRow } from "@/lib/orders/list-query"
+import { formatTrDate } from "@/lib/format-date"
 
-type OrderRow = {
-  id: string
-  workOrderNo: string
-  status: string
-  paymentStatus: string
-  technicianName: string | null
-  assignedTechnicianId: string | null
-  assignedTechnicianName: string | null
-  estimatedDeliveryAt: string | null
-  createdAt: string
-  grandTotal: number
-  itemsCount: number
-  hasPrice: boolean
-  invoiceNo: string | null
-  /** Fatura beklenen statüde numara girilmemiş — sunucuda hesaplanır. */
-  invoiceMissing: boolean
-  vehicle: { plate: string; brand: string; model: string; id?: string }
-  customer: {
-    id?: string
-    firstName: string | null
-    lastName: string | null
-    fullName: string | null
-    companyName: string | null
-    type: string
-    phone: string
-  }
-}
+type OrderRow = OrderListRow
 
 type KPIs = {
   active: number
@@ -81,10 +56,15 @@ type KpiConfig = {
   label: string
   count: number
   filterValue: string
+  icon: React.ComponentType
+  /** Kartın kimlik rengi (Genel Bakış KPI kartlarıyla aynı kalıp). */
+  accent: Tone
+  /** Değer > 0 iken rakamı uyarı tonuna boyar. */
+  tone?: "warning"
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" })
+  return formatTrDate(iso)
 }
 
 function customerName(c: OrderRow["customer"]): string {
@@ -92,24 +72,41 @@ function customerName(c: OrderRow["customer"]): string {
   return c.fullName || `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "Müşteri"
 }
 
-function statusSearch(order: OrderRow): string {
-  const status = ORDER_STATUS[order.status as keyof typeof ORDER_STATUS]?.label ?? order.status
-  return status
+/**
+ * Detay bağlantılarının geri dönüş adresi tablo `meta`sından okunur, kolon
+ * tanımlarına kapatılmaz: liste adresi (`view`) her filtre tuşunda değişir;
+ * kolonlar ona bağlı olsaydı her harfte yeniden kurulur, başlıktaki filtre
+ * paneli de söküldüğü için ilk harften sonra kapanırdı.
+ */
+function listHrefOf(table: { options: { meta?: unknown } }): string {
+  return (table.options.meta as { listHref?: string } | undefined)?.listHref ?? "/orders"
 }
 
-function invoiceSearch(order: OrderRow): string {
-  const value = (order.invoiceNo || "").trim()
-  if (value) return value
-  return order.invoiceMissing ? "Fatura yok" : ""
-}
+/**
+ * Satır tıklaması bu öğelerin içinden gelirse gezinmez: iş no bağlantısı
+ * kendi (yerel) davranışını yapar, teknisyen ataması ve ⋯ menüsü kendi işini.
+ */
+const ROW_OWN_CONTROLS = "a[href], button, input, select, textarea, [role='button'], [role='combobox'], [role='menuitem']"
 
-function technicianSearch(order: OrderRow): string {
-  return order.assignedTechnicianName?.trim() || "Atanmamış"
-}
-
-function textFilter<T>(read: (row: T) => string) {
-  return (row: { original: T }, _columnId: string, value: unknown) =>
-    matchesColumnFilter(read(row.original), value)
+/**
+ * Masaüstü tablosunda satırın tamamı iş emrine gider. Erişilebilir hedef
+ * iş no bağlantısıdır (klavye, ekran okuyucu); satır tıklaması onun fare
+ * kısayoludur. Cmd/Ctrl/orta tık yeni sekme açar, sürükleyerek metin seçmek
+ * gezinmez.
+ */
+function openRowTarget(event: MouseEvent<HTMLTableRowElement>, href: string, push: (href: string) => void) {
+  if (event.defaultPrevented) return
+  const target = event.target as Element
+  // Portallanan içerik (teknisyen paneli, ⋯ menüsü) React ağacında satırın
+  // altındadır ama DOM'da değildir; oradaki tıklamalar satıra ait değil.
+  if (!event.currentTarget.contains(target) || target.closest(ROW_OWN_CONTROLS)) return
+  if (window.getSelection()?.toString()) return
+  if (event.button === 1 || (event.button === 0 && (event.metaKey || event.ctrlKey))) {
+    window.open(href, "_blank", "noopener")
+    return
+  }
+  if (event.button !== 0 || event.shiftKey || event.altKey) return
+  push(href)
 }
 
 function PaymentText({ status }: { status: string }) {
@@ -178,8 +175,13 @@ export function OrderList({
   activePayment,
   activeTechnician = "",
   activeInvoice = "",
+  activeDelivery = "",
   technicians = [],
   searchQuery = "",
+  sort = null,
+  totalCount,
+  nextLimit,
+  maxRows,
   toolbar,
   emptyState,
 }: {
@@ -189,18 +191,28 @@ export function OrderList({
   activePayment: string
   activeTechnician?: string
   activeInvoice?: string
+  activeDelivery?: string
   technicians?: AssignableTechnician[]
   searchQuery?: string
+  /** Sunucunun uyguladığı kolon sıralaması (`?sort=&dir=`); null = en yeni önce. */
+  sort?: OrderListSort | null
+  /** Filtrelere uyan toplam kayıt (yüklenen `orders` bunun en yeni dilimi olabilir). */
+  totalCount: number
+  /** Bir sonraki `?limit=` değeri; yüklenecek kayıt yok ya da tavandaysa null. */
+  nextLimit: number | null
+  maxRows: number
   toolbar?: ReactNode
   emptyState?: ReactNode
 }) {
-  const { rootRef, isPending, onChange, onSubmit, onClick } = useOrderListNavigation(searchQuery)
+  const { rootRef, isPending, isLoadingMore, loadMore, setSort, onChange, onSubmit, onClick } = useOrderListNavigation(searchQuery)
+  const router = useRouter()
   const kpiConfigs: KpiConfig[] = [
-    { key: "active", label: "Aktif", count: kpis.active, filterValue: ACTIVE_ORDER_FILTER },
-    { key: "waitingApproval", label: "Onay Bekliyor", count: kpis.waitingApproval, filterValue: "waiting_approval" },
-    { key: "completed", label: "Tamamlandı", count: kpis.completed, filterValue: "ready_for_delivery" },
-    { key: "delivered", label: "Teslim Edildi", count: kpis.delivered, filterValue: "delivered" },
-    { key: "cancelled", label: "İptal", count: kpis.cancelled, filterValue: "cancelled" },
+    { key: "active", label: "Aktif", count: kpis.active, filterValue: ACTIVE_ORDER_FILTER, icon: Wrench, accent: "info" },
+    { key: "waitingApproval", label: "Onay Bekliyor", count: kpis.waitingApproval, filterValue: "waiting_approval", icon: MessageCircle, accent: "warning", tone: "warning" },
+    // Kart `ready_for_delivery`'yi filtreler; adı durumun kendi adıyla aynı (eskiden "Tamamlandı").
+    { key: "completed", label: "Teslime Hazır", count: kpis.completed, filterValue: "ready_for_delivery", icon: CircleCheck, accent: "success" },
+    { key: "delivered", label: "Teslim Edildi", count: kpis.delivered, filterValue: "delivered", icon: CarFront, accent: "neutral" },
+    { key: "cancelled", label: "İptal", count: kpis.cancelled, filterValue: "cancelled", icon: CircleX, accent: "destructive" },
   ]
 
   // KPI kartına tıklamak yalnız durumu değiştirmeli; diğer aktif filtreler korunur.
@@ -209,11 +221,14 @@ export function OrderList({
     activePayment ? `payment=${activePayment}` : "",
     activeTechnician ? `technician=${encodeURIComponent(activeTechnician)}` : "",
     activeInvoice ? `invoice=${encodeURIComponent(activeInvoice)}` : "",
+    activeDelivery ? `delivery=${encodeURIComponent(activeDelivery)}` : "",
+    sort ? `sort=${sort.column}&dir=${sort.desc ? "desc" : "asc"}` : "",
   ].filter(Boolean)
 
   const searchParams = useSearchParams()
   const view = searchParams.get("view")
-  const { sorting, columnFilters, columnVisibility } = useMemo(() => readOrderListState(view), [view])
+  const { columnVisibility } = useMemo(() => readOrderListState(view), [view])
+  const sorting = useMemo<SortingState>(() => (sort ? [{ id: sort.column, desc: sort.desc }] : []), [sort])
   const listHref = `/orders${searchParams.size ? `?${searchParams}` : ""}`
   if (view) keptFilters.push(`view=${encodeURIComponent(view)}`)
 
@@ -232,11 +247,10 @@ export function OrderList({
         id: "workOrderNo",
         accessorFn: (order) => order.workOrderNo,
         header: ({ column }) => <OrderTableColumnHeader column={column} title="İş No" />,
-        filterFn: textFilter((order) => order.workOrderNo),
-        cell: ({ row }) => (
+        cell: ({ row, table }) => (
           <Link
-            href={orderDetailHref(row.original.id, listHref)}
-            className="font-mono text-xs font-medium text-foreground hover:text-primary transition-colors"
+            href={orderDetailHref(row.original.id, listHrefOf(table))}
+            className="rounded-xs font-mono text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {row.original.workOrderNo}
           </Link>
@@ -246,18 +260,11 @@ export function OrderList({
         id: "vehicle",
         accessorFn: (order) => `${order.vehicle.plate} ${order.vehicle.brand} ${order.vehicle.model}`,
         header: ({ column }) => <OrderTableColumnHeader column={column} title="Araç" />,
-        filterFn: textFilter((order) => `${order.vehicle.plate} ${order.vehicle.brand} ${order.vehicle.model}`),
         cell: ({ row }) => {
           const order = row.original
           return (
             <DetailHint detail={`${order.vehicle.plate} · ${order.vehicle.brand} ${order.vehicle.model}`}>
-              {order.vehicle.id ? (
-                <Link href={`/vehicles/${order.vehicle.id}`}>
-                  <PlateBadge plate={order.vehicle.plate} size="sm" />
-                </Link>
-              ) : (
-                <PlateBadge plate={order.vehicle.plate} size="sm" />
-              )}
+              <Plate plate={order.vehicle.plate} size="sm" />
             </DetailHint>
           )
         },
@@ -266,56 +273,38 @@ export function OrderList({
         id: "customer",
         accessorFn: (order) => `${customerName(order.customer)} ${order.customer.phone}`,
         header: ({ column }) => <OrderTableColumnHeader column={column} title="Müşteri" />,
-        filterFn: textFilter((order) => `${customerName(order.customer)} ${order.customer.phone}`),
         cell: ({ row }) => {
           const order = row.original
           const name = customerName(order.customer)
           return (
             <DetailHint detail={`${name} · ${order.customer.phone}`}>
-              {order.customer.id ? (
-                <Link href={`/customers/${order.customer.id}`} className="block max-w-[11rem] truncate font-medium text-foreground transition-colors hover:text-primary">
-                  {name}
-                </Link>
-              ) : (
-                <span className="block max-w-[11rem] truncate font-medium text-foreground">{name}</span>
-              )}
+              <span className="block max-w-[9.5rem] truncate text-[15px] font-semibold text-foreground">{name}</span>
             </DetailHint>
           )
         },
       },
       status: {
         id: "status",
-        accessorFn: statusSearch,
-        header: ({ column }) => <OrderTableColumnHeader column={column} title="Durum" />,
-        filterFn: textFilter(statusSearch),
-        cell: ({ row }) => (
-          <StatusBadge status={row.original.status} />
-        ),
+        accessorFn: (order) => order.status,
+        header: ({ column }) => <OrderTableColumnHeader column={column} title="Durum" kind="stage" />,
+        cell: ({ row }) => <DashOrderStatus status={row.original.status} />,
       },
       payment: {
         id: "payment",
         accessorFn: (order) => PAYMENT_STATUS[order.paymentStatus as keyof typeof PAYMENT_STATUS]?.label ?? order.paymentStatus,
-        header: ({ column }) => <OrderTableColumnHeader column={column} title="Ödeme" />,
-        filterFn: textFilter((order) => PAYMENT_STATUS[order.paymentStatus as keyof typeof PAYMENT_STATUS]?.label ?? order.paymentStatus),
+        header: ({ column }) => <OrderTableColumnHeader column={column} title="Ödeme" kind="stage" />,
         cell: ({ row }) => <PaymentText status={row.original.paymentStatus} />,
       },
       invoice: {
         id: "invoice",
-        accessorFn: invoiceSearch,
+        accessorFn: (order) => order.invoiceNo,
         header: ({ column }) => <OrderTableColumnHeader column={column} title="Fatura" />,
-        filterFn: textFilter(invoiceSearch),
         cell: ({ row }) => <InvoiceCell invoiceNo={row.original.invoiceNo} missing={row.original.invoiceMissing} />,
       },
       total: {
         id: "total",
         accessorFn: (order) => (order.hasPrice ? order.grandTotal : null),
-        sortingFn: (a, b) => {
-          const left = a.original.hasPrice ? a.original.grandTotal : Number.NEGATIVE_INFINITY
-          const right = b.original.hasPrice ? b.original.grandTotal : Number.NEGATIVE_INFINITY
-          return left - right
-        },
-        header: ({ column }) => <OrderTableColumnHeader column={column} title="Toplam" align="right" />,
-        filterFn: textFilter((order) => (order.hasPrice ? formatTRY(order.grandTotal) : "")),
+        header: ({ column }) => <OrderTableColumnHeader column={column} title="Toplam" align="right" kind="number" />,
         meta: { align: "right" },
         cell: ({ row }) => (
           <div className="text-right font-semibold text-foreground tabular-nums whitespace-nowrap">
@@ -326,23 +315,19 @@ export function OrderList({
       dates: {
         id: "dates",
         accessorFn: (order) => order.createdAt,
-        header: ({ column }) => <OrderTableColumnHeader column={column} title="Giriş tarihi" />,
-        filterFn: textFilter((order) => formatDate(order.createdAt)),
-        cell: ({ row }) => <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{formatDate(row.original.createdAt)}</span>,
+        header: ({ column }) => <OrderTableColumnHeader column={column} title="Giriş tarihi" kind="date" />,
+        cell: ({ row }) => <span className="whitespace-nowrap text-[13px] tabular-nums text-muted-foreground">{formatDate(row.original.createdAt)}</span>,
       },
       delivery: {
         id: "delivery",
         accessorFn: (order) => order.estimatedDeliveryAt,
-        sortUndefined: "last",
-        header: ({ column }) => <OrderTableColumnHeader column={column} title="Tahmini teslim" />,
-        filterFn: textFilter((order) => order.estimatedDeliveryAt ? formatDate(order.estimatedDeliveryAt) : ""),
-        cell: ({ row }) => <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{row.original.estimatedDeliveryAt ? formatDate(row.original.estimatedDeliveryAt) : "—"}</span>,
+        header: ({ column }) => <OrderTableColumnHeader column={column} title="Tahmini teslim" kind="date" />,
+        cell: ({ row }) => <span className="whitespace-nowrap text-[13px] tabular-nums text-muted-foreground">{row.original.estimatedDeliveryAt ? formatDate(row.original.estimatedDeliveryAt) : "—"}</span>,
       },
       technician: {
         id: "technician",
-        accessorFn: technicianSearch,
+        accessorFn: (order) => order.assignedTechnicianName,
         header: ({ column }) => <OrderTableColumnHeader column={column} title="Teknisyen" />,
-        filterFn: textFilter(technicianSearch),
         cell: ({ row }) => (
           <TechnicianAssign
             orderId={row.original.id}
@@ -350,9 +335,8 @@ export function OrderList({
             assignedTechnicianName={row.original.assignedTechnicianName}
             technicians={technicians}
             locked={isOrderLocked(row.original.status as OrderStatus)}
-            size="sm"
             variant="meta"
-            className="px-0"
+            className="max-w-[7rem] px-0"
           />
         ),
       },
@@ -364,73 +348,110 @@ export function OrderList({
         id: "actions",
         enableSorting: false,
         enableHiding: false,
-        enableColumnFilter: false,
         header: () => <span className="text-xs font-medium text-muted-foreground">İşlem</span>,
-        cell: ({ row }) => (
+        cell: ({ row, table }) => (
           <div className="flex items-center justify-end">
             <ActionsMenu
-              viewHref={orderDetailHref(row.original.id, listHref)}
+              viewHref={orderDetailHref(row.original.id, listHrefOf(table))}
               editHref={
                 isOrderLocked(row.original.status as OrderStatus)
                   ? undefined
-                  : orderDetailHref(row.original.id, listHref, true)
+                  : orderDetailHref(row.original.id, listHrefOf(table), true)
               }
             />
           </div>
         ),
       },
     ]
-  }, [technicians, listHref])
+  }, [technicians])
 
   const table = useReactTable({
     data: orders,
     columns,
-    state: { sorting, columnFilters, columnVisibility },
-    onSortingChange: (updater: Updater<SortingState>) => updateView("sorting", updater),
-    onColumnFiltersChange: (updater: Updater<ColumnFiltersState>) => updateView("columnFilters", updater),
+    state: { sorting, columnVisibility },
+    // Sıralama ve filtre sunucuda; tablo yalnız gelen satırları çizer (#831).
+    manualSorting: true,
+    enableSortingRemoval: true,
+    onSortingChange: (updater: Updater<SortingState>) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater
+      const [first] = next
+      setSort(first ? { column: first.id, desc: first.desc } : null)
+    },
     onColumnVisibilityChange: (updater: Updater<VisibilityState>) => updateView("columnVisibility", updater),
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     getRowId: (order) => order.id,
+    meta: { listHref },
   })
 
   const visibleOrders = table.getRowModel().rows.map((row) => row.original)
+  const isTruncated = totalCount > orders.length
+  const footer =
+    nextLimit !== null ? (
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full aria-disabled:pointer-events-none aria-disabled:text-muted-foreground sm:w-auto"
+        aria-disabled={isLoadingMore}
+        aria-busy={isLoadingMore}
+        onClick={() => {
+          if (isLoadingMore) return
+          loadMore(nextLimit)
+        }}
+      >
+        {isLoadingMore ? "Yükleniyor…" : "Daha fazla yükle"}
+      </Button>
+    ) : isTruncated ? (
+      <p className="text-sm text-muted-foreground">
+        {sort ? `Sıralamanın ilk ${maxRows} kaydı gösteriliyor.` : `En yeni ${maxRows} kayıt gösteriliyor.`} Diğerleri için arama veya filtre kullanın.
+      </p>
+    ) : null
 
   return (
-    <div ref={rootRef} className="space-y-4" onChange={onChange} onSubmit={onSubmit} onClickCapture={onClick}>
-      <div aria-label="İş emri durum özeti" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 sm:grid-cols-5">
-        {kpiConfigs.map((cfg) => {
+    <div ref={rootRef} className="space-y-5 sm:space-y-6" onChange={onChange} onSubmit={onSubmit} onClickCapture={onClick}>
+      {/* Durum kartları — Genel Bakış KPI kartlarıyla aynı kalıp; her kart bir
+          durum filtresidir, seçili olan mavi çerçeveyle işaretlenir. */}
+      <DashStatGrid label="Araç kabul durum özeti" count={kpiConfigs.length} size="compact">
+        {kpiConfigs.map(({ icon: Icon, ...cfg }) => {
           const isActive = activeStatus === cfg.filterValue
           const parts = isActive ? keptFilters : [`status=${cfg.filterValue}`, ...keptFilters]
           const href = parts.length > 0 ? `/orders?${parts.join("&")}` : "/orders"
           return (
-            <Button key={cfg.key} variant="ghost" size="sm" asChild
-              className={`w-full justify-between gap-2 px-2 text-xs last:col-span-2 sm:last:col-span-1 ${isActive ? "bg-muted text-foreground" : "text-muted-foreground"}`}>
-              <Link href={href} aria-current={isActive ? "page" : undefined}>
-                <span>{cfg.label}</span>
-                <span className="text-xs font-medium tabular-nums text-foreground">{cfg.count}</span>
-              </Link>
-            </Button>
+            <DashStat
+              key={cfg.key}
+              label={cfg.label}
+              value={cfg.count}
+              href={href}
+              icon={<Icon />}
+              accent={cfg.accent}
+              tone={cfg.count > 0 ? cfg.tone : undefined}
+              active={isActive}
+              size="compact"
+            />
           )
         })}
-      </div>
+      </DashStatGrid>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        {toolbar && (
-          <div className="border-b border-border p-3 sm:p-4">
-            {view && <input type="hidden" name="view" value={view} form="order-list-filters" />}
-            {toolbar}
-          </div>
-        )}
-        <div className="relative" aria-label="İş emri sonuçları" aria-busy={isPending}>
+      {toolbar && (
+        <div className="rounded-(--radius-panel) bg-card p-4 sm:p-5">
+          {view && <input type="hidden" name="view" value={view} form="order-list-filters" />}
+          {toolbar}
+        </div>
+      )}
+
+      <div className="relative overflow-hidden rounded-(--radius-panel) bg-card" aria-label="Araç kabul sonuçları" aria-busy={isPending}>
         {isPending && (
           <div className="absolute inset-0 z-30 flex min-h-32 items-start justify-center bg-card/90">
-            <BrandSpinner size={32} label="İş emirleri yükleniyor…" className="sticky top-0 py-8" />
+            <BrandSpinner size={32} label="Araç kabulleri yükleniyor…" className="sticky top-0 py-8" />
           </div>
         )}
-        <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 sm:px-4">
-          <p className="text-xs text-muted-foreground" aria-live="polite">{visibleOrders.length} iş emri</p>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-foreground" aria-live="polite">
+              {visibleOrders.length}
+              {isTruncated && <span className="font-normal text-muted-foreground"> / {totalCount.toLocaleString("tr-TR")}</span>}{" "}
+              <span className="font-normal text-muted-foreground">araç kabulü</span>
+            </p>
+          </div>
           <div className="flex items-center gap-2">
             {view && (
               <Button type="button" variant="ghost" size="sm" onClick={() => {
@@ -469,7 +490,7 @@ export function OrderList({
         {orders.length === 0 && emptyState}
         {orders.length > 0 && <div className="hidden lg:block">
           <Table containerClassName="max-h-[70vh]" className="text-sm">
-            <TableHeader className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
+            <TableHeader className="sticky top-0 z-10 bg-card text-[13px] text-muted-foreground">
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id} className="hover:bg-transparent">
                   {headerGroup.headers.map((header) => {
@@ -479,8 +500,8 @@ export function OrderList({
                         key={header.id}
                         className={
                           sticky
-                            ? "sticky right-0 z-20 h-9 border-l border-border bg-card px-3 py-1 text-right"
-                            : "h-9 bg-card px-3 py-1"
+                            ? "sticky right-0 z-20 h-11 bg-card px-2.5 py-1 pr-3 text-right"
+                            : "h-11 bg-card px-2.5 py-1 first:pl-4"
                         }
                       >
                         {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
@@ -492,29 +513,37 @@ export function OrderList({
             </TableHeader>
             <TableBody>
               {table.getRowModel().rows.length ? (
-                table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} className="group hover:bg-muted/60">
-                    {row.getVisibleCells().map((cell) => {
-                      const sticky = cell.column.id === "actions"
-                      return (
-                        <TableCell
-                          key={cell.id}
-                          className={
-                            sticky
-                              ? "sticky right-0 border-l border-border bg-card h-9 px-3 py-1 align-middle whitespace-nowrap group-hover:bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]"
-                              : "h-9 px-3 py-1 align-middle whitespace-nowrap"
-                          }
-                        >
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </TableCell>
-                      )
-                    })}
-                  </TableRow>
-                ))
+                table.getRowModel().rows.map((row) => {
+                  const detailHref = orderDetailHref(row.original.id, listHref)
+                  return (
+                    <TableRow
+                      key={row.id}
+                      className="group cursor-pointer hover:bg-muted/60"
+                      onClick={(event) => openRowTarget(event, detailHref, (href) => router.push(href))}
+                      onAuxClick={(event) => openRowTarget(event, detailHref, (href) => router.push(href))}
+                    >
+                      {row.getVisibleCells().map((cell) => {
+                        const sticky = cell.column.id === "actions"
+                        return (
+                          <TableCell
+                            key={cell.id}
+                            className={
+                              sticky
+                                ? "sticky right-0 h-14 bg-card px-2.5 py-2 pr-3 align-middle whitespace-nowrap group-hover:bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]"
+                                : "h-14 px-2.5 py-2 align-middle whitespace-nowrap first:pl-4"
+                            }
+                          >
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </TableCell>
+                        )
+                      })}
+                    </TableRow>
+                  )
+                })
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
-                    Bu filtrelere uyan iş emri yok
+                    Bu filtrelere uyan araç kabulü yok
                   </TableCell>
                 </TableRow>
               )}
@@ -522,81 +551,58 @@ export function OrderList({
           </Table>
         </div>}
 
-        {orders.length > 0 && <div className="lg:hidden space-y-2.5 p-3">
-          {visibleOrders.map((order) => (
-            <div
-              key={order.id}
-              className="rounded-lg border border-border bg-card p-3.5 hover:border-border transition-colors"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Link
-                      href={orderDetailHref(order.id, listHref)}
-                      className="font-mono text-xs font-medium text-foreground hover:text-primary transition-colors"
-                    >
-                      {order.workOrderNo}
-                    </Link>
-                    {order.vehicle.id ? (
-                      <Link href={`/vehicles/${order.vehicle.id}`}>
-                        <PlateBadge plate={order.vehicle.plate} size="sm" />
-                      </Link>
-                    ) : (
-                      <PlateBadge plate={order.vehicle.plate} size="sm" />
-                    )}
-                  </div>
-                  <Link
-                    href={order.customer.id ? `/customers/${order.customer.id}` : "#"}
-                    className="mt-1.5 text-sm font-semibold text-foreground truncate block hover:text-primary transition-colors"
-                  >
-                    {customerName(order.customer)}
-                  </Link>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {order.vehicle.brand} {order.vehicle.model}
-                  </p>
+        {/* Telefon/tablet: Genel Bakış satır kalıbı — tek kartta çizgiyle ayrılan
+            satırlar. Satırın tamamı (plaka dahil) detaya gider (gerilmiş
+            bağlantı); usta ataması ve ⋯ menüsü onun üstünde kendi işini yapar. */}
+        {orders.length > 0 && <ul className="divide-y divide-border lg:hidden">
+          {visibleOrders.map((order) => {
+            const detailHref = orderDetailHref(order.id, listHref)
+            const vehicleText = [order.vehicle.brand, order.vehicle.model].filter(Boolean).join(" ")
+            const dateText = order.estimatedDeliveryAt
+              ? `Teslim ${formatDate(order.estimatedDeliveryAt)}`
+              : `Giriş ${formatDate(order.createdAt)}`
+            const showInvoice = Boolean((order.invoiceNo || "").trim()) || order.invoiceMissing
+            return (
+              <li key={order.id} className="relative px-4 py-3.5 transition-colors hover:bg-muted/60">
+                <div className="flex items-center gap-2">
+                  <Plate plate={order.vehicle.plate} size="lg" />
+                  <span className="ml-auto"><DashOrderStatus status={order.status} /></span>
+                  <span className="relative z-10">
+                    <MobileActionsMenu
+                      viewHref={detailHref}
+                      editHref={
+                        isOrderLocked(order.status as OrderStatus)
+                          ? undefined
+                          : orderDetailHref(order.id, listHref, true)
+                      }
+                    />
+                  </span>
                 </div>
-                <MobileActionsMenu
-                  viewHref={orderDetailHref(order.id, listHref)}
-                  editHref={
-                    isOrderLocked(order.status as OrderStatus)
-                      ? undefined
-                      : orderDetailHref(order.id, listHref, true)
-                  }
-                />
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <StatusBadge status={order.status} />
-                <PaymentText status={order.paymentStatus} />
-                {/* Mobil kartta usta hiç görünmüyordu; rozet hem bilgi hem atama tetikleyicisi. */}
-                <TechnicianAssign
-                  orderId={order.id}
-                  assignedTechnicianId={order.assignedTechnicianId}
-                  assignedTechnicianName={order.assignedTechnicianName}
-                  technicians={technicians}
-                  locked={isOrderLocked(order.status as OrderStatus)}
-                  size="sm"
-                />
-              </div>
-              <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                <span>Fatura</span>
-                <InvoiceCell invoiceNo={order.invoiceNo} missing={order.invoiceMissing} />
-              </div>
-              <div className="mt-3 flex items-center justify-between text-xs">
-                <div className="text-muted-foreground">
-                  {order.estimatedDeliveryAt ? (
-                    <>Tahmini: <span className="text-foreground font-medium">{formatDate(order.estimatedDeliveryAt)}</span></>
-                  ) : (
-                    <span>Giriş: {formatDate(order.createdAt)}</span>
-                  )}
+                <Link href={detailHref} className="mt-2 block min-w-0 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring">
+                  <span className="block truncate text-[17px] font-semibold leading-[22px] text-foreground">{customerName(order.customer)}</span>
+                  <span className="mt-0.5 block truncate text-[15px] leading-5 text-muted-foreground">
+                    {[vehicleText, dateText].filter(Boolean).join(" · ")}
+                  </span>
+                </Link>
+                <div className="pointer-events-none relative z-10 mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 [&>*]:pointer-events-auto">
+                  <TechnicianAssign
+                    orderId={order.id}
+                    assignedTechnicianId={order.assignedTechnicianId}
+                    assignedTechnicianName={order.assignedTechnicianName}
+                    technicians={technicians}
+                    locked={isOrderLocked(order.status as OrderStatus)}
+                  />
+                  <PaymentText status={order.paymentStatus} />
+                  {showInvoice && <InvoiceCell invoiceNo={order.invoiceNo} missing={order.invoiceMissing} />}
+                  <span className="ml-auto text-[15px] font-semibold tabular-nums text-foreground">
+                    {order.hasPrice ? formatTRY(order.grandTotal) : <span className="font-normal text-muted-foreground">—</span>}
+                  </span>
                 </div>
-                <div className="font-semibold text-foreground">
-                  {order.hasPrice ? formatTRY(order.grandTotal) : <span className="text-muted-foreground font-normal">—</span>}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>}
-        </div>
+              </li>
+            )
+          })}
+        </ul>}
+        {orders.length > 0 && footer && <div className="border-t border-border px-4 py-3 sm:px-5">{footer}</div>}
       </div>
     </div>
   )

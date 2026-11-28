@@ -4,6 +4,9 @@ import { AuditLogAction } from "@/lib/audit"
 import { addPeriod, periodStartFrom } from "@/lib/billing/period"
 import { createCommissionDraftForBillingOrderTx } from "@/lib/sales/commission"
 import { getSeatLimit } from "@/lib/plan"
+import { activateAddonOrder, applyAddonEntitlementsTx } from "@/lib/billing/activate-addon"
+import { getOrderAmountSplit, parseAddonOrderLines } from "@/lib/billing/addon-pricing"
+import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
 
 export type SeatAdjustmentResult = {
@@ -39,20 +42,26 @@ export async function activateBillingOrder(
   const order = await prisma.billingOrder.findUnique({ where: { id: orderId } })
   if (!order) return { ok: false, error: "Sipariş bulunamadı." }
   if (order.status !== "pending_payment") return { ok: false, error: "Bu sipariş zaten işlenmiş." }
+  // #829: ek özellik siparişi paketi/dönemi değiştirmez; ayrı etkinleştirme yolu.
+  if (order.type === "addon") return activateAddonOrder(order, opts)
+  // #782: ücretsiz paket yok. Kampanyadan kalmış bekleyen bir Lite siparişi
+  // onaylanarak yeni bir süresiz Lite hesabı açılamaz. Etkin eski Lite
+  // atölyelerinin hakkı (liteFreeGrantedAt) bu yoldan değişmez.
+  if (order.planTier === "lite") return { ok: false, error: "Lite paketi artık satışta değil; bu sipariş etkinleştirilemez." }
 
   const workshop = await prisma.workshop.findUnique({
     where: { id: order.workshopId },
-    select: { currentPeriodEnd: true, planTier: true, extraSeats: true, liteFreeGrantedAt: true },
+    select: { currentPeriodEnd: true, planTier: true, extraSeats: true },
   })
   const now = new Date()
   // Renewal extends from the current period end (no lost days); package changes
   // and new purchases start a fresh period now (changes were proration-credited).
   const periodStart =
     order.type === "renewal" ? periodStartFrom(workshop?.currentPeriodEnd ?? null, now) : now
-  // The zero-price accepted order is the durable admission evidence, even if
-  // campaign admissions close before this activation retry.
-  const lifetimeLite = order.planTier === "lite" && order.amountMinor === 0
-  const periodEnd = lifetimeLite ? null : addPeriod(periodStart, order.billingCycle)
+  const periodEnd = addPeriod(periodStart, order.billingCycle)
+
+  const addonLines = parseAddonOrderLines(order.addonLines)
+  const split = getOrderAmountSplit(order)
 
   let seatAdjustment: SeatAdjustmentResult = {
     limit: getSeatLimit(order.planTier, workshop?.extraSeats ?? 0),
@@ -126,22 +135,35 @@ export async function activateBillingOrder(
       await tx.workshop.update({
         where: { id: order.workshopId },
         data: {
+          // `addons` burada yazılmaz (#827): paket hiçbir ek özelliği kaldırmaz;
+          // yalnız siparişin tahsil ettiği kalemler aşağıda yeniden uygulanır (#1049).
           planTier: order.planTier,
           billingCycle: order.billingCycle,
           subscriptionStatus: "active",
           approvalStatus: "approved",
           currentPeriodEnd: periodEnd,
-          ...(lifetimeLite ? { liteFreeGrantedAt: workshop?.liteFreeGrantedAt ?? now, trialStartedAt: null, trialEndsAt: null } : {}),
           requestedPlanTier: null,
           planRequestedAt: null,
         },
       })
+      if (addonLines.length > 0) {
+        // Satır kilitli: paidAddons'u kilit altında taze oku (eşzamanlı ek özellik aktivasyonu).
+        const account = await tx.workshop.findUnique({
+          where: { id: order.workshopId },
+          select: { id: true, organizationId: true, paidAddons: true },
+        })
+        if (!account) throw new Error("WORKSHOP_MISSING")
+        await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
+      }
       if (order.amountMinor > 0 && ["new_purchase", "upgrade"].includes(order.type)) {
         await recordMarketingConversion(tx, { name: "paid_subscription_confirmed", workshopId: order.workshopId, key: order.id, payload: { plan_tier: order.planTier, billing_cycle: order.billingCycle } })
       }
       await createCommissionDraftForBillingOrderTx(
         tx,
-        order,
+        // Hakediş tabanı yalnız paket payıdır; ek özellik tahsilatı komisyon doğurmaz.
+        addonLines.length > 0
+          ? { ...order, commissionBaseNetMinor: createBillingTaxSnapshot(split.packageAmountMinor).netAmountMinor }
+          : order,
         workshop?.planTier ?? null,
         { userId: opts.actorUserId, label: opts.confirmedByEmail },
       )

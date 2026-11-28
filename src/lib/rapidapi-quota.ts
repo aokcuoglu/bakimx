@@ -1,6 +1,6 @@
 import { Prisma, type Workshop } from "@prisma/client"
 import { prisma } from "@/lib/db"
-import { getPlanState, VIN_LOOKUP_QUOTA, type PlanTier } from "@/lib/plan"
+import { ADDON_LOCKED_MESSAGE, getVinLookupBaseQuota } from "@/lib/plan"
 
 const DEFAULT_MONTHLY_CAP = 18_000 // headroom under the 20k RapidAPI plan
 
@@ -9,11 +9,41 @@ export type WorkshopQuotaSource = "vin" | "tecdoc"
 /** Tenant entitlement snapshot carried all the way to a billable provider miss. */
 export interface WorkshopQuotaContext {
   workshopId: string
-  tier: PlanTier
+  /**
+   * Aylık taban kota — hesabın tüm şubeleri üzerinden `getVinLookupBaseQuota`
+   * (paket ya da şaseden parça ek özelliği, #827) değerlerinin EN YÜKSEĞİ
+   * (#829): kullanım hesap genelinde sayıldığı için tavan da şubeden bağımsızdır.
+   * Ek kota (`extraVinQuota`) HARİÇ.
+   */
+  baseQuota: number
+  /** Hesap genelindeki `extraVinQuota` toplamı. */
   extraVinQuota: number
+  /**
+   * Kotayı paylaşan atölyeler (#829): organizasyonsuz atölye tek başınadır;
+   * aksi halde organizasyonun tüm `customer` şubeleri. Sunucuda, oturum
+   * atölyesinin `organizationId`'sinden çözülür.
+   */
+  scopeWorkshopIds: string[]
+  /** Kotayı paylaşan atölye sayısı (arayüz metni: tek şubede "hesap genelinde" denmez). */
+  workshopCount: number
+  /** Advisory lock anahtarı: organizasyon id'si, yoksa atölye id'si. */
+  lockScope: string
 }
 
-type WorkshopQuotaFields = Pick<
+export type WorkshopQuotaFields = Pick<
+  Workshop,
+  | "id"
+  | "organizationId"
+  | "planTier"
+  | "subscriptionStatus"
+  | "approvalStatus"
+  | "trialEndsAt"
+  | "currentPeriodEnd"
+  | "extraVinQuota"
+  | "addons"
+>
+
+export type QuotaScopeMember = Pick<
   Workshop,
   | "id"
   | "planTier"
@@ -22,13 +52,62 @@ type WorkshopQuotaFields = Pick<
   | "trialEndsAt"
   | "currentPeriodEnd"
   | "extraVinQuota"
+  | "addons"
 >
 
-export function getWorkshopQuotaContext(workshop: WorkshopQuotaFields): WorkshopQuotaContext {
+export interface QuotaScopeClient {
+  workshop: {
+    findMany(args: Prisma.WorkshopFindManyArgs): Promise<QuotaScopeMember[]>
+  }
+}
+
+/**
+ * Kota bağlamını çözer. Ek özellikler tüm şubelere yayıldığı için atölyenin
+ * kendi hakkı hesabın hakkıdır; taban kota şubelerin en yükseği, ek kota hesap
+ * genelinde toplanır. Organizasyonu
+ * olmayan atölye için ek sorgu yoktur.
+ */
+export async function resolveWorkshopQuotaContext(
+  workshop: WorkshopQuotaFields,
+  db: QuotaScopeClient = prisma as unknown as QuotaScopeClient,
+): Promise<WorkshopQuotaContext> {
+  const ownBase = getVinLookupBaseQuota(workshop)
+  const ownExtra = Math.max(0, workshop.extraVinQuota ?? 0)
+  if (workshop.organizationId == null) {
+    return {
+      workshopId: workshop.id,
+      baseQuota: ownBase,
+      extraVinQuota: ownExtra,
+      scopeWorkshopIds: [workshop.id],
+      workshopCount: 1,
+      lockScope: workshop.id,
+    }
+  }
+  const members = await db.workshop.findMany({
+    where: { organizationId: workshop.organizationId, kind: "customer" },
+    select: {
+      id: true,
+      planTier: true,
+      subscriptionStatus: true,
+      approvalStatus: true,
+      trialEndsAt: true,
+      currentPeriodEnd: true,
+      extraVinQuota: true,
+      addons: true,
+    },
+  })
+  const baseQuota = Math.max(ownBase, ...members.map((m) => getVinLookupBaseQuota(m)))
+  const scope = new Set<string>([workshop.id, ...members.map((m) => m.id)])
+  const extraVinQuota = members.some((m) => m.id === workshop.id)
+    ? members.reduce((sum, m) => sum + Math.max(0, m.extraVinQuota ?? 0), 0)
+    : ownExtra + members.reduce((sum, m) => sum + Math.max(0, m.extraVinQuota ?? 0), 0)
   return {
     workshopId: workshop.id,
-    tier: getPlanState(workshop).accessTier,
-    extraVinQuota: Math.max(0, workshop.extraVinQuota ?? 0),
+    baseQuota,
+    extraVinQuota,
+    scopeWorkshopIds: [...scope],
+    workshopCount: scope.size,
+    lockScope: workshop.organizationId,
   }
 }
 
@@ -39,8 +118,8 @@ export class WorkshopQuotaExceededError extends Error {
   constructor(cap: number) {
     super(
       cap <= 0
-        ? "Bu pakette şase/parça sorgusu bulunmuyor. Paketinizi yükseltin."
-        : "Aylık katalog sorgu limitiniz doldu. Ek kota satın almak için Faturalandırma sayfasını kullanın.",
+        ? ADDON_LOCKED_MESSAGE
+        : "Aylık katalog sorgu limitiniz doldu. Ek kota için bizimle iletişime geçin.",
     )
     this.name = "WorkshopQuotaExceededError"
     this.cap = cap
@@ -55,9 +134,9 @@ export function rapidApiMonthlyCap(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MONTHLY_CAP
 }
 
-/** Atölyenin teorik aylık kotası = tier kotası + ek kota (UI gösterimi için). */
-export function workshopMonthlyCap(tier: PlanTier, extraVinQuota: number): number {
-  return (VIN_LOOKUP_QUOTA[tier] ?? 0) + Math.max(0, extraVinQuota)
+/** Atölyenin aylık kotası = taban kota + ek kota. */
+export function workshopMonthlyCap(baseQuota: number, extraVinQuota: number): number {
+  return Math.max(0, baseQuota) + Math.max(0, extraVinQuota)
 }
 
 export function quotaMonthWindow(now: Date = new Date()): { monthStart: Date; renewsAt: Date } {
@@ -100,9 +179,10 @@ export interface QuotaReservationDatabase {
 /**
  * Atomically reserves one tenant call before the upstream request begins.
  *
- * The PostgreSQL transaction advisory lock is scoped to workshop + UTC month.
- * Concurrent VIN/TecDoc misses for the same tenant therefore serialize around
- * count + insert and can never pass the cap together. The row commits before
+ * The PostgreSQL transaction advisory lock is scoped to account (organization,
+ * or the lone workshop) + UTC month, and usage is counted across every branch of
+ * the account (#829). Concurrent VIN/TecDoc misses for the same account
+ * therefore serialize around count + insert and can never pass the cap together. The row commits before
  * the provider call, so upstream failures remain charged exactly as billed.
  */
 export async function reserveWorkshopQuota(
@@ -111,15 +191,15 @@ export async function reserveWorkshopQuota(
   database: QuotaReservationDatabase = prisma as unknown as QuotaReservationDatabase,
   now: Date = new Date(),
 ): Promise<void> {
-  const cap = workshopMonthlyCap(context.tier, context.extraVinQuota)
+  const cap = workshopMonthlyCap(context.baseQuota, context.extraVinQuota)
   const { monthStart, renewsAt } = quotaMonthWindow(now)
-  const lockKey = `workshop-quota:${context.workshopId}:${monthStart.toISOString().slice(0, 7)}`
+  const lockKey = `workshop-quota:${context.lockScope}:${monthStart.toISOString().slice(0, 7)}`
 
   await database.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`)
     const used = await tx.quotaUsage.count({
       where: {
-        workshopId: context.workshopId,
+        workshopId: { in: context.scopeWorkshopIds },
         createdAt: { gte: monthStart, lt: renewsAt },
       },
     })
@@ -151,6 +231,8 @@ export interface WorkshopQuotaUsage {
   pct: number
   vinUsed: number
   tecdocUsed: number
+  /** Kotayı paylaşan atölye sayısı. */
+  workshopCount: number
 }
 
 export function summarizeWorkshopQuotaUsage(
@@ -159,9 +241,9 @@ export function summarizeWorkshopQuotaUsage(
   now: Date = new Date(),
 ): WorkshopQuotaUsage {
   const { monthStart, renewsAt } = quotaMonthWindow(now)
-  const baseQuota = VIN_LOOKUP_QUOTA[context.tier] ?? 0
+  const baseQuota = Math.max(0, context.baseQuota)
   const extraQuota = Math.max(0, context.extraVinQuota)
-  const totalCap = baseQuota + extraQuota
+  const totalCap = workshopMonthlyCap(baseQuota, extraQuota)
   const vinUsed = rows.filter((row) => row.source === "vin").reduce((sum, row) => sum + row.count, 0)
   const tecdocUsed = rows.filter((row) => row.source === "tecdoc").reduce((sum, row) => sum + row.count, 0)
   const used = vinUsed + tecdocUsed
@@ -176,6 +258,7 @@ export function summarizeWorkshopQuotaUsage(
     pct: totalCap > 0 ? Math.min(100, Math.round((used / totalCap) * 100)) : 0,
     vinUsed,
     tecdocUsed,
+    workshopCount: Math.max(1, context.workshopCount),
   }
 }
 
@@ -187,7 +270,7 @@ export async function getWorkshopQuotaUsage(
   const groups = await prisma.quotaUsage.groupBy({
     by: ["source"],
     where: {
-      workshopId: context.workshopId,
+      workshopId: { in: context.scopeWorkshopIds },
       createdAt: { gte: monthStart, lt: renewsAt },
     },
     _count: { _all: true },

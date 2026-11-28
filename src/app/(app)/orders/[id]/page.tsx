@@ -7,7 +7,8 @@ import { WorkOrderDetail } from "@/components/orders/work-order-detail"
 import { userDisplayName } from "@/lib/format"
 import { formatWorkOrderNo } from "@/lib/work-order-number"
 import { calculateOrderTotals } from "@/lib/totals"
-import { computeRemainingAmount } from "@/lib/cashbox/status"
+import { computeRemainingAmount, orderDisplayPaymentStatus, orderPaidKurus } from "@/lib/cashbox/status"
+import { isCollectionLockedForOrder } from "@/lib/status-transitions"
 import { getAssignableTechnicians } from "@/lib/technician/queries"
 import { getOrderActivity } from "@/lib/orders/activity"
 import { getLaborCatalog } from "@/lib/labor/queries"
@@ -18,15 +19,16 @@ import { quantityToNumber } from "@/lib/orders/quantity"
 import { procurementShippingKurus } from "@/lib/external-procurement/presentation"
 import { GATED_FEATURES, getPlanState, hasFeature } from "@/lib/plan"
 
-export const metadata = { title: "İş Emri Detayı" }
+export const metadata = { title: "Araç Kabul Detayı" }
 
 export default async function OrderDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  // Liste ekranındaki "Düzenle" aksiyonu buraya ?edit=1 ile gelir. Sekme
-  // değişimi sunucuya uğramaz; ?edit= istemcide adresten düşer.
+  // Liste ekranındaki "Düzenle" aksiyonu buraya ?edit=1 ile gelir. Eski
+  // `?tab=` bağlantıları ve bölüm gezinmesi (`#bölüm`) istemcidedir, sunucu
+  // okumaz; ?edit= bölüme gidilince istemcide adresten düşer.
   searchParams: Promise<{ edit?: string; returnTo?: string }>
 }) {
   const { id } = await params
@@ -96,7 +98,7 @@ export default async function OrderDetailPage({
           editedByUser: { select: { firstName: true, lastName: true, email: true, username: true } },
         },
       },
-      internalNotes: { orderBy: { createdAt: "desc" } },
+      internalNotes: { orderBy: { createdAt: "desc" }, include: { author: { select: { fullName: true } } } },
     },
   })
 
@@ -115,8 +117,25 @@ export default async function OrderDetailPage({
     : []
 
   const totalPaid = collections.filter(c => c.status === "completed").reduce((sum, c) => sum + c.amount, 0)
-  const paidAmount = order.paidAmount || totalPaid
+  // Tek kaynak (#912): kasa açıkken defter, değilse `paidAmount` önbelleği.
+  const paidAmount = orderPaidKurus({
+    ledgerLoaded: canCashbox,
+    completedTotalKurus: totalPaid,
+    cachedPaidKurus: order.paidAmount,
+  })
   const remainingAmount = computeRemainingAmount(totals.grandTotal, paidAmount)
+  // Hap da aynı sayılardan (#912): "Kalan ₺0" yanında önbellekten "Kısmi" yazmasın.
+  const paymentStatus = orderDisplayPaymentStatus({
+    ledgerLoaded: canCashbox,
+    grandTotalKurus: totals.grandTotal,
+    paidKurus: paidAmount,
+    cachedStatus: order.paymentStatus,
+  })
+  // Tahsilat kilidi sunucudaki kapıyla (createCollectionAction) AYNI girdiden:
+  // önbellekteki ödeme durumu. Türetilmiş durumdan beslenseydi ayrıştıkları
+  // nadir kayıtta düğme görünür, sunucu reddederdi (ya da tersi).
+  const collectionsLocked =
+    order.status === "cancelled" || isCollectionLockedForOrder(order.status, order.paymentStatus)
 
   const intakeForm = order.intakeForm
   const currentCustomer = currentWorkOrderCustomer(intakeForm)
@@ -126,7 +145,8 @@ export default async function OrderDetailPage({
     id: order.id,
     workOrderNo: formatWorkOrderNo(order),
     status: order.status,
-    paymentStatus: order.paymentStatus,
+    paymentStatus,
+    collectionsLocked,
     technicianName: order.technicianName,
     assignedTechnicianId: order.assignedTechnicianId,
     assignedTechnicianName: order.assignedTechnician?.fullName || null,
@@ -145,6 +165,7 @@ export default async function OrderDetailPage({
       laborTotal: totals.laborTotal,
       externalLaborTotal: totals.externalLaborTotal,
       subtotal: totals.subtotal,
+      taxableSubtotal: totals.taxableSubtotal,
       discountAmount: totals.discountAmount,
       taxAmount: totals.taxAmount,
       grandTotal: totals.grandTotal,
@@ -234,6 +255,7 @@ export default async function OrderDetailPage({
       content: n.content,
       isPinned: n.isPinned,
       createdAt: n.createdAt.toISOString(),
+      authorName: n.author?.fullName ?? null,
     })),
     customer: {
       id: currentCustomer.id,
@@ -344,7 +366,7 @@ export default async function OrderDetailPage({
     order: {
       id: order.id,
       status: order.status,
-      paymentStatus: order.paymentStatus,
+      paymentStatus,
       items: order.items.map((i) => ({
         id: i.id,
         type: i.type,
@@ -369,10 +391,22 @@ export default async function OrderDetailPage({
     ? await getLaborCatalog(user.workshopId, { activeOnly: true })
     : []
 
+  // #1070 — ofiste dış alım parça: planda `procurement` + `parts.purchase` yetkisi.
+  // `addPurchaseItemAction` (`requireWritableFeatureWorkshop("parts.purchase",
+  // "procurement")`) ile aynı iki kapı; görünen seçenek yetki hatasına götürmez.
+  const canPurchase = enabledFeatures.includes("procurement") && actorCan(user, "parts.purchase")
+  const suppliers = canPurchase
+    ? await prisma.supplier.findMany({
+        where: { workshopId: user.workshopId, isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      })
+    : []
+
   return (
     <AppShell
       workshopName={workshop?.name}
-      pageTitle={`İş Emri ${safeOrder.workOrderNo}`}
+      pageTitle={`Araç Kabul ${safeOrder.workOrderNo}`}
     >
       <WorkOrderDetail
         intake={intakeProp}
@@ -386,6 +420,8 @@ export default async function OrderDetailPage({
         currentTier={plan?.tier ?? "lite"}
         canReopen={actorCan(user, "order.reopen")}
         canEditInfo={actorCan(user, "order.edit")}
+        canPurchase={canPurchase}
+        suppliers={suppliers}
       />
     </AppShell>
   )

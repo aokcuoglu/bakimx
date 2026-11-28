@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import {
-  History,
   Clock,
   Wrench,
   Package,
@@ -15,8 +14,14 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { DetailPanel, DetailPill, DetailEmpty, DetailItem, detail, surface } from "./order-detail-surface"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { formatTrTime } from "@/lib/format-date"
+import type { ActivityDay } from "@/lib/orders/group-activity"
+import { countActivityRows, groupActivity, limitActivityRows, restActivityRows, runTimeRange, summarizeRun } from "@/lib/orders/group-activity"
 import type { OrderActivityEntry, ActivityCategory } from "@/lib/orders/activity"
 
 const CATEGORY_ICONS: Record<ActivityCategory, React.ComponentType<{ className?: string }>> = {
@@ -31,88 +36,122 @@ const CATEGORY_ICONS: Record<ActivityCategory, React.ComponentType<{ className?:
   tech: UserCog,
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("tr-TR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+// Tek sayfada Geçmiş son bölüm (#911): ilk 5 kayıt, gerisi "N kaydı daha göster" ile.
+// Satır = tek kayıt ya da daraltılmış seri (≥3 ardışık aynı kişi + aynı olay).
+const INITIAL_COUNT = 5
+
+function EntryIcon({ category }: { category: ActivityCategory }) {
+  const Icon = CATEGORY_ICONS[category] || Clock
+  return (
+    <span aria-hidden className={cn(surface.tile, surface["tone-neutral"])} data-shape="circle">
+      <Icon />
+    </span>
+  )
 }
 
-const INITIAL_COUNT = 6
+function entryMeta(entry: OrderActivityEntry): string {
+  return `${formatTrTime(entry.at)} · ${entry.actor}`
+}
+
+type DayView = ActivityDay<OrderActivityEntry> & { continued?: boolean }
+
+function DayList({ days }: { days: DayView[] }) {
+  return days.map((day) => (
+    <section key={day.key} className={detail.group} aria-label={day.label}>
+      {!day.continued && (
+        <div className={detail.groupHead}>
+          <h3 className="text-sm font-medium text-foreground">{day.label}</h3>
+        </div>
+      )}
+      {day.rows.map((row) =>
+        row.kind === "single" ? (
+          <DetailItem
+            key={row.entry.id}
+            start={<EntryIcon category={row.entry.category} />}
+            title={row.entry.label}
+            sub={row.entry.detail}
+            meta={entryMeta(row.entry)}
+          />
+        ) : (
+          <div key={row.key} className="px-[18px]">
+            <Accordion type="single" collapsible>
+              <AccordionItem value={row.key}>
+                <AccordionTrigger heading={false} className="items-center">
+                  <span className="flex min-w-0 flex-1 items-start gap-3.5">
+                    <span className={detail.itemStart}>
+                      <EntryIcon category={row.entries[0].category} />
+                    </span>
+                    <span className={detail.itemMain}>
+                      <span className={cn(detail.itemTitle, "block")}>{summarizeRun(row.entries)}</span>
+                      <span className={cn(detail.itemMeta, "block")}>
+                        {runTimeRange(row.entries)} · {row.entries[0].actor}
+                      </span>
+                    </span>
+                  </span>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <div className="ml-4 border-l border-border">
+                    {row.entries.map((entry) => (
+                      <DetailItem
+                        key={entry.id}
+                        start={<EntryIcon category={entry.category} />}
+                        title={entry.label}
+                        sub={entry.detail}
+                        meta={entryMeta(entry)}
+                      />
+                    ))}
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </div>
+        ),
+      )}
+    </section>
+  ))
+}
 
 export function OrderActivityLog({ entries }: { entries: OrderActivityEntry[] }) {
   const [expanded, setExpanded] = useState(false)
-  const visible = expanded ? entries : entries.slice(0, INITIAL_COUNT)
-  const collapsible = entries.length > INITIAL_COUNT
-  const hiddenCount = entries.length - INITIAL_COUNT
+  const days = groupActivity(entries)
+  const totalRows = countActivityRows(days)
+  const collapsible = totalRows > INITIAL_COUNT
+  const hiddenCount = totalRows - INITIAL_COUNT
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center justify-between">
-          <span className="flex items-center gap-2"><History className="size-4" /> İşlem Geçmişi</span>
-          {entries.length > 0 && (
-            <span className="text-sm font-normal text-muted-foreground">{entries.length} kayıt</span>
+    <DetailPanel
+      title="İşlem Geçmişi"
+      aside={entries.length > 0 && <DetailPill tone="neutral">{entries.length} kayıt</DetailPill>}
+    >
+      {entries.length === 0 ? (
+        <DetailEmpty>Henüz işlem kaydı yok</DetailEmpty>
+      ) : (
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
+          <DayList days={limitActivityRows(days, INITIAL_COUNT)} />
+          {collapsible && (
+            <CollapsibleContent>
+              <DayList days={restActivityRows(days, INITIAL_COUNT)} />
+            </CollapsibleContent>
           )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {entries.length === 0 ? (
-          <div className="text-center py-4 text-muted-foreground text-xs">
-            <Clock className="size-5 mx-auto mb-1 opacity-30" />
-            Henüz işlem kaydı yok
-          </div>
-        ) : (
-          <div className="space-y-0 text-sm">
-            {visible.map((entry, idx) => {
-              const Icon = CATEGORY_ICONS[entry.category] || Clock
-              const isLast = idx === visible.length - 1
-              return (
-                <div key={entry.id} className="flex gap-3">
-                  <div className="flex flex-col items-center">
-                    <div className="flex items-center justify-center rounded-full shrink-0 size-9 bg-muted text-muted-foreground">
-                      <Icon className="size-4" />
-                    </div>
-                    {!isLast && <div className="w-px flex-1 min-h-4 bg-border" />}
-                  </div>
-                  <div className={`pb-4 min-w-0 ${isLast ? "pb-0" : ""}`}>
-                    <p className="font-medium leading-snug">{entry.label}</p>
-                    {entry.detail && (
-                      <p className="text-xs text-muted-foreground mt-0.5">{entry.detail}</p>
-                    )}
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {formatDate(entry.at)} · {entry.actor}
-                    </p>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {collapsible && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setExpanded((v) => !v)}
-            className="mt-1 w-full text-muted-foreground"
-          >
-            {expanded ? (
-              <>
-                <ChevronUp className="size-4" /> Daha az göster
-              </>
-            ) : (
-              <>
-                <ChevronDown className="size-4" /> {hiddenCount} kaydı daha göster
-              </>
-            )}
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+          {collapsible && (
+            <div className={surface.cardFoot}>
+              <CollapsibleTrigger asChild>
+                <Button type="button" variant="ghost" className="w-full text-muted-foreground">
+                  {expanded ? (
+                    <>
+                      <ChevronUp className="size-4" /> Daha az göster
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="size-4" /> {hiddenCount} kaydı daha göster
+                    </>
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+            </div>
+          )}
+        </Collapsible>
+      )}
+    </DetailPanel>
   )
 }

@@ -21,6 +21,7 @@ import { StatCard } from "@/components/shared/stat-card"
 import { FilterSheet, type FilterField } from "@/components/shared/filter-sheet"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
+import { newIntakeHref } from "@/lib/intake/entry-links"
 
 export type CustomerRow = {
   id: string
@@ -337,7 +338,7 @@ function DesktopTable({
               <th className="px-4 py-3 text-left font-semibold">Tip</th>
               <th className="px-4 py-3 text-left font-semibold">Etiket</th>
               <th className="px-4 py-3 text-right font-semibold">Araç</th>
-              <th className="px-4 py-3 text-right font-semibold">İş Emri</th>
+              <th className="px-4 py-3 text-right font-semibold">Araç Kabul</th>
               <th className="px-4 py-3 text-right font-semibold">Toplam İşlem</th>
               <th className="px-4 py-3 text-left font-semibold">Kayıt Tarihi</th>
               <th className="px-4 py-3 text-right font-semibold sticky right-0 border-l border-border bg-muted">İşlem</th>
@@ -348,7 +349,7 @@ function DesktopTable({
               <tr key={row.id} className="hover:bg-muted/60 transition-colors group">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="size-9 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-xs font-semibold shrink-0">
+                    <div className="size-9 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-xs font-semibold shrink-0">
                       {row.type === "corporate" ? (
                         <Building2 className="size-4" />
                       ) : (
@@ -401,7 +402,7 @@ function DesktopTable({
                     <ActionsMenu
                       viewHref={`/customers/${row.id}`}
                       editHref={`/customers/${row.id}?edit=1`}
-                      workOrderHref={`/orders/new?customerId=${row.id}`}
+                      workOrderHref={newIntakeHref({ customerId: row.id, back: "/customers" })}
                       appointmentHref={`/appointments/new?customerId=${row.id}`}
                       onArchive={onDelete ? () => onDelete(row.id, nameFor(row)) : undefined}
                       archiveLabel="Sil"
@@ -429,7 +430,7 @@ function MobileCards({ rows }: { rows: CustomerRow[]; onDelete?: (id: string, la
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-3">
-                <div className="size-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
+                <div className="size-10 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
                   {row.type === "corporate" ? (
                     <Building2 className="size-4" />
                   ) : (
@@ -462,12 +463,12 @@ function MobileCards({ rows }: { rows: CustomerRow[]; onDelete?: (id: string, la
             <MobileActionsMenu
               viewHref={`/customers/${row.id}`}
               editHref={`/customers/${row.id}?edit=1`}
-              workOrderHref={`/orders/new?customerId=${row.id}`}
+              workOrderHref={newIntakeHref({ customerId: row.id, back: "/customers" })}
               appointmentHref={`/appointments/new?customerId=${row.id}`}
             />
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
-            <div className="rounded-lg bg-muted px-2 py-1.5">
+            <div className="rounded-md bg-muted px-2 py-1.5">
               <p className="text-muted-foreground flex items-center gap-1">
                 Araç
               </p>
@@ -475,13 +476,13 @@ function MobileCards({ rows }: { rows: CustomerRow[]; onDelete?: (id: string, la
                 {row.vehiclesCount}
               </p>
             </div>
-            <div className="rounded-lg bg-muted px-2 py-1.5">
-              <p className="text-muted-foreground">İş Emri</p>
+            <div className="rounded-md bg-muted px-2 py-1.5">
+              <p className="text-muted-foreground">Araç Kabul</p>
               <p className="text-sm font-semibold text-foreground tabular-nums">
                 {row.workOrdersCount}
               </p>
             </div>
-            <div className="rounded-lg bg-muted px-2 py-1.5">
+            <div className="rounded-md bg-muted px-2 py-1.5">
               <p className="text-muted-foreground">Toplam</p>
               <p className="text-sm font-semibold text-foreground truncate">
                 {row.grandTotal > 0 ? formatTRY(row.grandTotal) : "—"}

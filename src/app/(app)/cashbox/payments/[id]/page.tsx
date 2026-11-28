@@ -10,6 +10,7 @@ import { PaymentMethodBadge, CollectionStatusBadge, PaymentBadge } from "@/compo
 import { CancelCollectionButton } from "@/components/cashbox/collection-cancel-button"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { ArrowLeft, Receipt, Calendar, User, FileText, Hash, MessageSquare, CreditCard, Banknote, Info, AlertTriangle } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 const methodIcons: Record<string, React.ComponentType<{ className?: string }>> = {
   cash: Banknote,
@@ -95,13 +96,11 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
             <CancelCollectionButton collectionId={collection.id} />
           )}
           {collection.status === "cancelled" && collection.cancellationReason && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 space-y-2">
-              <h3 className="text-sm font-semibold text-destructive-strong flex items-center gap-2">
-                <AlertTriangle className="size-4" />
-                İptal Bilgisi
-              </h3>
-              <p className="text-sm text-destructive-strong">{collection.cancellationReason}</p>
-            </div>
+            <Alert variant="destructive" role="status">
+              <AlertTriangle />
+              <AlertTitle>İptal Bilgisi</AlertTitle>
+              <AlertDescription>{collection.cancellationReason}</AlertDescription>
+            </Alert>
           )}
         </div>
 
@@ -128,7 +127,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
                 <User className="size-4 text-muted-foreground" />
                 Müşteri
               </h3>
-              <Link href={`/customers/${collection.customer.id}`} className="block rounded-lg border border-border bg-muted p-3 hover:bg-muted transition-colors">
+              <Link href={`/customers/${collection.customer.id}`} className="block rounded-md border border-border bg-muted p-3 hover:bg-muted transition-colors">
                 <p className="text-sm font-semibold text-foreground">{nameFor()}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">{collection.customer.phone}</p>
                 {collection.customer.email && <p className="text-xs text-muted-foreground">{collection.customer.email}</p>}
@@ -140,9 +139,9 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
             <div className="rounded-lg border border-border bg-card p-4 space-y-3">
               <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <FileText className="size-4 text-muted-foreground" />
-                İş Emri
+                Araç Kabul
               </h3>
-              <Link href={`/orders/${collection.serviceOrder!.id}`} className="block rounded-lg border border-border bg-muted p-3 hover:bg-muted transition-colors">
+              <Link href={`/orders/${collection.serviceOrder!.id}`} className="block rounded-md border border-border bg-muted p-3 hover:bg-muted transition-colors">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-sm font-semibold text-foreground">{collection.serviceOrder.workOrderNo || "—"}</span>
                   <PaymentBadge status={collection.serviceOrder.paymentStatus} size="sm" />
@@ -154,7 +153,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
 
               <div className="border-t border-border pt-3 space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">İş Emri Toplamı</span>
+                  <span className="text-muted-foreground">Araç Kabul Toplamı</span>
                   <span className="font-medium text-foreground">{formatTRY(orderTotals.grandTotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -179,7 +178,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
                 href={`/orders/${collection.serviceOrder.id}`}
                 className="block text-center text-sm text-primary hover:underline font-medium mt-2"
               >
-                İş Emri Detayına Git →
+                Araç Kabul Detayına Git →
               </Link>
             </div>
           )}
@@ -188,7 +187,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
         {!collection.serviceOrder && (
           <div className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
             <Info className="size-3.5 mt-0.5 shrink-0" />
-            <span>Bu tahsilat herhangi bir iş emrine bağlı değil.</span>
+            <span>Bu tahsilat herhangi bir araç kabulüne bağlı değil.</span>
           </div>
         )}
       </div>

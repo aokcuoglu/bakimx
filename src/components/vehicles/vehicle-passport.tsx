@@ -1,5 +1,6 @@
 "use client"
 
+import { StatusPill } from "@/components/shared/status-badge"
 import { useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -26,7 +27,7 @@ import {
   ExternalLink,
   Share2,
 } from "lucide-react"
-import { PlateBadge } from "@/components/shared/plate-badge"
+import { Plate } from "@/components/shared/plate"
 import { PassportQRCode } from "@/components/vehicles/passport-qr-code"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -257,12 +258,12 @@ export function VehiclePassport({ data }: { data: PassportData }) {
       <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-12 rounded-lg bg-navy flex items-center justify-center text-navy-foreground shrink-0">
+            <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
               <Car className="size-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <PlateBadge plate={vehicle.plate} className="h-8 min-w-[6rem] text-sm" />
+                <Plate plate={vehicle.plate} size="lg" />
                 <h2 className="text-lg sm:text-xl font-bold text-foreground truncate">
                   {vehicle.brand} {vehicle.model}
                 </h2>
@@ -307,9 +308,9 @@ export function VehiclePassport({ data }: { data: PassportData }) {
           </SectionCard>
 
           {/* Work Order History */}
-          <SectionCard title="İş Emri Geçmişi" icon={Wrench} count={workOrders.length}>
+          <SectionCard title="Araç Kabul Geçmişi" icon={Wrench} count={workOrders.length}>
             {workOrders.length === 0 ? (
-              <EmptyState icon={Wrench} text="İş emri bulunmuyor" />
+              <EmptyState icon={Wrench} text="Araç kabulü bulunmuyor" />
             ) : (
               <div className="divide-y divide-border -mx-4 sm:-mx-5">
                 {workOrders.map((i) =>
@@ -431,8 +432,8 @@ export function VehiclePassport({ data }: { data: PassportData }) {
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
-              <Link href={`/customers/${customer.id}`} className="flex items-center gap-3 hover:bg-muted rounded-lg p-2 -m-2 transition-colors">
-                <div className="size-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
+              <Link href={`/customers/${customer.id}`} className="flex items-center gap-3 hover:bg-muted rounded-md p-2 -m-2 transition-colors">
+                <div className="size-10 rounded-sm bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
                   <User className="size-4" />
                 </div>
                 <div className="min-w-0">
@@ -456,7 +457,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
             </CardHeader>
             <CardContent className="pt-0 space-y-2">
               <QuickStat label="Toplam Kabul" value={`${intakes.length}`} />
-              <QuickStat label="İş Emri" value={`${workOrders.length}`} />
+              <QuickStat label="Araç Kabul" value={`${workOrders.length}`} />
               <QuickStat label="Hasar Kaydı" value={`${allDamageMarks.length}`} />
               <QuickStat label="Fotoğraf" value={`${allPhotos.length}`} />
               <QuickStat label="Hatırlatma" value={`${reminders.length}`} />
@@ -475,7 +476,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
               {tokens.length > 0 && (
                 <div className="space-y-3">
                   {tokens.map((t) => (
-                    <div key={t.id} className="border border-border rounded-lg p-3 space-y-2">
+                    <div key={t.id} className="border border-border rounded-md p-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-foreground truncate">
@@ -519,7 +520,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                       </div>
 
                       <div className="flex flex-wrap gap-1">
-                        {t.showWorkOrders && <VisibilityBadge label="İş Emirleri" />}
+                        {t.showWorkOrders && <VisibilityBadge label="Araç Kabulleri" />}
                         {t.showDamages && <VisibilityBadge label="Hasarlar" />}
                         {t.showPhotos && <VisibilityBadge label="Fotoğraflar" />}
                         {t.showReminders && <VisibilityBadge label="Hatırlatmalar" />}
@@ -574,7 +575,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                   Yeni Pasaport Linki Oluştur
                 </Button>
               ) : (
-                <div className="border border-border rounded-lg p-3 space-y-3">
+                <div className="border border-border rounded-md p-3 space-y-3">
                   <div>
                     <label className="text-xs font-medium text-muted-foreground mb-1 block">Etiket (opsiyonel)</label>
                     <Input
@@ -596,7 +597,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                     <p className="text-xs font-medium text-muted-foreground mb-2">Görünürlük</p>
                     <div className="space-y-1.5">
                       <VisibilityToggle label="Zaman Çizelgesi" checked={newVisibility.showServiceHistory} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showServiceHistory: v }))} />
-                      <VisibilityToggle label="İş Emirleri" checked={newVisibility.showWorkOrders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showWorkOrders: v }))} />
+                      <VisibilityToggle label="Araç Kabulleri" checked={newVisibility.showWorkOrders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showWorkOrders: v }))} />
                       <VisibilityToggle label="Hasarlar" checked={newVisibility.showDamages} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showDamages: v }))} />
                       <VisibilityToggle label="Fotoğraflar" checked={newVisibility.showPhotos} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showPhotos: v }))} />
                       <VisibilityToggle label="Hatırlatmalar" checked={newVisibility.showReminders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showReminders: v }))} />
@@ -695,36 +696,28 @@ function EmptyState({ icon: Icon, text }: { icon: React.ComponentType<{ classNam
 function StatusBadge({ status }: { status: string }) {
   const info = ORDER_STATUS[status as keyof typeof ORDER_STATUS]
   return (
-    <span className={`inline-flex items-center h-5 px-2 rounded-full text-[11px] font-medium border ${info?.color || "bg-muted text-foreground border-border"}`}>
-      {info?.label || status}
-    </span>
+    <StatusPill label={info?.label || status} tone={info?.tone} />
   )
 }
 
 function PaymentStatusBadge({ status }: { status: string }) {
   const info = PAYMENT_STATUS[status as keyof typeof PAYMENT_STATUS]
   return (
-    <span className={`inline-flex items-center h-5 px-2 rounded-full text-[11px] font-medium border ${info?.color || "bg-muted text-muted-foreground border-border"}`}>
-      {info?.label || status}
-    </span>
+    <StatusPill label={info?.label || status} tone={info?.tone} />
   )
 }
 
 function ReminderStatusBadge({ status }: { status: string }) {
   const info = MAINTENANCE_REMINDER_STATUS[status as keyof typeof MAINTENANCE_REMINDER_STATUS]
   return (
-    <span className={`inline-flex items-center h-5 px-2 rounded-full text-[11px] font-medium border ${info?.color || "bg-muted text-foreground border-border"}`}>
-      {info?.label || status}
-    </span>
+    <StatusPill label={info?.label || status} tone={info?.tone} />
   )
 }
 
 function ReminderTypeBadge({ type }: { type: string }) {
   const info = MAINTENANCE_REMINDER_TYPES[type as keyof typeof MAINTENANCE_REMINDER_TYPES]
   return (
-    <span className="inline-flex items-center h-5 px-2 rounded-full text-[11px] font-medium bg-primary/10 text-primary-strong border border-primary/20">
-      {info?.label || type}
-    </span>
+    <StatusPill label={info?.label || type} tone="primary" />
   )
 }
 

@@ -2,10 +2,12 @@
 
 import Link from "next/link"
 import { QuoteStatusBadge } from "@/components/quotes/quote-status-badge"
-import { PlateBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { ActionsMenu, MobileActionsMenu } from "@/components/shared/actions-menu"
 import { formatTRY, customerDisplayName } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { newIntakeHref } from "@/lib/intake/entry-links"
+import { formatTrDate } from "@/lib/format-date"
 
 type QuoteRow = {
   id: string
@@ -25,7 +27,7 @@ type QuoteRow = {
 type StatusCounts = Record<string, number>
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" })
+  return formatTrDate(iso)
 }
 
 export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: QuoteRow[]; counts: StatusCounts; activeStatus: string; search: string }) {
@@ -35,7 +37,7 @@ export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: Qu
     { key: "accepted", label: "Kabul Edildi", color: "bg-success/10 text-success-strong border-success/20" },
     { key: "rejected", label: "Reddedildi", color: "bg-destructive/10 text-destructive-strong border-destructive/20" },
     { key: "expired", label: "Süresi Doldu", color: "bg-warning/10 text-warning-strong border-warning/20" },
-    { key: "converted", label: "İş Emrine Çevrilen", color: "bg-primary/10 text-primary-strong border-primary/20" },
+    { key: "converted", label: "Araç Kabulüne Çevrilen", color: "bg-primary/10 text-primary-strong border-primary/20" },
   ]
 
   return (
@@ -106,7 +108,7 @@ export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: Qu
                     {quote.vehicle ? (
                       <div className="flex flex-col gap-1.5">
                         <Link href={`/vehicles/${quote.vehicle.id}`}>
-                          <PlateBadge plate={quote.vehicle.plate} />
+                          <Plate plate={quote.vehicle.plate} />
                         </Link>
                         <span className="text-xs text-muted-foreground">{quote.vehicle.brand} {quote.vehicle.model}</span>
                       </div>
@@ -131,8 +133,8 @@ export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: Qu
                       <ActionsMenu
                         viewHref={`/quotes/${quote.id}`}
                         workOrderHref={quote.vehicle
-                          ? `/orders/new?vehicleId=${quote.vehicle.id}&customerId=${quote.customer.id}`
-                          : `/orders/new?customerId=${quote.customer.id}`
+                          ? newIntakeHref({ vehicleId: quote.vehicle.id, customerId: quote.customer.id, back: "/quotes" })
+                          : newIntakeHref({ customerId: quote.customer.id, back: "/quotes" })
                         }
                       />
                     </div>
@@ -161,7 +163,7 @@ export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: Qu
                   </Link>
                   {quote.vehicle && (
                     <Link href={`/vehicles/${quote.vehicle.id}`}>
-                      <PlateBadge plate={quote.vehicle.plate} />
+                      <Plate plate={quote.vehicle.plate} />
                     </Link>
                   )}
                 </div>
@@ -180,8 +182,8 @@ export function QuoteList({ quotes, counts, activeStatus, search }: { quotes: Qu
               <MobileActionsMenu
                 viewHref={`/quotes/${quote.id}`}
                 workOrderHref={quote.vehicle
-                  ? `/orders/new?vehicleId=${quote.vehicle.id}&customerId=${quote.customer.id}`
-                  : `/orders/new?customerId=${quote.customer.id}`
+                  ? newIntakeHref({ vehicleId: quote.vehicle.id, customerId: quote.customer.id, back: "/quotes" })
+                  : newIntakeHref({ customerId: quote.customer.id, back: "/quotes" })
                 }
               />
             </div>

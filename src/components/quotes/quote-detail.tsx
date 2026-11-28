@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useState } from "react"
 import { QuoteStatusBadge } from "@/components/quotes/quote-status-badge"
-import { PlateBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatTRY, customerDisplayName } from "@/lib/format"
@@ -13,7 +13,7 @@ import { calculateOrderTotals } from "@/lib/totals"
 import { formatDate } from "@/lib/utils-client"
 import { cn } from "@/lib/utils"
 import { updateQuoteStatusAction, convertQuoteToWorkOrderAction } from "@/app/(app)/quotes/actions"
-import { ArrowLeft, Phone, Car, User, FileText, Printer, Share2, Loader2, ArrowRight, Info, Calendar } from "lucide-react"
+import { Phone, Car, User, FileText, Printer, Share2, Loader2, ArrowRight, Info, Calendar } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { QUOTE_STATUS } from "@/lib/constants"
 import { getWhatsAppShareUrl } from "@/lib/share/whatsapp"
@@ -148,15 +148,6 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
 
   return (
     <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
-      <div className="flex items-center text-sm text-muted-foreground">
-        <Link href="/quotes" className="hover:text-foreground inline-flex items-center gap-1 touch-manipulation">
-          <ArrowLeft className="size-3.5" />
-          Teklifler
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-foreground font-medium">{quote.quoteNo}</span>
-      </div>
-
       {error && (
         <Alert variant="destructive">
           <Info />
@@ -169,7 +160,6 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
           <div className="flex items-center gap-3 min-w-0">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-bold text-foreground">{quote.quoteNo}</h2>
                 <QuoteStatusBadge status={quote.status} size="md" />
               </div>
               {quote.title && (
@@ -239,7 +229,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               <CardContent>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <PlateBadge plate={quote.vehicle.plate} />
+                    <Plate plate={quote.vehicle.plate} />
                     <span className="text-sm font-medium text-foreground">
                       {quote.vehicle.brand} {quote.vehicle.model}
                     </span>
@@ -342,12 +332,12 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-sm">
                     <Info className="size-4 text-primary" />
-                    <span className="font-medium text-foreground">Bu teklif iş emrine çevrildi</span>
+                    <span className="font-medium text-foreground">Bu teklif araç kabulüne çevrildi</span>
                     <Link
                       href={`/orders/${quote.convertedServiceOrder.id}`}
                       className="text-primary hover:text-primary font-medium inline-flex items-center gap-1"
                     >
-                      {quote.convertedServiceOrder.workOrderNo || "İş Emri"}
+                      {quote.convertedServiceOrder.workOrderNo || "Araç Kabul"}
                       <ArrowRight className="size-3" />
                     </Link>
                   </div>
@@ -393,8 +383,8 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
                       key={s}
                       type="button"
                       size="sm"
-                      variant={s === "cancelled" ? "outline" : "foreground"}
-                      className={cn("w-full gap-2", s === "cancelled" && "text-destructive-strong border-destructive/20 hover:bg-destructive/10")}
+                      variant={s === "cancelled" ? "destructive-outline" : "foreground"}
+                      className="w-full gap-2"
                       disabled={statusLoading}
                       onClick={() => handleStatusChange(s)}
                     >
@@ -416,7 +406,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               onClick={handleConvert}
             >
               {convertLoading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-              İş Emrine Çevir
+              Araç Kabulüne Çevir
             </Button>
           )}
 

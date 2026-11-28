@@ -4,6 +4,7 @@
  */
 
 import { formatKurus } from "@/lib/money"
+import { parseIstanbulDate } from "@/lib/istanbul-time"
 
 const NUMBER_FORMATTER = new Intl.NumberFormat("tr-TR")
 
@@ -101,6 +102,15 @@ export function normalizePlate(input: string): string {
 }
 
 /**
+ * Plaka-veya-müşteri arama kutusunda yazılanı büyük harfe çevirir — ama yalnız
+ * plaka biçimindeyse (TR plakası il koduyla, yani rakamla başlar). Müşteri adı
+ * olduğu gibi kalır: "ali" → "ALI" Türkçe "Ali"/"İ" eşleşmesini bozabilir.
+ */
+export function uppercaseIfPlateLike(input: string): string {
+  return /^\s*\d/.test(input) ? input.toUpperCase() : input
+}
+
+/**
  * Ruhsat tarih alanları (ilk tescil, muayene geçerlilik) DB'de GG.AA.YYYY
  * (dd.MM.yyyy) string olarak tutulur; native <input type="date"> ise yyyy-MM-dd
  * ister. Bu iki yardımcı, depolama formatını bozmadan tarih seçici gösterebilmek
@@ -117,15 +127,14 @@ export function inputDateToTr(v: string): string {
 }
 
 /**
- * GG.AA.YYYY (dd.MM.yyyy) tarih seçici değerini gerçek Date'e çevirir (yerel gün
- * başı). Tanınmayan/eksik girdi null döner. Dış alım (purchasedAt) gibi DateTime
+ * GG.AA.YYYY (dd.MM.yyyy) tarih seçici değerini gerçek Date'e çevirir (İstanbul gün
+ * başı, #933). Tanınmayan, eksik ya da takvimde olmayan (31.02) girdi null döner. Dış alım (purchasedAt) gibi DateTime
  * kolonlarına yazarken kullanılır.
  */
 export function trDateToDate(v: string | null | undefined): Date | null {
   const iso = trDateToInput(v)
   if (!iso) return null
-  const d = new Date(`${iso}T00:00:00`)
-  return Number.isNaN(d.getTime()) ? null : d
+  return parseIstanbulDate(iso)
 }
 
 /**

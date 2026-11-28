@@ -2,7 +2,7 @@ import Link from "next/link"
 import { Camera, ChevronRight, Coins, Info, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { PLAN_SEATS, type PlanState } from "@/lib/plan"
+import type { PlanState } from "@/lib/plan"
 import { PHOTO_UPLOAD_POLICY } from "@/lib/plans-catalog"
 import { summarizeSeatUsage, usagePercent } from "@/lib/billing/usage"
 import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
@@ -44,7 +44,8 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, canPurch
   canPurchase: boolean
   onManageSeats: () => void
 }) {
-  const seats = summarizeSeatUsage({ ...seatUsage, includedSeats: PLAN_SEATS[plan.accessTier], extraSeats })
+  const shared = quota.workshopCount > 1
+  const seats = summarizeSeatUsage({ ...seatUsage, includedSeats: plan.includedSeats, extraSeats })
   return (
     <section id="kullanim" aria-label="Paket kullanımı" className="scroll-mt-24 border-t">
       <div className="grid gap-5 p-4 sm:grid-cols-3 sm:p-5">
@@ -57,19 +58,24 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, canPurch
           <div className="mt-auto pt-5"><Button type="button" variant="outline" size="sm" onClick={onManageSeats}>Üyeleri yönet</Button></div>
         </div>
         <div className="flex min-w-0 flex-col">
-          <UsageHeading title="Kullanımlar" icon={Camera} description="Fotoğraf hakkı her iş emri için ayrıdır. Silinmiş fotoğraflar aktif kullanıma dahil edilmez." />
+          <UsageHeading title="Kullanımlar" icon={Camera} description="Fotoğraf hakkı her araç kabulü için ayrıdır. Silinmiş fotoğraflar aktif kullanıma dahil edilmez." />
           <div className="mt-4">
-            <p className="text-sm font-semibold">{plan.accessTier === "lite" ? "Fotoğraf hakkı yok" : <>{PHOTO_UPLOAD_POLICY.maxActivePerWorkOrder} <span className="font-normal text-muted-foreground">fotoğraf / iş emri</span></>}</p>
-            <p className="mt-1.5 text-xs text-muted-foreground">İş emri bazında kullanımı görün</p>
+            <p className="text-sm font-semibold">{plan.accessTier === "lite" ? "Fotoğraf hakkı yok" : <>{PHOTO_UPLOAD_POLICY.maxActivePerWorkOrder} <span className="font-normal text-muted-foreground">fotoğraf / araç kabulü</span></>}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">Araç kabul bazında kullanımı görün</p>
           </div>
           <div className="mt-auto pt-5"><Button asChild variant="outline" size="sm"><Link href="/settings/billing/record-usage">Kullanım <ChevronRight className="size-3.5" /></Link></Button></div>
         </div>
         <div className="flex min-w-0 flex-col">
-          <UsageHeading title="Krediler" icon={Coins} description={canPurchase ? "VIN ve TecDoc sorguları aynı aylık katalog hakkını kullanır. Kullanım her ayın başında yenilenir." : "VIN ve TecDoc aynı aylık hakkı kullanır. Paket değişikliği için yöneticinizle görüşün."} />
+          <UsageHeading title="Krediler" icon={Coins} description={canPurchase ? `VIN ve TecDoc sorguları ${shared ? "hesabın tüm şubeleriyle paylaşılan " : ""}aynı aylık katalog hakkını kullanır. Kullanım her ayın başında yenilenir.` : `VIN ve TecDoc, ${shared ? "hesap genelinde paylaşılan " : ""}aynı aylık hakkı kullanır. Paket değişikliği için yöneticinizle görüşün.`} />
           <div className="mt-4">
             {quota.totalCap > 0 ? (
-              <><p className="text-sm font-semibold tabular-nums">{quota.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {quota.totalCap.toLocaleString("tr-TR")}</span></p><Meter label="Aylık katalog kredisi kullanımı" used={quota.used} limit={quota.totalCap} /></>
-            ) : <p className="text-sm text-muted-foreground">Paketinizde bulunmuyor</p>}
+              <><p className="text-sm font-semibold tabular-nums">{quota.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {quota.totalCap.toLocaleString("tr-TR")}</span></p><Meter label="Aylık katalog kredisi kullanımı" used={quota.used} limit={quota.totalCap} />{shared && <p className="mt-1.5 text-xs text-muted-foreground">Hesap genelinde, tüm şubeler için</p>}</>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">Paketinizde bulunmuyor</p>
+                <p className="mt-1.5 text-xs text-muted-foreground">Şaseden parça ek özelliktir; Ayarlar → Paketler’den satın alabilirsiniz.</p>
+              </>
+            )}
           </div>
           <div className="mt-auto pt-5"><Button asChild variant="outline" size="sm"><Link href="/settings/billing/automation-credit-usage">Kullanım <ChevronRight className="size-3.5" /></Link></Button></div>
         </div>

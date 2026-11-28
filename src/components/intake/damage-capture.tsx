@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { CheckCircle2, Loader2 } from "lucide-react"
+import { formatTrDateTime } from "@/lib/format-date"
 
 type DamageMark = DamageRecord
 
@@ -161,15 +162,15 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
             {marks.length ? `${marks.length} hasar kaydı` : inspectionStatus === "no_visible_damage" ? <><CheckCircle2 className="size-4 text-success-strong" aria-hidden="true" />Kontrol edildi, görünür hasar gözlenmedi</> : "Kontrol kaydı yok"}
-            {inspectedAt && <span>· {new Date(inspectedAt).toLocaleString("tr-TR")}</span>}
+            {inspectedAt && <span>· {formatTrDateTime(inspectedAt)}</span>}
           </p>
           {!readOnly && <div className="flex flex-wrap items-center gap-2">
             {modalMetadata ? (
-              <Button variant="outline" size="sm" onClick={() => { setBodyTypeDraft(bodyType); setMetadataOpen(true) }} disabled={metadataBusy}>Araç şeması: {BODY_TYPES[bodyType]}</Button>
+              <Button variant="outline" onClick={() => { setBodyTypeDraft(bodyType); setMetadataOpen(true) }} disabled={metadataBusy}>Araç şeması: {BODY_TYPES[bodyType]}</Button>
             ) : (
               <Select value={bodyType} onValueChange={v=>void updateInspection({bodyType:v as BodyType})} disabled={metadataBusy}><SelectTrigger aria-label="Araç şeması" className="w-48"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(BODY_TYPES).map(([key,label])=><SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select>
             )}
-            {marks.length === 0 && inspectionStatus !== "no_visible_damage" && <Button type="button" variant="outline" size="sm" disabled={metadataBusy} onClick={() => { if (modalMetadata) setInspectionConfirmOpen(true); else void updateInspection({inspectionStatus:"no_visible_damage"}) }}>Hasar yok olarak işaretle</Button>}
+            {marks.length === 0 && inspectionStatus !== "no_visible_damage" && <Button type="button" variant="outline" disabled={metadataBusy} onClick={() => { if (modalMetadata) setInspectionConfirmOpen(true); else void updateInspection({inspectionStatus:"no_visible_damage"}) }}>Hasar yok olarak işaretle</Button>}
           </div>}
         </div>
         <VehicleDamageMap showSummary={false} damageMarks={marks} photos={photos} bodyType={bodyType} inspectionStatus={inspectionStatus} inspectedAt={inspectedAt} onZoneClick={readOnly ? undefined : chooseZone} onEditMark={readOnly ? undefined : editMark} onRemoveMark={readOnly ? undefined : setRemoveId} vehicle={vehicle} />
@@ -193,7 +194,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hasar kontrolü kaydedilsin mi?</AlertDialogTitle>
-            <AlertDialogDescription>Araçta görünür hasar gözlenmediği iş emrine kaydedilir.</AlertDialogDescription>
+            <AlertDialogDescription>Araçta görünür hasar gözlenmediği araç kabulüne kaydedilir.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={metadataBusy}>Vazgeç</AlertDialogCancel>
@@ -206,12 +207,16 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{VEHICLE_ZONES[selectedZone] || "Hasar ekle"}</DialogTitle></DialogHeader>
           <Form {...form}>
-            <form className="space-y-4" onSubmit={form.handleSubmit(save)}>
+            {/* min-w-0: DialogContent bir grid; ızgara öğesinin varsayılan asgari
+                genişliği min-content olduğundan foto editörünün sabit genişlikli
+                Konva tuvali formu (ve ResizeObserver ile tuvali) 390px'te diyalogdan
+                taşırıyordu; araç düğmeleri de tek satırda kenardan çıkıyordu (#854). */}
+            <form className="min-w-0 space-y-4" onSubmit={form.handleSubmit(save)}>
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
               <FormField control={form.control} name="damageType" render={({ field }) => <FormItem><FormLabel>Hasar türü</FormLabel><Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue placeholder="Hasar türü seçin" /></SelectTrigger></FormControl><SelectContent>{Object.entries(DAMAGE_TYPES).map(([key, item]) => <SelectItem key={key} value={key}>{item.label}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
               <FormField control={form.control} name="severity" render={({ field }) => <FormItem><FormLabel>Derece</FormLabel><Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue placeholder="Derece seçin" /></SelectTrigger></FormControl><SelectContent>{Object.entries(DAMAGE_SEVERITY).map(([key, item]) => <SelectItem key={key} value={key}>{item.label}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
               <FormField control={form.control} name="note" render={({ field }) => <FormItem><FormLabel>Not</FormLabel><FormControl><Input {...field} placeholder="Örn. 5 cm çizik" /></FormControl><FormMessage /></FormItem>} />
-              <FormField control={form.control} name="photoIds" render={({ field }) => <FormItem><FormLabel>Bağlı fotoğraflar</FormLabel><p className="text-xs text-muted-foreground">Bir fotoğraf birden fazla hasara bağlanabilir.</p><div className="grid grid-cols-2 gap-2">{photos.map(photo => <div key={photo.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"><label className="flex items-center gap-2"><Checkbox checked={field.value?.includes(photo.id) || false} onCheckedChange={checked=>field.onChange(checked ? [...(field.value || []),photo.id] : (field.value || []).filter(id=>id!==photo.id))} />{photo.label}</label><PersistedPhotoEditor photoId={photo.id} onDirtyChange={setPhotoDirty} /></div>)}</div><FormMessage /></FormItem>} />
+              <FormField control={form.control} name="photoIds" render={({ field }) => <FormItem><FormLabel>Bağlı fotoğraflar</FormLabel><p className="text-xs text-muted-foreground">Bir fotoğraf birden fazla hasara bağlanabilir.</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{photos.map(photo => <div key={photo.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border p-2 text-sm"><label className="flex min-h-11 w-full min-w-0 items-center gap-2 md:min-h-0 md:w-auto"><Checkbox checked={field.value?.includes(photo.id) || false} onCheckedChange={checked=>field.onChange(checked ? [...(field.value || []),photo.id] : (field.value || []).filter(id=>id!==photo.id))} />{photo.label}</label><PersistedPhotoEditor photoId={photo.id} onDirtyChange={setPhotoDirty} /></div>)}</div><FormMessage /></FormItem>} />
               <PhotoAnnotate onDirtyChange={setPhotoDirty} intakeFormId={intakeFormId} onUploaded={photo=>{setPhotos(current=>[...current,{id:photo.id,label:"Hasar fotoğrafı",fileUrl:photo.fileUrl || `/api/photos?id=${photo.id}`}]);form.setValue("photoIds",[...(form.getValues("photoIds") || []),photo.id],{shouldDirty:true})}} />
               <DialogFooter><Button type="button" variant="outline" size="lg" onClick={closeEditor}>Vazgeç</Button><Button variant="foreground" type="submit" size="lg" disabled={form.formState.isSubmitting || photoDirty}>{form.formState.isSubmitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />Kaydediliyor…</> : "Hasarı Kaydet"}</Button></DialogFooter>
             </form>

@@ -11,6 +11,7 @@ import { MAX_MESSAGE_LENGTH } from "@/lib/validations/live-chat";
 import type { LiveChatMessageWire, LiveChatStatusWire } from "@/lib/live-chat/types";
 import { useLiveChat } from "../use-live-chat";
 import { ViewHeader } from "./view-header";
+import { formatTrTime } from "@/lib/format-date"
 
 interface LiveChatViewProps {
   onBack: () => void;
@@ -18,7 +19,7 @@ interface LiveChatViewProps {
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
-  return new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return formatTrTime(date);
 }
 
 /** Çevrimdışıyken gösterilen "ne zaman açığız" kartı. */
@@ -173,7 +174,7 @@ function PreChatForm({
         {errors.message && <p className="text-xs text-destructive-strong">{errors.message}</p>}
       </div>
 
-      <Button type="submit" size="lg" variant="navy" className="w-full rounded-lg" disabled={sending}>
+      <Button type="submit" size="lg" variant="navy" className="w-full" disabled={sending}>
         {sending ? (
           <>
             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Bağlanıyor...
@@ -284,7 +285,7 @@ export function LiveChatView({ onBack }: LiveChatViewProps) {
           }}
           placeholder="Mesajınızı yazın..."
           aria-label="Mesajınız"
-          className="max-h-28 min-h-7 resize-none rounded-lg shadow-none"
+          className="max-h-28 min-h-7 resize-none"
         />
         <Button
           type="submit"
@@ -292,14 +293,14 @@ export function LiveChatView({ onBack }: LiveChatViewProps) {
           variant="navy"
           aria-label="Gönder"
           disabled={sending || draft.trim().length === 0}
-          className="size-9 shrink-0 rounded-lg"
+          className="shrink-0"
         >
           {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
         </Button>
       </form>
 
       <div className="border-t px-3 py-1.5">
-        <Button type="button" variant="ghost" size="sm" className="text-xs" onClick={reset}>
+        <Button type="button" variant="ghost" size="sm" onClick={reset}>
           <RefreshCw className="mr-1 size-3" /> Yeni sohbet başlat
         </Button>
       </div>

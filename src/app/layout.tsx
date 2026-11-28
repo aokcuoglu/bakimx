@@ -1,19 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Geist_Mono } from "next/font/google";
-import Script from "next/script";
+import { Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { SiteAssistant } from "@/components/site-assistant/site-assistant"
-import { announcementDismissScript } from "@/lib/landing/announcement"
-import { SITE_URL, BRAND_NAME, HOME_TITLE, TITLE_TEMPLATE } from "@/lib/seo"
+import { SITE_URL, BRAND_NAME, DEFAULT_OG_IMAGE, HOME_TITLE, TITLE_TEMPLATE, TWITTER_HANDLE } from "@/lib/seo"
 import { MarketingAnalytics } from "@/components/analytics/marketing-analytics"
 import { CookieConsent } from "@/components/cookie-consent/cookie-consent"
-
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin", "latin-ext"],
-});
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
@@ -55,10 +48,11 @@ export const metadata: Metadata = {
     type: "website",
     locale: "tr_TR",
     siteName: BRAND_NAME,
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "BakımX — Oto Servis Yönetim Platformu" }],
+    images: [DEFAULT_OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
+    site: TWITTER_HANDLE,
     title: HOME_TITLE,
     description:
       "Oto tamirciler için mobil araç kabul, hasar kaydı, müşteri onayı ve WhatsApp işlem çıktısı platformu.",
@@ -86,14 +80,9 @@ export default function RootLayout({
     <html
       lang="tr"
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${geistMono.variable} antialiased`}
+      className={`${geistMono.variable} antialiased`}
     >
       <head>
-        <Script
-          id="announcement-dismiss"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{ __html: announcementDismissScript() }}
-        />
         {/*
           JS kapalıyken kaydırma animasyonlarını tamamen devre dışı bırakır
           (BAK-165). `Reveal` gizliliği sunucuda basar — titremeyi önlemek
@@ -116,7 +105,7 @@ export default function RootLayout({
           <CookieConsent />
           <MarketingAnalytics />
           <Toaster />
-          <SiteAssistant aiEnabled={process.env.LANDING_ASSISTANT_AI === "on"} />
+          <SiteAssistant />
         </TooltipProvider>
       </body>
     </html>

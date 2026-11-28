@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { createElement, type ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { AppMockup } from "./app-mockup"
+import { CallbackDialogProvider } from "./callback-dialog"
+import { DayStrip } from "./day-strip"
+import { Faq } from "./faq"
+import { Features } from "./features"
+import { FinalCta } from "./final-cta"
+import { Hero } from "./hero"
+import { LandingFooter } from "./landing-footer"
+import { LandingHeader } from "./landing-header"
+import { Move } from "./move"
+import { Price } from "./price"
+
+const render = (...children: ReactNode[]) =>
+  renderToStaticMarkup(createElement(CallbackDialogProvider, null, ...children))
+
+test("hero başlığı sunucu HTML'inde görünür ve gizli başlamaz", () => {
+  const html = render(createElement(Hero))
+  const h1 = html.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? ""
+  expect(h1).toContain("Oto servisinizi")
+  expect(h1).toContain("telefonunuzdan yönetin.")
+  expect(html).not.toMatch(/opacity:\s*0/)
+  expect(html).not.toContain('data-reveal="pending"')
+  expect(html).toMatch(/fetchpriority="high"/i)
+})
+
+test("çapalar, CTA hedefleri ve yasal bağlantılar", () => {
+  const html = render(createElement(LandingHeader), createElement(Price), createElement(LandingFooter))
+  for (const href of ['href="#nasil"', 'href="#ozellikler"', 'href="#fiyat"', 'href="#sorular"', 'href="/login"', 'href="/register"', 'href="/kvkk"', 'href="/privacy"', 'href="/terms"']) {
+    expect(html).toContain(href)
+  }
+  expect(html).toContain("₺1.499")
+})
+
+test("ana sayfa dışında üst bant ana sayfanın bölümlerine ve başına bağlanır (#798)", () => {
+  // Bant (site) layout'unda her public sayfada durur; "#nasil" orada hiçbir yere gitmez.
+  const html = render(createElement(LandingHeader, { anchorBase: "/" }))
+  for (const href of ['href="/#nasil"', 'href="/#ozellikler"', 'href="/#fiyat"', 'href="/#sorular"', 'href="/login"', 'href="/register"']) {
+    expect(html).toContain(href)
+  }
+  expect(html).not.toMatch(/href="#/)
+  expect(html).toMatch(/<a[^>]*href="\/"[^>]*aria-label="BakımX ana sayfa"|<a[^>]*aria-label="BakımX ana sayfa"[^>]*href="\/"/)
+})
+
+test("ana sayfada üst bant sayfa içi çapalara kayar", () => {
+  const html = render(createElement(LandingHeader))
+  expect(html).toContain('href="#hero"')
+  expect(html).not.toContain('href="/#')
+})
+
+test("bölüm kimlikleri e-santral çapalarıyla aynı", () => {
+  const html = render(createElement(Hero), createElement(DayStrip), createElement(Features), createElement(Move), createElement(Price), createElement(Faq), createElement(FinalCta))
+  for (const id of ["hero", "nasil", "ozellikler", "gecis", "fiyat", "sorular"]) expect(html).toContain(`id="${id}"`)
+  expect(html.match(/<h1/g)).toHaveLength(1)
+})
+
+test("son çağrı WhatsApp'ı yeni sekmede açar", () => {
+  const html = render(createElement(FinalCta))
+  expect(html).toMatch(/href="https:\/\/wa\.me\/\d+\?text=[^"]+"[^>]*target="_blank"|target="_blank"[^>]*href="https:\/\/wa\.me\//)
+})
+
+test("maket ekran okuyucuya tek görsel olarak sunulur", () => {
+  const html = renderToStaticMarkup(createElement(AppMockup))
+  expect(html).toContain('role="img"')
+  expect(html).toContain('aria-hidden="true"')
+  expect(html).toContain("Yıldız Oto Servis")
+})
+
+test("sayfa sıfırlamaları sıfır özgüllükte; kit sınıflarının margin/rengini ezmez", () => {
+  // Görsel QA (22-11): `.page :where(p)` (0,1,0) `.priceSub`/`.tileTitle` margin'lerini ve
+  // `.textLink` rengini dosya sırasına göre eziyordu — fiyat kutusu ve özellik kutuları çöktü.
+  const css = readFileSync(join(import.meta.dir, "landing.module.css"), "utf8")
+  expect(css).not.toMatch(/^\.page :where\(/m)
+  expect(css).toContain(":where(.page) :where(h1, h2, h3, p)")
+})
+
+test("alt bant çerez tercihlerini yeniden açma düğmesini taşır", () => {
+  // Eski ana sayfa footer'ında vardı; kaldırılırsa ziyaretçi çerez onayını geri alamaz (KVKK).
+  const html = render(createElement(LandingFooter))
+  expect(html).toContain("Çerez tercihleri")
+})
+
+test("hero başlığının metni satırlar arasında boşluk taşır (#780)", () => {
+  // <br> görünümde satır kırar ama metin düğümüne boşluk koymaz; tarayıcı dışı
+  // okuyucular (arama motoru, paylaşım önizlemesi) "servisinizitelefonunuzdan" görür.
+  const html = render(createElement(Hero))
+  const text = (html.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? "").replace(/<[^>]+>/g, "")
+  expect(text).toBe("Oto servisinizi telefonunuzdan yönetin.")
+})
+
+test("üst ve alt bant ana sayfa dışında çapaları köke bağlar (#796)", () => {
+  const html = renderToStaticMarkup(createElement(LandingHeader, { anchorBase: "/" })) + renderToStaticMarkup(createElement(LandingFooter, { anchorBase: "/" }))
+  expect(html).toContain('href="/#fiyat"')
+  expect(html).not.toContain('href="#fiyat"')
+  expect(html).not.toContain('href="#hero"')
+})
+
+test("telefon bandı: varsayılan 'Giriş yap' hapı + gizlenen deneme tetikleyicisi; /login'de hap yok (#807)", () => {
+  const html = renderToStaticMarkup(createElement(LandingHeader))
+  // Bun'da CSS-module sınıf adları boş döner; yapıyı sayarak doğrula.
+  const loginLinks = (markup: string) => markup.match(/<a [^>]*href="\/login"/g)?.length ?? 0
+  expect(loginLinks(html)).toBe(2) // masaüstü metin bağlantısı + telefon hapı
+  expect(html).toMatch(/<a data-slot="button"[^>]*href="\/login"/)
+  expect(html).toMatch(/<span>(<a [^>]*href="\/register"[^>]*>Ücretsiz deneyin)/)
+  const trial = renderToStaticMarkup(createElement(LandingHeader, { mobileAction: "trial" }))
+  expect(loginLinks(trial)).toBe(1)
+  expect(trial).not.toMatch(/<a data-slot="button"[^>]*href="\/login"/)
+
+  const css = readFileSync(join(import.meta.dir, "site-header.module.css"), "utf8")
+  const phone = css.slice(css.indexOf("@media (max-width: 640px)"))
+  expect(phone).toContain(".acts .loginPill {\n    display: inline-flex;")
+  expect(phone).toContain(".acts .trialNav {\n    display: none;")
+  const site = readFileSync(join(import.meta.dir, "site-header.tsx"), "utf8")
+  expect(site).toContain('mobileAction={pathname === "/login" ? "trial" : "login"}')
+})

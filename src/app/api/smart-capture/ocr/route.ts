@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { assertWritableOr403 } from "@/lib/plan-guard"
-import { hasWorkshopFeature } from "@/lib/plan"
+import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 import { getOcrProvider } from "@/lib/ocr/provider"
+import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
 
     if (!hasWorkshopFeature(workshop, "ocrIntake")) {
       return NextResponse.json(
-        { error: "Bu pakette ruhsat okuma özelliği bulunmuyor. Paketinizi yükseltin.", code: "feature_locked" },
+        { error: featureLockedMessage("ocrIntake"), code: "feature_locked" },
         { status: 403 },
       )
     }
@@ -157,6 +158,8 @@ export async function POST(request: Request) {
       previewDataUrl: normalizedImage.previewDataUrl,
     })
   } catch (err) {
+    const unavailable = ocrProviderErrorResponse(err, "smart-capture")
+    if (unavailable) return unavailable
     const message = err instanceof Error ? err.message : "Bir hata oluştu"
     console.error("[OCR ERROR]", err)
     return NextResponse.json({ error: message }, { status: 500 })
