@@ -225,11 +225,8 @@ function AddonList({
           {presentation === "public"
             ? "Uygulama içinden ayrıca alınır; satın alma yakında açılacak."
             : hasTrialRow
-            ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; deneme bitince yalnız “Etkin” olanlar açık kalır."
-            : <>
-                Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir.
-                {TRIAL_INCLUDES_ADDONS && " Ek şube hakkı denemede açık değildir; diğer ek özellikleri deneme süresince ücretsiz deneyebilirsiniz."}
-              </>}
+            ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; ek şube hakkı denemede açık değildir. Deneme bitince yalnız “Etkin” olanlar açık kalır."
+            : "Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir."}
         </p>
       </div>
       {notice && (
