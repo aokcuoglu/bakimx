@@ -49,3 +49,24 @@ describe("ofis Dış Alım parça (#1070)", () => {
     expect(item).toContain('onAddingTypeChange("dis_alim")')
   })
 })
+
+describe("ofis ekleme yüzeyi telefonda alt sayfa (#1079)", () => {
+  test("detay, ekleme yüzeyini teknisyenle aynı kancadan (useIsMobile) seçip karta geçirir", () => {
+    expect(detail).toContain('import { useIsMobile } from "@/hooks/use-mobile"')
+    expect(detail).toContain("const isMobile = useIsMobile()")
+    expect(detail).toContain('addSurface={isMobile ? "sheet" : "dialog"}')
+  })
+
+  test("kart yüzeyi ızgaraya iletir; ızgara Parça/İşçilik ve Dış Alım'ı aynı değerle açar", () => {
+    expect(panel).toContain("addSurface={addSurface}")
+    expect(grid).toContain("surface={addSurface}")
+    expect(grid).toContain('addSurface === "sheet" ? (')
+  })
+
+  test("alt sayfa yolunda da odak dönüşü bağlıdır ve Dış Alım geçişi açıcıyı tüketmez", () => {
+    expect(grid).toContain("onCloseAutoFocus={handleAddCloseAutoFocus}")
+    expect(grid.match(/onCloseAutoFocus=\{handleAddCloseAutoFocus\}/g)?.length).toBe(2)
+    expect(read("../shared/bottom-sheet.tsx")).toContain("onCloseAutoFocus={onCloseAutoFocus}")
+    expect(read("../shared/form-surface.tsx")).toMatch(/<BottomSheet[\s\S]*onCloseAutoFocus=\{onCloseAutoFocus\}/)
+  })
+})

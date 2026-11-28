@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -339,6 +340,7 @@ export function WorkOrderDetail({
   // oraya döner. Hızlı işlem sayfayı bölüme kaydırdığı için odak dönerken sayfa
   // geri kaymaz (`preventScroll`): sonuç kaydırılan bölümde görünür kalır.
   const editInfoButtonRef = useRef<HTMLButtonElement>(null)
+  const isMobile = useIsMobile()
   const { remember: rememberFocus, onCloseAutoFocus: returnFocusOnClose } = useReturnFocus({
     preventScroll: true,
     initial: openInfoEditor ? editInfoButtonRef : null,
@@ -1322,7 +1324,7 @@ export function WorkOrderDetail({
                 listede ekranın çok altında kalıyor, banner viewport dışında kalıp
                 görülmüyordu — kullanıcı yalnız değerin geri sarıldığını görüyordu.
                 Başarıda satırdaki "✓ Kaydedildi" işaretiyle simetrik. */}
-            <PartsLaborCard orderId={order.id} status={order.status} items={order.items} vehicle={order.vehicle} onError={(msg) => toast.error(msg)} onLoading={setLoading} loading={loading} laborCatalog={laborCatalog} taxRateBps={order.taxRate} onApplyStandardTax={orderLocked ? undefined : applyStandardTaxRate} addingType={partsAddType} onAddingTypeChange={setPartsAddType} purchase={purchaseContext} rememberAddOpener={rememberFocus} onAddDialogCloseAutoFocus={returnFocusOnClose} totals={order.totals} onNavigateToPayment={() => scrollToOrderSection("odeme")} />
+            <PartsLaborCard orderId={order.id} status={order.status} items={order.items} vehicle={order.vehicle} onError={(msg) => toast.error(msg)} onLoading={setLoading} loading={loading} laborCatalog={laborCatalog} taxRateBps={order.taxRate} onApplyStandardTax={orderLocked ? undefined : applyStandardTaxRate} addingType={partsAddType} onAddingTypeChange={setPartsAddType} purchase={purchaseContext} rememberAddOpener={rememberFocus} onAddDialogCloseAutoFocus={returnFocusOnClose} addSurface={isMobile ? "sheet" : "dialog"} totals={order.totals} onNavigateToPayment={() => scrollToOrderSection("odeme")} />
           </div>
 
           {/* KANIT — kabul kanıtları, fotoğraflar, hasar */}
