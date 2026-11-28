@@ -13,6 +13,10 @@
   --sidebar: var(--card);
   --sidebar-border: color-mix(in oklab, var(--foreground) 8%, transparent);
   --sidebar-accent: color-mix(in oklab, var(--foreground) 4%, transparent);
+  /* İkincil metin (grup etiketi, arama yer tutucusu, boş durum). Açıkta
+     `--muted-foreground`; koyuda kart/arama zemininde 4.3:1'e düşer (AA 4.5),
+     bu yüzden bir ton açığı. */
+  --sidebar-muted: var(--muted-foreground);
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
 }
@@ -31,7 +35,7 @@
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0;
-  color: var(--muted-foreground);
+  color: var(--sidebar-muted);
 }
 
 .sidebar :global([data-sidebar="menu"]) {
@@ -97,11 +101,26 @@
   background: color-mix(in oklab, var(--foreground) 6%, transparent);
   box-shadow: none;
   font-weight: 400;
-  color: var(--muted-foreground);
+  color: var(--sidebar-muted);
+}
+
+.search::placeholder {
+  color: var(--sidebar-muted);
 }
 
 .search:hover {
   background: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+:global(.dark) .sidebar {
+  --sidebar-muted: color-mix(in oklab, var(--muted-foreground) 40%, var(--muted-foreground-strong));
+}
+
+/* Ayarlar araması: boş durum metni. */
+.searchEmpty {
+  padding: 24px 16px;
+  font-size: 14px;
+  color: var(--sidebar-muted);
 }
 
 /* Ayarlar araması: girdi, sol ikon için iç boşluk bırakır. */
