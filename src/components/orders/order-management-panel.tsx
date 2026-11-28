@@ -265,6 +265,7 @@ export function PartsLaborCard({
   totals,
   onNavigateToPayment,
   purchase = null,
+  addSurface,
 }: {
   orderId: string
   status: string
@@ -303,6 +304,8 @@ export function PartsLaborCard({
    * varken dolu; menüde "Dış alım parça" ve Parça ekle diyaloğunda Dış Alım kipi.
    */
   purchase?: PurchaseAddContext | null
+  /** Ekleme yüzeyi: telefonda `"sheet"`, lg'de `"dialog"` (#1079); `PartsLaborGrid`e geçer. */
+  addSurface?: "dialog" | "sheet"
 }) {
   const canAdd = !isOrderLocked(status as OrderStatus)
   // Dış alım formu araç kataloğu araması ister (bkz. PartsLaborEditor).
@@ -375,6 +378,7 @@ export function PartsLaborCard({
           addingType={addingType}
           onAddingTypeChange={onAddingTypeChange}
           onAddDialogCloseAutoFocus={onAddDialogCloseAutoFocus}
+          addSurface={addSurface}
           compactRows
           purchase={canAddPurchase ? purchase : null}
         />
