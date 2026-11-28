@@ -310,6 +310,12 @@ export function PartsLaborEditor({
   const [ownAddingType, setOwnAddingType] = useState<PartsAddType | null>(null)
   const addingType = addingTypeProp !== undefined ? addingTypeProp : ownAddingType
   const setAddingType = onAddingTypeChange ?? setOwnAddingType
+  // Dış Alım, Parça ekle'nin kip geçişinden mi açıldı? Öyleyse İptal Parça Ekle
+  // formuna geri döner (#1091); "+" menüsünden doğrudan açıldıysa dönülecek form yok.
+  const [purchaseFromParts, setPurchaseFromParts] = useState(false)
+  // Geri dönüşte dış alım formu kapanırken hatırlanan açıcı harcanmasın: odak
+  // yeniden açılan Parça Ekle formuna gider, açıcı onun kapanışına saklanır.
+  const returningToPartsRef = useRef(false)
   const [editingRow, setEditingRow] = useState<Row | null>(null)
   // Dışarıdan gelen düzenleme isteği render sırasında işlenir (effect'te setState yok).
   const [handledEditRequest, setHandledEditRequest] = useState<typeof editRequest>(null)
@@ -383,7 +389,12 @@ export function PartsLaborEditor({
             <ModeToggle
               value="stock"
               options={PART_MODE_OPTIONS}
-              onChange={(mode) => { if (mode === "purchase") setAddingType("dis_alim") }}
+              onChange={(mode) => {
+                if (mode !== "purchase") return
+                returningToPartsRef.current = false
+                setPurchaseFromParts(true)
+                setAddingType("dis_alim")
+              }}
               disabled={loading}
             />
           )}
@@ -407,6 +418,26 @@ export function PartsLaborEditor({
   const handleAddCloseAutoFocus = (event: Event) => {
     if (addingType === "dis_alim") { event.preventDefault(); return }
     onAddDialogCloseAutoFocus?.(event)
+  }
+
+  const handlePurchaseCloseAutoFocus = (event: Event) => {
+    if (returningToPartsRef.current) {
+      returningToPartsRef.current = false
+      event.preventDefault()
+      return
+    }
+    onAddDialogCloseAutoFocus?.(event)
+  }
+
+  const closePurchase = () => {
+    setPurchaseFromParts(false)
+    setAddingType(null)
+  }
+
+  const backToParts = () => {
+    returningToPartsRef.current = true
+    setPurchaseFromParts(false)
+    setAddingType("parca")
   }
 
   const headCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
@@ -467,6 +498,8 @@ export function PartsLaborEditor({
           title={addTitle}
           description={addDescription}
           onCloseAutoFocus={handleAddCloseAutoFocus}
+          // Arama kutusu klavye açar; sonuç listesi klavyenin üstünde kalsın (#1092).
+          size="full"
         >
           {addComposer}
         </BottomSheet>
@@ -497,9 +530,10 @@ export function PartsLaborEditor({
           defaultTechnicianId={purchase.defaultTechnicianId}
           item={null}
           open
-          onOpenChange={(open) => { if (!open) setAddingType(null) }}
+          onOpenChange={(open) => { if (!open) closePurchase() }}
           surface={addSurface}
-          onCloseAutoFocus={onAddDialogCloseAutoFocus}
+          onCloseAutoFocus={handlePurchaseCloseAutoFocus}
+          onCancel={purchaseFromParts ? backToParts : undefined}
         />
       )}
 
