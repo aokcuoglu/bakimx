@@ -285,8 +285,8 @@ export function PartsLaborEditor({
   /** Dışarıdan açılan ekleme modalı kapanınca odağı açan öğeye döndürür (#913). */
   onAddDialogCloseAutoFocus?: (event: Event) => void
   /**
-   * Ekleme yüzeyi: ofis `"dialog"` (varsayılan, değişmez); teknisyen telefonda
-   * `"sheet"` (alttan sayfa). İki yüzey AYNI composer'ları çizer.
+   * Ekleme yüzeyi: `"dialog"` (varsayılan); ofis ve teknisyen telefonda
+   * `"sheet"` (alttan sayfa), lg'de diyalog (#1061, #1079). İki yüzey AYNI composer'ları çizer.
    */
   addSurface?: "dialog" | "sheet"
   /** Yerleşik "Parça ekle / İşçilik ekle" düğme şeridini çizme (kutucuklar tetikler). */
@@ -402,6 +402,13 @@ export function PartsLaborEditor({
     </>
   )
 
+  // Dış Alım'a geçişte ekleme yüzeyi (diyalog ya da alt sayfa) kapanır ama iş
+  // bitmedi: hatırlanan açıcı (tek kullanımlık) dış alım formunun kapanışına saklanır.
+  const handleAddCloseAutoFocus = (event: Event) => {
+    if (addingType === "dis_alim") { event.preventDefault(); return }
+    onAddDialogCloseAutoFocus?.(event)
+  }
+
   const headCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
   const optionsTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
 
@@ -459,6 +466,7 @@ export function PartsLaborEditor({
           onOpenChange={(open) => { if (!open) setAddingType(null) }}
           title={addTitle}
           description={addDescription}
+          onCloseAutoFocus={handleAddCloseAutoFocus}
         >
           {addComposer}
         </BottomSheet>
@@ -466,12 +474,7 @@ export function PartsLaborEditor({
       <Dialog open={addDialogOpen} onOpenChange={(open) => { if (!open) setAddingType(null) }}>
         <DialogContent
           className="sm:max-w-2xl"
-          onCloseAutoFocus={(event) => {
-            // Dış Alım'a geçişte diyalog kapanır ama iş bitmedi: hatırlanan açıcı
-            // (tek kullanımlık) dış alım formunun kapanışına saklanır.
-            if (addingType === "dis_alim") { event.preventDefault(); return }
-            onAddDialogCloseAutoFocus?.(event)
-          }}
+          onCloseAutoFocus={handleAddCloseAutoFocus}
         >
           <DialogHeader>
             <DialogTitle>{addTitle}</DialogTitle>

@@ -348,8 +348,10 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   // Paylaşılan pencereler dışarıdan gelen işleyiciyi içeriklerine verir.
   const GRID = readFileSync(join(import.meta.dir, "parts-labor-grid.tsx"), "utf8")
   // #1070: Dış Alım'a geçişte açıcı tüketilmez, işleyici dış alım formuna da geçer.
-  const addDialog = GRID.slice(GRID.indexOf('className="sm:max-w-2xl"'), GRID.indexOf('className="sm:max-w-2xl"') + 500)
-  expect(addDialog).toContain("onAddDialogCloseAutoFocus?.(event)")
+  // #1079: diyalog ve alt sayfa yüzeyi aynı işleyiciyi (handleAddCloseAutoFocus) paylaşır.
+  const addDialog = GRID.slice(GRID.indexOf('className="sm:max-w-2xl"'), GRID.indexOf('className="sm:max-w-2xl"') + 200)
+  expect(addDialog).toContain("onCloseAutoFocus={handleAddCloseAutoFocus}")
+  expect(GRID).toContain("onAddDialogCloseAutoFocus?.(event)")
   expect(GRID).toContain("onCloseAutoFocus={onAddDialogCloseAutoFocus}")
   const MODAL = readFileSync(join(import.meta.dir, "..", "cashbox", "collection-quick-modal.tsx"), "utf8")
   expect(MODAL).toContain("onCloseAutoFocus={onCloseAutoFocus}>")

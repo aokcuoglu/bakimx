@@ -28,6 +28,7 @@ export function BottomSheet({
   children,
   footer,
   className,
+  onCloseAutoFocus,
 }: {
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -41,12 +42,15 @@ export function BottomSheet({
   /** Alttaki yapışkan aksiyon alanı (safe-area dahil). */
   footer?: React.ReactNode
   className?: string
+  /** Kapanınca odak dönüşü (`useReturnFocus`); `preventDefault` varsayılanı durdurur. */
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {trigger ? <SheetTrigger asChild>{trigger}</SheetTrigger> : null}
       <SheetContent
         side="bottom"
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn("max-h-[85vh] gap-0 rounded-t-(--radius-dialog)", className)}
       >
         <div className="mx-auto mt-2 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25" />

@@ -43,8 +43,8 @@ export function FormSurface({
   /** Yalnız diyalog yüzeyinde: genişlik (ör. `sm:max-w-md`). */
   dialogClassName?: string
   /**
-   * Yalnız diyalog yüzeyinde: dışarıdan (tetikleyicisiz) açılan pencere kapanınca
-   * odağı açan öğeye döndürmek için (`useReturnFocus`, #913 / #1070).
+   * Dışarıdan (tetikleyicisiz) açılan pencere kapanınca odağı açan öğeye
+   * döndürmek için (`useReturnFocus`, #913 / #1070); diyalogda da alt sayfada da (#1079).
    */
   onCloseAutoFocus?: (event: Event) => void
   children: React.ReactNode
@@ -57,6 +57,7 @@ export function FormSurface({
         title={title}
         description={description}
         footer={footer}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {children}
       </BottomSheet>
