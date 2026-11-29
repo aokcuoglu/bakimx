@@ -161,7 +161,7 @@ function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: bo
     case "purchasable":
       if (!canPurchase) return "Satın alma için yöneticinizle görüşün."
       return maxReached ? "En fazla 20 ek şube hakkı alınabilir." : null
-    case "notAccount": return "Ana şubeden yönetilir."
+    case "notAccount": return null
     case "needsPackage": return "Ek özellik için önce paketi satın alın."
     default: return null
   }
@@ -304,6 +304,7 @@ function PlanAction({
   ownedTier,
   hasPendingOrder,
   canPurchase,
+  planManageable = true,
   onSelectPlan,
 }: {
   billing: BillingCycle
@@ -311,8 +312,10 @@ function PlanAction({
   ownedTier: PlanTier | null
   hasPendingOrder: boolean
   canPurchase: boolean
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
 }) {
+  if (!planManageable) return null
   const isOwned = ownedTier === PACKAGE.tier
   const isRegistration = checkoutBasePath.startsWith("/register")
 
@@ -532,13 +535,14 @@ export function PlanPackages({
                 {planBillingCaption(billing)} · KDV dahil
                 {referralDiscountBps > 0 && <> · İlk yıl %10 indirim</>}
               </p>
-              <div className="mt-4">
+              <div className="mt-4 empty:hidden">
                 <PlanAction
                   billing={billing}
                   checkoutBasePath={checkoutBasePath}
                   ownedTier={ownedTier}
                   hasPendingOrder={hasPendingOrder}
                   canPurchase={canPurchase}
+                  planManageable={planManageable}
                   onSelectPlan={onSelectPlan}
                 />
               </div>

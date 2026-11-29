@@ -238,14 +238,14 @@ export function BillingPlanManager({
             </div>
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            {explorePlansHref && <Button asChild variant="outline"><Link href={explorePlansHref}>Paketleri incele</Link></Button>}
+            {explorePlansHref && <Button asChild variant="outline"><Link href={explorePlansHref}>{isAccountWorkshop ? "Paketleri incele" : "Paketi görüntüle"}</Link></Button>}
             {saleOwned && canPurchase && isAccountWorkshop && <Button type="button" variant="outline" onClick={() => openManage()}>Paketi yönet</Button>}
           </div>
         </div>
       )}
       {showComparison && explorePlansHref && (
         <div className="flex justify-end">
-          <Button asChild variant="outline"><Link href={explorePlansHref}>Paketleri incele</Link></Button>
+          <Button asChild variant="outline"><Link href={explorePlansHref}>{isAccountWorkshop ? "Paketleri incele" : "Paketi görüntüle"}</Link></Button>
         </div>
       )}
 
@@ -283,6 +283,7 @@ export function BillingPlanManager({
           quota={usage.quota}
           ocr={usage.ocr}
           canPurchase={canPurchase}
+          isAccountWorkshop={isAccountWorkshop}
           onManageSeats={() => openManage()}
         />
       )}
@@ -297,6 +298,7 @@ export function BillingPlanManager({
           currentCycle={currentCycle}
           currentPeriodEnd={currentPeriodEnd}
           canPurchase={canPurchase}
+          planManageable={isAccountWorkshop}
           hasPendingOrder={hasPendingOrder}
           pendingActions={hasPendingOrder && pendingReference && canPurchase ? (
             <div className="flex flex-wrap items-center gap-2">

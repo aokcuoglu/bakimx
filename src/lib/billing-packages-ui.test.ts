@@ -88,6 +88,9 @@ test("dönemi bitmiş şube hesap aktifken çıkışa atılmaz; plan yönetimi �
   expect(read("src/lib/billing/branch-lapse.ts")).toContain("/login?expired=")
   expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
   expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("planManageable={isAccountWorkshop}")
+  // #1110: faturalama sayfası da bayrağı geçirir; şubede bağlantı "Paketi görüntüle" der.
+  expect(read("src/app/(app)/settings/billing/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
+  expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("Paketi görüntüle")
   const checkout = read("src/app/checkout/page.tsx")
   expect(checkout).toContain("branchLapsed")
   expect(checkout).toContain("healBranchLapse(")
