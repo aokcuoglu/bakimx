@@ -35,7 +35,7 @@ export function OrderActionBar({
     const root = rootRef.current
     if (!bar || !root || typeof ResizeObserver === "undefined") return
     const write = () => {
-      // Gizliyken (iki kolon) 0 ölçülür; orada `.layout` zaten --chips-h:0 verir.
+      // Gizliyken (iki kolon) 0 ölçülür; orada `.layout` --chips-h'yi `--quick-h`tan alır.
       root.style.setProperty("--chips-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`)
     }
     write()
@@ -73,6 +73,7 @@ export function OrderQuickRow({
   onAction: (action: OrderQuickAction, opener: HTMLElement) => void
 }) {
   const rowRef = useRef<HTMLDivElement>(null)
+  const hasActions = actions.length > 0
 
   useEffect(() => {
     const row = rowRef.current
@@ -89,7 +90,10 @@ export function OrderQuickRow({
       observer.disconnect()
       root.style.removeProperty("--quick-h")
     }
-  }, [rootRef])
+  }, [rootRef, hasActions])
+
+  // İşlem yoksa (kilitli/iptal iş emri) boş yapışkan şerit çizilmez; --quick-h tanımsız kalır.
+  if (!hasActions) return null
 
   return (
     <div ref={rowRef} className={detail.quickRow}>

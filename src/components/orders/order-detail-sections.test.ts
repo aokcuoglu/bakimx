@@ -234,10 +234,14 @@ test("#1154: iki kolonda yapışkan hızlı işlem satırı, ray ve kaydırma he
   expect(quick).not.toContain("bottom:")
   // Bölüm kaydırma hedefi: tek kolondaki --chips-h yerine satırın ölçülen yüksekliği.
   expect(twoColumn).toContain("--chips-h:var(--quick-h,")
-  // Ray satırın altından başlar; kısa kenar sıkıştırması da onun altına inmez.
+  // Ray satırın altından başlar; uzun ray yine ulaşılabilir (alt kenar kenetlemesi, taban yok).
   const rail = twoColumn.slice(twoColumn.indexOf(".rail {"), twoColumn.indexOf("\n", twoColumn.indexOf(".rail {")))
-  expect(rail).toContain("top:max(")
+  expect(rail).toContain("top:min(")
+  expect(rail).not.toContain("max(")
   expect(rail).toContain("var(--quick-h,0px)")
+  expect(twoColumn).toContain("--chips-h:var(--quick-h,0px)")
+  // İşlem yoksa boş şerit çizilmez ve --quick-h yazılmaz.
+  expect(ACTION_BAR).toContain("if (!hasActions) return null")
   expect(rail).toContain("var(--rail-h,0px)")
   expect(ACTION_BAR).toContain("export function OrderQuickRow")
   expect(ACTION_BAR).toContain('root.style.setProperty("--quick-h"')
