@@ -165,6 +165,42 @@ describe("planBranchHeal (#1108)", () => {
   })
 })
 
+describe("şube kayması ve Lite kararları (#1128)", () => {
+  const inherit = (p: WorkshopPlanFields, extra: Partial<BranchInheritedPlan> = {}): WorkshopPlanFields & BranchInheritedPlan => ({
+    ...p,
+    billingCycle: "monthly",
+    trialStartedAt: null,
+    ...extra,
+  })
+
+  test("liteFreeGrantedAt devralınan alanlarda değil", () => {
+    expect((BRANCH_INHERITED_PLAN_FIELDS as readonly string[]).includes("liteFreeGrantedAt")).toBe(false)
+  })
+
+  test("kilitli olmayan şubenin dönemi hesaptan uzunsa dokunulmaz (kilitlemeyen kayma)", () => {
+    const longer = new Date(future.getTime() + 300 * day)
+    const branch = inherit({ ...base, subscriptionStatus: "active", currentPeriodEnd: longer }, { billingCycle: "yearly" })
+    const account = inherit({ ...base, subscriptionStatus: "active", currentPeriodEnd: future })
+    expect(planBranchHeal({ isAccountWorkshop: false, branch, account })).toEqual({ heal: false, reason: "not_lapsed" })
+  })
+
+  test("ömür boyu Lite hesabın durumu kilitliyse şube still_locked kalır (damga devralınmaz)", () => {
+    const account = inherit({ ...base, planTier: "lite", subscriptionStatus: "expired", currentPeriodEnd: null, liteFreeGrantedAt: new Date("2026-01-01") })
+    const branch = inherit({ ...expiredSub, planTier: "pro" })
+    expect(planBranchHeal({ isAccountWorkshop: false, branch, account })).toEqual({ heal: false, reason: "still_locked" })
+  })
+
+  test("ömür boyu Lite hesap active + dönemsizse şube altı alanla onarılır, damga yazılmaz", () => {
+    const account = inherit({ ...base, planTier: "lite", subscriptionStatus: "active", currentPeriodEnd: null, liteFreeGrantedAt: new Date("2026-01-01") })
+    const branch = inherit({ ...expiredSub, planTier: "pro" })
+    const d = planBranchHeal({ isAccountWorkshop: false, branch, account })
+    expect(d.heal).toBe(true)
+    if (!d.heal) return
+    expect(d.data).toMatchObject({ planTier: "lite", subscriptionStatus: "active", currentPeriodEnd: null })
+    expect("liteFreeGrantedAt" in d.data).toBe(false)
+  })
+})
+
 describe("branchHealRedirectTarget", () => {
   test("rol ana sayfası", () => {
     expect(branchHealRedirectTarget({ isTechnicianRole: true })).toBe("/technician")
