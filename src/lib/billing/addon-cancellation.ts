@@ -1,0 +1,290 @@
+import { normalizeAddons, type AddonFeature } from "../plan"
+import { ADDON_CATALOG } from "../plans-catalog"
+import type { AddonOrderKey } from "./addon-pricing"
+
+/**
+ * Ek özelliğin dönem sonunda self-servis iptali (#1052) — saf kararlar.
+ *
+ * Veri: hesap atölyesinde `Workshop.addonCancellations` (Json). Her girdi bir
+ * anahtarın `effectiveAt` anında kapanacağını söyler; o ana kadar özellik açık
+ * kalır, yenileme fiyatlamasına (`effectivePaidAddonKeys`) girmez. Vadesi gelen
+ * girdi `applyDueAddonCancellationsTx` ile uygulanır (faturalama action'ları,
+ * aktivasyon, faturalama cron'u).
+ *
+ * `addon-pricing.ts` bu modülü içe aktarır; döngü olmasın diye buradan oraya
+ * yalnız TİP aktarılır, anahtar/özellik bilgisi katalogdan okunur.
+ */
+
+/** Girdi taşıyabilen anahtarlar (`ADDON_ORDER_KEYS` ile aynı küme; test eşitliği bekçiler). */
+export const ADDON_CANCELLATION_KEYS = ["vinLookup", "ocrIntake", "multiBranch"] as const satisfies readonly AddonOrderKey[]
+
+/** Bugün kullanıcının kendisinin iptal edebildiği anahtarlar. Ek şube iptali ayrı iştir. */
+export const SELF_CANCELLABLE_ADDON_KEYS = ["vinLookup", "ocrIntake"] as const satisfies readonly AddonOrderKey[]
+export type SelfCancellableAddonKey = (typeof SELF_CANCELLABLE_ADDON_KEYS)[number]
+
+export function isSelfCancellableAddonKey(v: unknown): v is SelfCancellableAddonKey {
+  return typeof v === "string" && (SELF_CANCELLABLE_ADDON_KEYS as readonly string[]).includes(v)
+}
+
+export type AddonCancellationEntry = {
+  key: AddonOrderKey
+  /** Kapanacak adet. Hesap lisansında daima 1; ek şube iptali (sonraki iş) için ayrılmış. */
+  quantity: number
+  effectiveAt: Date
+  requestedAt: Date
+  requestedByUserId: string | null
+}
+
+/** Json sütununa yazılacak biçim (tarihler ISO dize). */
+export type AddonCancellationJson = {
+  key: AddonOrderKey
+  quantity: number
+  effectiveAt: string
+  requestedAt: string
+  requestedByUserId: string | null
+}
+
+function isCancellationKey(v: unknown): v is AddonOrderKey {
+  return typeof v === "string" && (ADDON_CANCELLATION_KEYS as readonly string[]).includes(v)
+}
+
+function toDate(v: unknown): Date | null {
+  if (typeof v !== "string" && !(v instanceof Date)) return null
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** Json sütunundan toleranslı okuma; bozuk girdi düşer, aynı anahtarın ilk girdisi kalır. */
+export function parseAddonCancellations(value: unknown): AddonCancellationEntry[] {
+  if (!Array.isArray(value)) return []
+  const out: AddonCancellationEntry[] = []
+  const seen = new Set<string>()
+  for (const raw of value) {
+    if (typeof raw !== "object" || raw === null) continue
+    const r = raw as Record<string, unknown>
+    if (!isCancellationKey(r.key) || seen.has(r.key)) continue
+    const quantity = r.quantity === undefined ? 1 : r.quantity
+    if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1) continue
+    const effectiveAt = toDate(r.effectiveAt)
+    const requestedAt = toDate(r.requestedAt)
+    if (!effectiveAt || !requestedAt) continue
+    const requestedByUserId = typeof r.requestedByUserId === "string" ? r.requestedByUserId : null
+    seen.add(r.key)
+    out.push({ key: r.key, quantity, effectiveAt, requestedAt, requestedByUserId })
+  }
+  return out
+}
+
+export function serializeAddonCancellations(entries: readonly AddonCancellationEntry[]): AddonCancellationJson[] {
+  return entries.map((e) => ({
+    key: e.key,
+    quantity: e.quantity,
+    effectiveAt: e.effectiveAt.toISOString(),
+    requestedAt: e.requestedAt.toISOString(),
+    requestedByUserId: e.requestedByUserId,
+  }))
+}
+
+/** İptali bekleyen (henüz uygulanmamış) anahtarlar; yenileme bunları tahsil etmez. */
+export function pendingCancelledKeys(value: unknown): AddonOrderKey[] {
+  return parseAddonCancellations(value).map((e) => e.key)
+}
+
+function featuresOf(keys: readonly string[]): AddonFeature[] {
+  const set = new Set<AddonFeature>()
+  for (const key of keys) {
+    for (const f of ADDON_CATALOG.find((a) => a.key === key)?.features ?? []) set.add(f)
+  }
+  return [...set]
+}
+
+/** Satın alınmış VE özellikleri hâlâ açık mı (`effectivePaidAddonKeys` ile aynı süzgeç)? */
+function isEffectivelyPaid(key: string, paidAddons: readonly string[], addons: readonly string[]): boolean {
+  if (!paidAddons.includes(key)) return false
+  const have = new Set<string>(normalizeAddons(addons))
+  return featuresOf([key]).every((f) => have.has(f))
+}
+
+export function addonName(key: string): string {
+  return ADDON_CATALOG.find((a) => a.key === key)?.name ?? key
+}
+
+export const ADDON_CANCEL_ERRORS = {
+  not_account: "Ek özellikler ana şubeden yönetilir.",
+  unsupported_key: "Bu ek özellik buradan iptal edilemez; destek ekibiyle görüşün.",
+  no_open_period: "Ek özellik iptali için açık bir paket dönemi gerekir.",
+  not_paid: "Bu ek özellik hesabınıza tanımlı; iptal için destek ekibiyle görüşün.",
+  pending_order: "Bekleyen bir ödemeniz varken ek özellik iptal edilemez.",
+  pending_order_resume: "Bekleyen bir ödemeniz varken ek özellik iptali geri alınamaz.",
+  not_cancelled: "Bu ek özellik için bekleyen bir iptal yok.",
+  period_extended: "Yenileme ödemeniz bu ek özellik olmadan alındı; dönem bitince yeniden satın alabilirsiniz.",
+  already_effective: "Dönem sona erdi; paketi yeniledikten sonra ek özelliği yeniden satın alabilirsiniz.",
+} as const
+
+export type AddonCancelEligibilityInput = {
+  isAccountWorkshop: boolean
+  subscriptionStatus: string | null
+  currentPeriodEnd: Date | null
+  now: Date
+  key: string
+  paidAddons: readonly string[]
+  addons: readonly string[]
+  hasPendingOrder: boolean
+  /** Hesabın mevcut `addonCancellations` değeri (ham Json). */
+  existing: unknown
+}
+
+export type AddonCancelEligibility =
+  | { ok: true; key: SelfCancellableAddonKey; effectiveAt: Date }
+  | {
+      ok: false
+      reason: "not_account" | "unsupported_key" | "no_open_period" | "not_paid" | "already_cancelled" | "pending_order"
+      error: string
+    }
+
+/** Ek özellik dönem sonunda iptal edilebilir mi? Saf karar; DB okumaları çağıranda. */
+export function evaluateAddonCancelEligibility(i: AddonCancelEligibilityInput): AddonCancelEligibility {
+  if (!i.isAccountWorkshop) return { ok: false, reason: "not_account", error: ADDON_CANCEL_ERRORS.not_account }
+  if (!isSelfCancellableAddonKey(i.key)) {
+    return { ok: false, reason: "unsupported_key", error: ADDON_CANCEL_ERRORS.unsupported_key }
+  }
+  const end = i.currentPeriodEnd
+  if (i.subscriptionStatus !== "active" || !end || end.getTime() <= i.now.getTime()) {
+    return { ok: false, reason: "no_open_period", error: ADDON_CANCEL_ERRORS.no_open_period }
+  }
+  if (!isEffectivelyPaid(i.key, i.paidAddons, i.addons)) {
+    return { ok: false, reason: "not_paid", error: ADDON_CANCEL_ERRORS.not_paid }
+  }
+  if (pendingCancelledKeys(i.existing).includes(i.key)) {
+    return {
+      ok: false,
+      reason: "already_cancelled",
+      error: `${addonName(i.key)} zaten dönem sonunda iptal edilecek.`,
+    }
+  }
+  if (i.hasPendingOrder) return { ok: false, reason: "pending_order", error: ADDON_CANCEL_ERRORS.pending_order }
+  return { ok: true, key: i.key, effectiveAt: end }
+}
+
+export type AddonResumeEligibilityInput = {
+  isAccountWorkshop: boolean
+  currentPeriodEnd: Date | null
+  now: Date
+  key: string
+  hasPendingOrder: boolean
+  existing: unknown
+}
+
+export type AddonResumeEligibility =
+  | { ok: true; entry: AddonCancellationEntry }
+  | {
+      ok: false
+      reason: "not_account" | "not_cancelled" | "pending_order" | "period_extended" | "already_effective"
+      error: string
+    }
+
+/**
+ * İptal geri alınabilir mi? Yalnız dönem bir yenilemeyle uzamadıysa
+ * (`effectiveAt === currentPeriodEnd`) ve iptal henüz vadesine gelmediyse:
+ * uzamışsa yenileme bu ek özellik olmadan ödenmiştir, geri almak onu bedelsiz uzatırdı.
+ */
+export function evaluateAddonResumeEligibility(i: AddonResumeEligibilityInput): AddonResumeEligibility {
+  if (!i.isAccountWorkshop) return { ok: false, reason: "not_account", error: ADDON_CANCEL_ERRORS.not_account }
+  const entry = parseAddonCancellations(i.existing).find((e) => e.key === i.key)
+  if (!entry) return { ok: false, reason: "not_cancelled", error: ADDON_CANCEL_ERRORS.not_cancelled }
+  if (entry.effectiveAt.getTime() <= i.now.getTime()) {
+    return { ok: false, reason: "already_effective", error: ADDON_CANCEL_ERRORS.already_effective }
+  }
+  if (!i.currentPeriodEnd || i.currentPeriodEnd.getTime() !== entry.effectiveAt.getTime()) {
+    return { ok: false, reason: "period_extended", error: ADDON_CANCEL_ERRORS.period_extended }
+  }
+  if (i.hasPendingOrder) {
+    return { ok: false, reason: "pending_order", error: ADDON_CANCEL_ERRORS.pending_order_resume }
+  }
+  return { ok: true, entry }
+}
+
+export type DueCancellationPlan = {
+  /** Vadesi gelmiş girdiler (hepsi listeden düşer). */
+  due: AddonCancellationEntry[]
+  /** `paidAddons`'tan çıkacak anahtarlar (vadesi gelmiş VE hâlâ satın alınmış). */
+  removeKeys: AddonOrderKey[]
+  /** Hesabın tüm atölyelerinin `addons`'undan çıkacak özellikler; kalan ücretli anahtarların özellikleri korunur. */
+  removeFeatures: AddonFeature[]
+  /** Listede kalacak (vadesi gelmemiş) girdiler. */
+  remaining: AddonCancellationEntry[]
+}
+
+/**
+ * Vadesi gelmiş iptallerin etkisi. Yalnız `paidAddons`'ta duran anahtarın
+ * özellikleri kapatılır: listede olup satın alınmamış görünen bir girdi
+ * (bozuk/eski veri) admin tanımlı bir özelliği silmez, yalnız listeden düşer.
+ */
+export function planDueCancellations(i: {
+  entries: readonly AddonCancellationEntry[]
+  now: Date
+  paidAddons: readonly string[]
+}): DueCancellationPlan {
+  const due = i.entries.filter((e) => e.effectiveAt.getTime() <= i.now.getTime())
+  const remaining = i.entries.filter((e) => e.effectiveAt.getTime() > i.now.getTime())
+  const removeKeys = [...new Set(due.map((e) => e.key))].filter((k) => i.paidAddons.includes(k))
+  const keptPaid = i.paidAddons.filter((k) => !(removeKeys as readonly string[]).includes(k))
+  const kept = new Set<AddonFeature>(featuresOf(keptPaid))
+  const removeFeatures = featuresOf(removeKeys).filter((f) => !kept.has(f))
+  return { due, removeKeys, removeFeatures, remaining }
+}
+
+/** Vadesi gelmiş girdi var mı (cron ön süzgeci)? */
+export function hasDueCancellation(value: unknown, now: Date): boolean {
+  return parseAddonCancellations(value).some((e) => e.effectiveAt.getTime() <= now.getTime())
+}
+
+/** Ayarlar yüzeyi için iptal durumu (yalnız hesap atölyesinde dolu). */
+export type AddonCancellationView = {
+  key: AddonOrderKey
+  effectiveAt: Date
+  /** "İptali geri al" gösterilsin mi (dönem uzamadı, vade gelmedi; bekleyen sipariş sunucuda denetlenir). */
+  resumable: boolean
+}
+
+export type AddonCancelState = {
+  /** "Dönem sonunda iptal et" gösterilecek anahtarlar. */
+  cancellable: SelfCancellableAddonKey[]
+  pending: AddonCancellationView[]
+}
+
+export const EMPTY_ADDON_CANCEL_STATE: AddonCancelState = { cancellable: [], pending: [] }
+
+/**
+ * Satırların iptal/geri alma eylemleri. Bekleyen sipariş burada ELENMEZ: düğme
+ * görünür kalır, sunucu nedenini söyler (sessizce kaybolan düğme kafa karıştırır).
+ */
+export function buildAddonCancelState(i: {
+  isAccountWorkshop: boolean
+  subscriptionStatus: string | null
+  currentPeriodEnd: Date | null
+  paidAddons: readonly string[]
+  addons: readonly string[]
+  addonCancellations: unknown
+  now: Date
+}): AddonCancelState {
+  if (!i.isAccountWorkshop) return EMPTY_ADDON_CANCEL_STATE
+  const base = { isAccountWorkshop: true, now: i.now, hasPendingOrder: false, existing: i.addonCancellations }
+  const cancellable = SELF_CANCELLABLE_ADDON_KEYS.filter(
+    (key) =>
+      evaluateAddonCancelEligibility({
+        ...base,
+        key,
+        subscriptionStatus: i.subscriptionStatus,
+        currentPeriodEnd: i.currentPeriodEnd,
+        paidAddons: i.paidAddons,
+        addons: i.addons,
+      }).ok,
+  )
+  const pending = parseAddonCancellations(i.addonCancellations).map((entry) => ({
+    key: entry.key,
+    effectiveAt: entry.effectiveAt,
+    resumable: evaluateAddonResumeEligibility({ ...base, key: entry.key, currentPeriodEnd: i.currentPeriodEnd }).ok,
+  }))
+  return { cancellable, pending }
+}

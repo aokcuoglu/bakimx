@@ -46,3 +46,32 @@ test("bekleyen sipariş guard'ları dönemi bitmiş ek özellik siparişini önc
   expect(read("src/lib/billing/lifecycle.ts")).toContain("releaseExpiredAddonOrders(")
   expect(read("src/app/checkout/page.tsx")).toContain("isReleasableExpiredAddonOrder(")
 })
+
+test("dönem sonu iptal / geri alma: yetki kapısı, şema, satır kilidi, bekleyen sipariş ve denetim (#1052)", () => {
+  const src = read("src/app/(app)/billing/addon-actions.ts")
+  for (const fn of ["cancelAddonAtPeriodEnd", "resumeAddon"]) {
+    const start = src.indexOf(`export async function ${fn}(`)
+    expect(start).toBeGreaterThan(-1)
+    const end = src.indexOf("\nexport ", start + 1)
+    const body = src.slice(start, end === -1 ? undefined : end)
+    expect(body).toContain('requireWritableWorkshop("billing.manage")')
+    expect(body).toContain("addonCancelSchema.safeParse(")
+    expect(body).toContain("resolveBillingAccount(workshop)")
+    const lock = body.indexOf("FOR UPDATE")
+    expect(lock).toBeGreaterThan(-1)
+    expect(body.indexOf('status: "pending_payment"')).toBeGreaterThan(lock)
+    expect(body).toContain('revalidatePath("/settings/plans")')
+  }
+  expect(src).toContain("billing_addon_cancel_scheduled")
+  expect(src).toContain("billing_addon_cancel_reverted")
+})
+
+test("vadesi gelmiş iptal faturalama action'larında, aktivasyonda ve cron'da uygulanır (#1052)", () => {
+  expect(read("src/app/(app)/billing/actions.ts")).toContain("applyDueAddonCancellations(")
+  expect(read("src/app/(app)/billing/addon-actions.ts")).toContain("applyDueAddonCancellations(")
+  expect(read("src/lib/billing/lifecycle.ts")).toContain("applyDueAddonCancellations(")
+  const activate = read("src/lib/billing/activate.ts")
+  const apply = activate.indexOf("applyDueAddonCancellationsTx(tx, order.workshopId, now)")
+  expect(apply).toBeGreaterThan(-1)
+  expect(activate.indexOf("applyAddonEntitlementsTx(")).toBeGreaterThan(apply)
+})

@@ -18,6 +18,7 @@ import { actorCan } from "@/lib/roles"
 import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { applyDueAddonCancellations } from "@/lib/billing/apply-addon-cancellations"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { effectivePaidAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
 import type { Prisma } from "@prisma/client"
@@ -59,6 +60,8 @@ export async function createBillingOrder(input: {
   if (!billingAccount.isAccountWorkshop) {
     return { ok: false, error: "Paket ana şubeden yönetilir. Ana şubeye geçip yenileyin." }
   }
+  // #1052: vadesi gelmiş dönem sonu iptali yenilemeden önce uygulanır.
+  await applyDueAddonCancellations({ id: workshop.id })
 
   // Tekrar mükerrer talebi engelle: aynı workshop'un zaten bekleyen bir siparişi
   // varsa (hesap üzerinden) VEYA aynı vergi/TC no ile başka bir workshop'un

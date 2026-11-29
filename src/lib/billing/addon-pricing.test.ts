@@ -185,6 +185,18 @@ describe("yenilemede ek özellik kalemleri (#1049)", () => {
     expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup"], addons: [] })).toEqual([])
   })
 
+  test("effectivePaidAddonKeys: dönem sonunda iptale alınmış anahtar yenilemede tahsil edilmez (#1052)", () => {
+    const addons = [...addonFeaturesFor(["vinLookup", "ocrIntake"])]
+    const addonCancellations = [
+      { key: "vinLookup", quantity: 1, effectiveAt: inDays(5).toISOString(), requestedAt: now.toISOString(), requestedByUserId: "u1" },
+    ]
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake"], addons, addonCancellations })).toEqual(["ocrIntake"])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake"], addons, addonCancellations: null })).toEqual([
+      "vinLookup",
+      "ocrIntake",
+    ])
+  })
+
   const line = { key: "vinLookup", name: "VIN ile araç tanıma", quantity: 1, unitAmountMinor: 39_900, amountMinor: 39_900 }
 
   test("getOrderAmountSplit: addon, kalemli paket ve eski sipariş", () => {

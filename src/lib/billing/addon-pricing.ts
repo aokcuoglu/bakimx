@@ -2,6 +2,7 @@ import { CYCLE_DAYS, DAY_MS } from "@/lib/billing/proration"
 import { MAX_EXTRA_BRANCH_SLOTS, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
 import { normalizeAddons, type AddonFeature } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
+import { pendingCancelledKeys } from "@/lib/billing/addon-cancellation"
 import type { BillingCycle } from "@prisma/client"
 
 /** Uygulama içinden sipariş verilebilen ek özellikler (#829). */
@@ -197,11 +198,14 @@ export function paidAddonKeysAfterFeatureChange(
 export function effectivePaidAddonKeys(workshop: {
   paidAddons: readonly string[]
   addons: readonly string[]
+  /** #1052: dönem sonunda iptal edilecek anahtarlar yenilemede tahsil edilmez. */
+  addonCancellations?: unknown
 }): AddonOrderKey[] {
+  const cancelled = new Set<string>(pendingCancelledKeys(workshop.addonCancellations))
   return paidAddonKeysAfterFeatureChange(
     workshop.paidAddons.filter(isAddonOrderKey),
     normalizeAddons(workshop.addons),
-  )
+  ).filter((key) => !cancelled.has(key))
 }
 
 export function describeBillingOrder(o: {

@@ -5,6 +5,7 @@ import { addPeriod, periodStartFrom } from "@/lib/billing/period"
 import { createCommissionDraftForBillingOrderTx } from "@/lib/sales/commission"
 import { getSeatLimit } from "@/lib/plan"
 import { activateAddonOrder, applyAddonEntitlementsTx } from "@/lib/billing/activate-addon"
+import { applyDueAddonCancellationsTx } from "@/lib/billing/apply-addon-cancellations"
 import { getOrderAmountSplit, parseAddonOrderLines } from "@/lib/billing/addon-pricing"
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
@@ -87,6 +88,10 @@ export async function activateBillingOrder(
         // Another confirm already processed this order — abort the whole tx.
         throw new Error("ALREADY_PROCESSED")
       }
+      // #1052: vadesi gelmiş dönem sonu iptalleri, dönem uzamadan ÖNCE kapanır (geç
+      // yenileme). Erken yenilemede `effectiveAt` henüz gelmemiştir; özellik o ana
+      // kadar açık kalır ve cron kapatır. Paket kendisi hiçbir ek özelliği kaldırmaz.
+      await applyDueAddonCancellationsTx(tx, order.workshopId, now)
       const nowForSeats = new Date()
       const [activeUsers, pendingInvites] = await Promise.all([
         tx.user.findMany({

@@ -19,6 +19,7 @@ type W = {
   paidAddons: string[]
   extraBranchSlots: number
   paidBranchSlots: number
+  addonCancellations?: unknown
 }
 
 let workshops: W[] = []
@@ -177,6 +178,39 @@ describe("applyAddonEntitlementsTx (#1049)", () => {
     expect(workshops[0].paidAddons).toEqual(["ocrIntake", "vinLookup"])
     expect(workshops[1].paidAddons).toEqual([])
     expect(branchLockIds).toEqual([...branchLockIds].sort())
+  })
+})
+
+describe("ödenmiş kalem bekleyen iptali geçersiz kılar (#1052)", () => {
+  const entry = (key: string) => ({
+    key,
+    quantity: 1,
+    effectiveAt: FUTURE.toISOString(),
+    requestedAt: new Date().toISOString(),
+    requestedByUserId: "u1",
+  })
+
+  test("yenilemede ödenen anahtarın iptali düşer, ötekiler kalır", async () => {
+    workshops[0].paidAddons = ["vinLookup", "ocrIntake"]
+    workshops[0].addonCancellations = [entry("vinLookup"), entry("ocrIntake")]
+    await applyAddonEntitlementsTx(
+      tx as never,
+      { id: "w1", organizationId: "org", paidAddons: ["vinLookup", "ocrIntake"] },
+      ["vinLookup"],
+    )
+    expect(workshops[0].addonCancellations).toEqual([entry("ocrIntake")])
+  })
+
+  test("ek özellik siparişi aynı anahtarın son iptalini kaldırır (sütun NULL olur)", async () => {
+    workshops[0].addonCancellations = [entry("vinLookup")]
+    await activateAddonOrder(order(), opts)
+    const { Prisma } = await import("@prisma/client")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+  })
+
+  test("iptal listesi yoksa sütuna yazmaz", async () => {
+    await activateAddonOrder(order(), opts)
+    expect("addonCancellations" in workshops[0]).toBe(false)
   })
 })
 
