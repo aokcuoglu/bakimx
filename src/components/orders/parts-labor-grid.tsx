@@ -1124,15 +1124,20 @@ function LaborComposer({ onAdd, disabled, catalog, allowExternal = true, modalLa
   return (
     <div className="space-y-3">
       {allowExternal && <ModeToggle value={mode} options={LABOR_MODE_OPTIONS} onChange={setMode} disabled={disabled} />}
-      <LaborComposerBody
+      {/* Kip değişince / eklemeden sonra yeni form kısa bir belirmeyle gelir (#1103). */}
+      <div
         key={`${effectiveMode}-${nonce}`}
-        mode={effectiveMode}
-        onAdd={onAdd}
-        disabled={disabled}
-        onAdded={() => setNonce((n) => n + 1)}
-        catalog={catalog}
-        modalLayout={modalLayout}
-      />
+        className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-enter motion-reduce:animate-none"
+      >
+        <LaborComposerBody
+          mode={effectiveMode}
+          onAdd={onAdd}
+          disabled={disabled}
+          onAdded={() => setNonce((n) => n + 1)}
+          catalog={catalog}
+          modalLayout={modalLayout}
+        />
+      </div>
     </div>
   )
 }
