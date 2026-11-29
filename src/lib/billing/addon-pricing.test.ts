@@ -81,6 +81,8 @@ test("describeBillingOrder paket ve ek özellik", () => {
   const two = describeBillingOrder({ type: "addon", planTier: "pro", billingCycle: "monthly", addonLines: [line, { ...line, key: "ocrIntake" }] })
   expect(two.title).toBe("Ek özellik")
   expect(two.lines).toHaveLength(2)
+  const slots = { key: "multiBranch", name: "Çoklu şube", quantity: 3, unitAmountMinor: 100, amountMinor: 300 }
+  expect(describeBillingOrder({ type: "addon", planTier: "pro", billingCycle: "monthly", addonLines: [slots] }).title).toBe("Ek özellik: Çoklu şube × 3")
 })
 
 test("formatAddonMinor: tam liralar kuruşsuz, kuruş yalnız sıfır değilse", () => {

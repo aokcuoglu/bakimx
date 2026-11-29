@@ -215,7 +215,7 @@ export function describeBillingOrder(o: {
   if (o.type === "addon") {
     const addon = parseAddonOrderLines(o.addonLines)
     return {
-      title: addon.length === 1 ? `Ek özellik: ${addon[0].name}` : "Ek özellik",
+      title: addon.length === 1 ? `Ek özellik: ${addonLineLabel(addon[0])}` : "Ek özellik",
       cycleLabel,
       lines: addon.map((l) => ({ label: addonLineLabel(l), amountMinor: l.amountMinor })),
     }
