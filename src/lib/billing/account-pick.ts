@@ -25,12 +25,14 @@ function sameDate(a: Date | null, b: Date | null): boolean {
  *
  * Varsayım: şube satırı hesabı birebir yansıtır. Bu garanti DEĞİLDİR (#1050
  * öncesi açılmış ya da kendi paketini almış şubeler; plan alanları geri
- * doldurulmadı) ve şube girişte kendi satırıyla kapılanır. Bu yüzden şube yalnız
- * `dateField` (deneme: `trialEndsAt`, abonelik: `currentPeriodEnd`) hesap
- * atölyesininkiyle aynıysa — yani hesapla birebir aynı e-postayı alacaksa —
- * atlanır; tarihi kaymış şube kendi uyarısını almaya devam eder. Karşılaştırma
- * hesap atölyesi aday olmasa da `orgWorkshops`taki hesap satırıyla yapılır.
- * null yalnız null'a eşittir.
+ * doldurulmadı; paket aktivasyonu `trialEndsAt`'i temizlemez; `rejectWorkshop`
+ * yalnız hesabın `approvalStatus`'unu değiştirir) ve şube girişte kendi
+ * satırıyla kapılanır. Bu yüzden şube YALNIZ iki koşul birlikte sağlanınca
+ * atlanır: hesap atölyesi de aynı süpürmenin adayıdır VE şubenin `dateField`'i
+ * (deneme: `trialEndsAt`, abonelik: `currentPeriodEnd`) hesabınkiyle aynıdır —
+ * yani hesap gerçekten aynı e-postayı alacaktır. Hesap aday değilse şubelerin
+ * hiçbiri atlanmaz (bu değişiklikten önceki davranış); tarihi kaymış şube de
+ * kendi uyarısını alır. null yalnız null'a eşittir.
  *
  * `orgWorkshops`, adayların kuruluşlarındaki tüm müşteri atölyeleridir. Kuruluşsuz
  * atölye kendi hesabıdır; kuruluşu için satır gelmeyen aday da öyle sayılır
@@ -53,10 +55,13 @@ export function filterAccountWorkshops<
     const account = rows.find((r) => r.id === accountId)
     if (account) accountByOrg.set(organizationId, account)
   }
+  const candidateById = new Map(candidates.map((w) => [w.id, w]))
   return candidates.filter((w) => {
     if (!w.organizationId) return true
     const account = accountByOrg.get(w.organizationId)
     if (!account || account.id === w.id) return true
-    return !sameDate(w[dateField], account[dateField])
+    const accountCandidate = candidateById.get(account.id)
+    if (!accountCandidate) return true
+    return !sameDate(w[dateField], accountCandidate[dateField])
   })
 }
