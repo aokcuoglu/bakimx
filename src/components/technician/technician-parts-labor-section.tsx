@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { Wrench } from "lucide-react"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { PartAddForm, type PartPurchaseContext } from "@/components/parts/part-add-form"
 import { PartsLaborGrid, type PartsAddType } from "@/components/orders/parts-labor-grid"
 import type { OrderItem } from "@/components/orders/order-management-panel"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
@@ -42,6 +43,7 @@ export function TechnicianPartsLaborSection({
   addingType,
   onAddingTypeChange,
   editRequest,
+  purchase,
 }: {
   orderId: string
   status: string
@@ -56,6 +58,8 @@ export function TechnicianPartsLaborSection({
   onAddingTypeChange: (type: PartsAddType | null) => void
   /** "Yapılacaklar" satırına dokunma → o kalemin düzenleme penceresi. */
   editRequest: { rowId: string } | null
+  /** `parts.purchase` + plan: "Parça ekle → Dışarıdan alındı" bağlamı; yoksa null. */
+  purchase: PartPurchaseContext | null
 }) {
   const [loading, setLoading] = useState(false)
   // Telefonda alttan sayfa, lg+ masaüstünde ortalanmış pencere. Yüzey yalnız
@@ -64,11 +68,24 @@ export function TechnicianPartsLaborSection({
 
   if (technicianItemEditorMode(canEditOrder) === "request-only") {
     return (
-      <Alert>
-        <Wrench />
-        <AlertTitle>Kalem ekleme yetkin yok</AlertTitle>
-        <AlertDescription>{REQUEST_ONLY_MESSAGE}</AlertDescription>
-      </Alert>
+      <>
+        <Alert>
+          <Wrench />
+          <AlertTitle>Kalem ekleme yetkin yok</AlertTitle>
+          <AlertDescription>{REQUEST_ONLY_MESSAGE}</AlertDescription>
+        </Alert>
+        {/* Kalem yetkisi yok ama dış alım yetkisi var: Parça ekle yalnız
+            "Dışarıdan alındı" kaynağını sunar (stok düşümü yok). */}
+        {addingType === "parca" && purchase && (
+          <PartAddForm
+            surface={isMobile ? "sheet" : "dialog"}
+            onClose={() => onAddingTypeChange(null)}
+            orderId={orderId}
+            vehicle={vehicle}
+            purchase={purchase}
+          />
+        )}
+      </>
     )
   }
 
@@ -99,6 +116,7 @@ export function TechnicianPartsLaborSection({
         addingType={addingType}
         onAddingTypeChange={onAddingTypeChange}
         editRequest={editRequest}
+        purchase={purchase}
       />
     </section>
   )

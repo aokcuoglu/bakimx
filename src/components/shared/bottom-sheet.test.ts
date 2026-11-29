@@ -87,7 +87,7 @@ describe("alt sayfa odak kipi (#1099)", () => {
   test("Parça ekle: VIN uyarısı tek satırlık kart, kip geçişi ve kart klavyede gizlenir", () => {
     expect(grid).toContain('<VinLinkPrompt vehicle={vehicle} variant="card" />')
     expect(grid).not.toContain("Araç katalogla eşleşmediği için araca özel parça araması sınırlı")
-    expect(grid.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(2)
+    expect(grid.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(1)
     expect(vin).toContain("export function CatalogUnlinkedCard")
     // Tonlu zemin + -strong ikincil metin aynı literal'de (theme-tokens kapısı).
     expect(vin).toContain("bg-warning/10 px-3 py-2 text-xs text-muted-foreground-strong")

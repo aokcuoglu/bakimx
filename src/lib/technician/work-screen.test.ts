@@ -12,10 +12,11 @@ const staff = workScreenPermissions({ role: "staff" }, true)
 const cirak = workScreenPermissions({ role: "cirak" }, true)
 
 describe("workScreenPermissions — procurement özelliği", () => {
-  test("özellik yoksa parts.purchase olsa da Dış Parça görünmez", () => {
+  test("özellik yoksa parts.purchase olsa da dış alım yolu kapanır", () => {
     const noFeature = workScreenPermissions({ role: "usta" }, false)
     expect(noFeature.canPurchase).toBe(false)
-    expect(workScreenTiles(noFeature, false)).not.toContain("purchase")
+    // Kalem yetkisi olduğu için Parça ekle durur; "Dışarıdan alındı" formda kapalıdır.
+    expect(workScreenTiles(noFeature, false)).toContain("part")
   })
 
   test("özellik var ama izin yoksa da görünmez", () => {
@@ -24,14 +25,14 @@ describe("workScreenPermissions — procurement özelliği", () => {
 })
 
 describe("workScreenTiles", () => {
-  test("usta ve staff altı kutucuğu sırayla görür", () => {
-    const all = ["part", "labor", "purchase", "externalLabor", "photo", "note"]
+  test("usta ve staff beş kutucuğu sırayla görür", () => {
+    const all = ["part", "labor", "externalLabor", "photo", "note"]
     expect(workScreenTiles(usta, false)).toEqual(all)
     expect(workScreenTiles(staff, false)).toEqual(all)
   })
 
-  test("çırak yalnız Dış Parça ve Fotoğraf görür", () => {
-    expect(workScreenTiles(cirak, false)).toEqual(["purchase", "photo"])
+  test("çırak yalnız Parça ekle (dış alım) ve Fotoğraf görür", () => {
+    expect(workScreenTiles(cirak, false)).toEqual(["part", "photo"])
   })
 
   test("kilitli işte kutucuk yok", () => {

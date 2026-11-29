@@ -212,6 +212,49 @@ export async function searchBakimxProducts(
   return rows.map((row) => toBakimxProductSummary(row, discountBps))
 }
 
+/**
+ * Atölyeye görünen ürünü olan aktif markalar — Parça ekle formunun Marka listesi
+ * (#1148). Yalnız `id` + ad döner (public DTO'dan da dar); ürün sayısı/maliyet yok.
+ */
+export async function listBakimxBrandOptions(
+  vehicleTypeId?: number | null,
+): Promise<Array<{ id: string; name: string }>> {
+  return prisma.bakimxProductBrand.findMany({
+    where: { isActive: true, products: { some: visibleProductFilter(vehicleTypeId) } },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  })
+}
+
+/**
+ * Marka + kod adayları (#1148): markası (büyük/küçük harf duyarsız) tutan ve
+ * `searchKey`'inde katlanmış kodu içeren ürünler. Alt-dize adaydır; BİREBİR
+ * eşleşmeyi `pickCodeMatch` seçer (burada daraltmak yalnız sorguyu küçültür).
+ */
+export async function findBakimxProductsByBrandAndCode(
+  brandName: string,
+  code: string,
+  vehicleTypeId?: number | null,
+  workshopId?: string | null,
+): Promise<BakimxProductSummary[]> {
+  const term = normalizePartNo(code)
+  if (!term || !brandName.trim()) return []
+  const discountBps = await resolveWorkshopDiscountBps(workshopId)
+  const rows = await prisma.bakimxProduct.findMany({
+    where: {
+      AND: [
+        visibleProductFilter(vehicleTypeId),
+        { brandName: { equals: brandName.trim(), mode: "insensitive" } },
+        { searchKey: { contains: term } },
+      ],
+    },
+    select: BAKIMX_PRODUCT_SUMMARY_SELECT,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 20,
+  })
+  return rows.map((row) => toBakimxProductSummary(row, discountBps))
+}
+
 /** TecDoc kategori köprüsüne bağlı, atölyeye görünür BakımX ürünleri (BAK-45). */
 export async function listBakimxProductsByTecdocCategory(
   tecdocCategoryId: number,

@@ -57,16 +57,16 @@ describe("sunucu kapısı", () => {
 })
 
 describe("teknisyen iş ekranı", () => {
-  test("parts.purchase yoksa Dış Parça kutucuğu görünmez (özellik açık olsa da)", () => {
+  test("parts.purchase yoksa dış alım bağlamı kapalıdır (özellik açık olsa da)", () => {
     const perms = workScreenPermissions(noPurchase, true)
     expect(perms.canPurchase).toBe(false)
-    expect(workScreenTiles(perms, false)).not.toContain("purchase")
     expect(workScreenTiles(perms, false)).toContain("part")
   })
 
-  test("yetkili rolde (özellik açık) Dış Parça görünür", () => {
-    expect(workScreenTiles(workScreenPermissions({ role: "usta" }, true), false)).toContain("purchase")
-    expect(workScreenTiles(workScreenPermissions({ role: "owner" }, true), false)).toContain("purchase")
+  test("yetkili rolde (özellik açık) dış alım bağlamı açılır; ayrı Dış Parça kutucuğu yok", () => {
+    expect(workScreenPermissions({ role: "usta" }, true).canPurchase).toBe(true)
+    expect(workScreenPermissions({ role: "owner" }, true).canPurchase).toBe(true)
+    expect(workScreenTiles(workScreenPermissions({ role: "usta" }, true), false)).not.toContain("purchase" as never)
   })
 })
 

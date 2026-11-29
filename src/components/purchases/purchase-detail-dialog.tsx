@@ -308,8 +308,6 @@ export function PurchaseDetailDialog({
           orderId={orderId}
           vehicle={vehicle}
           suppliers={[]}
-          technicians={[]}
-          defaultTechnicianId={null}
           item={{
             id: item.id,
             name: item.name,
