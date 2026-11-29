@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { BRANCH_LAPSE_REDIRECT, branchLapseRedirectTarget, isBranchLapsedUnderActiveAccount } from "./branch-lapse"
+import {
+  BRANCH_LAPSE_REDIRECT,
+  branchHealRedirectTarget,
+  branchLapseRedirectTarget,
+  isBranchLapsedUnderActiveAccount,
+  planBranchHeal,
+  type BranchInheritedPlan,
+} from "./branch-lapse"
+import { BRANCH_INHERITED_PLAN_FIELDS } from "./branch-plan-sync"
 import { TECHNICIAN_RESTRICTED_ROLES, isRouteAllowedForTechnician, isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import type { WorkshopPlanFields } from "@/lib/plan"
 
@@ -85,5 +93,74 @@ describe("branchLapseRedirectTarget", () => {
       expect(target).not.toBe("/checkout")
       expect(isRouteAllowedForTechnician(target) || target.startsWith("/login?expired=")).toBe(true)
     }
+  })
+})
+
+describe("planBranchHeal (#1108)", () => {
+  const inherit = (p: WorkshopPlanFields, extra: Partial<BranchInheritedPlan> = {}): WorkshopPlanFields & BranchInheritedPlan => ({
+    ...p,
+    billingCycle: "monthly",
+    trialStartedAt: null,
+    ...extra,
+  })
+  const accountActive = inherit(base, { billingCycle: "yearly" })
+  const heal = (branch: WorkshopPlanFields & BranchInheritedPlan, account: (WorkshopPlanFields & BranchInheritedPlan) | null, isAccountWorkshop = false) =>
+    planBranchHeal({ isAccountWorkshop, branch, account })
+
+  test("bitmiş abonelikli şube + aktif hesap → yalnız altı alan yazılır", () => {
+    const d = heal(inherit(expiredSub), accountActive)
+    expect(d.heal).toBe(true)
+    if (!d.heal) return
+    expect(Object.keys(d.data).sort()).toEqual([...BRANCH_INHERITED_PLAN_FIELDS].sort())
+    for (const f of ["approvalStatus", "extraSeats", "liteFreeGrantedAt", "addons", "extraBranchSlots"]) {
+      expect(f in d.data).toBe(false)
+    }
+    expect(d.changed.sort()).toEqual(["billingCycle", "currentPeriodEnd"])
+  })
+
+  test("bitmiş deneme + denemedeki hesap → onarılır", () => {
+    expect(heal(inherit(expiredTrial), inherit(trialingActive)).heal).toBe(true)
+  })
+
+  test("hesap bitmiş ya da onay bekliyor → account_locked", () => {
+    expect(heal(inherit(expiredSub), inherit(expiredSub))).toEqual({ heal: false, reason: "account_locked" })
+    expect(heal(inherit(expiredSub), inherit({ ...base, approvalStatus: "pending" }))).toEqual({
+      heal: false,
+      reason: "account_locked",
+    })
+  })
+
+  test("şube onay bekliyor/reddedilmiş → not_lapsed (onay devralınmaz)", () => {
+    for (const approvalStatus of ["pending", "rejected"] as const) {
+      expect(heal(inherit({ ...expiredSub, approvalStatus }), accountActive)).toEqual({ heal: false, reason: "not_lapsed" })
+    }
+  })
+
+  test("şube zaten erişimde → not_lapsed", () => {
+    expect(heal(inherit(base), accountActive)).toEqual({ heal: false, reason: "not_lapsed" })
+  })
+
+  test("hesap atölyesi ve hesapsız durum", () => {
+    expect(heal(inherit(expiredSub), accountActive, true)).toEqual({ heal: false, reason: "account_workshop" })
+    expect(heal(inherit(expiredSub), null)).toEqual({ heal: false, reason: "account_missing" })
+  })
+
+  test("Lite hakkı devralınmadığından onarım sonrası da kilitliyse yazılmaz → still_locked", () => {
+    const liteLifetimeAccount = inherit({ ...base, planTier: "lite", subscriptionStatus: "expired", currentPeriodEnd: null, liteFreeGrantedAt: new Date("2026-01-01") })
+    const branch = inherit({ ...expiredSub, planTier: "pro" })
+    const d = heal(branch, liteLifetimeAccount)
+    expect(d.heal).toBe(false)
+  })
+
+  test("tarihler getTime ile karşılaştırılır", () => {
+    const d = heal(inherit(expiredSub, { billingCycle: "yearly" }), { ...accountActive, currentPeriodEnd: expiredSub.currentPeriodEnd })
+    expect(d.heal).toBe(false)
+  })
+})
+
+describe("branchHealRedirectTarget", () => {
+  test("rol ana sayfası", () => {
+    expect(branchHealRedirectTarget({ isTechnicianRole: true })).toBe("/technician")
+    expect(branchHealRedirectTarget({ isTechnicianRole: false })).toBe("/dashboard")
   })
 })

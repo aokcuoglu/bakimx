@@ -1,4 +1,6 @@
+import type { Workshop } from "@prisma/client"
 import { getPlanState, isPlanExpiredLock, type WorkshopPlanFields } from "@/lib/plan"
+import { BRANCH_INHERITED_PLAN_FIELDS } from "./branch-plan-sync"
 
 /** Dönemi bitmiş şube, hesap (ana şube) erişimi açıkken çıkışa atılmaz; bu sayfaya düşer. */
 export const BRANCH_LAPSE_REDIRECT = "/checkout"
@@ -36,4 +38,59 @@ export function branchLapseRedirectTarget(input: {
   if (!lapsed) return `/login?expired=${lockReason}`
   if (isTechnicianRole) return `/login?expired=${lockReason}&notice=${BRANCH_LAPSED_CODE}`
   return BRANCH_LAPSE_REDIRECT
+}
+
+export type BranchInheritedField = (typeof BRANCH_INHERITED_PLAN_FIELDS)[number]
+export type BranchInheritedPlan = Pick<Workshop, BranchInheritedField>
+
+export type BranchHealSkipReason =
+  | "account_workshop"
+  | "account_missing"
+  | "not_lapsed"
+  | "account_locked"
+  | "still_locked"
+
+export type BranchHealDecision =
+  | { heal: true; data: BranchInheritedPlan; changed: BranchInheritedField[] }
+  | { heal: false; reason: BranchHealSkipReason }
+
+/** Şube onarımının audit eylemi (#1108). */
+export const BRANCH_PLAN_HEALED_ACTION = "branch_plan_healed"
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime()
+  return a === b
+}
+
+/**
+ * Dönemi hesaptan kaymış şubeyi onarmalı mı (#1108)? Yalnız şube kilitli VE hesap
+ * erişimdeyken; yazılacak veri yalnız devralınan altı alandır. Onarımdan sonra
+ * şube hâlâ kilitli kalacaksa (Lite hakkı devralınmaz) yazılmaz: aksi halde her
+ * istek yeniden yazar ve yönlendirme döngüsü olur.
+ */
+export function planBranchHeal(input: {
+  isAccountWorkshop: boolean
+  branch: WorkshopPlanFields & BranchInheritedPlan
+  account: (WorkshopPlanFields & BranchInheritedPlan) | null
+}): BranchHealDecision {
+  const { isAccountWorkshop, branch, account } = input
+  if (isAccountWorkshop) return { heal: false, reason: "account_workshop" }
+  if (account == null) return { heal: false, reason: "account_missing" }
+  if (!isPlanExpiredLock(getPlanState(branch).lockReason)) return { heal: false, reason: "not_lapsed" }
+  if (!getPlanState(account).hasAccess) return { heal: false, reason: "account_locked" }
+
+  const data = {} as BranchInheritedPlan
+  const changed: BranchInheritedField[] = []
+  for (const field of BRANCH_INHERITED_PLAN_FIELDS) {
+    // Alan başına tek atama; tip her alan için aynı anahtarla eşleşir.
+    ;(data as Record<BranchInheritedField, unknown>)[field] = account[field]
+    if (!sameValue(branch[field], account[field])) changed.push(field)
+  }
+  if (!getPlanState({ ...branch, ...data }).hasAccess) return { heal: false, reason: "still_locked" }
+  return { heal: true, data, changed }
+}
+
+/** Onarımdan sonra rol ana sayfasına dönülür; teknisyen /checkout'a giremez. */
+export function branchHealRedirectTarget(input: { isTechnicianRole: boolean }): string {
+  return input.isTechnicianRole ? "/technician" : "/dashboard"
 }
