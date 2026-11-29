@@ -572,6 +572,10 @@ export default function DesignSystemPage() {
                 <Wrench />
                 kiosk · iş ekranı kutucuğu
               </Button>
+              <Button variant="ghost" size="dock">
+                <Wrench />
+                dock · işlem şeridi
+              </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">status</Badge>

@@ -106,7 +106,7 @@ import { compressImagesForUpload } from "@/lib/image/compress-image"
 import { cn } from "@/lib/utils"
 import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
 import { DeferUntilVisible } from "@/components/shared/defer-until-visible"
-import { OrderSectionNav } from "@/components/orders/order-section-nav"
+import { OrderActionBar } from "@/components/orders/order-action-bar"
 import { OrderMobileSummary, OrderStatusCard } from "@/components/orders/order-status-summary"
 import { useOrderSectionScroll } from "@/components/orders/use-order-section-scroll"
 import { useReturnFocus } from "@/hooks/use-return-focus"
@@ -1129,7 +1129,10 @@ export function WorkOrderDetail({
         rememberOpener={rememberFocus}
       />
 
-      <OrderQuickActions actions={quickActions} onAction={handleQuickAction} />
+      {/* İki kolonda başlığın altında; tek kolonda yapışkan işlem şeridinde (#1143). */}
+      <div className={detail.quickRow}>
+        <OrderQuickActions actions={quickActions} onAction={handleQuickAction} />
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -1204,17 +1207,23 @@ export function WorkOrderDetail({
       )}
 
       {/* #911 — tek sayfa + yan ray. Telefon özet kartı başlığın altında (para
-          raydaki Ödeme Özeti kartında, #912); bölüm çipleri üst barın altında
-          yapışkan (iki kolonda gizli).
+          raydaki Ödeme Özeti kartında, #912; şikâyet yalnız Özet bölümünde, #1143);
+          hızlı işlemler + bölüm çipleri tek yapışkan şeritte (#1143, iki kolonda gizli).
           Bloklar `data-section` taşır; tek kolonda ray kartları `order` ile
           ilgili bölümün içine girer (order-detail.module.css). */}
       <OrderMobileSummary
-        complaint={order.intake.customerComplaint}
         money={mobileMoney}
         nextStep={nextStep}
         status={order.status}
         closedAt={closedAt}
         canReopen={canReopen}
+        onNavigate={scrollToOrderSection}
+      />
+
+      <OrderActionBar
+        rootRef={pageRef}
+        actions={quickActions}
+        onAction={handleQuickAction}
         onNavigate={scrollToOrderSection}
       />
 
@@ -1235,8 +1244,6 @@ export function WorkOrderDetail({
           }
         />
       )}
-
-      <OrderSectionNav rootRef={pageRef} onNavigate={scrollToOrderSection} />
 
       <div className={detail.layout}>
         <div className={detail.main}>
@@ -1268,7 +1275,12 @@ export function WorkOrderDetail({
             >
               <div className={detail.block}>
                 <p className={detail.fieldLabel}>Müşteri şikayeti</p>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
+                {/* Şikâyetin tek yeri (#1143): boşsa boş paragraf değil açıklama. */}
+                {order.intake.customerComplaint.trim() ? (
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Şikayet girilmedi</p>
+                )}
               </div>
               {order.intake.internalNote && (
                 <div className={detail.block}>
