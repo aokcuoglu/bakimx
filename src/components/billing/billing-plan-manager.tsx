@@ -58,6 +58,7 @@ export function BillingPlanManager({
   pendingPlanTier,
   pendingCycle,
   canPurchase,
+  isAccountWorkshop = true,
   defaultInvoiceTitle,
   defaultTaxNumber,
   defaultTaxOffice,
@@ -89,6 +90,8 @@ export function BillingPlanManager({
   pendingPlanTier?: PlanTier
   pendingCycle?: Cycle
   canPurchase: boolean
+  /** Şubede paket yönetimi yok (#1097). */
+  isAccountWorkshop?: boolean
   defaultInvoiceTitle: string
   defaultTaxNumber: string
   defaultTaxOffice: string
@@ -221,7 +224,7 @@ export function BillingPlanManager({
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {explorePlansHref && <Button asChild variant="outline"><Link href={explorePlansHref}>Paketleri incele</Link></Button>}
-            {saleOwned && canPurchase && <Button type="button" variant="outline" onClick={() => openManage()}>Paketi yönet</Button>}
+            {saleOwned && canPurchase && isAccountWorkshop && <Button type="button" variant="outline" onClick={() => openManage()}>Paketi yönet</Button>}
           </div>
         </div>
       )}
@@ -239,6 +242,7 @@ export function BillingPlanManager({
             workshopName={workshopName}
             hasPendingOrder={hasPendingOrder}
             canPurchase={canPurchase}
+            planManageable={isAccountWorkshop}
             currentCycle={currentCycle}
             isTrialing={isTrialing}
             trialDaysLeft={trialDaysLeft}

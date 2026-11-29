@@ -60,6 +60,7 @@ export default async function SettingsPlansPage({
           pendingPlanTier={pendingOrder?.planTier}
           pendingCycle={pendingOrder?.billingCycle}
           canPurchase={canPurchase}
+          isAccountWorkshop={isAccountWorkshop}
           defaultInvoiceTitle={workshop.invoiceTitle || workshop.name}
           defaultTaxNumber={workshop.taxNumber || ""}
           defaultTaxOffice={workshop.taxOffice || ""}
