@@ -295,3 +295,14 @@ test("#913: başlık blokları arası tek 24px adım", () => {
   expect(rule(CSS, ".stack")).toContain("gap:28px")
   expect(rule(CSS, ".layout")).toContain("gap:28px")
 })
+
+test("#1146: Eksikler bölümü hızlı işlem şeridinin hemen altında, bölümlerden önce", () => {
+  const bar = DETAIL.indexOf("<OrderActionBar")
+  const checklist = DETAIL.indexOf("<OrderChecklist")
+  const layout = DETAIL.indexOf("<div className={detail.layout}>")
+  expect(bar).toBeGreaterThan(-1)
+  expect(checklist).toBeGreaterThan(bar)
+  expect(layout).toBeGreaterThan(checklist)
+  // Satır kuralları saf modülde; bileşen yalnız girdileri toplar.
+  expect(DETAIL).toContain("orderChecklist({")
+})

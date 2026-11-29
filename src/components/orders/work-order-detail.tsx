@@ -111,6 +111,8 @@ import { OrderMobileSummary, OrderStatusCard } from "@/components/orders/order-s
 import { useOrderSectionScroll } from "@/components/orders/use-order-section-scroll"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { orderNextStep } from "@/lib/orders/next-step"
+import { orderChecklist, type OrderChecklistAction } from "@/lib/orders/order-checklist"
+import { OrderChecklist } from "@/components/orders/order-checklist"
 import { orderTotalsChain, totalsChainText } from "@/lib/orders/totals-chain"
 import { urlWithout, type OrderSectionId } from "@/lib/orders/detail-sections"
 import { OrderQuickActions } from "@/components/orders/order-quick-actions"
@@ -880,11 +882,56 @@ export function WorkOrderDetail({
     : null
   const [collectionModalOpen, setCollectionModalOpen] = useState(false)
 
+  // "Eksikler" (#1146): emirde ne kaldı. Satır kuralları saf modülde; burada
+  // yalnız girdiler toplanır ve eylemler mevcut akışlara bağlanır.
+  const checklist = orderChecklist({
+    status: order.status,
+    canTeam,
+    assigned: Boolean(order.assignedTechnicianId),
+    complaint: order.intake.customerComplaint,
+    canUsePhotoChecklist,
+    missingRequiredPhotos: missingRequired.map(([, type]) => type.label),
+    itemCount: order.items.length,
+    unpricedNames: unpricedItems.map((item) => item.name),
+    partsRequestCount: order.partsRequests.length,
+    undecidedNames: undecidedRequests.map((request) => request.partName),
+    approval: approvalStatus,
+    remaining: canCashbox && order.totals.hasAnyPrice ? order.remainingAmount : null,
+  })
+
   // Ödeme kartındaki "Tahsilat al" ve hızlı işlem aynı pencereyi açar; kart
   // zaten ekranda olduğu için buradan kaydırılmaz, adrese dokunulmaz.
   function openCollection(opener: HTMLElement) {
     rememberFocus(opener)
     setCollectionModalOpen(true)
+  }
+
+  function handleChecklistAction(action: OrderChecklistAction, opener: HTMLElement) {
+    switch (action) {
+      case "complaint":
+        if (canOpenInfoEditor) startEditInfo(opener)
+        else scrollToOrderSection("ozet")
+        return
+      case "photo":
+        focusPhoto(missingRequired[0]?.[0], undefined, opener)
+        return
+      case "addItem":
+        handleQuickAction("parca", opener)
+        return
+      case "items":
+        scrollToOrderSection("kalemler")
+        return
+      case "approval":
+        scrollToOrderSection("kanit")
+        return
+      case "collect":
+        if (quickActions.includes("tahsilat")) openCollection(opener)
+        else scrollToOrderSection("odeme")
+        return
+      case "assign":
+        // Usta satırı atama bileşenini kendisi çizer (assignSlot); buraya gelmez.
+        return
+    }
   }
 
   function handleQuickAction(action: OrderQuickAction, opener: HTMLElement) {
@@ -1179,6 +1226,24 @@ export function WorkOrderDetail({
         onAction={handleQuickAction}
         onNavigate={scrollToOrderSection}
       />
+
+      {checklist && (
+        <OrderChecklist
+          items={checklist}
+          onAction={handleChecklistAction}
+          assignSlot={
+            canTeam ? (
+              <TechnicianAssign
+                orderId={order.id}
+                assignedTechnicianId={order.assignedTechnicianId}
+                assignedTechnicianName={order.assignedTechnicianName}
+                technicians={technicians ?? []}
+                locked={orderLocked}
+              />
+            ) : undefined
+          }
+        />
+      )}
 
       <div className={detail.layout}>
         <div className={detail.main}>
