@@ -5,6 +5,7 @@ import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
 import { effectivePaidAddonKeys } from "@/lib/billing/addon-pricing"
+import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { getPlanState, type PlanTier } from "@/lib/plan"
@@ -48,6 +49,16 @@ export async function getAccountBillingContext() {
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
     /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
     paidBranchSlots: account.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0,
+    /** Dönem sonu iptal edilebilir / iptali bekleyen ek özellikler; yalnız hesap atölyesinde (#1052). */
+    addonCancel: buildAddonCancelState({
+      isAccountWorkshop: account.isAccountWorkshop,
+      subscriptionStatus: workshop.subscriptionStatus,
+      currentPeriodEnd: workshop.currentPeriodEnd,
+      paidAddons: workshop.paidAddons,
+      addons: workshop.addons,
+      addonCancellations: workshop.addonCancellations,
+      now: new Date(),
+    }),
     /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir); şubede hesap değerleri. */
     branchSlots: {
       used: slotUsage.used,

@@ -36,6 +36,8 @@ import { PLAN_SEATS, TRIAL_INCLUDES_ADDONS, type PlanTier, type SalePlanTier } f
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
+import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
+import { AddonCancelRowAction, addonCancelCaption, hasAddonCancelAction } from "@/components/billing/addon-cancel-dialog"
 
 type BillingCycle = "monthly" | "yearly"
 
@@ -229,6 +231,7 @@ function AddonList({
   canPurchase = false,
   notice,
   branchSlots,
+  addonCaption,
 }: {
   headingId: string
   presentation?: "public" | "settings"
@@ -240,6 +243,8 @@ function AddonList({
   branchSlots?: BranchSlotsView
   /** Satır eylemi yuvası (ör. satın al); yoksa satır eylemsiz kalır. */
   renderAction?: (addon: AddonCatalogItem, view: AddonRowView) => React.ReactNode
+  /** Satırın ek açıklaması (ör. dönem sonu iptal tarihi, #1052). */
+  addonCaption?: (addon: AddonCatalogItem) => readonly string[] | undefined
 }) {
   const hasTrialRow = Object.values(views).some((view) => view.state === "trial")
   return (
@@ -275,7 +280,7 @@ function AddonList({
             action={renderAction?.(addon, views[addon.key])}
             presentation={presentation}
             canPurchase={canPurchase}
-            caption={addon.unit === "extraBranch" && views[addon.key].state === "active" ? branchSlotCaption(branchSlots) : undefined}
+            caption={addon.unit === "extraBranch" && views[addon.key].state === "active" ? branchSlotCaption(branchSlots) : addonCaption?.(addon)}
             maxReached={addon.unit === "extraBranch" && branchSlots?.maxPurchasable === 0}
           />
         ))}
@@ -373,6 +378,8 @@ export function PlanPackages({
   onPurchaseAddon,
   addonNotice,
   branchSlots,
+  addonCancel,
+  onCancelAddon,
 }: {
   /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
   presentation?: "public" | "settings"
@@ -404,6 +411,10 @@ export function PlanPackages({
   addonNotice?: { reason: AddonLandingReason; message: string }
   /** Şube hakkı durumu (yalnız `settings`): "Kullanılan x / y" ve "Şube hakkı ekle" tavanı. */
   branchSlots?: BranchSlotsView
+  /** Dönem sonu iptal durumu (yalnız `settings`, #1052). */
+  addonCancel?: AddonCancelState
+  /** "Dönem sonunda iptal et" tıklanınca onay penceresini açar. */
+  onCancelAddon?: (key: SelfCancellableAddonKey) => void
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
@@ -530,7 +541,11 @@ export function PlanPackages({
               notice={addonNotice}
               views={addonViews}
               branchSlots={branchSlots}
+              addonCaption={(addon) => addonCancelCaption(addonCancel, addon.key)}
               renderAction={(addon, view) => {
+                if (hasAddonCancelAction(addonCancel, addon.key, canPurchase && !!onCancelAddon)) {
+                  return <AddonCancelRowAction addonKey={addon.key} state={addonCancel} canManage={canPurchase} onCancel={onCancelAddon} />
+                }
                 if (!canPurchase) return null
                 if (view.state === "active" && view.addUnits === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
                   if ((branchSlots?.maxPurchasable ?? 1) <= 0) return null
