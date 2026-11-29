@@ -2,11 +2,8 @@ import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { prisma } from "@/lib/db"
-import {
-  activateWorkshopForUser,
-  ensureMembership,
-  ensureWorkshopOrganization,
-} from "@/lib/membership"
+import { activateWorkshopForUser, ensureMembership } from "@/lib/membership"
+import { ensureWorkshopOrganizationTx } from "@/lib/billing/branch-organization"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { BranchSlotsExhaustedError, branchPurchaseAvailability, evaluateBranchSlots } from "@/lib/billing/branch-slots"
@@ -52,7 +49,6 @@ export async function POST(request: Request) {
       select: {
         id: true,
         name: true,
-        organizationId: true,
         planTier: true,
         subscriptionStatus: true,
         approvalStatus: true,
@@ -85,12 +81,9 @@ export async function POST(request: Request) {
       const loginCode = workshopCodeCandidate(data.name, attempt)
       try {
         created = await prisma.$transaction(async (tx) => {
-          const organizationId = await ensureWorkshopOrganization(
-            source.id,
-            source.name,
-            source.organizationId,
-            tx,
-          )
+          // Kuruluş işlem içinde, kaynak satır kilidiyle okunur/oluşturulur (#1095): işlem
+          // dışı bayat değer eşzamanlı iki ilk-şube isteğinde iki ayrı kuruluş açıyordu.
+          const organizationId = await ensureWorkshopOrganizationTx(tx, source.id, source.name)
 
           // Plan alanları ve ek özellikler hesap atölyesinden devralınır (#1050);
           // hesap satırı kilitli okunur, böylece eşzamanlı iki istek son hakkı paylaşamaz.
