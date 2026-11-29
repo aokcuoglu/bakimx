@@ -7,6 +7,7 @@ import {
   shouldPurgeUnverifiedWorkshop,
   resolvePurgeLegacyCutoff,
 } from "./lifecycle"
+import { filterAccountWorkshops } from "./account-pick"
 
 const TRIAL_THRESHOLDS = [3, 1, 0]
 const SUB_THRESHOLDS = [7, 3, 1, 0]
@@ -192,4 +193,48 @@ test("resolvePurgeLegacyCutoff: env yoksa/boşsa gömülü varsayılana düşer"
 test("resolvePurgeLegacyCutoff: çöp/geçersiz env değeri varsayılana düşer (gerçek başvuruları koru)", () => {
   expect(resolvePurgeLegacyCutoff("not-a-date", FALLBACK).getTime()).toBe(FALLBACK.getTime())
   expect(resolvePurgeLegacyCutoff("2026-13-99", FALLBACK).getTime()).toBe(FALLBACK.getTime())
+})
+
+// #1094: paket yaşam döngüsü e-postaları yalnız hesap atölyesine gider.
+const at = (iso: string) => new Date(iso)
+
+test("filterAccountWorkshops: çok şubeli hesapta yalnız hesap atölyesi kalır (tek gönderim)", () => {
+  const orgWorkshops = [
+    { id: "branch-2", organizationId: "org-1", createdAt: at("2026-09-01") },
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01") },
+    { id: "branch-1", organizationId: "org-1", createdAt: at("2026-06-01") },
+  ]
+  // Şubeler hesabın dönemini devraldığı için üçü de aynı süpürmede aday olur.
+  const candidates = orgWorkshops.map(({ id, organizationId }) => ({ id, organizationId }))
+  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["account"])
+})
+
+test("filterAccountWorkshops: hesap atölyesi aday değilse şubeler de gönderim almaz", () => {
+  const orgWorkshops = [
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01") },
+    { id: "branch-1", organizationId: "org-1", createdAt: at("2026-06-01") },
+  ]
+  expect(filterAccountWorkshops([{ id: "branch-1", organizationId: "org-1" }], orgWorkshops)).toEqual([])
+})
+
+test("filterAccountWorkshops: şubesiz tek atölyeli hesap ve kuruluşsuz eski atölye değişmeden kalır", () => {
+  const candidates = [
+    { id: "solo", organizationId: "org-solo" },
+    { id: "legacy", organizationId: null },
+  ]
+  const orgWorkshops = [{ id: "solo", organizationId: "org-solo", createdAt: at("2026-05-01") }]
+  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["solo", "legacy"])
+  // Kuruluş satırı hiç okunmadıysa aday kendi hesabı sayılır (resolveBillingAccount ile aynı).
+  expect(filterAccountWorkshops(candidates, []).map((w) => w.id)).toEqual(["solo", "legacy"])
+})
+
+test("filterAccountWorkshops: farklı hesaplar birbirini etkilemez", () => {
+  const orgWorkshops = [
+    { id: "a-account", organizationId: "org-a", createdAt: at("2026-01-01") },
+    { id: "a-branch", organizationId: "org-a", createdAt: at("2026-02-01") },
+    { id: "b-account", organizationId: "org-b", createdAt: at("2026-04-01") },
+    { id: "b-branch", organizationId: "org-b", createdAt: at("2026-04-02") },
+  ]
+  const candidates = orgWorkshops.map(({ id, organizationId }) => ({ id, organizationId }))
+  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["a-account", "b-account"])
 })
