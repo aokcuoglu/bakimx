@@ -26,7 +26,20 @@ export type SheetViewportBox = {
   bottom: number
   /** Alt sayfanın kullanabileceği en büyük yükseklik (görünür alan). */
   available: number
+  /**
+   * Ekran klavyesi açık mı (#1099). Görünür alan yerleşim alanından belirgin
+   * biçimde kısaysa klavye vardır — iOS görünür alanı kaydırsa (`offsetTop`)
+   * bile yükseklik farkı değişmez, bu yüzden `bottom`'a değil yüksekliklere bakılır.
+   */
+  keyboard: boolean
 }
+
+/**
+ * Klavye sayılacak en küçük yükseklik farkı (px). Telefon klavyeleri ~260 px'in
+ * altına inmez; Safari'nin adres çubuğu daralıp genişlerken oluşan ~50-100 px'lik
+ * oynama klavye sayılmamalı.
+ */
+export const KEYBOARD_MIN_INSET = 150
 
 /** Saf çekirdek: görünür alanın altı ile yerleşim alanının altı arasındaki fark klavyedir. */
 export function sheetViewportBox(metrics: ViewportMetrics): SheetViewportBox {
@@ -34,6 +47,7 @@ export function sheetViewportBox(metrics: ViewportMetrics): SheetViewportBox {
   return {
     bottom: Math.max(0, Math.round(metrics.layoutHeight - visibleBottom)),
     available: Math.max(0, Math.round(metrics.visualHeight)),
+    keyboard: metrics.layoutHeight - metrics.visualHeight >= KEYBOARD_MIN_INSET,
   }
 }
 
@@ -61,7 +75,7 @@ function getSnapshot(): string {
     visualHeight: vv.height,
     visualOffsetTop: vv.offsetTop,
   })
-  return `${box.bottom}:${box.available}`
+  return `${box.bottom}:${box.available}:${box.keyboard ? 1 : 0}`
 }
 
 const emptySnapshot = () => ""
@@ -77,6 +91,6 @@ export function useVisualViewportBox(active: boolean): SheetViewportBox | null {
     emptySnapshot,
   )
   if (!snapshot) return null
-  const [bottom, available] = snapshot.split(":").map(Number)
-  return { bottom, available }
+  const [bottom, available, keyboard] = snapshot.split(":").map(Number)
+  return { bottom, available, keyboard: keyboard === 1 }
 }
