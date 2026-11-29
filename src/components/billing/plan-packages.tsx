@@ -360,6 +360,7 @@ export function PlanPackages({
   checkoutBasePath = "/checkout",
   hasPendingOrder = false,
   canPurchase = true,
+  planManageable = true,
   onSelectPlan,
   onManagePlan,
   onRequestCycleChange,
@@ -383,6 +384,8 @@ export function PlanPackages({
   hasPendingOrder?: boolean
   /** Billing viewers without billing.manage can compare, but cannot start checkout. */
   canPurchase?: boolean
+  /** Şubede paket/dönem yönetimi yok (#1097): "Paketi yönet" ve dönem geçişi gizlenir. */
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
   onManagePlan?: () => void
   /** “Aylığa geç” / “Yıllığa geç” opens the manage-plan dialog on that cycle. */
@@ -464,13 +467,13 @@ export function PlanPackages({
                     </div>
                   </div>
                   <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-                    {onManagePlan && (
+                    {planManageable && onManagePlan && (
                       <Button type="button" variant="outline" className="shrink-0" onClick={onManagePlan}>
                         <Pencil className="size-4" aria-hidden="true" />
                         Paketi yönet
                       </Button>
                     )}
-                    {hasCommittedCycle && (
+                    {planManageable && hasCommittedCycle && (
                       <Button
                         type="button"
                         variant="tint-ghost"

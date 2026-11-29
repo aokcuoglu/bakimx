@@ -9,6 +9,7 @@ import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
 import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { describeBillingOrder, effectivePaidAddonKeys, isReleasableExpiredAddonOrder } from "@/lib/billing/addon-pricing"
 import { getPlanState, isPlanExpiredLock, type PlanTier } from "@/lib/plan"
@@ -69,6 +70,44 @@ export default async function CheckoutPage({
   // siparişi bu sayfada, satın alma sihirbazının yerine gösteriyoruz.
   const planLocked = workshop ? isPlanExpiredLock(getPlanState(workshop).lockReason) : false
 
+  // Paket hesaba aittir (#1050): şubeden satın alma yerine ana şubeye yönlendir.
+  // Bu sayfa (app) dışında olduğu için kilitli şube /checkout'a geldiğinde döngü oluşmaz.
+  // Dönemi bitmiş şubede hesap aktifse (#1096) bu ekran bekleyen sipariş ekranından önce gelir.
+  let branchNotice: React.ReactNode = null
+  if (workshop && billingAccount && !billingAccount.isAccountWorkshop) {
+    const [accountWorkshop, accountMembership] = await Promise.all([
+      prisma.workshop.findUnique({
+        where: { id: billingAccount.accountWorkshopId },
+        select: {
+          name: true,
+          planTier: true,
+          subscriptionStatus: true,
+          approvalStatus: true,
+          trialEndsAt: true,
+          currentPeriodEnd: true,
+          liteFreeGrantedAt: true,
+        },
+      }),
+      findActiveMembership(user.id, billingAccount.accountWorkshopId),
+    ])
+    const accountActive = isBranchLapsedUnderActiveAccount({
+      isAccountWorkshop: false,
+      branch: workshop,
+      account: accountWorkshop,
+    })
+    branchNotice = (
+      <main className="min-h-[100dvh] bg-background">
+        <BranchCheckoutNotice
+          accountName={accountWorkshop?.name ?? null}
+          accountWorkshopId={billingAccount.accountWorkshopId}
+          canSwitch={Boolean(accountMembership)}
+          accountActive={accountActive}
+        />
+      </main>
+    )
+    if (accountActive) return branchNotice
+  }
+
   if (pendingOrder && planLocked) {
     const described = describeBillingOrder(pendingOrder)
     const isCard = pendingOrder.method === "card"
@@ -118,23 +157,7 @@ export default async function CheckoutPage({
     redirect("/settings/billing?pendingBlocked=1")
   }
 
-  // Paket hesaba aittir (#1050): şubeden satın alma yerine ana şubeye yönlendir.
-  // Bu sayfa (app) dışında olduğu için kilitli şube /checkout'a geldiğinde döngü oluşmaz.
-  if (billingAccount && !billingAccount.isAccountWorkshop) {
-    const [accountWorkshop, accountMembership] = await Promise.all([
-      prisma.workshop.findUnique({ where: { id: billingAccount.accountWorkshopId }, select: { name: true } }),
-      findActiveMembership(user.id, billingAccount.accountWorkshopId),
-    ])
-    return (
-      <main className="min-h-[100dvh] bg-background">
-        <BranchCheckoutNotice
-          accountName={accountWorkshop?.name ?? null}
-          accountWorkshopId={billingAccount.accountWorkshopId}
-          canSwitch={Boolean(accountMembership)}
-        />
-      </main>
-    )
-  }
+  if (branchNotice) return branchNotice
 
   return (
     <main className="min-h-[100dvh] bg-background">
