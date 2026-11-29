@@ -42,8 +42,8 @@ export async function POST(request: Request) {
       )
     }
 
-    // Dönemi bitmiş şube, hesap aktifken açılamaz: layout geri atar ve kullanıcı
-    // döngüye girer (#1096). Hedef id yalnız üyelik doğrulandıktan sonra okunur.
+    // Dönemi bitmiş şube, hesap aktifken açılamaz: kullanıcı şube notuna düşmek
+    // yerine baştan engellenir (#1096). Hedef id yalnız üyelik doğrulandıktan sonra okunur.
     const lapse = await getBranchLapse(workshopId)
     if (lapse.lapsedUnderActiveAccount) {
       return NextResponse.json(

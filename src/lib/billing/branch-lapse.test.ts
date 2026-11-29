@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { isBranchLapsedUnderActiveAccount } from "./branch-lapse"
+import { BRANCH_LAPSE_REDIRECT, branchLapseRedirectTarget, isBranchLapsedUnderActiveAccount } from "./branch-lapse"
+import { TECHNICIAN_RESTRICTED_ROLES, isRouteAllowedForTechnician, isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import type { WorkshopPlanFields } from "@/lib/plan"
 
 const day = 86_400_000
@@ -55,5 +56,34 @@ describe("isBranchLapsedUnderActiveAccount", () => {
   })
   test("hesap yok → false", () => {
     expect(run(expiredSub, null)).toBe(false)
+  })
+})
+
+describe("branchLapseRedirectTarget", () => {
+  test("şube dönemi bitmemiş → klasik zorunlu çıkış", () => {
+    expect(branchLapseRedirectTarget({ lapsed: false, isTechnicianRole: false, lockReason: "trial_expired" })).toBe(
+      "/login?expired=trial_expired",
+    )
+  })
+  test("sahip/yönetici → /checkout", () => {
+    expect(branchLapseRedirectTarget({ lapsed: true, isTechnicianRole: false, lockReason: "subscription_expired" })).toBe(
+      BRANCH_LAPSE_REDIRECT,
+    )
+  })
+  test("teknisyen → şube bildirimli çıkış (expired= korunur)", () => {
+    expect(branchLapseRedirectTarget({ lapsed: true, isTechnicianRole: true, lockReason: "subscription_expired" })).toBe(
+      "/login?expired=subscription_expired&notice=branch_plan_lapsed",
+    )
+  })
+  test("regresyon: kısıtlı roller için hedef asla /checkout değil (yönlendirme döngüsü)", () => {
+    for (const role of TECHNICIAN_RESTRICTED_ROLES) {
+      const target = branchLapseRedirectTarget({
+        lapsed: true,
+        isTechnicianRole: isTechnicianRestrictedRole(role),
+        lockReason: "trial_expired",
+      })
+      expect(target).not.toBe("/checkout")
+      expect(isRouteAllowedForTechnician(target) || target.startsWith("/login?expired=")).toBe(true)
+    }
   })
 })

@@ -17,13 +17,15 @@ export function BranchCheckoutNotice({
   accountName,
   accountWorkshopId,
   canSwitch,
-  accountActive = false,
+  branchLapsed = false,
+  branchName,
 }: {
   accountName: string | null
   accountWorkshopId: string
   canSwitch: boolean
   /** Şubenin dönemi bitmiş ama hesap atölyesi erişimde (#1096). */
-  accountActive?: boolean
+  branchLapsed?: boolean
+  branchName?: string
 }) {
   const [pending, startTransition] = useTransition()
   const [redirecting, setRedirecting] = useState(false)
@@ -44,16 +46,16 @@ export function BranchCheckoutNotice({
           return
         }
         setRedirecting(true)
-        window.location.assign(accountActive ? "/dashboard" : "/checkout")
+        window.location.assign(branchLapsed ? "/dashboard" : "/checkout")
       } catch {
         toast.error("Şube değiştirilemedi.")
       }
     })
   }
 
-  const title = accountActive ? "Bu şubenin paketi ana şubeyle hizalanmalı" : "Paket ana şubeden yönetilir"
+  const title = branchLapsed ? "Bu şubeye şu an giriş yapılamıyor" : "Paket ana şubeden yönetilir"
   const supportHref = getSupportWhatsAppUrl(
-    `Merhaba, şubemizin paket dönemi ana şubeyle hizalanmalı.${accountName ? ` (Ana şube: ${accountName})` : ""}`,
+    `Merhaba, şubemizin paket dönemi güncellenmemiş, şubeye giriş yapamıyoruz. Şube: ${branchName ?? ""}${accountName ? `, Ana şube: ${accountName}` : ""}`,
   )
 
   return (
@@ -63,11 +65,11 @@ export function BranchCheckoutNotice({
         <Building2 aria-hidden="true" />
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>
-          {accountActive ? (
+          {branchLapsed ? (
             <>
-              {`Ana şubenin${accountName ? ` (${accountName})` : ""} paketi aktif, ancak bu şubenin dönemi henüz güncellenmedi.`}
+              {`Ana şubenin${accountName ? ` (${accountName})` : ""} paketi aktif, ancak bu şubenin paket dönemi güncellenmemiş.`}
               {canSwitch
-                ? " Ana şubeye geçerek çalışmaya devam edebilirsiniz; şubenin açılması için destek ekibimize yazın."
+                ? " Ana şubeye geçerek çalışmaya devam edebilirsiniz. Şubenin yeniden açılması için destek ekibimize yazın."
                 : " İş yeri sahibinize haber verin."}
             </>
           ) : (
@@ -87,10 +89,11 @@ export function BranchCheckoutNotice({
             {busy && <Loader2 className="animate-spin" />}Ana şubeye geç
           </Button>
         )}
-        {accountActive && (
+        {branchLapsed && canSwitch && (
           <Button asChild size="lg" variant="outline">
             <a href={supportHref} target="_blank" rel="noopener noreferrer">
               Destekle iletişime geç
+              <span className="sr-only"> (WhatsApp, yeni sekmede açılır)</span>
             </a>
           </Button>
         )}

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db"
 import { getEnabledFeatures, getPlanState, isPlanExpiredLock } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getBranchLapse } from "@/lib/billing/branch-lapse-context"
-import { BRANCH_LAPSE_REDIRECT } from "@/lib/billing/branch-lapse"
+import { branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
@@ -85,10 +85,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // İSTİSNA — şube (#1096): şubenin kendi dönemi bitmiş ama hesap (ana şube)
   // erişimdeyse çıkış yapmak çıkmaz yaratır (şubeden satın alma yok); doğrudan
   // /checkout'taki şube bilgilendirmesine gidilir (oturum açık kalır, /checkout
-  // (app) dışındadır, döngü oluşmaz).
+  // (app) dışındadır, döngü oluşmaz). Teknisyen rolleri /checkout'a giremez
+  // (middleware geri atar); onlar şubeye özel bildirimle çıkışa gider.
   if (isPlanExpiredLock(plan.lockReason) && !impersonation) {
     const lapse = await getBranchLapse(workshop.id)
-    redirect(lapse.lapsedUnderActiveAccount ? BRANCH_LAPSE_REDIRECT : `/login?expired=${plan.lockReason}`)
+    redirect(
+      branchLapseRedirectTarget({
+        lapsed: lapse.lapsedUnderActiveAccount,
+        isTechnicianRole,
+        lockReason: plan.lockReason,
+      }),
+    )
   }
 
   const cookieStore = await cookies()
@@ -211,7 +218,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {showExpiryBanner && (
         <div className={`bg-warning/10 text-warning-strong text-xs sm:text-sm px-4 py-2 text-center ${isTechnicianRole ? "" : "lg:hidden"}`}>
           Aboneliğinizin bitmesine{" "}
-          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{" "}
+          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{onBranch ? " Yenileme ana şubeden yapılır." : ""}{" "}
           {!isTechnicianRole && <Link href="/settings/billing" className="font-semibold underline underline-offset-2">{onBranch ? "Paket bilgisi" : "Paketi yönet"}</Link>}
         </div>
       )}

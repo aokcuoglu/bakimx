@@ -90,7 +90,7 @@ export default async function CheckoutPage({
       }),
       findActiveMembership(user.id, billingAccount.accountWorkshopId),
     ])
-    const accountActive = isBranchLapsedUnderActiveAccount({
+    const branchLapsed = isBranchLapsedUnderActiveAccount({
       isAccountWorkshop: false,
       branch: workshop,
       account: accountWorkshop,
@@ -101,11 +101,12 @@ export default async function CheckoutPage({
           accountName={accountWorkshop?.name ?? null}
           accountWorkshopId={billingAccount.accountWorkshopId}
           canSwitch={Boolean(accountMembership)}
-          accountActive={accountActive}
+          branchLapsed={branchLapsed}
+          branchName={workshop.name}
         />
       </main>
     )
-    if (accountActive) return branchNotice
+    if (branchLapsed) return branchNotice
   }
 
   if (pendingOrder && planLocked) {
