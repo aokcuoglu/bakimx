@@ -30,7 +30,7 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
   // Ruhsat OCR adil kullanım sayacı yalnız özellik açıkken gösterilir (#1051).
   const showOcrFairUse = hasWorkshopFeature(workshop, "ocrIntake")
@@ -85,6 +85,7 @@ export default async function SettingsBillingPage({ searchParams }: {
             pendingPlanTier={pendingOrder?.planTier}
             pendingCycle={pendingOrder?.billingCycle}
             canPurchase={canPurchase}
+            isAccountWorkshop={isAccountWorkshop}
             defaultInvoiceTitle={workshop.invoiceTitle || workshop.name}
             defaultTaxNumber={workshop.taxNumber || ""}
             defaultTaxOffice={workshop.taxOffice || ""}

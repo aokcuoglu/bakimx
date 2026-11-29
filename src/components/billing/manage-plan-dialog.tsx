@@ -45,6 +45,7 @@ export function ManagePlanDialog({
   currentCycle,
   currentPeriodEnd,
   canPurchase,
+  planManageable = true,
   hasPendingOrder,
   pendingActions,
   onConfirm,
@@ -67,6 +68,7 @@ export function ManagePlanDialog({
   currentCycle: Cycle | null
   currentPeriodEnd: Date | string | null
   canPurchase: boolean
+  planManageable?: boolean
   hasPendingOrder: boolean
   pendingActions?: React.ReactNode
   onConfirm: (draft: ManagePlanDraft) => void
@@ -172,7 +174,7 @@ export function ManagePlanDialog({
             )}
             {!canPurchase && (
               <Alert>
-                <AlertDescription>Paket değişikliği için yöneticinizle görüşün.</AlertDescription>
+                <AlertDescription>{planManageable ? "Paket değişikliği için yöneticinizle görüşün." : "Paket ve dönem ana şubeden yönetilir."}</AlertDescription>
               </Alert>
             )}
 
