@@ -14,7 +14,7 @@ import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
 import { formatTrLongDate } from "@/lib/format-date"
-import { describeBillingOrder } from "@/lib/billing/addon-pricing"
+import { describeBillingOrder, pendingOrderActivationSubject } from "@/lib/billing/addon-pricing"
 import { TRIAL_INCLUDES_ADDONS, hasWorkshopFeature } from "@/lib/plan"
 import { countOcrFairUseScans, ocrFairUseScope, summarizeOcrFairUse } from "@/lib/ocr/fair-use"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
@@ -47,7 +47,7 @@ export default async function SettingsBillingPage({ searchParams }: {
 
   return (
     <AppShell pageTitle="Faturalandırma" wide workshopName={workshop.name}>
-      {sp.pendingBlocked === "1" && pendingOrder && <PendingOrderAlert reference={pendingOrder.reference} method={pendingOrder.method} />}
+      {sp.pendingBlocked === "1" && pendingOrder && <PendingOrderAlert reference={pendingOrder.reference} method={pendingOrder.method} activationSubject={pendingOrderActivationSubject(pendingOrder)} />}
       <SettingsPageHeader
         title="Faturalandırma"
         description="Aboneliğinizi, kullanımınızı, fatura bilgilerinizi ve ödeme geçmişinizi izleyin."
