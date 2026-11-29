@@ -9,11 +9,11 @@ import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import {
   BRANCH_INHERITED_PLAN_FIELDS,
   approveBranchInheritingPlanTx,
-  findAccountIdTx,
   syncBranchPlanFromAccountTx,
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
 import { clampPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 
@@ -197,14 +197,11 @@ async function approve(idOrEmail: string) {
   const now = new Date()
   await prisma.$transaction(async (tx) => {
     // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
-    const accountId = await findAccountIdTx(tx, id)
-    if (accountId && accountId !== id) {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    const accountId = await lockAccountOfWorkshopTx(tx, id)
+    if (accountId !== id) {
       await approveBranchInheritingPlanTx(tx, id, accountId)
       return
     }
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
     await tx.workshop.update({
       where: { id },
       data: {
@@ -244,7 +241,7 @@ async function setPlan(idOrEmail: string, tier: string, status: string, options:
     return fail(`Bu iş yeri bir şube; paketi hesap atölyesinden ayarlayın: ${account.accountId}`)
   }
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, id)
     await tx.workshop.update({
       where: { id },
       data: {
@@ -307,7 +304,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
   if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\nUygulamak için --apply ekleyin.`)
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, account.accountId)
     await tx.workshop.update({ where: { id: account.accountId }, data: { extraBranchSlots: n, paidBranchSlots: paid } })
     await tx.auditLog.create({
       data: {
@@ -341,7 +338,7 @@ async function syncBranches(idOrEmail: string, apply: boolean) {
   if (lines.length === 0) return console.log(`Ayrışma yok (${branches.length} şube).`)
   if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${lines.join("\n")}\nUygulamak için --apply ekleyin.`)
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, account.accountId)
     await syncBranchPlanFromAccountTx(tx, account.accountId)
   })
   console.log(`✅ ${lines.length} şube eşitlendi:\n${lines.join("\n")}`)
