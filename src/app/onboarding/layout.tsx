@@ -5,7 +5,7 @@ import { BrandLogo } from "@/components/shared/brand-logo"
 import { RegisterForm } from "@/components/auth/register-form"
 import { getCurrentUser } from "@/lib/auth"
 import { branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
-import { getBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { prisma } from "@/lib/db"
 import { FIRST_ONBOARDING_PATH } from "@/lib/onboarding-steps"
 import { getPlanState, isPlanExpiredLock } from "@/lib/plan"
@@ -48,6 +48,13 @@ export default async function OnboardingLayout({ children }: { children: React.R
   // /checkout şube bilgilendirmesine gider. Taklit buraya zaten giremez (yukarıda dashboard'a döner).
   if (isPlanExpiredLock(plan.lockReason)) {
     const lapse = await getBranchLapse(user.workshopId)
+    // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108).
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      (await healBranchLapse(user.workshopId, { actorUserId: user.id, source: "onboarding_layout" }))
+    ) {
+      redirect("/dashboard")
+    }
     redirect(
       branchLapseRedirectTarget({
         lapsed: lapse.lapsedUnderActiveAccount,
