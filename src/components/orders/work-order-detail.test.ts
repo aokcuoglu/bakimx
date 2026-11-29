@@ -151,7 +151,7 @@ test("düzenleme aksiyonu order.edit yetkisine bağlıdır", () => {
  */
 test("hızlı butonlar başlığın altında, asıl pencereleri açar", () => {
   const afterHeader = SOURCE.slice(SOURCE.indexOf("actions={headerActions}"))
-  expect(afterHeader.indexOf("<OrderQuickActions")).toBeLessThan(afterHeader.indexOf("{error && ("))
+  expect(afterHeader.indexOf("<OrderQuickRow")).toBeLessThan(afterHeader.indexOf("{error && ("))
   expect(SOURCE).toContain("orderQuickActions({ orderLocked, canCashbox, collectionsLocked })")
   expect(SOURCE).toContain("collectionsLocked={collectionsLocked}")
   expect(SOURCE).toContain("addingType={partsAddType} onAddingTypeChange={setPartsAddType}")

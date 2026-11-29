@@ -110,7 +110,6 @@ test("#911: iki kolon içerik genişliğine bağlı, ray yapışkan ve kendi iç
   }
   // Tek kolonda işlem şeridi (çipler + hızlı işlemler, #1143) ve özet kartı, iki kolonda Durum kartı.
   expect(twoColumn).toContain(".inline, .bar, .summary { display:none; }")
-  expect(twoColumn).toContain(".quickRow { display:block; }")
   expect(twoColumn).toMatch(/\.rail \{ display:flex;/)
   expect(rule(CSS, ".rail")).toContain("display:none")
 })
@@ -216,8 +215,33 @@ test("#1143: hızlı işlemler + çipler tek yapışkan şeritte", () => {
   expect(ACTION_BAR).toContain("new ResizeObserver(write)")
   expect(DETAIL).toContain("<OrderActionBar")
   expect(DETAIL).not.toContain("<OrderSectionNav")
-  // Başlık altındaki satır iki kolonda kalır (masaüstü düzeni değişmez).
-  expect(DETAIL).toMatch(/<div className=\{detail\.quickRow\}>\s*<OrderQuickActions actions=\{quickActions\} onAction=\{handleQuickAction\} \/>/)
+  // Başlık altındaki satır iki kolonda kalır, #1154'ten beri yapışkan.
+  expect(DETAIL).toContain("<OrderQuickRow rootRef={pageRef} actions={quickActions} onAction={handleQuickAction} />")
+})
+
+/**
+ * #1154 — iki kolonda hızlı işlem satırı `.bar` dilinde üst barın altına yapışır;
+ * ray satırın altından başlar, bölüm kaydırma hedefi satırın yüksekliğini sayar.
+ */
+test("#1154: iki kolonda yapışkan hızlı işlem satırı, ray ve kaydırma hedefi satırın altında", () => {
+  const twoColumn = CSS.slice(CSS.indexOf("@container detail (min-width:780px) {\n  .layout"))
+  const row = CSS.slice(CSS.indexOf("@container detail (min-width:780px) {\n  .quickRow"))
+  const quick = row.slice(0, row.indexOf("}\n}") + 1)
+  expect(quick).toContain("display:block")
+  expect(quick).toContain("position:sticky")
+  expect(quick).toContain("top:var(--app-sticky-top,58px)")
+  expect(quick).toContain("backdrop-filter")
+  expect(quick).not.toContain("bottom:")
+  // Bölüm kaydırma hedefi: tek kolondaki --chips-h yerine satırın ölçülen yüksekliği.
+  expect(twoColumn).toContain("--chips-h:var(--quick-h,")
+  // Ray satırın altından başlar; kısa kenar sıkıştırması da onun altına inmez.
+  const rail = twoColumn.slice(twoColumn.indexOf(".rail {"), twoColumn.indexOf("\n", twoColumn.indexOf(".rail {")))
+  expect(rail).toContain("top:max(")
+  expect(rail).toContain("var(--quick-h,0px)")
+  expect(rail).toContain("var(--rail-h,0px)")
+  expect(ACTION_BAR).toContain("export function OrderQuickRow")
+  expect(ACTION_BAR).toContain('root.style.setProperty("--quick-h"')
+  expect(ACTION_BAR).toContain("<OrderQuickActions actions={actions} onAction={onAction} />")
 })
 
 /**
