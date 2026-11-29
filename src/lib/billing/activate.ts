@@ -158,9 +158,10 @@ export async function activateBillingOrder(
         })
         if (!account) throw new Error("WORKSHOP_MISSING")
         await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
-        // Yenileme ek şube hakkı eklemez; kalem adedi sipariş anında dondurulmuştur. Bu arada admin limiti
-        // değiştirdiyse ücretli hak sayısı kilit altındaki taze limite göre kısılır (#1087).
-        const branchLine = order.type === "renewal" ? addonLines.find((l) => l.key === "multiBranch") : undefined
+        // Paket siparişi (yenileme / yeni alım / yükseltme) ek şube hakkı eklemez; kalem adedi sipariş
+        // anında dondurulmuştur. Bu arada admin limiti ya da ek özelliği değiştirdiyse ücretli hak sayısı
+        // kilit altındaki taze limite göre ödenen adede eşitlenir (#1087).
+        const branchLine = addonLines.find((l) => l.key === "multiBranch")
         if (branchLine) {
           await tx.workshop.update({
             where: { id: account.id },
