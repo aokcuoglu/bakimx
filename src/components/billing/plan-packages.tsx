@@ -24,6 +24,7 @@ import {
   PLAN_COMPARISON,
   SERVICE_PACKAGE,
   getPlanPackage,
+  isAddonLive,
   type AddonCatalogItem,
   type PlanComparisonValue,
 } from "@/lib/plans-catalog"
@@ -123,19 +124,18 @@ const ADDON_STATE_BADGE: Record<AddonRowState, { label: string; variant: "second
 }
 
 /**
- * Ayarlarda fiyatsız satır "Yakında" kalır. Herkese açık /fiyatlar yüzeyi
- * fiyat ve satın alma durumunu göstermez (açık fiyat takibi #1054): kapalı
- * satırlar orada "Yakında" der.
+ * Fiyatsız (canlı olmayan) satır her yüzeyde "Yakında" kalır. Canlı ek
+ * özelliklerin fiyatı herkese açık /fiyatlar'da da görünür (#1054); satın alma
+ * düğmesi yalnız ayarlarda (`renderAction`) çıkar.
  */
-function addonBadge(addon: AddonCatalogItem, view: AddonRowView, presentation: "public" | "settings") {
-  if (presentation === "public" && view.state === "locked") return ADDON_STATE_BADGE.comingSoon
+function addonBadge(addon: AddonCatalogItem, view: AddonRowView) {
   return view.state === "locked" && addon.monthlyPrice === null
     ? ADDON_STATE_BADGE.comingSoon
     : ADDON_STATE_BADGE[view.state]
 }
 
 function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
-  if (addon.monthlyPrice === null) return null
+  if (!isAddonLive(addon) || addon.monthlyPrice === null) return null
   return (
     <>
       <p className="mt-1 text-xs font-medium leading-5 text-foreground">
@@ -192,7 +192,7 @@ function AddonRow({
   maxReached?: boolean
 }) {
   const isSettings = presentation === "settings"
-  const badge = addonBadge(addon, view, presentation)
+  const badge = addonBadge(addon, view)
   const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
   const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
   return (
@@ -204,7 +204,7 @@ function AddonRow({
           <Badge variant={badge.variant} className={badge.className}>{badge.label}</Badge>
         </div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{addon.description}</p>
-        {isSettings && <AddonPrice addon={addon} />}
+        <AddonPrice addon={addon} />
         {isSettings && caption?.map((line) => (
           <p key={line} className="mt-0.5 text-xs leading-5 text-muted-foreground">{line}</p>
         ))}
@@ -248,7 +248,7 @@ function AddonList({
         <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
         <p className="text-xs leading-5 text-muted-foreground">
           {presentation === "public"
-            ? "Uygulama içinden ayrıca alınır; satın alma yakında açılacak."
+            ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."
             : hasTrialRow
             ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; ek şube hakkı denemede açık değildir. Deneme bitince yalnız “Etkin” olanlar açık kalır."
             : "Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir."}

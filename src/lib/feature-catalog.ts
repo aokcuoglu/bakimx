@@ -154,7 +154,7 @@ export const FEATURE_CATALOG: Record<GatedFeature, FeatureDefinition> = {
   },
   vinLookup: {
     ...ADDON_DEFAULT,
-    name: "VIN ile araç tanıma",
+    name: "Şaseden parça",
     title: "Aracı VIN üzerinden doğru varyantıyla bulun",
     description: "Şase numarasından marka, model, motor ve katalog eşleşmesini otomatik getirin.",
     countLabel: "araç kaydınız hazır",

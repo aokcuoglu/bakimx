@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { DAY_CARDS, FEATURE_TILES, HERO, LANDING_FAQ, MOVE, NAV, PRICE } from "./content"
+import { DAY_CARDS, FEATURE_TILES, HERO, LANDING_FAQ, MOVE, NAV, PRICE, PRICE_ADDONS } from "./content"
 import { SERVICE_PACKAGE } from "@/lib/plans-catalog"
 
 const PUBLIC = join(import.meta.dir, "..", "..", "..", "..", "public")
@@ -55,4 +55,10 @@ test("kaynak metinler birebir", () => {
 test("görseller public/landing/esantral altında mevcut", () => {
   for (const card of DAY_CARDS) expect(existsSync(join(PUBLIC, card.img))).toBe(true)
   expect(existsSync(join(PUBLIC, HERO.image.src))).toBe(true)
+})
+
+test("ek özellik başlık metni rakam ve fiyat taşımaz; fiyatlar katalogdan gelir (#1054)", () => {
+  const text = JSON.stringify(PRICE_ADDONS)
+  expect(text).not.toMatch(/\d/)
+  expect(text).not.toContain("₺")
 })

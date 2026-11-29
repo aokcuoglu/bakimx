@@ -1,6 +1,8 @@
 import { Reveal } from "@/components/shared/reveal"
 import { PriceBlock } from "../kit/price-block"
-import { CTA, PRICE } from "./content"
+import { AddonPriceList } from "../kit/addon-price-list"
+import { getPublicAddonOffers } from "@/lib/plans-catalog"
+import { CTA, PRICE, PRICE_ADDONS } from "./content"
 import { SignupTrigger } from "./signup-dialog"
 import styles from "./landing.module.css"
 
@@ -23,7 +25,15 @@ export function Price() {
                 {CTA.trial}
               </SignupTrigger>
             }
-          />
+          >
+            <AddonPriceList
+              titleId="fiyat-ek-t"
+              title={PRICE_ADDONS.title}
+              lead={PRICE_ADDONS.lead}
+              soonLabel={PRICE_ADDONS.soon}
+              items={getPublicAddonOffers()}
+            />
+          </PriceBlock>
         </Reveal>
       </div>
     </section>
