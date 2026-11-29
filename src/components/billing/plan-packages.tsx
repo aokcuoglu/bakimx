@@ -24,6 +24,7 @@ import {
   PLAN_COMPARISON,
   SERVICE_PACKAGE,
   getPlanPackage,
+  isAddonLive,
   type AddonCatalogItem,
   type PlanComparisonValue,
 } from "@/lib/plans-catalog"
@@ -134,7 +135,7 @@ function addonBadge(addon: AddonCatalogItem, view: AddonRowView) {
 }
 
 function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
-  if (addon.monthlyPrice === null) return null
+  if (!isAddonLive(addon) || addon.monthlyPrice === null) return null
   return (
     <>
       <p className="mt-1 text-xs font-medium leading-5 text-foreground">
@@ -247,7 +248,7 @@ function AddonList({
         <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
         <p className="text-xs leading-5 text-muted-foreground">
           {presentation === "public"
-            ? "Uygulama içinden ayrıca alınır; satın alma yakında açılacak."
+            ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."
             : hasTrialRow
             ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; ek şube hakkı denemede açık değildir. Deneme bitince yalnız “Etkin” olanlar açık kalır."
             : "Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir."}

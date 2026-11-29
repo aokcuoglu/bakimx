@@ -23,7 +23,7 @@ export function AddonPriceList({ titleId, title, lead, items, soonLabel }: Addon
             <div className={styles.addonText}>
               <span className={styles.addonName}>{item.name}</span>
               <span className={styles.addonDesc}>{item.description}</span>
-              {item.includedUsage && item.includedUsage !== item.unitLabel && <span className={styles.addonDesc}>{item.includedUsage}</span>}
+              {item.includedUsage && <span className={styles.addonDesc}>{item.includedUsage}</span>}
             </div>
             {item.live ? (
               <span className={styles.addonPrice}>

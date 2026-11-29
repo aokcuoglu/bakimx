@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { PlanPackages } from "./plan-packages"
+import { getPublicAddonOffers } from "@/lib/plans-catalog"
 import { resolveAddonRowViews } from "@/lib/billing/addon-row-state"
 
 const common = { ownedTier: null, workshopName: "Test", hasPendingOrder: false, canPurchase: true } as const
@@ -9,12 +10,11 @@ const common = { ownedTier: null, workshopName: "Test", hasPendingOrder: false, 
 test("herkese açık /fiyatlar canlı ek özelliklerin fiyatını gösterir, kapalılar Yakında kalır, satın alma yok (#1054)", () => {
   const html = renderToStaticMarkup(createElement(PlanPackages, { ...common, presentation: "public", checkoutBasePath: "/register" }))
   expect(html).toContain("Şaseden parça")
-  expect(html).toContain("₺399/ay · KDV dahil")
-  expect(html).toContain("₺249/ay")
-  expect(html).toContain("₺749/ay")
+  for (const offer of getPublicAddonOffers().filter((o) => o.live)) expect(html).toContain(`${offer.monthlyLabel} · KDV dahil`)
   expect(html).toContain("Ek özellik")
   expect(html.match(/Yakında/g)).toHaveLength(2)
   expect(html).not.toContain("Satın al")
+  expect(html).not.toContain("yakında açılacak")
 })
 
 test("ayarlar görünümü ek özellik fiyatını KDV dahil, kuruşsuz gösterir", () => {

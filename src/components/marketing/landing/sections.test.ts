@@ -14,6 +14,7 @@ import { LandingFooter } from "./landing-footer"
 import { LandingHeader } from "./landing-header"
 import { Move } from "./move"
 import { Price } from "./price"
+import { getPublicAddonOffers } from "@/lib/plans-catalog"
 
 const render = (...children: ReactNode[]) =>
   renderToStaticMarkup(createElement(CallbackDialogProvider, null, ...children))
@@ -122,9 +123,12 @@ test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakı
   const html = render(createElement(Price))
   expect(html).toContain("Ek özellikler")
   expect(html).toContain('id="fiyat-ek-t"')
-  for (const label of ["₺399/ay", "₺249/ay", "₺749/ay", "Ek şube başına", "Şaseden parça", "AI danışmanı", "e-Fatura"]) {
-    expect(html).toContain(label)
+  const offers = getPublicAddonOffers()
+  for (const offer of offers) {
+    expect(html).toContain(offer.name)
+    if (offer.live) expect(html).toContain(offer.monthlyLabel ?? "")
   }
-  expect(html.match(/Yakında/g)).toHaveLength(2)
+  expect(html).toContain("Ek şube başına")
+  expect(html.match(/Yakında/g)).toHaveLength(offers.filter((o) => !o.live).length)
   expect(html.match(/Ek şube başına/g)).toHaveLength(1)
 })

@@ -125,6 +125,11 @@ test("herkese açık ek özellik teklifleri katalogdan türer: canlılar önce, 
   expect(offers.find((o) => o.key === "vinLookup")?.unitLabel).toBeNull()
   for (const offer of offers.filter((o) => o.live)) {
     const source = ADDON_CATALOG.find((a) => a.key === offer.key)
-    expect(offer.includedUsage).toBe(source?.includedUsage ?? null)
+    if (source?.unit === "extraBranch") {
+      expect(offer.unitLabel).toBe(source.includedUsage)
+      expect(offer.includedUsage).toBeNull()
+    } else {
+      expect(offer.includedUsage).toBe(source?.includedUsage ?? null)
+    }
   }
 })

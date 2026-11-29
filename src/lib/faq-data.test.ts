@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { FAQ_ITEMS } from "./faq-data";
+import { getPublicAddonOffers } from "./plans-catalog";
 
 test("FAQ_ITEMS doludur ve her öğe soru+cevap içerir", () => {
   expect(FAQ_ITEMS.length).toBeGreaterThanOrEqual(8);
@@ -13,7 +14,9 @@ test("SSS ek özellik durumunu güncel anlatır, fiyat yazmaz (#1054)", () => {
   const all = FAQ_ITEMS.map((item) => item.answer).join(" ")
   expect(all).not.toContain("yakında uygulama içinden ayrıca alınabilecek")
   expect(all).toContain("AI danışmanı ve e-Fatura yakında")
-  expect(all).not.toMatch(/₺(399|249|749)/)
+  for (const offer of getPublicAddonOffers()) expect(all).not.toContain(offer.monthlyLabel ?? "\u0000")
+  const soon = all.split(/(?<=[.!])\s/).find((sentence) => sentence.includes("yakında")) ?? ""
+  for (const offer of getPublicAddonOffers().filter((o) => !o.live)) expect(soon).toContain(offer.name)
 })
 
 test("fiyat cevabı tek paketi anlatır ve satıştan kalkan paketleri anmaz (#782)", () => {
