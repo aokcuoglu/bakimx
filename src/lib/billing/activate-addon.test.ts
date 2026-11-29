@@ -137,9 +137,11 @@ describe("activateAddonOrder", () => {
     expect(workshops[0].currentPeriodEnd).toBe(FUTURE)
     expect(workshops[0].extraSeats).toBe(0)
     expect(claimWrites[0]).toMatchObject({ status: "confirmed", periodEnd: FUTURE, confirmedByEmail: "tami" })
-    expect(lockedIds).toEqual(["w1"])
+    // Hesap satırı önce (sipariş girişinde, sonra hak yazımında yeniden); şubeler hesapsız ve sıralı.
+    expect(lockedIds).toEqual(["w1", "w1"])
     expect(branchLockIds).toEqual([...branchLockIds].sort())
-    expect(branchLockIds).toContain("w1")
+    expect(branchLockIds).not.toContain("w1")
+    expect(branchLockIds).toContain("w2")
   })
 
   test("ikinci çağrı talebi kaybeder (idempotent) ve tekrar yazmaz", async () => {

@@ -57,7 +57,7 @@ test("dönem sonu iptal / geri alma: yetki kapısı, şema, satır kilidi, bekle
     expect(body).toContain('requireWritableWorkshop("billing.manage")')
     expect(body).toContain("addonCancelSchema.safeParse(")
     expect(body).toContain("resolveBillingAccount(workshop)")
-    const lock = body.indexOf("FOR UPDATE")
+    const lock = body.indexOf("lockAccountOfWorkshopTx(tx, workshop.id)")
     expect(lock).toBeGreaterThan(-1)
     expect(body.indexOf('status: "pending_payment"')).toBeGreaterThan(lock)
     expect(body).toContain('revalidatePath("/settings/plans")')

@@ -25,7 +25,8 @@ import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
-import { approveBranchInheritingPlanTx, findAccountIdTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
+import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { clampPaidBranchSlots } from "@/lib/billing/branch-slots"
 import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
@@ -111,14 +112,11 @@ export async function approveWorkshop(workshopId: string): Promise<Result> {
   const lifetimeLite = currentPlan && !pendingRegistration ? hasLifetimeLite(currentPlan) : false
   const ws = await prisma.$transaction(async (tx) => {
     // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
-    const accountId = await findAccountIdTx(tx, workshopId)
-    if (accountId && accountId !== workshopId) {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
+    const accountId = await lockAccountOfWorkshopTx(tx, workshopId)
+    if (accountId !== workshopId) {
       await approveBranchInheritingPlanTx(tx, workshopId, accountId)
       return tx.workshop.findUniqueOrThrow({ where: { id: workshopId } })
     }
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
     const updated = await tx.workshop.update({
       where: { id: workshopId },
       data: pendingRegistration
@@ -197,7 +195,7 @@ export async function activateWorkshopPlan(
       const account = await tx.workshop.findUnique({ where: { id: accountId }, select: { name: true } })
       return account?.name ?? "ana şube"
     }
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, workshopId)
     await tx.workshop.update({
       where: { id: workshopId },
       data: {
@@ -313,7 +311,7 @@ export async function setWorkshopBranchSlots(workshopId: string, slots: unknown)
         })
       : []
     const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, accountId)
     const account = await tx.workshop.findUnique({
       where: { id: accountId },
       select: { extraBranchSlots: true, paidBranchSlots: true },

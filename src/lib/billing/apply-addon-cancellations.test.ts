@@ -108,8 +108,8 @@ describe("applyDueAddonCancellationsTx", () => {
       for (const f of OCR) expect(w.addons).toContain(f)
     }
     expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
-    expect(lockedIds).toEqual(["w1"])
-    expect(branchLockIds).toEqual(["w1", "w2", "w3"])
+    expect(lockedIds).toEqual(["w1", "w1"])
+    expect(branchLockIds).toEqual(["w2", "w3"])
     expect(audits).toEqual([
       {
         action: "billing_addon_cancellation_applied",

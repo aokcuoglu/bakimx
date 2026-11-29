@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import {
   hasDueCancellation,
   parseAddonCancellations,
@@ -37,7 +38,7 @@ export async function applyDueAddonCancellationsTx(
     select: { id: true, organizationId: true },
   })
   if (!head || !(await resolveBillingAccount(head, tx)).isAccountWorkshop) return { removedKeys: [] }
-  await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountWorkshopId} FOR UPDATE`
+  await lockAccountThenBranchesTx(tx, accountWorkshopId)
   const account = await tx.workshop.findUnique({
     where: { id: accountWorkshopId },
     select: { id: true, organizationId: true, paidAddons: true, addonCancellations: true },
@@ -49,8 +50,7 @@ export async function applyDueAddonCancellationsTx(
 
   if (plan.removeFeatures.length > 0) {
     const { workshopIds } = await resolveBillingAccount(account, tx)
-    const lockIds = [...new Set(workshopIds)].sort()
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, account.id, workshopIds)
     const targets = await tx.workshop.findMany({
       where: { id: { in: workshopIds } },
       select: { id: true, addons: true },

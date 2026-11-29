@@ -6,6 +6,7 @@ import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
 import { addonFeaturesFor, evaluateAddonOrderEligibility, priceAddonOrder } from "@/lib/billing/addon-pricing"
 import { generateOrderReference } from "@/lib/billing/reference"
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
@@ -173,7 +174,7 @@ export async function cancelAddonAtPeriodEnd(input: { key: string }): Promise<Ad
 
   try {
     const outcome = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshop.id} FOR UPDATE`
+      await lockAccountOfWorkshopTx(tx, workshop.id)
       const row = await tx.workshop.findUnique({
         where: { id: workshop.id },
         select: {
@@ -253,7 +254,7 @@ export async function resumeAddon(input: { key: string }): Promise<AddonCancelRe
 
   try {
     const outcome = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshop.id} FOR UPDATE`
+      await lockAccountOfWorkshopTx(tx, workshop.id)
       const row = await tx.workshop.findUnique({
         where: { id: workshop.id },
         select: { currentPeriodEnd: true, billingCycle: true, addonCancellations: true },

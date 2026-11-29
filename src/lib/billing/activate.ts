@@ -10,6 +10,7 @@ import { getOrderAmountSplit, parseAddonOrderLines } from "@/lib/billing/addon-p
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
+import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
 
 export type SeatAdjustmentResult = {
   limit: number
@@ -73,7 +74,7 @@ export async function activateBillingOrder(
   }
   try {
     await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${order.workshopId} FOR UPDATE`
+      await lockAccountOfWorkshopTx(tx, order.workshopId)
       const claimed = await tx.billingOrder.updateMany({
         where: { id: order.id, status: "pending_payment" },
         data: {
