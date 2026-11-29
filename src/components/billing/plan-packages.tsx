@@ -123,12 +123,11 @@ const ADDON_STATE_BADGE: Record<AddonRowState, { label: string; variant: "second
 }
 
 /**
- * Ayarlarda fiyatsız satır "Yakında" kalır. Herkese açık /fiyatlar yüzeyi
- * fiyat ve satın alma durumunu göstermez (açık fiyat takibi #1054): kapalı
- * satırlar orada "Yakında" der.
+ * Fiyatsız (canlı olmayan) satır her yüzeyde "Yakında" kalır. Canlı ek
+ * özelliklerin fiyatı herkese açık /fiyatlar'da da görünür (#1054); satın alma
+ * düğmesi yalnız ayarlarda (`renderAction`) çıkar.
  */
-function addonBadge(addon: AddonCatalogItem, view: AddonRowView, presentation: "public" | "settings") {
-  if (presentation === "public" && view.state === "locked") return ADDON_STATE_BADGE.comingSoon
+function addonBadge(addon: AddonCatalogItem, view: AddonRowView) {
   return view.state === "locked" && addon.monthlyPrice === null
     ? ADDON_STATE_BADGE.comingSoon
     : ADDON_STATE_BADGE[view.state]
@@ -192,7 +191,7 @@ function AddonRow({
   maxReached?: boolean
 }) {
   const isSettings = presentation === "settings"
-  const badge = addonBadge(addon, view, presentation)
+  const badge = addonBadge(addon, view)
   const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
   const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
   return (
@@ -204,7 +203,7 @@ function AddonRow({
           <Badge variant={badge.variant} className={badge.className}>{badge.label}</Badge>
         </div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{addon.description}</p>
-        {isSettings && <AddonPrice addon={addon} />}
+        <AddonPrice addon={addon} />
         {isSettings && caption?.map((line) => (
           <p key={line} className="mt-0.5 text-xs leading-5 text-muted-foreground">{line}</p>
         ))}

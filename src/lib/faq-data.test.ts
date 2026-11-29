@@ -9,6 +9,13 @@ test("FAQ_ITEMS doludur ve her öğe soru+cevap içerir", () => {
   }
 });
 
+test("SSS ek özellik durumunu güncel anlatır, fiyat yazmaz (#1054)", () => {
+  const all = FAQ_ITEMS.map((item) => item.answer).join(" ")
+  expect(all).not.toContain("yakında uygulama içinden ayrıca alınabilecek")
+  expect(all).toContain("AI danışmanı ve e-Fatura yakında")
+  expect(all).not.toMatch(/₺(399|249|749)/)
+})
+
 test("fiyat cevabı tek paketi anlatır ve satıştan kalkan paketleri anmaz (#782)", () => {
   const pricing = FAQ_ITEMS.find((item) => item.question === "Fiyatlandırma nasıl çalışıyor?")
   expect(pricing?.answer).toContain("Servis Paketi")

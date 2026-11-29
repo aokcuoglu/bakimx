@@ -117,3 +117,14 @@ test("telefon bandı: varsayılan 'Giriş yap' hapı + gizlenen deneme tetikleyi
   const site = readFileSync(join(import.meta.dir, "site-header.tsx"), "utf8")
   expect(site).toContain('mobileAction={pathname === "/login" ? "trial" : "login"}')
 })
+
+test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakında satırlarını gösterir (#1054)", () => {
+  const html = render(createElement(Price))
+  expect(html).toContain("Ek özellikler")
+  expect(html).toContain('id="fiyat-ek-t"')
+  for (const label of ["₺399/ay", "₺249/ay", "₺749/ay", "Ek şube başına", "Şaseden parça", "AI danışmanı", "e-Fatura"]) {
+    expect(html).toContain(label)
+  }
+  expect(html.match(/Yakında/g)).toHaveLength(2)
+  expect(html.match(/Ek şube başına/g)).toHaveLength(1)
+})

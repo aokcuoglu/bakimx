@@ -9,6 +9,7 @@ import {
   PLAN_PHOTO_POLICY,
   SERVICE_PACKAGE,
   getPlanPackage,
+  getPublicAddonOffers,
 } from "@/lib/plans-catalog"
 
 test("satış kataloğu tek paket sunar: Servis Paketi", () => {
@@ -107,5 +108,23 @@ test("satılabilir ek özelliklerin fiyatı var; yıllık = 10 × aylık", () =>
       expect(item.yearlyPrice).toBe((item.monthlyPrice ?? 0) * 10)
     }
     if (item.monthlyPrice === null) expect(item.purchasable).toBe(false)
+  }
+})
+
+test("herkese açık ek özellik teklifleri katalogdan türer: canlılar önce, Yakında sonda (#1054)", () => {
+  const offers = getPublicAddonOffers()
+  expect(offers.map((o) => o.key)).toEqual(["vinLookup", "ocrIntake", "multiBranch", "aiAssistant", "eInvoice"])
+  expect(offers.map((o) => o.live)).toEqual([true, true, true, false, false])
+  expect(offers.slice(0, 3).map((o) => o.monthlyLabel)).toEqual(["₺399/ay", "₺249/ay", "₺749/ay"])
+  for (const offer of offers.slice(3)) {
+    expect(offer.monthlyLabel).toBeNull()
+    expect(offer.monthlyPrice).toBeNull()
+    expect(offer.includedUsage).toBeNull()
+  }
+  expect(offers.find((o) => o.key === "multiBranch")?.unitLabel).toBe("Ek şube başına")
+  expect(offers.find((o) => o.key === "vinLookup")?.unitLabel).toBeNull()
+  for (const offer of offers.filter((o) => o.live)) {
+    const source = ADDON_CATALOG.find((a) => a.key === offer.key)
+    expect(offer.includedUsage).toBe(source?.includedUsage ?? null)
   }
 })
