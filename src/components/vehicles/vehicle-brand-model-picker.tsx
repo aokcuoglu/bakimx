@@ -117,8 +117,11 @@ export function VehicleBrandModelPicker({
           onValueChange={(b: Brand | null) => {
             if (!b) return
             onBrandChange(b.name)
+            // Tam ad yazılınca brandId yazarken çözülmüş olur; aynı markayı
+            // listeden seçmek modelleri silerse yükleme efekti (brandId,
+            // modelQuery) yeniden koşmaz ve liste boş kalır (#1124).
+            if (b.id !== brandId) setModels([])
             setBrandId(b.id)
-            setModels([])
             setModelQuery("")
             onModelChange("")
           }}
