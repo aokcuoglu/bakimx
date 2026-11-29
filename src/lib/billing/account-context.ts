@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
-import { effectivePaidAddonKeys } from "@/lib/billing/addon-pricing"
+import { effectivePaidAddonKeys, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { getPlanState, type PlanTier } from "@/lib/plan"
@@ -36,6 +36,15 @@ export async function getAccountBillingContext() {
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   const planName = getPlanPackage(ownedTier ?? plan.tier)?.name ?? plan.tier
+  // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik seçebilir; şubede boş.
+  const offerableAddonKeys = offerableFirstPurchaseAddonKeys({
+    isAccountWorkshop: account.isAccountWorkshop,
+    subscriptionStatus: workshop.subscriptionStatus,
+    currentPeriodEnd: workshop.currentPeriodEnd,
+    addons: workshop.addons,
+    paidAddons: workshop.paidAddons,
+    now: new Date(),
+  })
 
   return {
     user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage,
@@ -48,6 +57,10 @@ export async function getAccountBillingContext() {
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
     /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
     paidBranchSlots: account.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0,
+    /** Paket satın alımında seçtirilecek ek özellikler (#1053); açık dönemde ve şubede boş. */
+    offerableAddonKeys,
+    /** Sunulanlardan denemede şu an açık olanlar (#1053). */
+    trialOpenAddonKeys: trialOpenAddonKeys(offerableAddonKeys, plan),
     /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir); şubede hesap değerleri. */
     branchSlots: {
       used: slotUsage.used,
