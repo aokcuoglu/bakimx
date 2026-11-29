@@ -67,11 +67,30 @@ test("dönem sonu iptal / geri alma: yetki kapısı, şema, satır kilidi, bekle
 })
 
 test("vadesi gelmiş iptal faturalama action'larında, aktivasyonda ve cron'da uygulanır (#1052)", () => {
-  expect(read("src/app/(app)/billing/actions.ts")).toContain("applyDueAddonCancellations(")
-  expect(read("src/app/(app)/billing/addon-actions.ts")).toContain("applyDueAddonCancellations(")
+  // Action'lar uygulayıp satırı taze okuyan ortak yardımcıyı kullanır; yardımcı da
+  // asıl uygulamayı çağırır (bayat satırla fiyatlama/sahiplik olmasın).
+  expect(read("src/lib/billing/apply-addon-cancellations.ts")).toMatch(
+    /export async function withDueAddonCancellationsApplied[\s\S]*applyDueAddonCancellations\(/,
+  )
+  expect(read("src/app/(app)/billing/actions.ts")).toContain("withDueAddonCancellationsApplied(")
+  expect(read("src/app/(app)/billing/addon-actions.ts")).toContain("withDueAddonCancellationsApplied(")
   expect(read("src/lib/billing/lifecycle.ts")).toContain("applyDueAddonCancellations(")
   const activate = read("src/lib/billing/activate.ts")
   const apply = activate.indexOf("applyDueAddonCancellationsTx(tx, order.workshopId, now)")
   expect(apply).toBeGreaterThan(-1)
   expect(activate.indexOf("applyAddonEntitlementsTx(")).toBeGreaterThan(apply)
+})
+
+test("paket siparişi: vadesi gelmiş iptal fiyatlamadan önce uygulanır, sipariş kilit altında yeniden doğrulanır (#1052)", () => {
+  const src = read("src/app/(app)/billing/actions.ts")
+  const body = src.slice(src.indexOf("export async function createBillingOrder"), src.indexOf("function sameAddonKeys"))
+  const refresh = body.indexOf("const workshop = await withDueAddonCancellationsApplied(sessionWorkshop, now)")
+  expect(refresh).toBeGreaterThan(-1)
+  expect(body.indexOf("priceRenewalAddonLines(")).toBeGreaterThan(refresh)
+  // Fiyatlanan anahtarlar, hesap satırı kilitlendikten sonra taze satırla karşılaştırılır.
+  const lock = body.indexOf('FOR UPDATE`')
+  expect(lock).toBeGreaterThan(body.indexOf("priceRenewalAddonLines("))
+  const recheck = body.indexOf("sameAddonKeys(effectivePaidAddonKeys(fresh), pricedAddonKeys)")
+  expect(recheck).toBeGreaterThan(lock)
+  expect(body.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
 })

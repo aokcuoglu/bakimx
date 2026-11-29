@@ -81,7 +81,7 @@ export async function applyDueAddonCancellationsTx(
           requestedAt: entry.requestedAt.toISOString(),
           requestedByUserId: entry.requestedByUserId,
           applied: removeKeys.has(entry.key),
-          removedFeatures: removeKeys.has(entry.key) ? plan.removeFeatures : [],
+          removedFeatures: plan.removedFeaturesByKey[entry.key] ?? [],
         }),
       },
     })
@@ -114,4 +114,23 @@ export async function applyDueAddonCancellations(
     }
   }
   return result
+}
+
+/**
+ * Oturumdaki hesap atölyesinde vadesi gelmiş iptalleri uygular ve satırın ek
+ * özellik alanlarını taze döndürür (#1052). Faturalama action'ları fiyatlamayı
+ * ve "sahip" denetimini bununla yapar; bayat satır kapanmış özelliği sayardı.
+ */
+export async function withDueAddonCancellationsApplied<
+  W extends { id: string; addons: string[]; paidAddons: string[]; addonCancellations: unknown },
+>(workshop: W, now: Date = new Date()): Promise<W> {
+  const applied = await applyDueAddonCancellations({ id: workshop.id }, now)
+  if (applied.accounts === 0) return workshop
+  const fresh = await prisma.workshop.findUnique({
+    where: { id: workshop.id },
+    select: { addons: true, paidAddons: true, addonCancellations: true },
+  })
+  return fresh
+    ? { ...workshop, addons: fresh.addons, paidAddons: fresh.paidAddons, addonCancellations: fresh.addonCancellations }
+    : workshop
 }

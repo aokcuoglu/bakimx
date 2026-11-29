@@ -117,7 +117,7 @@ export const ADDON_CANCEL_ERRORS = {
   pending_order: "Bekleyen bir ödemeniz varken ek özellik iptal edilemez.",
   pending_order_resume: "Bekleyen bir ödemeniz varken ek özellik iptali geri alınamaz.",
   not_cancelled: "Bu ek özellik için bekleyen bir iptal yok.",
-  period_extended: "Yenileme ödemeniz bu ek özellik olmadan alındı; dönem bitince yeniden satın alabilirsiniz.",
+  period_extended: "Dönem uzatıldığı için iptal geri alınamaz; ek özellik kapandıktan sonra yeniden satın alabilirsiniz.",
   already_effective: "Dönem sona erdi; paketi yeniledikten sonra ek özelliği yeniden satın alabilirsiniz.",
 } as const
 
@@ -213,6 +213,8 @@ export type DueCancellationPlan = {
   removeFeatures: AddonFeature[]
   /** Listede kalacak (vadesi gelmemiş) girdiler. */
   remaining: AddonCancellationEntry[]
+  /** Girdi başına gerçekten kapanan özellikler (denetim kaydı); uygulanmayan anahtar boş liste. */
+  removedFeaturesByKey: Partial<Record<AddonOrderKey, AddonFeature[]>>
 }
 
 /**
@@ -231,7 +233,13 @@ export function planDueCancellations(i: {
   const keptPaid = i.paidAddons.filter((k) => !(removeKeys as readonly string[]).includes(k))
   const kept = new Set<AddonFeature>(featuresOf(keptPaid))
   const removeFeatures = featuresOf(removeKeys).filter((f) => !kept.has(f))
-  return { due, removeKeys, removeFeatures, remaining }
+  const removedFeaturesByKey: Partial<Record<AddonOrderKey, AddonFeature[]>> = {}
+  for (const key of new Set(due.map((e) => e.key))) {
+    removedFeaturesByKey[key] = (removeKeys as readonly string[]).includes(key)
+      ? featuresOf([key]).filter((f) => !kept.has(f))
+      : []
+  }
+  return { due, removeKeys, removeFeatures, remaining, removedFeaturesByKey }
 }
 
 /** Vadesi gelmiş girdi var mı (cron ön süzgeci)? */
@@ -281,10 +289,14 @@ export function buildAddonCancelState(i: {
         addons: i.addons,
       }).ok,
   )
-  const pending = parseAddonCancellations(i.addonCancellations).map((entry) => ({
-    key: entry.key,
-    effectiveAt: entry.effectiveAt,
-    resumable: evaluateAddonResumeEligibility({ ...base, key: entry.key, currentPeriodEnd: i.currentPeriodEnd }).ok,
-  }))
+  // Vadesi geçmiş (uygulanmayı bekleyen) ya da artık satın alınmamış girdi
+  // "İptal edilecek" diye gösterilmez; ilk faturalama işlemi / cron onu temizler.
+  const pending = parseAddonCancellations(i.addonCancellations)
+    .filter((entry) => entry.effectiveAt.getTime() > i.now.getTime() && i.paidAddons.includes(entry.key))
+    .map((entry) => ({
+      key: entry.key,
+      effectiveAt: entry.effectiveAt,
+      resumable: evaluateAddonResumeEligibility({ ...base, key: entry.key, currentPeriodEnd: i.currentPeriodEnd }).ok,
+    }))
   return { cancellable, pending }
 }

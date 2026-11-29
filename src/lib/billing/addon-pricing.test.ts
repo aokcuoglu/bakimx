@@ -181,8 +181,8 @@ describe("yenilemede ek özellik kalemleri (#1049)", () => {
 
   test("effectivePaidAddonKeys: özelliği admin tarafından kapatılmış anahtar tahsil edilmez", () => {
     const vin = addonFeaturesFor(["vinLookup"])
-    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake", "bogus"], addons: [...vin] })).toEqual(["vinLookup"])
-    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup"], addons: [] })).toEqual([])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake", "bogus"], addons: [...vin], addonCancellations: null })).toEqual(["vinLookup"])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup"], addons: [], addonCancellations: null })).toEqual([])
   })
 
   test("effectivePaidAddonKeys: dönem sonunda iptale alınmış anahtar yenilemede tahsil edilmez (#1052)", () => {

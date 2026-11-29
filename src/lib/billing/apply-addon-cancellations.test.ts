@@ -136,6 +136,14 @@ describe("applyDueAddonCancellationsTx", () => {
     expect(workshops[0].addonCancellations).toEqual(json(entry("ocrIntake", inDays(5))))
   })
 
+  test("iki iptal birlikte uygulanınca her denetim kaydı yalnız kendi kapanan özelliklerini yazar", async () => {
+    workshops[0].addonCancellations = json(entry("vinLookup", now), entry("ocrIntake", now))
+    await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    const byKey = new Map(audits.map((a) => [(a.meta as { key: string }).key, a.meta as { removedFeatures: string[] }]))
+    expect([...(byKey.get("vinLookup")?.removedFeatures ?? [])].sort()).toEqual([...VIN].sort())
+    expect([...(byKey.get("ocrIntake")?.removedFeatures ?? [])].sort()).toEqual([...OCR].sort())
+  })
+
   test("satın alınmamış görünen girdi (admin sonradan kaldırmış) yalnız listeden düşer, özellik silinmez", async () => {
     workshops[0].paidAddons = ["ocrIntake"]
     workshops[0].addonCancellations = json(entry("vinLookup", inDays(-1)))

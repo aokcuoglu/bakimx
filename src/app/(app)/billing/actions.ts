@@ -18,7 +18,7 @@ import { actorCan } from "@/lib/roles"
 import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { applyDueAddonCancellations } from "@/lib/billing/apply-addon-cancellations"
+import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { effectivePaidAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
 import type { Prisma } from "@prisma/client"
@@ -40,7 +40,7 @@ export async function createBillingOrder(input: {
   | { ok: true; reference: string; amountMinor: number; method: "card" | "havale" }
   | { ok: false; error: string }
 > {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const { user, workshop: sessionWorkshop } = await getCurrentUserWithWorkshop()
   // Rol kapısı EVET, plan yazma kilidi HAYIR: satın alma tam da planı bitmiş
   // atölyenin yapacağı iş; requireWritableWorkshop burada checkout'u kilitlerdi.
   if (!actorCan(user, "billing.manage")) {
@@ -56,12 +56,14 @@ export async function createBillingOrder(input: {
   const cycle = data.cycle as BillingCycle
 
   // #1050: paket ve dönem hesaba aittir; şubeler devralır. Şubeden sipariş açılmaz.
-  const billingAccount = await resolveBillingAccount(workshop)
+  const billingAccount = await resolveBillingAccount(sessionWorkshop)
   if (!billingAccount.isAccountWorkshop) {
     return { ok: false, error: "Paket ana şubeden yönetilir. Ana şubeye geçip yenileyin." }
   }
-  // #1052: vadesi gelmiş dönem sonu iptali yenilemeden önce uygulanır.
-  await applyDueAddonCancellations({ id: workshop.id })
+  const now = new Date()
+  // #1052: vadesi gelmiş dönem sonu iptali yenilemeden önce uygulanır ve ek
+  // özellik alanları taze okunur; bayat satır kapanmış özelliği fiyatlardı.
+  const workshop = await withDueAddonCancellationsApplied(sessionWorkshop, now)
 
   // Tekrar mükerrer talebi engelle: aynı workshop'un zaten bekleyen bir siparişi
   // varsa (hesap üzerinden) VEYA aynı vergi/TC no ile başka bir workshop'un
@@ -86,7 +88,6 @@ export async function createBillingOrder(input: {
   // Açık (ödenmiş) dönemde alt pakete geçiş yok — iade olmadığı için dönem
   // ortası düşürme ödenmiş hakları boşa harcar. Yenileme ve yükseltme serbest.
   // Dönemi bitmiş eski bir paket (ör. premium) Servis Paketi'ni alabilir (#782).
-  const now = new Date()
   if (
     isDowngradeBlocked({
       subscriptionStatus: workshop.subscriptionStatus,
@@ -140,8 +141,9 @@ export async function createBillingOrder(input: {
   // #1049: hesap atölyesinin satın alınmış ek özellikleri paket siparişine tam
   // dönem fiyatıyla eklenir (upgrade'de de kredisiz). Şube siparişleri taşımaz.
   // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
+  const pricedAddonKeys = effectivePaidAddonKeys(workshop)
   const addonLines = priceRenewalAddonLines({
-    keys: effectivePaidAddonKeys(workshop),
+    keys: pricedAddonKeys,
     cycle,
     paidBranchSlots: effectivePaidBranchSlots(workshop),
   })
@@ -169,7 +171,16 @@ export async function createBillingOrder(input: {
   for (let attempt = 0; attempt < 5; attempt++) {
     const reference = generateOrderReference()
     try {
-      await prisma.$transaction(async (tx) => {
+      const created = await prisma.$transaction(async (tx) => {
+        // #1052: fiyatlama ile sipariş arasında iptal/geri alma ya da vadesi
+        // gelen iptal araya girerse eski ek özellik listesiyle sipariş açılmasın.
+        // Kilit sırası diğer faturalama yazımlarıyla aynı: önce hesap satırı.
+        await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshop.id} FOR UPDATE`
+        const fresh = await tx.workshop.findUnique({
+          where: { id: workshop.id },
+          select: { paidAddons: true, addons: true, addonCancellations: true },
+        })
+        if (!fresh || !sameAddonKeys(effectivePaidAddonKeys(fresh), pricedAddonKeys)) return { stale: true as const }
         await tx.workshop.update({
           where: { id: workshop.id },
           data: {
@@ -180,7 +191,7 @@ export async function createBillingOrder(input: {
             planRequestedAt: new Date(),
           },
         })
-        return tx.billingOrder.create({
+        await tx.billingOrder.create({
           data: {
             workshopId: workshop.id,
             type,
@@ -196,7 +207,11 @@ export async function createBillingOrder(input: {
             ...(addonLines.length > 0 ? { addonLines: addonLines as unknown as Prisma.InputJsonValue } : {}),
           },
         })
+        return { stale: false as const }
       })
+      if (created.stale) {
+        return { ok: false, error: "Ek özellikleriniz bu sırada değişti. Sayfayı yenileyip tekrar deneyin." }
+      }
 
       await AuditLogAction(
         workshop.id,
@@ -217,6 +232,12 @@ export async function createBillingOrder(input: {
     }
   }
   return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
+}
+
+function sameAddonKeys(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  const sortedB = [...b].sort()
+  return [...a].sort().every((key, i) => key === sortedB[i])
 }
 
 /** A card request can be withdrawn before the provider has an unsettled attempt.

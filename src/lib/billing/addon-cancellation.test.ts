@@ -124,7 +124,7 @@ describe("iptali geri alma uygunluğu", () => {
     const r = evaluateAddonResumeEligibility({ ...base, currentPeriodEnd: inDays(50) })
     expect(r.ok ? "" : r.error).toBe(ADDON_CANCEL_ERRORS.period_extended)
     expect(r.ok ? "" : r.error).toBe(
-      "Yenileme ödemeniz bu ek özellik olmadan alındı; dönem bitince yeniden satın alabilirsiniz.",
+      "Dönem uzatıldığı için iptal geri alınamaz; ek özellik kapandıktan sonra yeniden satın alabilirsiniz.",
     )
   })
 
@@ -168,6 +168,18 @@ describe("vadesi gelmiş iptallerin etkisi", () => {
     for (const f of addonFeaturesFor(["ocrIntake"])) expect(plan.removeFeatures).not.toContain(f)
   })
 
+  test("denetim kaydı için kapanan özellikler girdi başına ayrılır", () => {
+    const both = planDueCancellations({
+      entries: [entry("vinLookup", now), entry("ocrIntake", now)],
+      now,
+      paidAddons: ["vinLookup", "ocrIntake"],
+    })
+    expect([...(both.removedFeaturesByKey.vinLookup ?? [])].sort()).toEqual([...addonFeaturesFor(["vinLookup"])].sort())
+    expect([...(both.removedFeaturesByKey.ocrIntake ?? [])].sort()).toEqual([...addonFeaturesFor(["ocrIntake"])].sort())
+    const unpaid = planDueCancellations({ entries: [entry("vinLookup", now)], now, paidAddons: ["ocrIntake"] })
+    expect(unpaid.removedFeaturesByKey.vinLookup).toEqual([])
+  })
+
   test("hasDueCancellation yalnız vadesi gelmiş girdide doğru", () => {
     expect(hasDueCancellation(json(entry("vinLookup", inDays(1))), now)).toBe(false)
     expect(hasDueCancellation(json(entry("vinLookup", now)), now)).toBe(true)
@@ -195,6 +207,19 @@ describe("ayarlar satırı durumu", () => {
     expect(state.pending).toEqual([{ key: "vinLookup", effectiveAt: periodEnd, resumable: true }])
     const extended = buildAddonCancelState({ ...base, currentPeriodEnd: inDays(50), addonCancellations: json(entry("vinLookup")) })
     expect(extended.pending[0]?.resumable).toBe(false)
+  })
+
+  test("vadesi geçmiş ya da artık satın alınmamış girdi bekleyen satır olarak gösterilmez", () => {
+    const overdue = buildAddonCancelState({ ...base, addonCancellations: json(entry("vinLookup", inDays(-1))) })
+    expect(overdue.pending).toEqual([])
+    const atNow = buildAddonCancelState({ ...base, addonCancellations: json(entry("vinLookup", now)) })
+    expect(atNow.pending).toEqual([])
+    const unpaid = buildAddonCancelState({ ...base, paidAddons: ["ocrIntake"], addonCancellations: json(entry("vinLookup")) })
+    expect(unpaid.pending).toEqual([])
+  })
+
+  test("dönem sonu bilinmiyorsa (currentPeriodEnd yok) iptal edilebilir ek özellik yok", () => {
+    expect(buildAddonCancelState({ ...base, currentPeriodEnd: null }).cancellable).toEqual([])
   })
 
   test("admin tanımlı (ödenmemiş) ek özellikte ve şubede düğme yok", () => {

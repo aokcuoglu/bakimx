@@ -198,8 +198,11 @@ export function paidAddonKeysAfterFeatureChange(
 export function effectivePaidAddonKeys(workshop: {
   paidAddons: readonly string[]
   addons: readonly string[]
-  /** #1052: dönem sonunda iptal edilecek anahtarlar yenilemede tahsil edilmez. */
-  addonCancellations?: unknown
+  /**
+   * #1052: dönem sonunda iptal edilecek anahtarlar yenilemede tahsil edilmez.
+   * Bilerek zorunlu: alanı seçmeyi unutan çağıran iptal edilmiş özelliği tahsil ederdi.
+   */
+  addonCancellations: unknown
 }): AddonOrderKey[] {
   const cancelled = new Set<string>(pendingCancelledKeys(workshop.addonCancellations))
   return paidAddonKeysAfterFeatureChange(

@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { cancelAddonAtPeriodEnd, resumeAddon } from "@/app/(app)/billing/addon-actions"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -25,17 +24,30 @@ export function addonCancelCaption(state: AddonCancelState | undefined, key: str
   return [`${formatTrLongDate(pending.effectiveAt)} tarihinde kapanacak; yenilemede ücretlendirilmez.`]
 }
 
-/** Satırda iptal eylemi çizilecek mi: iptali bekliyor ya da (yetki varken) iptal edilebilir. */
+/** İptali bekleyen satırın başlık rozeti; satırda tek durum rozeti kalır (#1052). */
+export function addonCancelBadge(
+  state: AddonCancelState | undefined,
+  key: string,
+): { label: string; variant: "outline" } | undefined {
+  return state?.pending.some((p) => p.key === key) ? { label: "İptal edilecek", variant: "outline" } : undefined
+}
+
+/**
+ * Satırda iptal eylemi çizilecek mi (yetki varken): iptali bekliyorsa yalnız
+ * geri alınabildiğinde, değilse iptal edilebildiğinde.
+ */
 export function hasAddonCancelAction(state: AddonCancelState | undefined, key: string, canCancel: boolean): boolean {
-  if (!state) return false
-  if (state.pending.some((p) => p.key === key)) return true
-  return canCancel && isSelfCancellableAddonKey(key) && state.cancellable.includes(key)
+  if (!state || !canCancel) return false
+  const pending = state.pending.find((p) => p.key === key)
+  if (pending) return pending.resumable
+  return isSelfCancellableAddonKey(key) && state.cancellable.includes(key)
 }
 
 /**
  * Ek özellik satırının iptal eylemi (#1052): ücretli ve açık dönemdeyse
- * "Dönem sonunda iptal et", iptali bekliyorsa "İptal edilecek" + (uygunsa)
- * "İptali geri al". Çizilip çizilmeyeceğine `hasAddonCancelAction` karar verir.
+ * "İptal et", iptali bekliyorsa (uygunsa) "İptali geri al". Durum rozeti
+ * başlıkta (`addonCancelBadge`); çizilip çizilmeyeceğine `hasAddonCancelAction`
+ * karar verir.
  */
 export function AddonCancelRowAction({
   addonKey,
@@ -69,22 +81,18 @@ export function AddonCancelRowAction({
   }
 
   if (pending) {
+    if (!canManage || !pending.resumable) return null
     return (
-      <div className="flex flex-col items-end gap-1.5">
-        <Badge variant="outline">İptal edilecek</Badge>
-        {canManage && pending.resumable && (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void resume()}>
-            İptali geri al
-            <span className="sr-only"> {name}</span>
-          </Button>
-        )}
-      </div>
+      <Button type="button" variant="outline" disabled={busy} onClick={() => void resume()}>
+        İptali geri al
+        <span className="sr-only"> {name}</span>
+      </Button>
     )
   }
   if (!onCancel || !hasAddonCancelAction(state, addonKey, canManage) || !isSelfCancellableAddonKey(addonKey)) return null
   return (
     <Button type="button" variant="outline" onClick={() => onCancel(addonKey)}>
-      Dönem sonunda iptal et
+      İptal et
       <span className="sr-only"> {name}</span>
     </Button>
   )
@@ -129,13 +137,17 @@ export function AddonCancelDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{name} dönem sonunda iptal edilsin mi?</AlertDialogTitle>
           <AlertDialogDescription>
-            {name}, {date} tarihine kadar açık kalır. Sonraki yenilemede ücretlendirilmez ve o tarihte kapanır. İade yapılmaz.
+            {name}, {date} tarihine kadar kullanılmaya devam eder; bu tarihte yenilenmez ve ücretlendirilmez. Ödenen döneme ait ücret iade edilmez.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Vazgeç</AlertDialogCancel>
-          <AlertDialogAction disabled={busy} onClick={(event) => { event.preventDefault(); void confirm() }}>
-            Dönem sonunda iptal et
+          <AlertDialogAction
+            variant="destructive"
+            disabled={busy}
+            onClick={(event) => { event.preventDefault(); void confirm() }}
+          >
+            {busy ? "Kaydediliyor…" : "Dönem sonunda iptal et"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

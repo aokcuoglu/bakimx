@@ -17,7 +17,7 @@ import {
   evaluateAddonResumeEligibility,
   parseAddonCancellations,
 } from "@/lib/billing/addon-cancellation"
-import { addonCancellationsColumn, applyDueAddonCancellations } from "@/lib/billing/apply-addon-cancellations"
+import { addonCancellationsColumn, withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
 
 export type CreateAddonOrderInput = {
   items: { key: string; quantity: number }[]
@@ -150,19 +150,6 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
     }
   }
   return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
-}
-
-async function withDueAddonCancellationsApplied<W extends { id: string; addons: string[]; paidAddons: string[] }>(
-  workshop: W,
-  now: Date,
-): Promise<W> {
-  const applied = await applyDueAddonCancellations({ id: workshop.id }, now)
-  if (applied.accounts === 0) return workshop
-  const fresh = await prisma.workshop.findUnique({
-    where: { id: workshop.id },
-    select: { addons: true, paidAddons: true },
-  })
-  return fresh ? { ...workshop, addons: fresh.addons, paidAddons: fresh.paidAddons } : workshop
 }
 
 export type AddonCancelResult = { ok: true; effectiveAt: string } | { ok: false; error: string }
