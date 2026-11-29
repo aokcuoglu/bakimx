@@ -40,6 +40,7 @@ import { FormSurface, type FormSurfaceKind } from "@/components/shared/form-surf
 import { OrderItemUnitCombobox } from "@/components/orders/order-item-unit-combobox"
 import { useAddonAccess, useTecdocTypeId } from "@/components/billing/addon-access"
 import { PartBoxCapture } from "@/components/parts/part-box-capture"
+import { GetirbakimSourceDialog } from "@/components/parts/getirbakim-source-dialog"
 import { PartSearchInput, SHEET_COLLISION } from "@/components/parts/part-search-input"
 import { CatalogLockedNote } from "@/components/parts/tecdoc-part-picker"
 import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
@@ -59,6 +60,7 @@ import {
   fillFromBakimx,
   fillFromCatalogArticle,
   fillFromGetirbakim,
+  fillFromGetirbakimText,
   fillFromLookup,
   fillFromStock,
   isCatalogNameLocked,
@@ -68,7 +70,9 @@ import {
   type PartFill,
   type PartLineDraft,
 } from "@/lib/parts/part-add-draft"
-import { normalizePartNo } from "@/lib/parts/suggestions"
+import type { GetirbakimSourceChoice } from "@/lib/parts/getirbakim-source"
+import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
+import { normalizePartNo, type StockPartLite } from "@/lib/parts/suggestions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 import { typedResolver } from "@/lib/validations/resolver"
 import { partAddFormSchema, type PartAddFormValues } from "@/lib/validations/order"
@@ -81,6 +85,12 @@ export type PartPurchaseContext = {
 }
 
 export type PartAddSource = PartAddFormValues["source"]
+
+/** Kalem eklenirken çağırana iletilen bağlam (#1149). */
+export type PartAddLineOptions = {
+  /** Kalem "GetirBakım'dan sipariş et" yoluyla eklendi: çağıran sipariş adımını açabilir. */
+  getirbakimChoice?: GetirbakimSourceChoice
+}
 
 const SOURCE_LABELS: Record<PartAddSource, string> = {
   stock: "Stoktan",
@@ -154,7 +164,7 @@ export function PartAddForm({
   orderId: string | null
   vehicle: PickerVehicle | undefined
   /** Verilmezse "Stoktan" kaynağı sunulmaz (ör. yalnız dış alım talebi yetkisi). */
-  onAddStockLine?: (draft: PartLineDraft) => Promise<boolean>
+  onAddStockLine?: (draft: PartLineDraft, options?: PartAddLineOptions) => Promise<boolean>
   /** Stok kalemi eklenemeyince sunucunun mesajı (ör. yetersiz stok). */
   addError?: string | null
   /** Verilmezse "Dışarıdan alındı" kaynağı sunulmaz. */
@@ -206,6 +216,8 @@ export function PartAddForm({
   const [error, setError] = useState<string | null>(null)
   // #157: araca bağlı olmayan stok kartı için Ekle öncesi onay (bekleyen form değerleri).
   const [fitConfirm, setFitConfirm] = useState<PartAddFormValues | null>(null)
+  // #1149: seçilen GetirBakım ürünü için "Parça nereden gelecek?" penceresi.
+  const [sourcePick, setSourcePick] = useState<{ product: GetirbakimProduct; stockPart: StockPartLite | null } | null>(null)
   const [brokenImages, setBrokenImages] = useState<ReadonlySet<string>>(new Set())
 
   // Marka + kod aramasının sonucu. `key` hangi marka/kod çiftine ait olduğunu
@@ -236,6 +248,10 @@ export function PartAddForm({
       const text = liraText(next.unitPriceKurus)
       form.setValue("unitPrice", text, { shouldValidate: true })
       autoPriceRef.current = text
+    } else if (form.getValues("unitPrice") === autoPriceRef.current) {
+      // Önceki seçimin otomatik fiyatı yeni parçaya taşınmaz (elle girilen korunur).
+      form.setValue("unitPrice", "", { shouldValidate: true })
+      autoPriceRef.current = ""
     }
   }
 
@@ -349,7 +365,10 @@ export function PartAddForm({
         setFitConfirm(values)
         return
       }
-      if (await onAddStockLine(stockLineDraft(line, identity))) onClose()
+      // GetirBakım kimliği yalnız "GetirBakım'dan sipariş et" yolunda oluşur.
+      const options: PartAddLineOptions | undefined =
+        identity.kind === "getirbakim" ? { getirbakimChoice: "order" } : undefined
+      if (await onAddStockLine(stockLineDraft(line, identity), options)) onClose()
       return
     }
 
@@ -472,7 +491,16 @@ export function PartAddForm({
                 onSelectArticle={(a) => pickFill(fillFromCatalogArticle(a))}
                 onSelectStockPart={(p) => pickFill(fillFromStock(p))}
                 onSelectBakimxProduct={(p) => pickFill(fillFromBakimx(p))}
-                onSelectGetirbakimProduct={(p) => pickFill(fillFromGetirbakim(p))}
+                askGetirbakimSource
+                onSelectGetirbakimProduct={(p, stockPart) => {
+                  // Stok yetkisi varsa kaynak sorulur; yalnız dış alım yetkisinde tek yol bellidir.
+                  if (canStock) {
+                    setSourcePick({ product: p, stockPart })
+                    return
+                  }
+                  form.setValue("source", "purchase")
+                  pickFill(fillFromGetirbakimText(p))
+                }}
                 onClear={() => setSearchText("")}
                 showClear={!!searchText}
                 refreshSignal={refreshSignal}
@@ -723,6 +751,23 @@ export function PartAddForm({
         </div>
       </Form>
 
+      {sourcePick && (
+        <GetirbakimSourceDialog
+          surface={surface}
+          product={sourcePick.product}
+          stockPart={sourcePick.stockPart}
+          canStock={canStock}
+          canPurchase={canPurchase}
+          hasOrder={orderId != null}
+          onClose={() => setSourcePick(null)}
+          onChoose={(choice, stockPart) => {
+            const product = sourcePick.product
+            setSourcePick(null)
+            chooseGetirbakimSource(choice, product, stockPart)
+          }}
+        />
+      )}
+
       {/* #157 — araca bağlı olmayan stok kartında onay. Stok adedi burada görünür:
           sunucu stok yetmezse eklemeyi reddediyor, kullanıcı bunu önceden görsün. */}
       <AlertDialog open={fitConfirm != null} onOpenChange={(open) => { if (!open) setFitConfirm(null) }}>
@@ -749,6 +794,22 @@ export function PartAddForm({
       </AlertDialog>
     </FormSurface>
   )
+
+  /**
+   * Kaynak penceresinin seçimi → form dolgusu (#1149). Yalnız "GetirBakım'dan sipariş
+   * et" GetirBakım kimliği taşır; diğer yollarda GetirBakım yalnız metin verir ve
+   * kalem GetirBakım kalemi olmaz. Dış alımda Tedarikçi ve Maliyet boş bırakılır.
+   */
+  function chooseGetirbakimSource(choice: GetirbakimSourceChoice, product: GetirbakimProduct, stockPart: StockPartLite | null) {
+    if (choice === "other_supplier") {
+      form.setValue("source", "purchase")
+      pickFill(fillFromGetirbakimText(product))
+      return
+    }
+    form.setValue("source", "stock")
+    if (choice === "own_stock") pickFill(stockPart ? fillFromStock(stockPart) : fillFromGetirbakimText(product))
+    else pickFill(fillFromGetirbakim(product))
+  }
 
   function pickFill(next: PartFill) {
     applyFill(next)

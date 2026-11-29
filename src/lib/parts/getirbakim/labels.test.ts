@@ -3,6 +3,7 @@ import {
   GETIRBAKIM_SOURCE_LABEL,
   getirbakimDiscountLabel,
   getirbakimFreshnessLabel,
+  getirbakimOwnStockLabel,
   getirbakimStockLabel,
 } from "./labels"
 import type { GetirbakimProduct } from "./types"
@@ -82,5 +83,22 @@ describe("getirbakimDiscountLabel", () => {
     expect(getirbakimDiscountLabel(1050)).toBe(`%10,5 ${GETIRBAKIM_SOURCE_LABEL} iskontosu uygulandı`)
     expect(getirbakimDiscountLabel(1000)).toBe(`%10 ${GETIRBAKIM_SOURCE_LABEL} iskontosu uygulandı`)
     expect(getirbakimDiscountLabel(Number.NaN)).toBe("")
+  })
+})
+
+describe("getirbakimOwnStockLabel (#1149)", () => {
+  test("GetirBakım'da bulunan ürün: 'var'", () => {
+    expect(getirbakimOwnStockLabel(3, "adet", product({ availability: "IN_STOCK", stockQty: 5 }))).toBe(
+      "Stokta 3 · GetirBakım'da var",
+    )
+    expect(getirbakimOwnStockLabel(3, "adet", product({ availability: "SUPPLYABLE" }))).toBe("Stokta 3 · GetirBakım'da var")
+  })
+
+  test("UNAVAILABLE ürün: 'yok'", () => {
+    expect(getirbakimOwnStockLabel(2, "adet", product({ availability: "UNAVAILABLE" }))).toBe("Stokta 2 · GetirBakım'da yok")
+  })
+
+  test("adet dışı birim yazılır", () => {
+    expect(getirbakimOwnStockLabel(4, "lt", product({ availability: "IN_STOCK" }))).toBe("Stokta 4 lt · GetirBakım'da var")
   })
 })

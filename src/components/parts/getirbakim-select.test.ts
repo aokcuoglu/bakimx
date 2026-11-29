@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const root = join(import.meta.dir, "../..")
@@ -36,4 +36,20 @@ test("picker ve satır içi arama GetirBakım kalemini ekler", () => {
   expect(grid).toContain("onSelectGetirbakimProduct")
   expect(grid).toContain("onSelectGetirbakim")
   expect(grid).toContain('source: "getirbakim"')
+})
+
+test("askGetirbakimSource yalnız part-add-form.tsx'ten verilir (#1149)", () => {
+  expect(input).toContain("askGetirbakimSource = false")
+  const holders: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (/\.tsx$/.test(entry.name) && readFileSync(full, "utf8").includes("askGetirbakimSource")) {
+        holders.push(entry.name)
+      }
+    }
+  }
+  walk(root)
+  expect(holders.sort()).toEqual(["part-add-form.tsx", "part-search-input.tsx"])
 })

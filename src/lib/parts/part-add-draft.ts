@@ -159,6 +159,27 @@ export function fillFromGetirbakim(p: GetirbakimProduct): PartFill {
   }
 }
 
+/**
+ * GetirBakım ürününün YALNIZ metni (#1149): ad/marka/kod/görsel forma yazılır ama
+ * kimlik MANUEL kalır — "Kendi stoğumdan" (stok kartı yok) ve "Başka tedarikçiden
+ * aldım" yollarında kalem GetirBakım kalemi DEĞİLDİR (`getirbakimProductId` yok,
+ * alış fiyatı yazılmaz), o yüzden GetirBakım fiyatı da satış fiyatına
+ * ön-doldurulmaz.
+ */
+export function fillFromGetirbakimText(p: GetirbakimProduct): PartFill {
+  const f = getirbakimLineItemFields(p)
+  return {
+    name: f.name,
+    brand: f.brand ?? "",
+    sku: f.sku,
+    unit: "adet",
+    unitPriceKurus: null,
+    imageUrl: p.imageUrl,
+    stockQty: null,
+    identity: MANUAL_IDENTITY,
+  }
+}
+
 /** Marka + Stok kodu birebir eşleşmesi → form dolgusu. */
 export function fillFromLookup(result: PartCodeLookupResult): PartFill {
   if (result.source === "stock") return fillFromStock(result.part)

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 
 const read = (p: string) => readFileSync(p, "utf8")
 
@@ -49,9 +50,25 @@ describe("klavyeye duyarlı alt sayfa (#1092)", () => {
     expect(sheet).toContain('size = "auto"')
   })
 
+  test('sheetSize="auto" yalnız izinli listedeki kısa seçim pencerelerinde', () => {
+    const allowed = ["getirbakim-source-dialog.tsx"]
+    const holders: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (/\.tsx$/.test(entry.name) && readFileSync(full, "utf8").includes('sheetSize="auto"')) holders.push(entry.name)
+      }
+    }
+    walk(join(process.cwd(), "src"))
+    expect(holders.sort()).toEqual(allowed)
+  })
+
   test("klavye açan formlar tam boy açılır: FormSurface ve Parça/İşçilik ekleme", () => {
     const surface = read("src/components/shared/form-surface.tsx")
-    expect(surface).toMatch(/<BottomSheet[\s\S]*?size="full"/)
+    // #1149: boy `sheetSize` ile seçilir; VARSAYILAN tam boydur (alan formları değişmedi).
+    expect(surface).toContain('sheetSize = "full"')
+    expect(surface).toMatch(/<BottomSheet[\s\S]*?size=\{sheetSize\}/)
     const grid = read("src/components/orders/parts-labor-grid.tsx")
     const add = grid.slice(grid.lastIndexOf("<BottomSheet"), grid.lastIndexOf("<BottomSheet") + 400)
     expect(add).toContain('size="full"')

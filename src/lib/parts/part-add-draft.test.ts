@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import {
   MANUAL_IDENTITY,
   buildPurchaseFormData,
   fillFromCatalogArticle,
+  fillFromGetirbakimText,
   fillFromLookup,
   fillFromStock,
   isCatalogNameLocked,
@@ -146,5 +148,33 @@ describe("isCatalogNameLocked", () => {
     expect(isCatalogNameLocked("purchase", bakimx)).toBe(false)
     expect(isCatalogNameLocked("stock", MANUAL_IDENTITY)).toBe(false)
     expect(isCatalogNameLocked("stock", fillFromStock(stock).identity)).toBe(false)
+  })
+})
+
+describe("fillFromGetirbakimText (#1149)", () => {
+  const gb: GetirbakimProduct = {
+    contractVersion: "1.3", sourceProductId: "gb-1", id: "gb-1", partNo: "GDB1330",
+    manufacturerPartNumber: { value: "GDB1330", normalized: "GDB1330" }, name: "Fren Balatası", brandName: "TRW",
+    categoryName: "Fren", oemNumbers: [], references: [],
+    exactFitment: { requestedVehicleTypeId: null, status: "NOT_REQUESTED", matchedVehicleTypeIds: [] },
+    fitmentLevel: "unknown", imageUrl: "https://img/x.png", listPriceKurus: 10000, b2bPriceKurus: 9000,
+    discountBps: 1000, vatRateBps: 2000, currency: "TRY", stockQty: 0, availability: "UNAVAILABLE", lastSyncedAt: null,
+  }
+
+  test("yalnız metin/görsel doldurur; kimlik manuel, fiyat boş", () => {
+    const fill = fillFromGetirbakimText(gb)
+    expect(fill).toMatchObject({ name: "Fren Balatası", brand: "TRW", sku: "GDB1330", imageUrl: "https://img/x.png", unitPriceKurus: null })
+    expect(fill.identity).toEqual(MANUAL_IDENTITY)
+    expect(stockLineDraft(input, fill.identity)).toMatchObject({ source: "manual" })
+  })
+
+  test("dış alım verisi getirbakimProductId/partId/bakimxProductId taşımaz", () => {
+    const fd = buildPurchaseFormData(
+      { ...input, orderId: "o1", purchasePriceKurus: 9000, supplierName: "", supplierId: "", purchasedAt: "", purchasedById: "", file: null },
+      fillFromGetirbakimText(gb).identity,
+    )
+    expect(fd.get("getirbakimProductId")).toBeNull()
+    expect(fd.get("partId")).toBeNull()
+    expect(fd.get("bakimxProductId")).toBeNull()
   })
 })

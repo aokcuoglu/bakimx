@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import { BottomSheet } from "@/components/shared/bottom-sheet"
+import { BottomSheet, type BottomSheetSize } from "@/components/shared/bottom-sheet"
 import {
   Dialog,
   DialogContent,
@@ -33,6 +33,7 @@ export function FormSurface({
   footer,
   dialogClassName,
   onCloseAutoFocus,
+  sheetSize = "full",
   children,
 }: {
   surface?: FormSurfaceKind
@@ -48,6 +49,8 @@ export function FormSurface({
    * döndürmek için (`useReturnFocus`, #913 / #1070); diyalogda da alt sayfada da (#1079).
    */
   onCloseAutoFocus?: (event: Event) => void
+  /** Yalnız alt sayfa yüzeyinde: boy. Alan girişi olmayan kısa seçim pencereleri `"auto"` seçer. */
+  sheetSize?: BottomSheetSize
   children: React.ReactNode
 }) {
   if (surface === "sheet") {
@@ -59,8 +62,8 @@ export function FormSurface({
         description={description}
         footer={footer}
         onCloseAutoFocus={onCloseAutoFocus}
-        // Form alanları klavye açar: tam boy, düğmeler klavyenin üstünde (#1092).
-        size="full"
+        // Form alanları klavye açar: varsayılan tam boy, düğmeler klavyenin üstünde (#1092).
+        size={sheetSize}
       >
         {children}
       </BottomSheet>
