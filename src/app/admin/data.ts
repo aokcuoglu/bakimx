@@ -363,7 +363,7 @@ export async function getBillingData(): Promise<BillingData> {
     }),
     prisma.workshop.findMany({
       where: { kind: "customer", subscriptionStatus: "active", currentPeriodEnd: { not: null } },
-      select: { id: true, name: true, planTier: true, billingCycle: true, currentPeriodEnd: true, paidAddons: true },
+      select: { id: true, name: true, planTier: true, billingCycle: true, currentPeriodEnd: true, paidAddons: true, paidBranchSlots: true },
     }),
   ])
 

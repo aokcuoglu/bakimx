@@ -56,6 +56,7 @@ export function ManagePlanDialog({
   defaultTaxOffice = "",
   referralDiscountBps = 0,
   paidAddonKeys = [],
+  paidBranchSlots = 0,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -78,6 +79,7 @@ export function ManagePlanDialog({
   referralDiscountBps?: number
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
+  paidBranchSlots?: number
 }) {
   const baseline = currentCycle ?? "yearly"
   const [cycle, setCycle] = useState<Cycle>(preferredCycle ?? baseline)
@@ -92,7 +94,7 @@ export function ManagePlanDialog({
   const pkg = SERVICE_PACKAGE
   const seatTotal = getSeatLimit(pkg.tier, extraSeats)
   const planAmount = getDiscountedPlanPriceMinor(pkg.tier, cycle, referralDiscountBps)
-  const addonLines = renewalAddonLines(paidAddonKeys, cycle)
+  const addonLines = renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)
   const total = planAmount + sumAddonLines(addonLines)
   const periodEnd =
     currentPeriodEnd != null

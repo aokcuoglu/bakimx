@@ -237,7 +237,7 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} (satın alınan: {w.branchSlots.paid}). Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.
+                  Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} (ücretli: {w.branchSlots.paid} · tanımlı: {Math.max(0, w.branchSlots.extra - w.branchSlots.paid)}). Tanımlı haklar yenilemede ücretlendirilmez. Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.
                 </p>
                 {w.branchSlots.isAccount ? (
                   <Button variant="outline" disabled={pending || branchSlots === w.branchSlots.extra} onClick={() => run(() => setWorkshopBranchSlots(w.id, branchSlots), "Ek şube hakkı kaydedildi")}>

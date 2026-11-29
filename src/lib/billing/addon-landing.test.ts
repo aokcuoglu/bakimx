@@ -45,3 +45,21 @@ test("çoklu şube (satılmayan) reddedilir; geçersiz anahtar ve etkin özellik
   expect(resolveAddonLanding({ ...base, requested: undefined, views: views("purchasable") })).toEqual({ notice: null })
   expect(resolveAddonLanding({ ...base, requested: "vinLookup", views: views("active") })).toEqual({ notice: null })
 })
+
+test("açık çoklu şube: ek hak alınabilirse pencere açılır, yoksa neden söylenir (#1087)", () => {
+  const open = (addUnits: "purchasable" | "needsPackage" | "notAccount"): AddonRowViews => ({
+    ...DEFAULT_ADDON_ROW_VIEWS,
+    multiBranch: { state: "active", openFeatures: [], addUnits },
+  })
+  expect(resolveAddonLanding({ ...base, requested: "multiBranch", views: open("purchasable") })).toEqual({
+    initialAddon: "multiBranch",
+  })
+  expect(
+    resolveAddonLanding({ ...base, hasPendingOrder: true, requested: "multiBranch", views: open("purchasable") }).notice?.reason,
+  ).toBe("pendingOrder")
+  expect(
+    resolveAddonLanding({ ...base, canPurchase: false, requested: "multiBranch", views: open("purchasable") }).notice?.reason,
+  ).toBe("noPermission")
+  expect(resolveAddonLanding({ ...base, requested: "multiBranch", views: open("notAccount") }).notice?.reason).toBe("notAccount")
+  expect(resolveAddonLanding({ ...base, requested: "multiBranch", views: open("needsPackage") }).notice?.reason).toBe("needsPackage")
+})

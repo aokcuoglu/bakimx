@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireWritableFeatureWorkshop } from "@/lib/auth"
+import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { prisma } from "@/lib/db"
 import {
@@ -9,7 +9,9 @@ import {
 } from "@/lib/membership"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { BranchSlotsExhaustedError, evaluateBranchSlots } from "@/lib/billing/branch-slots"
+import { BranchSlotsExhaustedError, branchPurchaseAvailability, evaluateBranchSlots } from "@/lib/billing/branch-slots"
+import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
+import { actorCan } from "@/lib/roles"
 import { createBranchSchema } from "@/lib/validations/branch"
 import { establishSession } from "@/lib/session"
 
@@ -209,6 +211,32 @@ export async function POST(request: Request) {
     if (error instanceof BranchSlotsExhaustedError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
+    return apiErrorResponse(error)
+  }
+}
+
+/**
+ * Şube sihirbazının ön kontrolü: kullanılan/limit ve hak bittiğinde satın alma yolu.
+ * Salt okunur; atölye ve hesap oturumdan çözülür, istemci id'si almaz.
+ */
+export async function GET() {
+  try {
+    const { user, workshop } = await getCurrentUserWithWorkshop()
+    const usage = await getBranchSlotUsage(workshop)
+    const purchase = branchPurchaseAvailability({
+      isAccountWorkshop: usage.isAccountWorkshop,
+      hasPaidPeriod: usage.hasPaidPeriod,
+      canPurchase: actorCan(user, "billing.manage"),
+      maxPurchasable: usage.maxPurchasable,
+    })
+    return NextResponse.json({
+      used: usage.used,
+      limit: usage.limit,
+      remaining: usage.remaining,
+      canCreate: usage.canCreate,
+      purchase,
+    })
+  } catch (error) {
     return apiErrorResponse(error)
   }
 }

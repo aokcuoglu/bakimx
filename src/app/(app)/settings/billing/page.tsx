@@ -29,7 +29,7 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, paidAddonKeys } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
   const [quota, orders] = await Promise.all([
     resolveWorkshopQuotaContext(workshop).then((context) => getWorkshopQuotaUsage(context)),
@@ -89,6 +89,7 @@ export default async function SettingsBillingPage({ searchParams }: {
             currentPeriodEnd={workshop.currentPeriodEnd}
             referralDiscountBps={getReferralDiscountBps(workshop)}
             paidAddonKeys={paidAddonKeys}
+            paidBranchSlots={paidBranchSlots}
             usage={{ plan, quota }}
             showComparison={false}
             explorePlansHref="/settings/plans"

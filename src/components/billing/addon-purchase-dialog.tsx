@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { QuantityStepper } from "@/components/shared/quantity-stepper"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formatAddonMinor, priceAddonOrder, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { PLAN_SECTION_ID } from "@/lib/billing/addon-purchase"
@@ -44,6 +45,7 @@ export function AddonPurchaseDialog({
   defaultTaxNumber,
   defaultTaxOffice,
   havale,
+  maxQuantity,
 }: {
   addonKey: AddonOrderKey
   open: boolean
@@ -55,6 +57,8 @@ export function AddonPurchaseDialog({
   defaultTaxNumber: string
   defaultTaxOffice: string
   havale: HavaleInfo
+  /** Şube başına satılan kalemde alınabilecek en çok adet (20 - mevcut hak). */
+  maxQuantity?: number
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -75,12 +79,16 @@ export function AddonPurchaseDialog({
     },
   })
   const method = useWatch({ control: form.control, name: "method" })
+  const watchedQuantity = useWatch({ control: form.control, name: "items.0.quantity" })
+  const perBranch = addon?.unit === "extraBranch"
+  const quantity = perBranch ? Math.max(1, watchedQuantity ?? 1) : 1
+  const quantityCap = perBranch ? (maxQuantity ?? 20) : 1
 
   const periodEnd = useMemo(() => new Date(currentPeriodEnd), [currentPeriodEnd])
   const pricing = useMemo(() => {
     try {
       return priceAddonOrder({
-        items: [{ key: addonKey, quantity: 1 }],
+        items: [{ key: addonKey, quantity }],
         cycle: billingCycle,
         currentPeriodEnd: periodEnd,
         now,
@@ -88,10 +96,11 @@ export function AddonPurchaseDialog({
     } catch {
       return null
     }
-  }, [addonKey, billingCycle, periodEnd, now])
+  }, [addonKey, billingCycle, periodEnd, now, quantity])
 
   if (!addon) return null
-  const blocked = hasPendingOrder || pricing === null
+  const maxReached = perBranch && quantityCap <= 0
+  const blocked = hasPendingOrder || pricing === null || maxReached
 
   function handleOpenChange(next: boolean) {
     if (!next && loading) return
@@ -124,15 +133,19 @@ export function AddonPurchaseDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="gap-5 overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{done ? "Siparişiniz" : `${addon.name} satın al`}</DialogTitle>
+          <DialogTitle>{done ? "Siparişiniz" : perBranch ? "Ek şube hakkı satın al" : `${addon.name} satın al`}</DialogTitle>
           <DialogDescription>
-            {done ? "Sipariş tutarı ve sonraki adımlar aşağıda." : "Ek özellik, paketinizle aynı dönemde faturalanır ve tüm şubelerde geçerlidir."}
+            {done
+              ? "Sipariş tutarı ve sonraki adımlar aşağıda."
+              : perBranch
+              ? "Her hak bir ek şube açar; paketinizle aynı dönemde faturalanır."
+              : "Ek özellik, paketinizle aynı dönemde faturalanır ve tüm şubelerde geçerlidir."}
           </DialogDescription>
         </DialogHeader>
 
         {done ? (
           done.method === "card" ? (
-            <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={`${addon.name} · ek özellik`} />
+            <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={perBranch ? `${addon.name} × ${quantity}` : `${addon.name} · ek özellik`} />
           ) : (
             <HavaleInstructions
               havale={havale}
@@ -150,6 +163,11 @@ export function AddonPurchaseDialog({
                   Bekleyen bir talebiniz var. Ödeme tamamlanana kadar yeni sipariş oluşturamazsınız.
                 </AlertDescription></Alert>
               )}
+              {maxReached && !hasPendingOrder && (
+                <Alert variant="warning"><AlertTriangle /><AlertDescription>
+                  En fazla 20 ek şube hakkı alınabilir.
+                </AlertDescription></Alert>
+              )}
               {pricing === null && !hasPendingOrder && (
                 <Alert variant="destructive"><AlertDescription className="space-y-2">
                   <span className="block">Açık bir ücretli dönem bulunamadı. Önce paketinizi yenileyin.</span>
@@ -160,9 +178,33 @@ export function AddonPurchaseDialog({
               )}
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
-              {pricing && (
+              {perBranch && !maxReached && (
+                <section className="flex items-center justify-between gap-3" aria-label="Ek şube adedi">
+                  <div>
+                    <p className="text-sm font-medium">Kaç ek şube?</p>
+                    <p className="text-xs leading-5 text-muted-foreground">En fazla {quantityCap} hak daha alabilirsiniz.</p>
+                  </div>
+                  <QuantityStepper
+                    value={Math.min(quantity, quantityCap)}
+                    min={1}
+                    max={quantityCap}
+                    onChange={(n) => form.setValue("items.0.quantity", n, { shouldValidate: true })}
+                    label="Ek şube adedi"
+                    decreaseLabel="Bir azalt"
+                    increaseLabel="Bir artır"
+                  />
+                </section>
+              )}
+
+              {pricing && !maxReached && (
                 <section className="space-y-3 rounded-md bg-muted/40 p-4" aria-label="Ödeme özeti">
                   <dl className="space-y-2 text-sm">
+                    {perBranch && (
+                      <div className="flex items-baseline justify-between gap-3">
+                        <dt className="text-muted-foreground-strong">Birim (kalan dönem)</dt>
+                        <dd className="font-medium">{formatAddonMinor(pricing.lines[0].unitAmountMinor)} × {quantity}</dd>
+                      </div>
+                    )}
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="font-medium">Bugün ödenecek</dt>
                       <dd className="text-lg font-semibold">{formatAddonMinor(pricing.amountMinor)}</dd>

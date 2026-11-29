@@ -150,13 +150,27 @@ function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
 }
 
 /** Satırın altında, eylem düğmesi olmayan durumların açıklaması. */
-function addonStateNote(state: AddonRowState, canPurchase: boolean): string | null {
+function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: boolean): string | null {
+  // Açık ama ek hak alınabilen kalem (çoklu şube): not `addUnits` durumundan gelir (#1087).
+  const state = view.state === "active" && view.addUnits ? view.addUnits : view.state
   switch (state) {
-    case "purchasable": return canPurchase ? null : "Satın alma için yöneticinizle görüşün."
+    case "purchasable":
+      if (!canPurchase) return "Satın alma için yöneticinizle görüşün."
+      return maxReached ? "En fazla 20 ek şube hakkı alınabilir." : null
     case "notAccount": return "Ana şubeden yönetilir."
     case "needsPackage": return "Ek özellik için önce paketi satın alın."
     default: return null
   }
+}
+
+export type BranchSlotsView = { used: number; limit: number; paid: number; granted: number; maxPurchasable: number }
+
+function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
+  if (!slots) return undefined
+  const lines = [`Kullanılan ${slots.used} / ${slots.limit} şube hakkı`]
+  if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
+  if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
+  return lines
 }
 
 function AddonRow({
@@ -165,16 +179,21 @@ function AddonRow({
   action,
   presentation,
   canPurchase,
+  caption,
+  maxReached = false,
 }: {
   addon: AddonCatalogItem
   view: AddonRowView
   action?: React.ReactNode
   presentation: "public" | "settings"
   canPurchase: boolean
+  /** Satır başlığının altında ek bilgi satırları (ör. kullanılan şube hakkı). */
+  caption?: readonly string[]
+  maxReached?: boolean
 }) {
   const isSettings = presentation === "settings"
   const badge = addonBadge(addon, view, presentation)
-  const note = isSettings ? addonStateNote(view.state, canPurchase) : null
+  const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
   const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -186,6 +205,9 @@ function AddonRow({
         </div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{addon.description}</p>
         {isSettings && <AddonPrice addon={addon} />}
+        {isSettings && caption?.map((line) => (
+          <p key={line} className="mt-0.5 text-xs leading-5 text-muted-foreground">{line}</p>
+        ))}
         {note && <p className="mt-1 text-xs font-medium leading-5 text-foreground">{note}</p>}
         {view.state === "partial" && (
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
@@ -206,6 +228,7 @@ function AddonList({
   presentation = "public",
   canPurchase = false,
   notice,
+  branchSlots,
 }: {
   headingId: string
   presentation?: "public" | "settings"
@@ -213,6 +236,8 @@ function AddonList({
   /** `?addon=` ile gelindi ama pencere açılmadı: neden ve çıkış yolu. */
   notice?: { reason: AddonLandingReason; message: string }
   views?: AddonRowViews
+  /** Şube hakkı durumu: çoklu şube satırının açıklaması ve tavan bilgisi. */
+  branchSlots?: BranchSlotsView
   /** Satır eylemi yuvası (ör. satın al); yoksa satır eylemsiz kalır. */
   renderAction?: (addon: AddonCatalogItem, view: AddonRowView) => React.ReactNode
 }) {
@@ -250,6 +275,8 @@ function AddonList({
             action={renderAction?.(addon, views[addon.key])}
             presentation={presentation}
             canPurchase={canPurchase}
+            caption={addon.unit === "extraBranch" && views[addon.key].state === "active" ? branchSlotCaption(branchSlots) : undefined}
+            maxReached={addon.unit === "extraBranch" && branchSlots?.maxPurchasable === 0}
           />
         ))}
       </ul>
@@ -344,6 +371,7 @@ export function PlanPackages({
   addonViews,
   onPurchaseAddon,
   addonNotice,
+  branchSlots,
 }: {
   /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
   presentation?: "public" | "settings"
@@ -371,6 +399,8 @@ export function PlanPackages({
   onPurchaseAddon?: (key: AddonOrderKey) => void
   /** Ek özellik bölümünün üstünde gösterilen açıklama (bkz. `resolveAddonLanding`). */
   addonNotice?: { reason: AddonLandingReason; message: string }
+  /** Şube hakkı durumu (yalnız `settings`): "Kullanılan x / y" ve "Şube hakkı ekle" tavanı. */
+  branchSlots?: BranchSlotsView
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
@@ -496,8 +526,19 @@ export function PlanPackages({
               canPurchase={canPurchase}
               notice={addonNotice}
               views={addonViews}
+              branchSlots={branchSlots}
               renderAction={(addon, view) => {
                 if (!canPurchase) return null
+                if (view.state === "active" && view.addUnits === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
+                  if ((branchSlots?.maxPurchasable ?? 1) <= 0) return null
+                  const key = addon.key
+                  return (
+                    <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
+                      Şube hakkı ekle
+                      <span className="sr-only"> {addon.name}</span>
+                    </Button>
+                  )
+                }
                 if (view.state === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
                   const key = addon.key
                   return (

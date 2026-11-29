@@ -16,7 +16,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys } =
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys, paidBranchSlots, branchSlots } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -68,6 +68,8 @@ export default async function SettingsPlansPage({
           havale={getHavaleInstructions()}
           referralDiscountBps={getReferralDiscountBps(workshop)}
           paidAddonKeys={paidAddonKeys}
+          paidBranchSlots={paidBranchSlots}
+          branchSlots={branchSlots}
         />
       </div>
     </AppShell>

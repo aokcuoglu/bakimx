@@ -19,6 +19,8 @@ type W = {
   currentPeriodEnd: Date | null
   addons: string[]
   paidAddons: string[]
+  extraBranchSlots: number
+  paidBranchSlots: number
 }
 
 let workshops: W[] = []
@@ -111,6 +113,8 @@ function ws(id: string, createdAt: number, over: Partial<W> = {}): W {
     currentPeriodEnd: FUTURE,
     addons: [],
     paidAddons: [],
+    extraBranchSlots: 0,
+    paidBranchSlots: 0,
     ...over,
   }
 }
@@ -177,5 +181,20 @@ describe("activateBillingOrder + addonLines (#1049)", () => {
     expect(res).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
     expect(workshops[1].addons).toEqual([])
     expect(commissions).toHaveLength(0)
+  })
+})
+
+describe("yenileme ek şube hakkı eklemez (#1087)", () => {
+  test("multiBranch × n kalemli yenileme hak sütunlarını değiştirmez", async () => {
+    workshops[0].extraBranchSlots = 5
+    workshops[0].paidBranchSlots = 3
+    currentOrder = order({
+      type: "renewal",
+      addonLines: [{ key: "multiBranch", name: "Çoklu şube", quantity: 3, unitAmountMinor: 1000, amountMinor: 3000 }],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(5)
+    expect(workshops[0].paidBranchSlots).toBe(3)
   })
 })

@@ -5,6 +5,8 @@ import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
 import { effectivePaidAddonKeys } from "@/lib/billing/addon-pricing"
+import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
+import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getSeatUsage } from "@/lib/rbac"
@@ -30,6 +32,7 @@ export async function getAccountBillingContext() {
     ? null
     : ((await prisma.workshop.findUnique({ where: { id: account.accountWorkshopId }, select: { name: true } }))?.name ??
       "ana şube")
+  const slotUsage = await getBranchSlotUsage(workshop, account)
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   const planName = getPlanPackage(ownedTier ?? plan.tier)?.name ?? plan.tier
@@ -41,6 +44,16 @@ export async function getAccountBillingContext() {
     accountWorkshopName,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
+    /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
+    paidBranchSlots: account.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0,
+    /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir); şubede hesap değerleri. */
+    branchSlots: {
+      used: slotUsage.used,
+      limit: slotUsage.limit,
+      paid: slotUsage.paid,
+      granted: slotUsage.granted,
+      maxPurchasable: slotUsage.maxPurchasable,
+    },
     canPurchase: actorCan(user, "billing.manage") && account.isAccountWorkshop,
   }
 }

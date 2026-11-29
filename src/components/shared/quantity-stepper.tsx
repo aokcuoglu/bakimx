@@ -26,11 +26,11 @@ export function QuantityStepper({
 }) {
   return (
     <div role="group" aria-label={label} className="flex items-center gap-2">
-      <Button size="icon" variant="outline" disabled={disabled || value <= min} onClick={() => onChange(value - 1)} aria-label={decreaseLabel}>
+      <Button type="button" size="icon" variant="outline" disabled={disabled || value <= min} onClick={() => onChange(value - 1)} aria-label={decreaseLabel}>
         <Minus />
       </Button>
       <output aria-live="polite" className="min-w-8 text-center tabular-nums">{value}</output>
-      <Button size="icon" variant="outline" disabled={disabled || value >= max} onClick={() => onChange(value + 1)} aria-label={increaseLabel}>
+      <Button type="button" size="icon" variant="outline" disabled={disabled || value >= max} onClick={() => onChange(value + 1)} aria-label={increaseLabel}>
         <Plus />
       </Button>
     </div>

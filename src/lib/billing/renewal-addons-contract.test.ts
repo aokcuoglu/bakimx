@@ -46,3 +46,13 @@ test("admin ek özellik yazımı tek interaktif transaction'da yapılır (#1049)
   expect(read("src/app/admin/actions.ts")).toContain("applyAdminAddonsTx(")
   expect(read("scripts/workshop-admin.ts")).toContain("applyAdminAddonsTx(")
 })
+
+test("yenileme tutarı ücretli hak sayısından gelir; sunucu ve istemci aynı yardımcıyı kullanır (#1087)", () => {
+  for (const path of [
+    "src/app/(app)/billing/actions.ts",
+    "src/lib/billing/account-context.ts",
+    "src/app/checkout/page.tsx",
+  ]) {
+    expect(read(path)).toContain("effectivePaidBranchSlots(")
+  }
+})

@@ -569,7 +569,7 @@ export const ADDON_CONTACT_LOCKED_MESSAGE = "Bu özellik pakete dahil değildir.
  * (`purchasable: false`) ile aynı olmalıdır; plan.test.ts eşitliği doğrular
  * (katalog bu dosyayı içe aktardığı için buradan okunamaz).
  */
-export const CONTACT_ONLY_ADDON_FEATURES: readonly AddonFeature[] = ["eInvoice", "multiBranch"]
+export const CONTACT_ONLY_ADDON_FEATURES: readonly AddonFeature[] = ["eInvoice"]
 
 /** Pakette olan ama eski (Lite/Başlangıç) satırda kapalı özelliğin metni. */
 export const PACKAGE_FEATURE_LOCKED_MESSAGE = "Bu özellik paketinizde bulunmuyor."

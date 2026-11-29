@@ -281,7 +281,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           {branchSlotsView && (
             <Field
               label="Şube hakkı"
-              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (satın alınan: ${branchSlotsView.paid})`}
+              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (ücretli: ${branchSlotsView.paid} · tanımlı: ${Math.max(0, branchSlotsView.extra - branchSlotsView.paid)})`}
             />
           )}
           <Field label="Fatura ünvanı" value={workshop.invoiceTitle} />

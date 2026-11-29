@@ -45,6 +45,17 @@ export async function applyAdminAddonsTx(
   const plan = planAddonFanOut(targets, next)
   if (plan.noop) return { status: "noop", plan }
 
+  // Çoklu şube kapatılırsa ücretli hak sayısı sıfırlanır (sonraki yenileme ek şube
+  // tahsil etmez, #1087); tanımlı limit (`extraBranchSlots`) olduğu gibi kalır.
+  // `paidAddons` değişiminden bağımsızdır.
+  const accountRow = next.includes("multiBranch")
+    ? null
+    : await tx.workshop.findUnique({ where: { id: accountId }, select: { paidBranchSlots: true } })
+  const paidBranchSlotsRemoved = accountRow && accountRow.paidBranchSlots > 0 ? accountRow.paidBranchSlots : 0
+  if (paidBranchSlotsRemoved > 0) {
+    await tx.workshop.update({ where: { id: accountId }, data: { paidBranchSlots: 0 } })
+  }
+
   // Satın alınmış anahtarın özelliği kapatılırsa sonraki yenilemede tahsil edilmez (#1049).
   const paid = await planPaidAddonsAfterAdminChange(tx as unknown as PaidAddonsClient, input.workshopId, next)
   await tx.workshop.updateMany({ where: { id: { in: plan.workshopIds }, kind: "customer" }, data: { addons: next } })
@@ -63,6 +74,7 @@ export async function applyAdminAddonsTx(
           ...diff,
           ...(plan.workshopIds.length > 1 ? { workshopIds: plan.workshopIds } : {}),
           ...(paid && id === paid.accountId ? { paidAddonsRemoved: paid.removed } : {}),
+          ...(paidBranchSlotsRemoved > 0 && id === accountId ? { paidBranchSlotsRemoved } : {}),
           ...(input.source ? { source: input.source } : {}),
         }),
       },

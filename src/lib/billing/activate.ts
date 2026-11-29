@@ -157,6 +157,7 @@ export async function activateBillingOrder(
           select: { id: true, organizationId: true, paidAddons: true },
         })
         if (!account) throw new Error("WORKSHOP_MISSING")
+        // Yenileme ek şube hakkı eklemez: kalemdeki adet zaten sahip olunan `paidBranchSlots`'tur (#1087).
         await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
       }
       if (order.amountMinor > 0 && ["new_purchase", "upgrade"].includes(order.type)) {
