@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { VehicleFitToggle } from "./vehicle-fit-toggle"
 import { TecdocArticleRow, TECDOC_SOURCE_LABEL } from "./tecdoc-article-row"
 import { BakimxProductRow } from "./bakimx-product-row"
+import { GetirbakimUnavailableNote } from "./getirbakim-unavailable-note"
 import { GetirbakimProductRow } from "./getirbakim-product-row"
 import type { ArticleSearchResult } from "@/lib/tecdoc/catalog"
 import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
@@ -44,6 +45,7 @@ export function TecdocSearchResults({
   onBakimxSelect,
   getirbakimProducts,
   getirbakimSearching,
+  getirbakimUnavailable,
   onGetirbakimSelect,
   vehicleTypeId,
   brandFilter,
@@ -65,6 +67,8 @@ export function TecdocSearchResults({
   onBakimxSelect?: (p: BakimxProductSummary) => void
   getirbakimProducts?: GetirbakimProduct[]
   getirbakimSearching?: boolean
+  /** GetirBakım'a ulaşılamadı (kapı kapalı DEĞİL) — grup yerinde kısa not çıkar (#1155). */
+  getirbakimUnavailable?: boolean
   onGetirbakimSelect?: (p: GetirbakimProduct) => void
   /** Rozet eşleşmesi araca bağlı ürünleri de kapsasın diye (BAK-46). */
   vehicleTypeId?: number | null
@@ -255,6 +259,13 @@ export function TecdocSearchResults({
               onSelect={onGetirbakimSelect ? () => onGetirbakimSelect(p) : undefined}
             />
           ))}
+        </section>
+      )}
+
+      {getirbakimUnavailable && !getirbakimSearching && (
+        <section>
+          <SectionHeading>{GETIRBAKIM_SOURCE_LABEL}</SectionHeading>
+          <GetirbakimUnavailableNote className="px-4" />
         </section>
       )}
 

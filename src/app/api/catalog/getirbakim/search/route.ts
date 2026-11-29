@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { getirbakimRouteGuard } from "@/lib/parts/getirbakim/guard"
-import { searchGetirbakimProducts } from "@/lib/parts/getirbakim/search"
+import { searchGetirbakimProductsOutcome } from "@/lib/parts/getirbakim/search"
 import { parseGetirbakimVehicleTypeId } from "@/lib/parts/getirbakim/types"
 
 /**
@@ -29,13 +29,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    const products = await searchGetirbakimProducts({
+    const { products, ok } = await searchGetirbakimProductsOutcome({
       q: params.get("q"),
       oem: params.get("oem"),
       limit: Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : null,
       vehicleTypeId,
     })
-    return NextResponse.json({ products })
+    // `unavailable`: sağlayıcıya ulaşılamadı (#1155) — yüzey "ulaşılamıyor"
+    // notu gösterir. Hata ayrıntısı/anahtar yanıta GİRMEZ.
+    return NextResponse.json(ok ? { products } : { products, unavailable: true })
   } catch (err) {
     console.error("[getirbakim/search]", err instanceof Error ? err.message : err)
     return apiErrorResponse(err)

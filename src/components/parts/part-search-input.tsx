@@ -27,6 +27,7 @@ import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
 import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bakimx-client"
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
+import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -336,7 +337,12 @@ export function PartSearchInput({
   // GetirBakım: vitrin arama kutusu gibi (#755) — daha geniş grup, araca
   // uyanlar önce ve rozetli (sıralama buildPartSuggestions'ta), uymayanlar da
   // listede kalır.
-  const { products: getirbakimResults } = useGetirbakimSearch({
+  const {
+    products: getirbakimResults,
+    locked: getirbakimLocked,
+    searching: getirbakimSearching,
+    unavailable: getirbakimUnavailable,
+  } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
@@ -663,6 +669,9 @@ export function PartSearchInput({
               </AutocompleteItem>
             ) })())}
           </AutocompleteList>
+          {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
+            <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
           {renderCreateActions(query)}
         </AutocompleteContent>
       )}
