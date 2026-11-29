@@ -8,10 +8,6 @@ import type { OrderSectionId } from "@/lib/orders/detail-sections"
 import type { OrderNextStep, OrderStepIssue } from "@/lib/orders/next-step"
 import { cn } from "@/lib/utils"
 
-// İki satıra sığmayacak şikâyet "devamı" ile Özet'teki tam metne bağlanır.
-// 390px telefonda kart içi satır ~40 karakter.
-const COMPLAINT_PREVIEW_CHARS = 80
-
 /** Engel ya da not: ne eksik, hangileri, ne yapılmalı ve Kalemler'e bağlantı (#913). */
 function StepIssue({
   issue,
@@ -101,15 +97,15 @@ export type OrderMobileMoney = {
 }
 
 /**
- * Telefon ve dar içerikte başlığın altındaki özet kartı (#911): müşteri ne
- * dedi, ne kadar alacak var, sıradaki adım ne. İki kolonda gizlenir; aynı
+ * Telefon ve dar içerikte başlığın altındaki özet kartı (#911): ne kadar
+ * alacak var, sıradaki adım ne. Müşteri şikâyeti burada tekrar etmez; hemen
+ * aşağıdaki Özet bölümünde tam metniyle durur (#1143). İki kolonda gizlenir; aynı
  * bilgiyi ray (Durum, Ödeme, Müşteri & Araç) gösterir.
  *
  * Para satırı düğme değil, Ödeme bölümüne bağlantıdır (#912): tahsilat düğmesi
  * hızlı işlemde ve Ödeme kartında durur, burada üçüncü kez tekrar etmez.
  */
 export function OrderMobileSummary({
-  complaint,
   money,
   nextStep,
   status,
@@ -117,7 +113,6 @@ export function OrderMobileSummary({
   canReopen = false,
   onNavigate,
 }: {
-  complaint: string
   /** Tutar girilmişse para satırı; değilse null (satır çizilmez). */
   money: OrderMobileMoney | null
   nextStep: OrderNextStep | null
@@ -127,8 +122,6 @@ export function OrderMobileSummary({
   canReopen?: boolean
   onNavigate: (id: OrderSectionId) => void
 }) {
-  const hasComplaint = complaint.trim().length > 0
-  const truncated = complaint.length > COMPLAINT_PREVIEW_CHARS || complaint.includes("\n")
   // Engel varsa önce o (#913): başlıktaki düğme pasif, nedeni ilk okunan şey olsun.
   const blocked = Boolean(nextStep && nextStep.blockers.length > 0)
   const closed = status === "delivered" || status === "cancelled"
@@ -141,29 +134,11 @@ export function OrderMobileSummary({
       <ClosedLine status={status} closedAt={closedAt} canReopen={canReopen} />
     </div>
   ) : null
+  // Şikâyet artık yalnız Özet bölümünde (#1143): tutar ve adım yoksa kart boş kalmasın.
+  if (!money && !stepBlock) return null
   return (
     <section aria-label="Kabul özeti" className={cn(detail.shell, detail.summary)}>
       {blocked && stepBlock}
-      <div className={detail.block}>
-        <p className={detail.fieldLabel}>Müşteri şikayeti</p>
-        {hasComplaint ? (
-          <p className="line-clamp-2 whitespace-pre-line text-[15px] leading-5 text-foreground">{complaint}</p>
-        ) : (
-          <p className="text-[15px] leading-5 text-muted-foreground">Şikayet girilmedi</p>
-        )}
-        {hasComplaint && truncated && (
-          <a
-            href="#ozet"
-            className={cn(detail.hit, "mt-1 inline-block text-sm text-primary hover:underline")}
-            onClick={(event) => {
-              event.preventDefault()
-              onNavigate("ozet")
-            }}
-          >
-            devamı
-          </a>
-        )}
-      </div>
       {money && (
         <a
           href="#odeme"
