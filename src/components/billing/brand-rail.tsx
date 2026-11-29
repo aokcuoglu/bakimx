@@ -22,6 +22,7 @@ export function BrandRail({
   step,
   referralDiscountBps = 0,
   paidAddonKeys,
+  paidBranchSlots = 0,
 }: {
   mode: Mode
   tier: PlanTier
@@ -30,12 +31,13 @@ export function BrandRail({
   referralDiscountBps?: number
   /** Yenilemede tahsil edilecek satın alınmış ek özellikler (yalnız uygulama içi, #1049). */
   paidAddonKeys?: readonly string[]
+  paidBranchSlots?: number
 }) {
   const pkg = getPlanPackage(tier)
   // pkg her zaman katalogda var (kapalı PlanTier union); yine de fiyat aramasını
   // koruyalım ki gelecekte katalogsuz bir tier eklenirse render çökmesin.
   const packageMinor = pkg ? mode === "inapp" ? getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps) : getPlanPriceMinor(tier, cycle) : 0
-  const addonLines = mode === "inapp" ? renewalAddonLines(paidAddonKeys, cycle) : []
+  const addonLines = mode === "inapp" ? renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots) : []
   const amount = formatMinor(packageMinor + sumAddonLines(addonLines))
   const isSummary = step === 2
 

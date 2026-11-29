@@ -138,7 +138,7 @@ export type AddonCatalogItem = {
   unit: "account" | "extraBranch"
   /** Fiyata dahil kullanım notu. */
   includedUsage: string | null
-  /** Uygulama içinden sipariş verilebilir mi (yuva zorlaması gelene dek multiBranch kapalı). */
+  /** Uygulama içinden sipariş verilebilir mi (yalnız e-Fatura gibi iletişimle satılanlar kapalı). */
   purchasable: boolean
 }
 
@@ -201,7 +201,7 @@ export const ADDON_CATALOG: readonly AddonCatalogItem[] = [
     yearlyPrice: 7490,
     unit: "extraBranch",
     includedUsage: "Ek şube başına",
-    purchasable: false,
+    purchasable: true,
   },
 ]
 

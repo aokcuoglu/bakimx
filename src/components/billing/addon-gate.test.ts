@@ -22,7 +22,7 @@ test("kompakt not: parça kataloğu kapısı da şaseden parça satın almasına
 })
 
 test("kompakt not: satılmayan ek özellik yeni sekmede açılan destek bağlantısında kalır (#828)", () => {
-  const html = renderToStaticMarkup(createElement(AddonLockedNote, { feature: "multiBranch" }))
+  const html = renderToStaticMarkup(createElement(AddonLockedNote, { feature: "eInvoice" }))
   expect(html).toContain("Bilgi alın")
   expect(html).toContain('target="_blank"')
   expect(html).toContain('rel="noopener noreferrer"')

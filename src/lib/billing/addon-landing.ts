@@ -35,8 +35,11 @@ export function resolveAddonLanding(input: {
 }): AddonLanding {
   const { requested, views, canPurchase, hasPendingOrder } = input
   if (!isAddonOrderKey(requested)) return { notice: null }
+  const view = views[requested]
+  // Açık ama ek hak alınabilen kalem (çoklu şube): karar `addUnits` ile, durum ile değil.
+  const state = view.state === "active" && view.addUnits ? view.addUnits : view.state
   const reason = ((): AddonLandingReason | null => {
-    switch (views[requested].state) {
+    switch (state) {
       case "trial": return "trial"
       case "contact": return "contact"
       case "notAccount": return "notAccount"
@@ -48,7 +51,7 @@ export function resolveAddonLanding(input: {
     }
   })()
   if (reason === null) {
-    return views[requested].state === "purchasable" ? { initialAddon: requested } : { notice: null }
+    return state === "purchasable" ? { initialAddon: requested } : { notice: null }
   }
   return { notice: { reason, message: ADDON_LANDING_MESSAGES[reason] } }
 }

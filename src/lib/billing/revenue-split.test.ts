@@ -24,3 +24,10 @@ test("ek özellik MRR: aylık olduğu gibi, yıllık 12'ye bölünür; multiBran
     ]),
   ).toBe(39_900 + 24_900 + Math.round(399_000 / 12) + 39_900)
 })
+
+test("ek özellik MRR: multiBranch ücretli hak sayısı × birim fiyat (#1087)", () => {
+  const one = computeAddonMrrMinor([{ paidAddons: ["multiBranch"], billingCycle: "monthly", paidBranchSlots: 1 }])
+  expect(one).toBeGreaterThan(0)
+  expect(computeAddonMrrMinor([{ paidAddons: ["multiBranch"], billingCycle: "monthly", paidBranchSlots: 3 }])).toBe(3 * one)
+  expect(computeAddonMrrMinor([{ paidAddons: ["multiBranch"], billingCycle: "monthly", paidBranchSlots: 0 }])).toBe(0)
+})

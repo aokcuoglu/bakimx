@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formatMinor } from "@/lib/billing/pricing"
+import { addonLineLabel } from "@/lib/billing/addon-pricing"
 import { renewalAddonLines, sumAddonLines } from "@/components/billing/order-summary-lines"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import { getSeatLimit, type SalePlanTier } from "@/lib/plan"
@@ -56,6 +57,7 @@ export function ManagePlanDialog({
   defaultTaxOffice = "",
   referralDiscountBps = 0,
   paidAddonKeys = [],
+  paidBranchSlots = 0,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -78,6 +80,7 @@ export function ManagePlanDialog({
   referralDiscountBps?: number
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
+  paidBranchSlots?: number
 }) {
   const baseline = currentCycle ?? "yearly"
   const [cycle, setCycle] = useState<Cycle>(preferredCycle ?? baseline)
@@ -92,7 +95,7 @@ export function ManagePlanDialog({
   const pkg = SERVICE_PACKAGE
   const seatTotal = getSeatLimit(pkg.tier, extraSeats)
   const planAmount = getDiscountedPlanPriceMinor(pkg.tier, cycle, referralDiscountBps)
-  const addonLines = renewalAddonLines(paidAddonKeys, cycle)
+  const addonLines = renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)
   const total = planAmount + sumAddonLines(addonLines)
   const periodEnd =
     currentPeriodEnd != null
@@ -279,7 +282,7 @@ export function ManagePlanDialog({
               </div>
               {addonLines.map((line) => (
                 <div key={line.key} className="flex items-start justify-between gap-3">
-                  <dt className="min-w-0 text-muted-foreground">{line.name} ({cycle === "yearly" ? "Yıllık" : "Aylık"})</dt>
+                  <dt className="min-w-0 text-muted-foreground">{addonLineLabel(line)} ({cycle === "yearly" ? "Yıllık" : "Aylık"})</dt>
                   <dd className="shrink-0 whitespace-nowrap tabular-nums">{formatMinor(line.amountMinor)}</dd>
                 </div>
               ))}

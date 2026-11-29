@@ -18,18 +18,23 @@ export function splitMonthRevenue(
 /**
  * Hesaplarda satın alınmış ek özelliklerin aylık eşdeğeri (kuruş): yıllık
  * dönem 12'ye bölünür. Yenilemede tahsil edilen kalemlerle aynı kural:
- * şube başına/fiyatsız anahtarlar sayılmaz.
+ * fiyatsız anahtarlar sayılmaz, ücretli ek şube hakları adet × fiyat girer (#1087).
  */
 export function computeAddonMrrMinor(
-  workshops: readonly { paidAddons: readonly string[]; billingCycle: BillingCycle | null }[],
+  workshops: readonly {
+    paidAddons: readonly string[]
+    billingCycle: BillingCycle | null
+    paidBranchSlots?: number
+  }[],
 ): number {
   let total = 0
   for (const w of workshops) {
     const cycle: BillingCycle = w.billingCycle ?? "monthly"
-    const minor = priceRenewalAddonLines({ keys: w.paidAddons.filter(isAddonOrderKey), cycle }).reduce(
-      (sum, l) => sum + l.amountMinor,
-      0,
-    )
+    const minor = priceRenewalAddonLines({
+      keys: w.paidAddons.filter(isAddonOrderKey),
+      cycle,
+      paidBranchSlots: w.paidBranchSlots ?? 0,
+    }).reduce((sum, l) => sum + l.amountMinor, 0)
     total += cycle === "yearly" ? Math.round(minor / 12) : minor
   }
   return total

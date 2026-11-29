@@ -56,8 +56,10 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
     subscriptionStatus: workshop.subscriptionStatus,
     currentPeriodEnd: periodEnd,
     now,
+    extraBranchSlots: workshop.extraBranchSlots,
     items: data.items.map((item) => ({
       key: item.key,
+      quantity: item.quantity,
       owned: addonFeaturesFor([item.key]).every((f) => hasWorkshopFeature(workshop, f)),
     })),
     pending: duplicatePending ? (duplicatePending.workshopId === workshop.id ? "own" : "tax") : null,

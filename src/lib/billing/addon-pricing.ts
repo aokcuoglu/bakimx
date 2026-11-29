@@ -1,4 +1,5 @@
 import { CYCLE_DAYS, DAY_MS } from "@/lib/billing/proration"
+import { MAX_EXTRA_BRANCH_SLOTS, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
 import { normalizeAddons, type AddonFeature } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
 import type { BillingCycle } from "@prisma/client"
@@ -123,14 +124,22 @@ export function addonFeaturesFor(keys: readonly AddonOrderKey[]): AddonFeature[]
   return [...set]
 }
 
+/** Kalem etiketi: adet birden fazlaysa "Ad × n". */
+export function addonLineLabel(l: { name: string; quantity: number }): string {
+  return l.quantity > 1 ? `${l.name} × ${l.quantity}` : l.name
+}
+
 /**
  * Paket siparişine (yeni/yenileme/yükseltme) eklenen ek özellik kalemleri (#1049):
  * hesapta satın alınmış anahtarlar TAM dönem fiyatıyla, adet 1, orantısız.
- * Fiyatsız ve şube başına satılan kalemler (multiBranch → #1050) atlanır.
+ * Şube başına satılan kalem anahtardan DEĞİL `paidBranchSlots`'tan gelir (#1087):
+ * `paidBranchSlots > 0` ise `multiBranch` kalemi `quantity = paidBranchSlots`.
+ * Tanımlı (admin/eski) haklar ücretsizdir, bu sayıya girmez.
  */
 export function priceRenewalAddonLines(i: {
   keys: readonly string[]
   cycle: BillingCycle
+  paidBranchSlots?: number
 }): AddonOrderLine[] {
   const wanted = new Set(i.keys.filter(isAddonOrderKey))
   const lines: AddonOrderLine[] = []
@@ -141,6 +150,17 @@ export function priceRenewalAddonLines(i: {
     if (price === null) continue
     const amount = getAddonPriceMinor(key, i.cycle)
     lines.push({ key, name: item.name, quantity: 1, unitAmountMinor: amount, amountMinor: amount })
+  }
+  const slots = i.paidBranchSlots ?? 0
+  if (slots > 0) {
+    const unit = getAddonPriceMinor("multiBranch", i.cycle)
+    lines.push({
+      key: "multiBranch",
+      name: catalogItem("multiBranch").name,
+      quantity: slots,
+      unitAmountMinor: unit,
+      amountMinor: unit * slots,
+    })
   }
   return lines
 }
@@ -195,12 +215,9 @@ export function describeBillingOrder(o: {
   if (o.type === "addon") {
     const addon = parseAddonOrderLines(o.addonLines)
     return {
-      title: addon.length === 1 ? `Ek özellik: ${addon[0].name}` : "Ek özellik",
+      title: addon.length === 1 ? `Ek özellik: ${addonLineLabel(addon[0])}` : "Ek özellik",
       cycleLabel,
-      lines: addon.map((l) => ({
-        label: l.quantity > 1 ? `${l.name} × ${l.quantity}` : l.name,
-        amountMinor: l.amountMinor,
-      })),
+      lines: addon.map((l) => ({ label: addonLineLabel(l), amountMinor: l.amountMinor })),
     }
   }
   const name = getPlanPackage(o.planTier as Parameters<typeof getPlanPackage>[0])?.name ?? o.planTier
@@ -219,7 +236,7 @@ export function describeBillingOrder(o: {
         label: packageTitle,
         amountMinor: o.amountMinor === undefined ? null : Math.max(0, o.amountMinor - addonSum),
       },
-      ...addon.map((l) => ({ label: l.name, amountMinor: l.amountMinor as number | null })),
+      ...addon.map((l) => ({ label: addonLineLabel(l), amountMinor: l.amountMinor as number | null })),
     ],
   }
 }
@@ -248,7 +265,9 @@ export type AddonOrderEligibilityInput = {
   subscriptionStatus: string | null
   currentPeriodEnd: Date | null
   now: Date
-  items: readonly { key: AddonOrderKey; owned: boolean }[]
+  items: readonly { key: AddonOrderKey; owned: boolean; quantity: number }[]
+  /** Hesabın tanımlı ek şube hakkı; üst sınır kontrolü için. */
+  extraBranchSlots: number
   /** Engelleyen bekleyen sipariş: kendi atölyesi, aynı vergi no'lu başka atölye ya da yok. */
   pending: "own" | "tax" | null
 }
@@ -257,7 +276,7 @@ export type AddonOrderEligibility =
   | { ok: true }
   | {
       ok: false
-      reason: "not_account" | "no_open_period" | "not_purchasable" | "already_owned" | "pending_own" | "pending_tax"
+      reason: "not_account" | "no_open_period" | "not_purchasable" | "already_owned" | "slot_limit" | "pending_own" | "pending_tax"
       error: string
     }
 
@@ -277,6 +296,18 @@ export function evaluateAddonOrderEligibility(i: AddonOrderEligibilityInput): Ad
     const catalog = ADDON_CATALOG.find((a) => a.key === item.key)
     if (!catalog?.purchasable) {
       return { ok: false, reason: "not_purchasable", error: "Bu ek özellik şu an satın alınamaz." }
+    }
+    if (isPerBranchAddon(item.key)) {
+      // Şube başına kalemde "zaten açık" yoktur: hak adet adet eklenir, tek sınır 20.
+      const max = maxPurchasableBranchSlots(i.extraBranchSlots)
+      if (item.quantity > max) {
+        return {
+          ok: false,
+          reason: "slot_limit",
+          error: `En fazla ${MAX_EXTRA_BRANCH_SLOTS} ek şube hakkı alınabilir; şu an en çok ${max} adet ekleyebilirsiniz.`,
+        }
+      }
+      continue
     }
     if (item.owned) {
       return { ok: false, reason: "already_owned", error: `${catalog.name} zaten hesabınızda açık.` }

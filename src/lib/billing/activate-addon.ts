@@ -1,10 +1,12 @@
 import { Prisma, type BillingOrder } from "@prisma/client"
 import { AuditLogAction } from "@/lib/audit"
 import { prisma } from "@/lib/db"
-import { addonFeaturesFor, parseAddonOrderLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
+import { addonFeaturesFor, isPerBranchAddon, parseAddonOrderLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { applyPurchasedBranchSlots } from "@/lib/billing/branch-slots"
 import { getSeatLimit, normalizeAddons } from "@/lib/plan"
 import type { ActivateBillingOrderOpts } from "@/lib/billing/activate"
+
 
 type Result =
   | { ok: true; seatAdjustment: { limit: number; deactivatedUsers: number; deactivatedTechnicians: number; revokedInvites: number } }
@@ -15,12 +17,17 @@ type Result =
  * atölyesinde `paidAddons`'a ekler. Hesap atölyesi satırı çağıranda zaten
  * kilitlidir; şube satırları sıralı id ile kilitlenir (kilit sırası sabit).
  * Ek özellik siparişi (#829) ve ek özellik taşıyan paket siparişi (#1049) paylaşır.
+ *
+ * `branchSlotsDelta > 0` (yalnız ek özellik siparişi, #1087): hak sütunları kilitli
+ * hesap satırından, aynı güncellemede okunup artırılır. Paket yenilemesi bunu
+ * vermez — yenileme hak eklemez, yalnız mevcut ücretli hakları tahsil eder.
  */
 export async function applyAddonEntitlementsTx(
   tx: Prisma.TransactionClient,
   account: { id: string; organizationId: string | null; paidAddons: string[] },
   keys: readonly AddonOrderKey[],
-): Promise<void> {
+  opts?: { branchSlotsDelta?: number },
+): Promise<{ slotsClamped: boolean }> {
   const { workshopIds } = await resolveBillingAccount(account, tx)
   // Şube satırları da kilitlenir (sıralı id): eşzamanlı yazımlar okunan `addons`
   // üzerinden birbirini ezmesin.
@@ -37,10 +44,25 @@ export async function applyAddonEntitlementsTx(
       data: { addons: normalizeAddons([...w.addons, ...granted]) },
     })
   }
+  const delta = opts?.branchSlotsDelta ?? 0
+  let slots: { extraBranchSlots: number; paidBranchSlots: number } | null = null
+  let slotsClamped = false
+  if (delta > 0) {
+    // Kilit alınmış satırdan taze okuma: çift callback'te üst üste yazım olmaz.
+    const fresh = await tx.workshop.findUnique({
+      where: { id: account.id },
+      select: { extraBranchSlots: true, paidBranchSlots: true },
+    })
+    if (!fresh) throw new Error("WORKSHOP_MISSING")
+    const next = applyPurchasedBranchSlots({ extra: fresh.extraBranchSlots, paid: fresh.paidBranchSlots, delta })
+    slots = { extraBranchSlots: next.extraBranchSlots, paidBranchSlots: next.paidBranchSlots }
+    slotsClamped = next.clamped
+  }
   await tx.workshop.update({
     where: { id: account.id },
-    data: { paidAddons: [...new Set([...account.paidAddons, ...keys])] },
+    data: { paidAddons: [...new Set([...account.paidAddons, ...keys])], ...(slots ?? {}) },
   })
+  return { slotsClamped }
 }
 
 /**
@@ -57,9 +79,11 @@ export async function activateAddonOrder(
   const lines = parseAddonOrderLines(order.addonLines)
   if (lines.length === 0) return { ok: false, error: "Sipariş kalemleri okunamadı." }
   const keys = lines.map((l) => l.key)
+  const branchSlotsDelta = lines.reduce((sum, l) => sum + (isPerBranchAddon(l.key) ? l.quantity : 0), 0)
   const now = new Date()
   let periodEnd: Date
   let seatLimit = 0
+  let slotsClamped = false
 
   try {
     periodEnd = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -85,7 +109,7 @@ export async function activateAddonOrder(
       })
       if (claimed.count === 0) throw new Error("ALREADY_PROCESSED")
 
-      await applyAddonEntitlementsTx(tx, account, keys)
+      slotsClamped = (await applyAddonEntitlementsTx(tx, account, keys, { branchSlotsDelta })).slotsClamped
       return end
     })
   } catch (err) {
@@ -107,6 +131,8 @@ export async function activateAddonOrder(
     "billing_addon_order_confirmed",
     JSON.stringify({
       keys,
+      branchSlotsDelta,
+      slotsClamped,
       cycle: order.billingCycle,
       amountMinor: order.amountMinor,
       periodEnd: periodEnd.toISOString(),

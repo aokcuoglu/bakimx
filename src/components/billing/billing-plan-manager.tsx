@@ -15,7 +15,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BillingCycleToggle } from "./billing-cycle-toggle"
-import { PlanPackages } from "@/components/billing/plan-packages"
+import { PlanPackages, type BranchSlotsView } from "@/components/billing/plan-packages"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonLandingReason } from "@/lib/billing/addon-landing"
@@ -68,6 +68,8 @@ export function BillingPlanManager({
   explorePlansHref,
   referralDiscountBps = 0,
   paidAddonKeys = [],
+  paidBranchSlots = 0,
+  branchSlots,
   addonViews,
   initialAddon,
   addonNotice,
@@ -98,6 +100,10 @@ export function BillingPlanManager({
   referralDiscountBps?: number
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
+  /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı (#1087). */
+  paidBranchSlots?: number
+  /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir). */
+  branchSlots?: BranchSlotsView
   /** Ek özellik satırlarının atölyedeki durumu (yalnız ayarlar görünümü). */
   addonViews?: AddonRowViews
   /** `?addon=` bağlantısından gelen: satın alma penceresi açık başlar. */
@@ -136,7 +142,7 @@ export function BillingPlanManager({
   const pkg = getPlanPackage(tier)
   const catalogAmount = getPlanPriceMinor(tier, cycle)
   const discountedAmount = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
-  const renewalLines = renewalAddonLines(paidAddonKeys, cycle)
+  const renewalLines = renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)
   const payableAmount = discountedAmount + sumAddonLines(renewalLines)
   const excessSeats = Math.max(0, seatUsage.used - getSeatLimit(tier, extraSeats))
   const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
@@ -237,6 +243,7 @@ export function BillingPlanManager({
             trialDaysLeft={trialDaysLeft}
             referralDiscountBps={referralDiscountBps}
             addonViews={addonViews}
+            branchSlots={branchSlots}
             addonNotice={addonNotice}
             onPurchaseAddon={setAddonDialogKey}
             onSelectPlan={choosePlan}
@@ -286,6 +293,7 @@ export function BillingPlanManager({
           defaultTaxOffice={defaultTaxOffice}
           referralDiscountBps={referralDiscountBps}
           paidAddonKeys={paidAddonKeys}
+          paidBranchSlots={paidBranchSlots}
           onConfirm={(draft) => {
             const nextTier = saleOwned ?? "pro"
             form.setValue("tier", nextTier)
@@ -323,6 +331,7 @@ export function BillingPlanManager({
           defaultTaxNumber={defaultTaxNumber}
           defaultTaxOffice={defaultTaxOffice}
           havale={havale}
+          maxQuantity={branchSlots?.maxPurchasable}
         />
       )}
 

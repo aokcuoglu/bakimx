@@ -281,7 +281,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           {branchSlotsView && (
             <Field
               label="Şube hakkı"
-              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (satın alınan: ${branchSlotsView.paid})`}
+              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (${branchSlotsView.paid} ücretli · ${Math.max(0, branchSlotsView.extra - branchSlotsView.paid)} tanımlı (ücretsiz))`}
             />
           )}
           <Field label="Fatura ünvanı" value={workshop.invoiceTitle} />
@@ -355,6 +355,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               extraVinQuota={workshop.extraVinQuota}
               addonBaseQuota={ADDON_VIN_LOOKUP_QUOTA}
               allUnlockedReason={allUnlockedReason}
+              paidBranchSlots={branchSlotsView?.paid ?? 0}
               branchCount={workshop.organizationId ? await prisma.workshop.count({ where: { organizationId: workshop.organizationId, kind: "customer" } }) : 1}
             />
           ) : (

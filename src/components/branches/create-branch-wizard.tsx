@@ -1,9 +1,13 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { AlertTriangle } from "lucide-react"
 import { toast } from "sonner"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import {
   BASE_RECOMMENDED_MODULES,
@@ -36,6 +41,8 @@ import {
   type SetupPreferenceId,
   type TeamSizeId,
 } from "@/lib/register-onboarding"
+import { addonPurchaseHref } from "@/lib/billing/addon-purchase"
+import type { BranchPurchaseAvailability } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
 const STEPS = [
@@ -83,6 +90,20 @@ const SETUP_LABELS: Record<SetupPreferenceId, string> = {
   call_me: "Beni arayın",
 }
 
+type SlotPreflight = {
+  used: number
+  limit: number
+  canCreate: boolean
+  purchase: BranchPurchaseAvailability
+}
+
+const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available">, string> = {
+  notAccount: "Ana şubeden yönetilir. Ek şube hakkını ana şubenin yöneticisi satın alır.",
+  needsPackage: "Ek şube hakkı almak için önce ücretli Servis Paketi gerekir.",
+  noPermission: "Ek şube hakkını yalnızca yöneticiniz satın alabilir; lütfen onunla görüşün.",
+  maxReached: "En fazla 20 ek şube hakkı alınabilir.",
+}
+
 export function CreateBranchWizard({
   open,
   onOpenChange,
@@ -92,6 +113,28 @@ export function CreateBranchWizard({
 }) {
   const [step, setStep] = useState(0)
   const [submitting, setSubmitting] = useState(false)
+  const [slots, setSlots] = useState<SlotPreflight | null>(null)
+  const [preflightDone, setPreflightDone] = useState(false)
+  const router = useRouter()
+
+  // Hak durumu pencere her açıldığında okunur; başarısızlıkta sihirbaz yine çalışır
+  // (sunucu 409 ile son sözü söyler), yani ön kontrol "açık kapı" yönünde hata verir.
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    fetch("/api/branches", { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<SlotPreflight>) : null))
+      .then((body) => {
+        setSlots(body)
+        setPreflightDone(true)
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setSlots(null)
+        setPreflightDone(true)
+      })
+    return () => controller.abort()
+  }, [open])
 
   const form = useForm<CreateBranchInput>({
     resolver: zodResolver(createBranchSchema),
@@ -110,6 +153,7 @@ export function CreateBranchWizard({
     mode: "onSubmit",
   })
 
+  const exhausted = slots !== null && !slots.canCreate
   const city = useWatch({ control: form.control, name: "city" })
   const district = useWatch({ control: form.control, name: "district" })
 
@@ -121,6 +165,8 @@ export function CreateBranchWizard({
 
   function resetAndClose() {
     setStep(0)
+    setSlots(null)
+    setPreflightDone(false)
     form.reset()
     onOpenChange(false)
   }
@@ -145,9 +191,22 @@ export function CreateBranchWizard({
       })
       const body = (await res.json().catch(() => ({}))) as {
         error?: string
+        code?: string
         workshop?: { name: string }
       }
       if (!res.ok) {
+        if (body.code === "branch_slots_exhausted") {
+          toast.error(body.error || "Şube hakkınız doldu.", {
+            action: {
+              label: "Ek şube hakkı satın al",
+              onClick: () => {
+                resetAndClose()
+                router.push(addonPurchaseHref("multiBranch"))
+              },
+            },
+          })
+          return
+        }
         toast.error(body.error || "Şube oluşturulamadı.")
         return
       }
@@ -174,10 +233,43 @@ export function CreateBranchWizard({
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle>Yeni şube oluştur</DialogTitle>
           <DialogDescription>
-            Adım {step + 1}/{STEPS.length}: {STEPS[step]?.description}
+            {exhausted ? "Şube hakkınız doldu." : `Adım ${step + 1}/${STEPS.length}: ${STEPS[step]?.description}`}
           </DialogDescription>
+          {slots && (
+            <p className="text-xs font-medium text-muted-foreground-strong">
+              Kullanılan {slots.used} / {slots.limit} şube hakkı
+            </p>
+          )}
         </DialogHeader>
 
+        {!preflightDone ? (
+          <div className="flex justify-center py-10">
+            <BrandSpinner size={40} label="Şube hakkı kontrol ediliyor…" />
+          </div>
+        ) : slots && exhausted ? (
+          <div className="space-y-4 py-5">
+            <Alert variant="warning">
+              <AlertTriangle />
+              <AlertDescription>
+                {slots.purchase === "available"
+                  ? "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
+                  : EXHAUSTED_NOTE[slots.purchase]}
+              </AlertDescription>
+            </Alert>
+            <DialogFooter className="gap-2 border-t border-border pt-4">
+              <Button type="button" variant="ghost" onClick={resetAndClose}>
+                Vazgeç
+              </Button>
+              {slots.purchase === "available" && (
+                <Button asChild variant="foreground">
+                  <Link href={addonPurchaseHref("multiBranch")} onClick={resetAndClose}>
+                    Ek şube hakkı satın al
+                  </Link>
+                </Button>
+              )}
+            </DialogFooter>
+          </div>
+        ) : (
         <Form {...form}>
           <form
             className="space-y-5 py-5"
@@ -390,6 +482,7 @@ export function CreateBranchWizard({
             </DialogFooter>
           </form>
         </Form>
+        )}
       </DialogContent>
     </Dialog>
   )

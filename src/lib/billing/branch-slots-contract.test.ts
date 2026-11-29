@@ -61,8 +61,8 @@ test("şube satırı yalnız bilinen yerlerde oluşturulur (#1050)", () => {
   ])
 })
 
-test("multiBranch satın alma bu dilimde kapalı kalır (#1087)", () => {
+test("multiBranch uygulama içinden satılır (#1087)", () => {
   const src = read("src/lib/plans-catalog.ts")
   const item = src.slice(src.indexOf('key: "multiBranch"'))
-  expect(item.slice(0, item.indexOf("},"))).toContain("purchasable: false")
+  expect(item.slice(0, item.indexOf("},"))).toContain("purchasable: true")
 })

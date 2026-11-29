@@ -454,7 +454,8 @@ test("eski satırda kapalı paket özelliği 'paketinizde bulunmuyor' der", () =
     expect(locked.message).toBe("Bu özellik paketinizde bulunmuyor.")
   }
   expect(featureLockedMessage("ocrIntake")).toBe(ADDON_LOCKED_MESSAGE)
-  expect(featureLockedMessage("multiBranch")).toBe(ADDON_CONTACT_LOCKED_MESSAGE)
+  expect(featureLockedMessage("multiBranch")).toBe(ADDON_LOCKED_MESSAGE)
+  expect(featureLockedMessage("eInvoice")).toBe(ADDON_CONTACT_LOCKED_MESSAGE)
   expect(featureLockedMessage("eInvoice")).toBe(ADDON_CONTACT_LOCKED_MESSAGE)
   expect(featureLockedMessage("eInvoice")).not.toContain("satın alabilirsiniz")
   expect(featureLockedMessage("cashbox")).toBe("Bu özellik paketinizde bulunmuyor.")

@@ -9,6 +9,7 @@ import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
 import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
+import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { describeBillingOrder, effectivePaidAddonKeys, isReleasableExpiredAddonOrder } from "@/lib/billing/addon-pricing"
 import { getPlanState, isPlanExpiredLock, type PlanTier } from "@/lib/plan"
 import { Button } from "@/components/ui/button"
@@ -39,6 +40,8 @@ export default async function CheckoutPage({
   const billingAccount = workshop ? await resolveBillingAccount(workshop) : null
   const paidAddonKeys =
     workshop && billingAccount?.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : []
+  const paidBranchSlots =
+    workshop && billingAccount?.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0
   const seatUsage = workshop ? await getSeatUsage(workshop.id) : null
   // Dönem verildiyse (kilit yüzeyi, e-posta, yenileme bağlantısı) doğrudan fatura
   // adımına atla. Aynı paketin yenilenmesi kasıtlı olarak mümkündür
@@ -146,6 +149,7 @@ export default async function CheckoutPage({
         extraSeats={workshop?.extraSeats ?? 0}
         referralDiscountBps={workshop ? getReferralDiscountBps(workshop) : 0}
         paidAddonKeys={paidAddonKeys}
+        paidBranchSlots={paidBranchSlots}
       />
     </main>
   )

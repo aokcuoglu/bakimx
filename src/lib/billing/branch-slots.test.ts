@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import {
+  applyPurchasedBranchSlots,
+  branchPurchaseAvailability,
   BranchSlotsExhaustedError,
+  effectivePaidBranchSlots,
+  maxPurchasableBranchSlots,
   clampPaidBranchSlots,
   evaluateBranchSlots,
   MAX_EXTRA_BRANCH_SLOTS,
@@ -57,4 +61,47 @@ test("hata kodu ve mesajı kullanım/limiti taşır", () => {
   expect(e.code).toBe("branch_slots_exhausted")
   expect(e.message).toBe("Şube hakkınız doldu (2/2). Yeni şube için ek şube hakkı gerekir.")
   expect(MAX_EXTRA_BRANCH_SLOTS).toBe(20)
+})
+
+describe("applyPurchasedBranchSlots (#1087)", () => {
+  test("limit ve ücretli kısım adet kadar artar; tanımlı haklar ücretli sayılmaz", () => {
+    expect(applyPurchasedBranchSlots({ extra: 0, paid: 0, delta: 3 })).toEqual({ extraBranchSlots: 3, paidBranchSlots: 3, clamped: false })
+    // 2 tanımlı (ücretsiz) + 1 ücretli = 3; +2 satın alma → 5 limit, 3 ücretli.
+    expect(applyPurchasedBranchSlots({ extra: 3, paid: 1, delta: 2 })).toEqual({ extraBranchSlots: 5, paidBranchSlots: 3, clamped: false })
+  })
+
+  test("üst sınırda 20'ye çekilir ve clamped bildirir; paid <= extra korunur", () => {
+    expect(applyPurchasedBranchSlots({ extra: 18, paid: 18, delta: 5 })).toEqual({
+      extraBranchSlots: MAX_EXTRA_BRANCH_SLOTS,
+      paidBranchSlots: MAX_EXTRA_BRANCH_SLOTS,
+      clamped: true,
+    })
+    expect(applyPurchasedBranchSlots({ extra: 20, paid: 4, delta: 1 })).toMatchObject({ extraBranchSlots: 20, paidBranchSlots: 5, clamped: true })
+    expect(applyPurchasedBranchSlots({ extra: 19, paid: 0, delta: 1 }).clamped).toBe(false)
+  })
+})
+
+describe("maxPurchasableBranchSlots / effectivePaidBranchSlots (#1087)", () => {
+  test("alınabilecek en çok hak 20 - mevcut limit, sıfırın altına inmez", () => {
+    expect(maxPurchasableBranchSlots(0)).toBe(MAX_EXTRA_BRANCH_SLOTS)
+    expect(maxPurchasableBranchSlots(18)).toBe(2)
+    expect(maxPurchasableBranchSlots(25)).toBe(0)
+  })
+
+  test("multiBranch kapalıysa tahsil edilen hak 0; açıksa limite çekilmiş ücretli sayı", () => {
+    expect(effectivePaidBranchSlots({ addons: [], paidBranchSlots: 3, extraBranchSlots: 3 })).toBe(0)
+    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 3, extraBranchSlots: 3 })).toBe(3)
+    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 5, extraBranchSlots: 2 })).toBe(2)
+  })
+})
+
+describe("branchPurchaseAvailability (#1087)", () => {
+  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5 }
+  test("yapısal engeller yetkiden, yetki tavandan önce gelir", () => {
+    expect(branchPurchaseAvailability(ok)).toBe("available")
+    expect(branchPurchaseAvailability({ ...ok, isAccountWorkshop: false, canPurchase: false })).toBe("notAccount")
+    expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false, canPurchase: false })).toBe("needsPackage")
+    expect(branchPurchaseAvailability({ ...ok, canPurchase: false, maxPurchasable: 0 })).toBe("noPermission")
+    expect(branchPurchaseAvailability({ ...ok, maxPurchasable: 0 })).toBe("maxReached")
+  })
 })

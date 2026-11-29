@@ -81,6 +81,8 @@ test("describeBillingOrder paket ve ek özellik", () => {
   const two = describeBillingOrder({ type: "addon", planTier: "pro", billingCycle: "monthly", addonLines: [line, { ...line, key: "ocrIntake" }] })
   expect(two.title).toBe("Ek özellik")
   expect(two.lines).toHaveLength(2)
+  const slots = { key: "multiBranch", name: "Çoklu şube", quantity: 3, unitAmountMinor: 100, amountMinor: 300 }
+  expect(describeBillingOrder({ type: "addon", planTier: "pro", billingCycle: "monthly", addonLines: [slots] }).title).toBe("Ek özellik: Çoklu şube × 3")
 })
 
 test("formatAddonMinor: tam liralar kuruşsuz, kuruş yalnız sıfır değilse", () => {
@@ -97,7 +99,8 @@ describe("ek özellik uygunluğu (#829)", () => {
     subscriptionStatus: "active",
     currentPeriodEnd: inDays(10),
     now,
-    items: [{ key: "vinLookup" as const, owned: false }],
+    items: [{ key: "vinLookup" as const, owned: false, quantity: 1 }],
+    extraBranchSlots: 0,
     pending: null,
   }
   const reason = (over: Partial<typeof ok>) => {
@@ -112,13 +115,13 @@ describe("ek özellik uygunluğu (#829)", () => {
     expect(reason({ currentPeriodEnd: null })).toBe("no_open_period")
     expect(reason({ currentPeriodEnd: inDays(-1) })).toBe("no_open_period")
     expect(reason({ currentPeriodEnd: now })).toBe("no_open_period")
-    expect(reason({ items: [{ key: "vinLookup", owned: true }] })).toBe("already_owned")
+    expect(reason({ items: [{ key: "vinLookup", owned: true, quantity: 1 }] })).toBe("already_owned")
     expect(reason({ pending: "own" })).toBe("pending_own")
     expect(reason({ pending: "tax" })).toBe("pending_tax")
   })
 
   test("hata iletileri Türkçe ve ürün adını taşır", () => {
-    const r = evaluateAddonOrderEligibility({ ...ok, items: [{ key: "vinLookup", owned: true }] })
+    const r = evaluateAddonOrderEligibility({ ...ok, items: [{ key: "vinLookup", owned: true, quantity: 1 }] })
     expect(!r.ok && r.error).toBe("Şaseden parça zaten hesabınızda açık.")
   })
 
@@ -161,9 +164,19 @@ describe("yenilemede ek özellik kalemleri (#1049)", () => {
     expect(yearly[0].amountMinor).toBe(399_000)
   })
 
-  test("şube başına (multiBranch) ve bilinmeyen anahtarlar atlanır; boş girdi boş döner", () => {
+  test("multiBranch anahtarı tek başına kalem eklemez; bilinmeyen anahtarlar atlanır; boş girdi boş döner", () => {
     expect(priceRenewalAddonLines({ keys: ["multiBranch", "bogus", "vinLookup"], cycle: "monthly" }).map((l) => l.key)).toEqual(["vinLookup"])
     expect(priceRenewalAddonLines({ keys: [], cycle: "monthly" })).toEqual([])
+    expect(priceRenewalAddonLines({ keys: ["multiBranch"], cycle: "monthly", paidBranchSlots: 0 })).toEqual([])
+  })
+
+  test("ücretli ek şube hakkı: multiBranch kalemi adet × tam dönem fiyatı (#1087)", () => {
+    const monthly = priceRenewalAddonLines({ keys: ["vinLookup", "multiBranch"], cycle: "monthly", paidBranchSlots: 3 })
+    expect(monthly.map((l) => l.key)).toEqual(["vinLookup", "multiBranch"])
+    expect(monthly[1]).toMatchObject({ quantity: 3, unitAmountMinor: 74_900, amountMinor: 74_900 * 3 })
+    const yearly = priceRenewalAddonLines({ keys: [], cycle: "yearly", paidBranchSlots: 2 })
+    expect(yearly).toHaveLength(1)
+    expect(yearly[0]).toMatchObject({ quantity: 2, unitAmountMinor: 749_000, amountMinor: 1_498_000 })
   })
 
   test("effectivePaidAddonKeys: özelliği admin tarafından kapatılmış anahtar tahsil edilmez", () => {
@@ -202,5 +215,52 @@ describe("yenilemede ek özellik kalemleri (#1049)", () => {
     const withoutOcr = all.filter((f) => !addonFeaturesFor(["ocrIntake"]).includes(f) || addonFeaturesFor(["vinLookup"]).includes(f))
     expect(paidAddonKeysAfterFeatureChange(["vinLookup", "ocrIntake"], withoutOcr)).toEqual(["vinLookup"])
     expect(paidAddonKeysAfterFeatureChange(["vinLookup"], [])).toEqual([])
+  })
+})
+
+describe("ek şube hakkı satışı (#1087)", () => {
+  const base = {
+    isAccountWorkshop: true,
+    subscriptionStatus: "active",
+    currentPeriodEnd: inDays(10),
+    now,
+    pending: null,
+  }
+  const slotOrder = (quantity: number, extraBranchSlots: number, owned = true) =>
+    evaluateAddonOrderEligibility({ ...base, extraBranchSlots, items: [{ key: "multiBranch", owned, quantity }] })
+
+  test("şube başına kalemde already_owned yoktur: açık olsa da hak alınabilir", () => {
+    expect(slotOrder(1, 1, true)).toEqual({ ok: true })
+    expect(slotOrder(20, 0, true)).toEqual({ ok: true })
+  })
+
+  test("extraBranchSlots + adet > 20 slot_limit; mesaj kalan adedi söyler", () => {
+    const r = slotOrder(5, 18)
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.reason).toBe("slot_limit")
+      expect(r.error).toBe("En fazla 20 ek şube hakkı alınabilir; şu an en çok 2 adet ekleyebilirsiniz.")
+    }
+    expect(slotOrder(2, 18)).toEqual({ ok: true })
+    expect(slotOrder(1, 20).ok).toBe(false)
+  })
+
+  test("describeBillingOrder paket siparişinde de × n yazar", () => {
+    const line = { key: "multiBranch", name: "Çoklu şube", quantity: 3, unitAmountMinor: 74_900, amountMinor: 224_700 }
+    const d = describeBillingOrder({ type: "renewal", planTier: "pro", billingCycle: "monthly", addonLines: [line], amountMinor: 324_700 })
+    expect(d.lines[1]).toEqual({ label: "Çoklu şube × 3", amountMinor: 224_700 })
+  })
+
+  test("kıstelyevm: tutar birim × adet", () => {
+    const r = priceAddonOrder({
+      items: [{ key: "multiBranch", quantity: 3 }],
+      cycle: "monthly",
+      currentPeriodEnd: inDays(15),
+      now,
+    })
+    const unit = Math.ceil(74_900 * (15 / 30))
+    expect(r.lines[0].unitAmountMinor).toBe(unit)
+    expect(r.amountMinor).toBe(unit * 3)
+    expect(r.fullCycleAmountMinor).toBe(74_900 * 3)
   })
 })

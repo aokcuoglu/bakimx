@@ -20,7 +20,12 @@ import {
  * - `purchasable`: açık ücretli dönemde, hesap atölyesinde → "Satın al".
  * - `needsPackage`: ücretli dönem yok → önce paket.
  * - `notAccount`: ek özellik hesap başınadır; ana şubeden yönetilir.
- * - `contact`: fiyatı var ama uygulama içinden satılmıyor (çoklu şube).
+ * - `contact`: fiyatı var ama uygulama içinden satılmıyor. Şu an katalogda
+ *   ulaşılamaz (çoklu şube #1087'de satışa açıldı); tür sözleşmede kalır.
+ *
+ * Şube başına satılan, zaten açık satırda (`active`) ek hak alınabilirliği
+ * `addUnits` ile ayrı verilir (#1087): durum rozeti "Açık" kalır, "Şube hakkı ekle"
+ * eylemi buna bakar.
  */
 export type AddonRowState =
   | "active"
@@ -42,6 +47,8 @@ export interface AddonRowView {
   state: AddonRowState
   /** Yalnız `partial` durumunda dolu: açık olan kapılar. */
   openFeatures: readonly AddonFeature[]
+  /** Yalnız şube başına satılan, açık satırda: ek hak alma yolunun durumu. */
+  addUnits?: "purchasable" | "needsPackage" | "notAccount"
 }
 
 export type AddonRowViews = Record<AddonCatalogItem["key"], AddonRowView>
@@ -88,6 +95,12 @@ export function getAddonRowView(
   // Ek şube hakkı denemede verilmez (#1050, TRIAL_BRANCH_SLOTS = 0): kapı açık olsa da
   // yeni şube yuvası yoktur, "Denemede açık" rozeti yanıltır.
   if (!permanent && item.unit === "extraBranch") return lockedView(item, workshop, ctx)
+  if (permanent && item.unit === "extraBranch") {
+    const add = lockedView(item, workshop, ctx).state
+    if (add === "purchasable" || add === "needsPackage" || add === "notAccount") {
+      return { state: "active", openFeatures: [], addUnits: add }
+    }
+  }
   return { state: permanent ? "active" : "trial", openFeatures: [] }
 }
 

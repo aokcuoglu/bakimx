@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client"
 import { addonFeaturesFor } from "@/lib/billing/addon-pricing"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 
-type Row = { id: string; organizationId: string | null; createdAt: Date; addons: string[]; paidAddons: string[] }
+type Row = { id: string; organizationId: string | null; createdAt: Date; addons: string[]; paidAddons: string[]; extraBranchSlots?: number; paidBranchSlots?: number }
 
 function fakeTx(rows: Row[], log: string[]) {
   return {
@@ -63,4 +63,14 @@ test("hedef yoksa not_found; değişiklik yoksa yazmaz", async () => {
   const res = await applyAdminAddonsTx(fakeTx(rows, log), { workshopId: "a", next: [], actorUserId: null })
   expect(res.status).toBe("noop")
   expect(log).not.toContain("write")
+})
+
+test("multiBranch kapanınca ücretli hak sayısı sıfırlanır, tanımlı limit kalır; denetim kaydı bunu taşır (#1087)", async () => {
+  const all = addonFeaturesFor(["multiBranch"])
+  const rows = [mk("a", 1, { addons: [...all], paidAddons: ["multiBranch"], extraBranchSlots: 5, paidBranchSlots: 3 })]
+  const log: string[] = []
+  const res = await applyAdminAddonsTx(fakeTx(rows, log), { workshopId: "a", next: [], actorUserId: "u1" })
+  expect(res.status).toBe("ok")
+  expect(rows[0].paidBranchSlots).toBe(0)
+  expect(rows[0].extraBranchSlots).toBe(5)
 })

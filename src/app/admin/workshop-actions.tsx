@@ -236,9 +236,12 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
                     />
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} (satın alınan: {w.branchSlots.paid}). Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.
-                </p>
+                <div className="space-y-0.5 text-xs text-muted-foreground">
+                  <p>Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} şube hakkı</p>
+                  <p>{w.branchSlots.paid} ücretli · {Math.max(0, w.branchSlots.extra - w.branchSlots.paid)} tanımlı (ücretsiz)</p>
+                  <p>Tanımlı haklar yenilemede ücretlendirilmez.</p>
+                  <p>Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.</p>
+                </div>
                 {w.branchSlots.isAccount ? (
                   <Button variant="outline" disabled={pending || branchSlots === w.branchSlots.extra} onClick={() => run(() => setWorkshopBranchSlots(w.id, branchSlots), "Ek şube hakkı kaydedildi")}>
                     {pending && <Loader2 className="animate-spin" />}Şube hakkını kaydet

@@ -62,6 +62,7 @@ export function PurchaseWizard({
   extraSeats = 0,
   referralDiscountBps = 0,
   paidAddonKeys = [],
+  paidBranchSlots = 0,
 }: {
   mode: Mode
   initialCycle?: Cycle
@@ -76,6 +77,7 @@ export function PurchaseWizard({
   referralDiscountBps?: number
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
+  paidBranchSlots?: number
 }) {
   const isPublic = mode === "public"
   const STEPS = isPublic
@@ -195,7 +197,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={paidAddonKeys} />
+      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={paidAddonKeys} paidBranchSlots={paidBranchSlots} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -279,7 +281,7 @@ export function PurchaseWizard({
                       </section>
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(paidAddonKeys, cycle)}
+                          addonLines={renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
@@ -467,7 +469,7 @@ export function PurchaseWizard({
                       <h2 className="text-lg font-bold text-foreground">Özet</h2>
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(paidAddonKeys, cycle)}
+                          addonLines={renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
