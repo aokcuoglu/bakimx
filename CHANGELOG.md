@@ -9,6 +9,7 @@ Henüz yok — v0.19.0 hazırlandı.
 
 | Sürüm | Başlık | Not |
 |---|---|---|
+| 0.19.1 | Hotfix: ekip işlemleri "Maximum call stack size exceeded" (#1107) | [v0.19.1](./docs/releases/v0.19.1.md) |
 | 0.19.0 | Ek özellik satışı ve yenilemede tahsilat, tek paket ₺1.499, e-santral tasarımı, teknisyen kiosk ekranı | [v0.19.0](./docs/releases/v0.19.0.md) |
 
 0.19.0 öne çıkanlar: tek paket **Servis Paketi ₺1.499** (#782); ek özellikler atölye bazında (#827), **uygulama içinden satın alınır** ve katalog kotası hesap genelinde paylaşılır (#829); **paket yenilemesi satın alınmış ek özellikleri de tahsil eder** (#1049). Uygulama **e-santral tasarım diline** geçti (kabuk, araç kabulü detayı tek sayfa, ortak sayfa başlığı). Teknisyen **kiosk ana ekranı ve iş ekranı** (#1035, #1036), iş emri başına tek açık işçilik oturumu (#1062). Tarih/saat her yerde **Türkiye saatiyle** (#861, #874). **4 geriye uyumlu migration.** Elle eklenecek env yok. Deploy sonrası RDS snapshot + `bun run db:backfill-order-grand-total`.
