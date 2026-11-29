@@ -184,10 +184,20 @@ describe("şube kayması ve Lite kararları (#1128)", () => {
     expect(planBranchHeal({ isAccountWorkshop: false, branch, account })).toEqual({ heal: false, reason: "not_lapsed" })
   })
 
-  test("ömür boyu Lite hesabın kilitli şubesi still_locked kalır", () => {
+  test("ömür boyu Lite hesabın durumu kilitliyse şube still_locked kalır (damga devralınmaz)", () => {
     const account = inherit({ ...base, planTier: "lite", subscriptionStatus: "expired", currentPeriodEnd: null, liteFreeGrantedAt: new Date("2026-01-01") })
     const branch = inherit({ ...expiredSub, planTier: "pro" })
     expect(planBranchHeal({ isAccountWorkshop: false, branch, account })).toEqual({ heal: false, reason: "still_locked" })
+  })
+
+  test("ömür boyu Lite hesap active + dönemsizse şube altı alanla onarılır, damga yazılmaz", () => {
+    const account = inherit({ ...base, planTier: "lite", subscriptionStatus: "active", currentPeriodEnd: null, liteFreeGrantedAt: new Date("2026-01-01") })
+    const branch = inherit({ ...expiredSub, planTier: "pro" })
+    const d = planBranchHeal({ isAccountWorkshop: false, branch, account })
+    expect(d.heal).toBe(true)
+    if (!d.heal) return
+    expect(d.data).toMatchObject({ planTier: "lite", subscriptionStatus: "active", currentPeriodEnd: null })
+    expect("liteFreeGrantedAt" in d.data).toBe(false)
   })
 })
 

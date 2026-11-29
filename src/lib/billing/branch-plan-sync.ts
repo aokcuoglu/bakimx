@@ -8,11 +8,15 @@ import { pickAccountWorkshopId } from "./account-pick"
  * (`applyAddonEntitlementsTx`) kullanır.
  *
  * #1128 kararları (2026-11-29):
- * - `liteFreeGrantedAt` devralınmaz. Lite satıştan kalktı (#782, #830); alan,
- *   #626 kampanyasından kalan ömür boyu ücretsiz damgasıdır ve yalnız
- *   `planTier === "lite"` iken geçerlidir (`hasLifetimeLite`). Böyle bir hesabın
- *   kilitli şubesi kilitli kalır ve elle ele alınır; #1108 onarımının onu
- *   `still_locked` diye atlaması istenen davranıştır.
+ * - `liteFreeGrantedAt` bu fan-out'ta ve #1108 onarımında devralınmaz (alan
+ *   listede yok). Lite satıştan kalktı (#782, #830); alan, #626 kampanyasından
+ *   kalan ömür boyu ücretsiz damgasıdır ve yalnız `planTier === "lite"` iken
+ *   geçerlidir (`hasLifetimeLite`). Pratikte şube yine hesabın erişimini izler:
+ *   bu hesaplar `active` + dönemsiz yazılır (`approveWorkshop`), şube de altı
+ *   alanı devralınca damgasız aynı erişimi alır. Damga yalnız hesabın kendi
+ *   durumu kilitliyken (`expired`/`canceled`) fark yaratır; o şube
+ *   `still_locked` kalır ve elle ele alınır. Şube AÇILIRKEN damga kopyalanır
+ *   (`api/branches/route.ts`); bu bilinen ve zararsız bir farktır.
  * - Kilitlemeyen kayma için ayrı ya da toplu eşitleme yapılmaz. Kendi dönemi
  *   hesaptan uzun olan şube (#1050 öncesi aldığı yıllık paket) ya da kilitlemeyen
  *   eski `trialEndsAt` kendi değerini korur; ne #1108 onarımı ne `sync-branches`

@@ -23,12 +23,12 @@ function sameDate(a: Date | null, b: Date | null): boolean {
  * paketini devraldığı için (#1050) hesap atölyesiyle aynı tarihte biter ve sahip
  * aynı e-postayı şube sayısı kadar alırdı.
  *
- * Varsayım: şube satırı hesabı birebir yansıtır. Bu garanti DEĞİLDİR ve olması
- * da gerekmez: kilitlemeyen kayma için ayrı eşitleme yapılmaz (#1128). (#1050
+ * Varsayım: şube satırı hesabı birebir yansıtır. Bu garanti DEĞİLDİR (#1050
  * öncesi açılmış ya da kendi paketini almış şubeler; plan alanları geri
  * doldurulmadı; paket aktivasyonu `trialEndsAt`'i temizlemez; `rejectWorkshop`
  * yalnız hesabın `approvalStatus`'unu değiştirir) ve şube girişte kendi
- * satırıyla kapılanır. Bu yüzden şube YALNIZ iki koşul birlikte sağlanınca
+ * satırıyla kapılanır. Garanti olması da gerekmez: kilitlemeyen kayma için ayrı
+ * eşitleme yapılmaz (#1128). Bu yüzden şube YALNIZ iki koşul birlikte sağlanınca
  * atlanır: hesap atölyesi de aynı süpürmenin adayıdır VE şubenin `dateField`'i
  * (deneme: `trialEndsAt`, abonelik: `currentPeriodEnd`) hesabınkiyle aynıdır —
  * yani hesap gerçekten aynı e-postayı alacaktır. Hesap aday değilse şubelerin
