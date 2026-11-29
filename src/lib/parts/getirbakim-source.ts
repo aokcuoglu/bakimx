@@ -28,6 +28,7 @@ export function getirbakimSourceOptions({
   product,
   stockPart,
   stockLookupPending,
+  stockLookupFailed = false,
   canStock,
   canPurchase,
   hasOrder,
@@ -37,9 +38,11 @@ export function getirbakimSourceOptions({
   stockPart: StockPartLite | null
   /** Stok kartı hâlâ aranıyor (liste satırı kartı taşımıyorsa). */
   stockLookupPending: boolean
+  /** Stok kartı araması ağ/sunucu hatasıyla bitti — "kart yok" DEĞİL, bilinmiyor. */
+  stockLookupFailed?: boolean
   /** Kalem ekleme yetkisi (`onAddStockLine`): stok ve sipariş seçenekleri buna bağlı. */
   canStock: boolean
-  /** Dış alım yetkisi + iş emri bağlamı. */
+  /** Dış alım yetkisi + iş emri bağlamı (sipariş adımını da bu yetki taşır). */
   canPurchase: boolean
   /** İş emri var mı — teklif düzenleyicide sipariş sonrası adımı yok. */
   hasOrder: boolean
@@ -55,6 +58,8 @@ export function getirbakimSourceOptions({
         note: empty ? "Stok kartında adet yok" : `Stokta ${stockPart.stockQty} ${stockPart.unit}`,
         enabled: !empty,
       })
+    } else if (stockLookupFailed) {
+      options.push({ choice: "own_stock", title: "Kendi stoğumdan", note: "Stok kartı kontrol edilemedi", enabled: false })
     } else if (stockLookupPending) {
       options.push({ choice: "own_stock", title: "Kendi stoğumdan", note: "Stok kartı aranıyor…", enabled: false })
     } else {
@@ -69,7 +74,7 @@ export function getirbakimSourceOptions({
     const orderable = isGetirbakimSelectable(product)
     options.push({
       choice: "order",
-      title: hasOrder ? "GetirBakım'dan sipariş et" : "GetirBakım ürünü olarak ekle",
+      title: hasOrder && canPurchase ? "GetirBakım'dan sipariş et" : "GetirBakım ürünü olarak ekle",
       note: orderable ? null : "GetirBakım'da şu anda tedarik edilemiyor",
       enabled: orderable,
     })

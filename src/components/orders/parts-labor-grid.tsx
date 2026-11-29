@@ -821,12 +821,10 @@ export function PartsLaborGrid({
         flashRow(realId, "added")
         // #1149 — "GetirBakım'dan sipariş et": yeni kalemin "Tedarikçi fiyatları"
         // penceresi açılır; sipariş orada kullanıcı onayıyla verilir (otomatik
-        // teklif/satın alma yok). Yetkisiz kullanıcıya yalnız kısa not düşer.
+        // teklif/satın alma yok). Yetkisiz kullanıcı seçeneği "ürünü olarak ekle" görür.
         if (options?.getirbakimChoice) {
           if (shouldOpenSupplierPricesAfterAdd({ choice: options.getirbakimChoice, hasOrder: true, canProcure: purchase != null })) {
             setSupplierFollowUp({ id: realId, name, sku: draft.sku, brand: draft.brand ?? null, quantity: draft.quantity })
-          } else if (options.getirbakimChoice === "order") {
-            toast.info("Siparişi satırdaki “Tedarikçi fiyatları” işleminden verebilirsiniz.")
           }
         }
         router.refresh()

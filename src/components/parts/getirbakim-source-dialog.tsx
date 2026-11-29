@@ -14,8 +14,8 @@ import type { StockPartLite } from "@/lib/parts/suggestions"
 /**
  * Bir GetirBakım ürünü seçilince açılan "Parça nereden gelecek?" penceresi (#1149).
  * Seçenekleri `getirbakim-source.ts` belirler; burası yalnız çizer ve — liste satırı
- * stok kartı taşımıyorsa — marka + parça no ile kartı bir kez arar (stok kartı
- * yoksa "kart yok" sayılır; arama hatası da öyle).
+ * stok kartı taşımıyorsa — marka + parça no ile kartı bir kez arar (kart
+ * yoksa "kart yok" sayılır; arama hatası ise ayrı durumdur: seçenek kapanır).
  *
  * Pencere kısa bir seçimdir (alan girişi yok): telefonda içerik boyunda alt sayfa,
  * masaüstünde diyalog.
@@ -44,31 +44,38 @@ export function GetirbakimSourceDialog({
   const code = (product.manufacturerPartNumber?.value || product.partNo).trim()
   const canLookup = canStock && !stockPart && brand !== "" && code.length >= 3
   // Arama sonucu hangi ürüne ait olduğunu taşır; bitmemişse "bekliyor" sayılır.
-  const [lookup, setLookup] = useState<{ productId: string; part: StockPartLite | null } | null>(null)
+  const [lookup, setLookup] = useState<{ productId: string; part: StockPartLite | null; failed: boolean } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!canLookup) return
     const controller = new AbortController()
     const qs = new URLSearchParams({ brand, code })
     fetch(`/api/parts/lookup?${qs}`, { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : {}))
+      .then((res) => {
+        if (!res.ok) throw new Error(`lookup ${res.status}`)
+        return res.json()
+      })
       .then((data: { result?: PartCodeLookupResult | null }) => {
         if (controller.signal.aborted) return
         const part = data.result?.source === "stock" ? data.result.part : null
-        setLookup({ productId: product.id, part })
+        setLookup({ productId: product.id, part, failed: false })
       })
       .catch(() => {
-        if (!controller.signal.aborted) setLookup({ productId: product.id, part: null })
+        // Hata "kart yok" demek değildir: seçenek kapanır, yeniden denenebilir.
+        if (!controller.signal.aborted) setLookup({ productId: product.id, part: null, failed: true })
       })
     return () => controller.abort()
-  }, [canLookup, brand, code, product.id])
+  }, [canLookup, brand, code, product.id, attempt])
 
   const lookupDone = lookup?.productId === product.id
   const foundPart = stockPart ?? (lookupDone ? lookup.part : null)
+  const lookupFailed = canLookup && lookupDone && lookup.failed
   const options = getirbakimSourceOptions({
     product,
     stockPart: foundPart,
     stockLookupPending: canLookup && !lookupDone,
+    stockLookupFailed: lookupFailed,
     canStock,
     canPurchase,
     hasOrder,
@@ -110,6 +117,20 @@ export function GetirbakimSourceDialog({
             </span>
           </Button>
         ))}
+        {lookupFailed && (
+          <Button
+            type="button"
+            variant="link"
+            size="inline"
+            className="touch-manipulation"
+            onClick={() => {
+              setLookup(null)
+              setAttempt((n) => n + 1)
+            }}
+          >
+            Stok kartını yeniden kontrol et
+          </Button>
+        )}
       </div>
     </FormSurface>
   )

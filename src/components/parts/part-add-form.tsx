@@ -248,6 +248,10 @@ export function PartAddForm({
       const text = liraText(next.unitPriceKurus)
       form.setValue("unitPrice", text, { shouldValidate: true })
       autoPriceRef.current = text
+    } else if (form.getValues("unitPrice") === autoPriceRef.current) {
+      // Önceki seçimin otomatik fiyatı yeni parçaya taşınmaz (elle girilen korunur).
+      form.setValue("unitPrice", "", { shouldValidate: true })
+      autoPriceRef.current = ""
     }
   }
 
@@ -487,7 +491,7 @@ export function PartAddForm({
                 onSelectArticle={(a) => pickFill(fillFromCatalogArticle(a))}
                 onSelectStockPart={(p) => pickFill(fillFromStock(p))}
                 onSelectBakimxProduct={(p) => pickFill(fillFromBakimx(p))}
-                allowUnavailableGetirbakim
+                askGetirbakimSource
                 onSelectGetirbakimProduct={(p, stockPart) => {
                   // Stok yetkisi varsa kaynak sorulur; yalnız dış alım yetkisinde tek yol bellidir.
                   if (canStock) {

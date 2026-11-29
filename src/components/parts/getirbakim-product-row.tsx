@@ -97,7 +97,7 @@ export function GetirbakimProductRow({
             <span className="text-muted-foreground">Fiyat sorulur</span>
           )}
           {ownStock ? (
-            <span className="font-medium text-success-strong">
+            <span className={cn("font-medium", ownStock.stockQty > 0 ? "text-success-strong" : "text-muted-foreground")}>
               · {getirbakimOwnStockLabel(ownStock.stockQty, ownStock.unit, product)}
             </span>
           ) : (

@@ -64,6 +64,17 @@ describe("getirbakimSourceOptions", () => {
     expect(options.map((o) => o.choice)).toEqual(["other_supplier"])
   })
 
+  test("stok kartı araması hata verdi: 'kart yok' sayılmaz, seçenek kapanır", () => {
+    const o = by(getirbakimSourceOptions({ ...base, stockLookupFailed: true, product: product("IN_STOCK", 1), stockPart: null }))
+    expect(o.own_stock).toMatchObject({ enabled: false, note: "Stok kartı kontrol edilemedi" })
+    expect(o.order.enabled).toBe(true)
+  })
+
+  test("sipariş yetkisi yok (iş emri var): 'GetirBakım ürünü olarak ekle'", () => {
+    const o = by(getirbakimSourceOptions({ ...base, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null }))
+    expect(o.order.title).toBe("GetirBakım ürünü olarak ekle")
+  })
+
   test("dış alım yetkisi yoksa 'Başka tedarikçiden aldım' sunulmaz", () => {
     const options = getirbakimSourceOptions({ ...base, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null })
     expect(options.map((o) => o.choice)).toEqual(["own_stock", "order"])

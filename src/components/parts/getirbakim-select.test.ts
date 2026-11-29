@@ -38,14 +38,14 @@ test("picker ve satır içi arama GetirBakım kalemini ekler", () => {
   expect(grid).toContain('source: "getirbakim"')
 })
 
-test("allowUnavailableGetirbakim yalnız part-add-form.tsx'ten verilir (#1149)", () => {
-  expect(input).toContain("allowUnavailableGetirbakim = false")
+test("askGetirbakimSource yalnız part-add-form.tsx'ten verilir (#1149)", () => {
+  expect(input).toContain("askGetirbakimSource = false")
   const holders: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) walk(full)
-      else if (/\.tsx$/.test(entry.name) && readFileSync(full, "utf8").includes("allowUnavailableGetirbakim")) {
+      else if (/\.tsx$/.test(entry.name) && readFileSync(full, "utf8").includes("askGetirbakimSource")) {
         holders.push(entry.name)
       }
     }

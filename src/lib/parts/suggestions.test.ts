@@ -200,10 +200,12 @@ test("dört kaynak da boşsa liste boş kalır", () => {
 
 /** #1149: aynı parça numarası hem stokta hem GetirBakım'da → tek satır. */
 describe("GetirBakım + atölye stoğu birleşik satır (#1149)", () => {
+  const merged = (...args: Parameters<typeof buildPartSuggestions>) =>
+    buildPartSuggestions(args[0], args[1], args[2], args[3], args[4] ?? true)
   const gb = (over: Partial<GetirbakimProduct> = {}) => ({ ...getirbakim("g1"), partNo: "GDB1330", brandName: "TRW", ...over })
 
   test("aynı parça no tek satırda birleşir, stok kartı ayrıca listelenmez", () => {
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "gdb 1330", brand: "TRW" })], [gb()])
+    const out = merged([], [], [stock("s1", { sku: "gdb 1330", brand: "TRW" })], [gb()])
     expect(out.map(suggestionKey)).toEqual(["g-g1"])
     const row = out[0]
     expect(row.kind === "getirbakim" && row.stockPart?.id).toBe("s1")
@@ -211,18 +213,18 @@ describe("GetirBakım + atölye stoğu birleşik satır (#1149)", () => {
 
   test("üretici parça numarası ve stok OEM no'su da eşleşir", () => {
     const product = gb({ partNo: "X-1", manufacturerPartNumber: { value: "GDB1330", normalized: "GDB1330" } })
-    const out = buildPartSuggestions([], [], [stock("s1", { oemNo: "GDB-1330", brand: "trw" })], [product])
+    const out = merged([], [], [stock("s1", { oemNo: "GDB-1330", brand: "trw" })], [product])
     expect(out).toHaveLength(1)
   })
 
   test("marka farklıysa iki ayrı satır kalır, stok en sonda", () => {
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "GDB1330", brand: "Bosch" })], [gb()])
+    const out = merged([], [], [stock("s1", { sku: "GDB1330", brand: "Bosch" })], [gb()])
     expect(out.map(suggestionKey)).toEqual(["g-g1", "s-s1"])
     expect(out[0].kind === "getirbakim" && out[0].stockPart).toBeNull()
   })
 
   test("stok kartının markası boşsa marka karşılaştırılmaz ve birleşir", () => {
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "GDB1330", brand: null })], [gb()])
+    const out = merged([], [], [stock("s1", { sku: "GDB1330", brand: null })], [gb()])
     expect(out.map(suggestionKey)).toEqual(["g-g1"])
   })
 
@@ -231,25 +233,45 @@ describe("GetirBakım + atölye stoğu birleşik satır (#1149)", () => {
       oemNumbers: ["77362261"],
       references: [{ type: "OEM", value: "77362261", normalized: "77362261", brand: "TRW" }],
     })
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "77362261", brand: "TRW" })], [product])
+    const out = merged([], [], [stock("s1", { sku: "77362261", brand: "TRW" })], [product])
     expect(out.map(suggestionKey)).toEqual(["g-g1", "s-s1"])
     expect(matchesGetirbakimPartNo(stock("s1", { sku: "77362261" }), product)).toBe(false)
   })
 
   test("eşleşmeyen stok kartı en sonda kalır", () => {
-    const out = buildPartSuggestions(
+    const out = merged(
       [article("A1")], [], [stock("s1", { sku: "ZZZ" }), stock("s2", { sku: "GDB1330" })], [gb()],
     )
     expect(out.map(suggestionKey)).toEqual(["c-2", "g-g1", "s-s1"])
   })
 
   test("stok kartı yalnız ilk eşleşen GetirBakım satırına bağlanır", () => {
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "GDB1330" })], [gb({ id: "a" }), gb({ id: "b" })])
+    const out = merged([], [], [stock("s1", { sku: "GDB1330", brand: "TRW" })], [gb({ id: "a" }), gb({ id: "b" })])
     expect(out.filter((s) => s.kind === "getirbakim" && s.stockPart).length).toBe(1)
   })
 
   test("birleştirme kapalıysa stok kartı ayrı satır kalır", () => {
-    const out = buildPartSuggestions([], [], [stock("s1", { sku: "GDB1330" })], [gb()], false)
+    const out = merged([], [], [stock("s1", { sku: "GDB1330" })], [gb()], false)
+    expect(out.map(suggestionKey)).toEqual(["g-g1", "s-s1"])
+  })
+
+  test("markasız kartın oemNo'su başka markanın parça numarasıyla çakışırsa birleşmez", () => {
+    const fiat = gb({ partNo: "46821000", brandName: "FIAT", id: "f1" })
+    const out = merged([], [], [stock("s1", { oemNo: "46821000", brand: null })], [fiat])
+    expect(out.map(suggestionKey)).toEqual(["g-f1", "s-s1"])
+    expect(matchesGetirbakimPartNo(stock("s1", { oemNo: "46821000", brand: null }), fiat)).toBe(false)
+  })
+
+  test("markasız sku, farklı markalı iki ürünle çakışırsa birleşmez", () => {
+    const a = gb({ id: "a", brandName: "TRW" })
+    const b = gb({ id: "b", brandName: "Bosch" })
+    const out = merged([], [], [stock("s1", { sku: "GDB1330", brand: null })], [a, b])
+    expect(out.every((s) => s.kind !== "getirbakim" || s.stockPart === null)).toBe(true)
+    expect(out.map(suggestionKey)).toContain("s-s1")
+  })
+
+  test("varsayılan: birleştirme kapalı", () => {
+    const out = buildPartSuggestions([], [], [stock("s1", { sku: "GDB1330", brand: "TRW" })], [gb()])
     expect(out.map(suggestionKey)).toEqual(["g-g1", "s-s1"])
   })
 })

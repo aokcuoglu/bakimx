@@ -84,7 +84,7 @@ export function PartSearchInput({
   onSelectStockPart,
   onSelectBakimxProduct,
   onSelectGetirbakimProduct,
-  allowUnavailableGetirbakim = false,
+  askGetirbakimSource = false,
 }: {
   value: string
   /** Seçili parçanın numarası — input içinde öndeki mono çip olarak gösterilir. */
@@ -130,7 +130,7 @@ export function PartSearchInput({
    * GetirBakım kalemi olarak yazan çağıranlar (composer, parça formu) bunu
    * vermez; kaynak sorusunu soran yalnız `PartAddForm`.
    */
-  allowUnavailableGetirbakim?: boolean
+  askGetirbakimSource?: boolean
   /** Serbest-metin adı kalıcılaştır (yalnız katalogsuz modda blur'da; katalogda seçim kalıcılaştırır). */
   onCommit?: () => void
   /** Parça seçimini (ad/SKU/marka/kategori) temizler; showClear ile gösterilir. */
@@ -352,7 +352,7 @@ export function PartSearchInput({
     bakimxResults,
     stockResults,
     getirbakimResults,
-    allowUnavailableGetirbakim,
+    askGetirbakimSource,
   )
   const fittingCount = allSuggestions.filter(suggestionMatchesVehicle).length
   const fitFilterActive = onlyFits && vehicleTypeId != null
@@ -536,9 +536,9 @@ export function PartSearchInput({
               <AutocompleteItem
                 key={suggestionKey(s)}
                 value={s}
-                disabled={!onSelectGetirbakimProduct || !(allowUnavailableGetirbakim || isGetirbakimSelectable(s.product))}
+                disabled={!onSelectGetirbakimProduct || !(askGetirbakimSource || isGetirbakimSelectable(s.product))}
                 onClick={() => {
-                  if (allowUnavailableGetirbakim || isGetirbakimSelectable(s.product)) {
+                  if (askGetirbakimSource || isGetirbakimSelectable(s.product)) {
                     onSelectGetirbakimProduct?.(s.product, s.stockPart)
                   }
                 }}
