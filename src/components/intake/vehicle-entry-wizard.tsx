@@ -263,7 +263,7 @@ export function VehicleEntryWizard({
   const [ocrUnlockKey, setOcrUnlockKey] = useState(0)
 
   // Odaklı plaka akışı (?entry=plate): araç bilgileri ekranı plaka → müşteri
-  // kartı → (elle girişte) zorunlu araç fotoğrafı → opsiyonel ruhsat → araç
+  // kartı → (elle girişte) önerilen araç fotoğrafı (#1117) → opsiyonel ruhsat → araç
   // alanları sırasıyla tek ekrandır; ayrı "Müşteri" adımı yaşanmaz.
   const focused = initialMethod != null
   // Odaklı plaka akışında ruhsat alanları ayrı bir "Ruhsat bilgileri" ekranında
