@@ -7,7 +7,6 @@ import { applyPurchasedBranchSlots } from "@/lib/billing/branch-slots"
 import { getSeatLimit, normalizeAddons } from "@/lib/plan"
 import type { ActivateBillingOrderOpts } from "@/lib/billing/activate"
 
-type SlotOutcome = { branchSlotsDelta: number; slotsClamped: boolean }
 
 type Result =
   | { ok: true; seatAdjustment: { limit: number; deactivatedUsers: number; deactivatedTechnicians: number; revokedInvites: number } }
