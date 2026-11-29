@@ -2,6 +2,7 @@ import { z } from "zod/v4"
 import { SALE_PLAN_TIERS } from "@/lib/plan"
 import { isValidWorkshopCode } from "@/lib/workshop-code"
 import { ACQUISITION_SOURCES } from "@/lib/acquisition-sources"
+import { ADDON_ORDER_KEYS } from "@/lib/billing/addon-pricing"
 
 const tier = z.enum(SALE_PLAN_TIERS)
 const cycle = z.enum(["monthly", "yearly"])
@@ -16,6 +17,14 @@ export const checkoutInAppSchema = z.object({
   invoiceTitle: z.string().min(2, "Fatura ünvanı zorunludur"),
   taxNumber: z.string().min(10, "Vergi/TC kimlik no zorunludur (en az 10 hane)"),
   taxOffice: z.string().optional().default(""),
+  // #1053: paketle aynı ödemede alınacak ek özellikler — yalnız anahtar; tutarı
+  // ve uygunluğu sunucu belirler (evaluatePackageAddonSelection).
+  addons: z
+    .array(z.enum(ADDON_ORDER_KEYS))
+    .max(ADDON_ORDER_KEYS.length)
+    .refine((keys) => new Set(keys).size === keys.length, "Aynı ek özellik birden fazla eklenemez")
+    .optional()
+    .default([]),
 })
 export type CheckoutInAppValues = z.infer<typeof checkoutInAppSchema>
 
