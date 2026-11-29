@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { BottomSheet } from "@/components/shared/bottom-sheet"
+import { BottomSheet, HideOnSheetKeyboard } from "@/components/shared/bottom-sheet"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import surface from "@/components/dashboard/surface.module.css"
 import { Input, type InputAppearance } from "@/components/ui/input"
@@ -84,7 +84,7 @@ import { formatTrDateTime } from "@/lib/format-date"
 import { PartSearchInput } from "@/components/parts/part-search-input"
 import { PartAttributeField } from "@/components/parts/part-attribute-field"
 import { TecdocPartPicker, type PickerVehicle } from "@/components/parts/tecdoc-part-picker"
-import { VinLinkPrompt } from "@/components/parts/vin-link-prompt"
+import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import { PartAttrOptionsProvider } from "@/components/parts/part-attr-options"
 import { SupplierPriceDialog } from "@/components/parts/supplier-price-dialog"
 import { ManualPartDialog, type ManualPartDraft } from "@/components/parts/manual-part-dialog"
@@ -385,18 +385,21 @@ export function PartsLaborEditor({
         <div className="space-y-3">
           {/* "Dış Alım" seçilince bu diyalog kapanır, dış alım formu açılır:
               tek durum (`addingType`), iki ayrı form. */}
+          {/* Klavye açıkken (telefon) kip geçişi gizlenir: yer arama listesine kalır (#1099). */}
           {canAddPurchase && (
-            <ModeToggle
-              value="stock"
-              options={PART_MODE_OPTIONS}
-              onChange={(mode) => {
-                if (mode !== "purchase") return
-                returningToPartsRef.current = false
-                setPurchaseFromParts(true)
-                setAddingType("dis_alim")
-              }}
-              disabled={loading}
-            />
+            <HideOnSheetKeyboard>
+              <ModeToggle
+                value="stock"
+                options={PART_MODE_OPTIONS}
+                onChange={(mode) => {
+                  if (mode !== "purchase") return
+                  returningToPartsRef.current = false
+                  setPurchaseFromParts(true)
+                  setAddingType("dis_alim")
+                }}
+                disabled={loading}
+              />
+            </HideOnSheetKeyboard>
           )}
           <UnifiedPartComposer vehicle={vehicle} onAdd={async (draft) => {
             const added = await onAdd(draft)
@@ -1438,14 +1441,11 @@ function UnifiedPartComposer({ vehicle, onAdd, disabled, onShowDetail }: {
         // Bağlama yolu burada da dursun: aksi hâlde katalogsuz araçta kullanıcı
         // "sınırlı" uyarısıyla baş başa kalıyor (VinLinkPrompt yalnız
         // TecdocPartPicker içinde ve o da `linked` iken basılıyordu).
-        <div className="space-y-2 rounded-md bg-muted/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">
-            Araç katalogla eşleşmediği için araca özel parça araması sınırlı — BakımX ürünleri ve
-            kendi stok kartlarınız yine aranabilir, ya da parçayı{" "}
-            <span className="font-semibold text-foreground">Oluştur</span> ile elle ekleyebilirsiniz.
-          </p>
-          {vehicle && <VinLinkPrompt vehicle={vehicle} />}
-        </div>
+        // #1099 — tek satırlık uyarı kartı; telefonda klavye açıkken gizlenir
+        // (söküp takılmaz, aday listesi korunur).
+        <HideOnSheetKeyboard>
+          {vehicle ? <VinLinkPrompt vehicle={vehicle} variant="card" /> : <CatalogUnlinkedCard />}
+        </HideOnSheetKeyboard>
       )}
 
       <PartSearchInput
