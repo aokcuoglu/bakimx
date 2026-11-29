@@ -87,10 +87,17 @@ test("paket siparişi: vadesi gelmiş iptal fiyatlamadan önce uygulanır, sipar
   const refresh = body.indexOf("const workshop = await withDueAddonCancellationsApplied(sessionWorkshop, now)")
   expect(refresh).toBeGreaterThan(-1)
   expect(body.indexOf("priceRenewalAddonLines(")).toBeGreaterThan(refresh)
+  // #1053 seçimi de taze satırla doğrulanır: iptal edilip dönemi biten ek özellik yeniden alınabilsin.
+  const evaluate = body.indexOf("evaluatePackageAddonSelection({")
+  expect(evaluate).toBeGreaterThan(refresh)
+  const selection = body.slice(evaluate, body.indexOf("})", evaluate))
+  expect(selection).toContain("paidAddons: workshop.paidAddons")
+  expect(selection).toContain("addonCancellations: workshop.addonCancellations")
+  expect(selection).not.toContain("sessionWorkshop")
   // Fiyatlanan anahtarlar, hesap satırı kilitlendikten sonra taze satırla karşılaştırılır.
   const lock = body.indexOf('FOR UPDATE`')
   expect(lock).toBeGreaterThan(body.indexOf("priceRenewalAddonLines("))
-  const recheck = body.indexOf("sameAddonKeys(effectivePaidAddonKeys(fresh), pricedAddonKeys)")
+  const recheck = body.indexOf("sameAddonKeys(effectivePaidAddonKeys(fresh), paidAddonKeysAtPricing)")
   expect(recheck).toBeGreaterThan(lock)
   expect(body.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
 })

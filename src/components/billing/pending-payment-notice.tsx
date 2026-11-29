@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { describeBillingOrder } from "@/lib/billing/addon-pricing"
+import { describeBillingOrder, pendingOrderActivationSubject } from "@/lib/billing/addon-pricing"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
@@ -22,7 +22,7 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
   const described = describeBillingOrder({ ...order, type: order.type ?? "new_purchase" })
   const planName = described.title
   const cycleLabel = described.cycleLabel
-  const isAddon = order.type === "addon"
+  const activationSubject = pendingOrderActivationSubject(order)
 
   return (
     <>
@@ -35,7 +35,7 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
           <p className="mt-0.5 text-xs text-muted-foreground-strong">
             {order.method === "card"
               ? "Kart ödemeniz henüz tamamlanmadı."
-              : <>Havale açıklamasına <span className="font-medium">{order.reference}</span> yazın; ödeme teyit edilince {isAddon ? "ek özelliğiniz" : "paketiniz"} aktifleşecek.</>}
+              : <>Havale açıklamasına <span className="font-medium">{order.reference}</span> yazın; ödeme teyit edilince {activationSubject} aktifleşecek.</>}
           </p>
         </div>
       </div>

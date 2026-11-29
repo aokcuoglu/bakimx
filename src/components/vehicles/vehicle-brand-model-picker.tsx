@@ -10,6 +10,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox"
+import { trEquals, trIncludes } from "@/lib/tr-search"
 
 type Brand = { id: number; name: string }
 type Model = { id: number; name: string }
@@ -51,7 +52,7 @@ export function VehicleBrandModelPicker({
 
   // Resolve a brand name to its catalog id, then load that brand's models.
   function selectBrandId(name: string) {
-    const hit = brands.find((b) => b.name.toLocaleLowerCase("tr") === name.trim().toLocaleLowerCase("tr"))
+    const hit = brands.find((b) => trEquals(b.name, name))
     setBrandId(hit ? hit.id : null)
     if (!hit) { setModels([]) }
     return hit?.id ?? null
@@ -71,7 +72,7 @@ export function VehicleBrandModelPicker({
   useEffect(() => {
     if (brands.length === 0) return
     const current = brandId != null ? brands.find((b) => b.id === brandId) : null
-    if (current?.name.toLocaleLowerCase("tr") !== brand.trim().toLocaleLowerCase("tr")) {
+    if (!current || !trEquals(current.name, brand)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       selectBrandId(brand)
     }
@@ -107,8 +108,8 @@ export function VehicleBrandModelPicker({
         <Label>Marka {required && "*"}</Label>
         <Combobox
           items={brands}
-          filter={(item: Brand, query: string) =>
-            item.name.toLocaleLowerCase("tr").includes(query.trim().toLocaleLowerCase("tr"))}
+          // Türkçe I tuzağı: tr-lower "FIAT" = "fıat", "fia" ile eşleşmez (#1124).
+          filter={(item: Brand, query: string) => trIncludes(item.name, query)}
           itemToStringLabel={(b: Brand) => b.name}
           itemToStringValue={(b: Brand) => b.name}
           inputValue={brand}
@@ -116,8 +117,11 @@ export function VehicleBrandModelPicker({
           onValueChange={(b: Brand | null) => {
             if (!b) return
             onBrandChange(b.name)
+            // Tam ad yazılınca brandId yazarken çözülmüş olur; aynı markayı
+            // listeden seçmek modelleri silerse yükleme efekti (brandId,
+            // modelQuery) yeniden koşmaz ve liste boş kalır (#1124).
+            if (b.id !== brandId) setModels([])
             setBrandId(b.id)
-            setModels([])
             setModelQuery("")
             onModelChange("")
           }}

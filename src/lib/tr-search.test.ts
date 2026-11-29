@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { FOLD_FROM, FOLD_TO, normalizePartSearchTerm, partSearchIncludes, trIncludes } from "./tr-search"
+import { FOLD_FROM, FOLD_TO, normalizePartSearchTerm, partSearchIncludes, trEquals, trIncludes } from "./tr-search"
 
 describe("trIncludes", () => {
   it("dotted 'ais' matches 'AISIN' (Turkish dotless-I trap)", () => {
@@ -20,6 +20,29 @@ describe("trIncludes", () => {
   it("empty/whitespace query matches everything", () => {
     expect(trIncludes("BOSCH", "")).toBe(true)
     expect(trIncludes("BOSCH", "   ")).toBe(true)
+  })
+})
+
+describe("trEquals", () => {
+  it("'fiat' equals 'FIAT' (Turkish dotless-I trap, #1124)", () => {
+    expect(trEquals("FIAT", "fiat")).toBe(true)
+    expect(trEquals("MITSUBISHI", "Mitsubishi")).toBe(true)
+  })
+  it("Turkish İ/ı still fold correctly", () => {
+    expect(trEquals("İSUZU", "isuzu")).toBe(true)
+    expect(trEquals("ışık", "IŞIK")).toBe(true)
+  })
+  it("ignores surrounding whitespace, rejects different names", () => {
+    expect(trEquals(" FORD ", "ford")).toBe(true)
+    expect(trEquals("FORD", "FIAT")).toBe(false)
+    expect(trEquals("FIAT", "fia")).toBe(false)
+  })
+})
+
+describe("trIncludes brand catalog (#1124)", () => {
+  it("'fia' finds FIAT", () => {
+    expect(trIncludes("FIAT", "fia")).toBe(true)
+    expect(trIncludes("MITSUBISHI", "mits")).toBe(true)
   })
 })
 

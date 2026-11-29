@@ -28,6 +28,8 @@ let workshops: W[] = []
 let orderStatus = "pending_payment"
 let commissions: Record<string, unknown>[] = []
 let auditActions: string[] = []
+/** Transaction dışındaki `AuditLogAction` kayıtları (sipariş onayı). */
+let outerAuditActions: string[] = []
 
 const tx = {
   $queryRaw: async () => [],
@@ -83,7 +85,11 @@ mock.module("@/lib/db", () => ({
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
   },
 }))
-mock.module("@/lib/audit", () => ({ AuditLogAction: async () => undefined }))
+mock.module("@/lib/audit", () => ({
+  AuditLogAction: async (_w: string, _u: string | undefined, _e: string, _id: string, action: string) => {
+    outerAuditActions.push(action)
+  },
+}))
 
 const { activateBillingOrder } = await import("./activate")
 
@@ -131,6 +137,7 @@ beforeEach(() => {
   orderStatus = "pending_payment"
   commissions = []
   auditActions = []
+  outerAuditActions = []
 })
 
 describe("activateBillingOrder + addonLines (#1049)", () => {
@@ -278,5 +285,60 @@ describe("dönem sonu ek özellik iptali (#1052)", () => {
     const { Prisma } = await import("@prisma/client")
     expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
     expect(workshops[0].paidAddons).toContain("vinLookup")
+  })
+
+  test("iptal edilip dönemi biten ek özellik paketle yeniden alınır (#1053): iptal uygulanır, satın alma geri açar", async () => {
+    paidBoth()
+    const past = new Date(Date.now() - 86_400_000)
+    for (const w of workshops) w.currentPeriodEnd = past
+    workshops[0].addonCancellations = cancel("vinLookup", past)
+    currentOrder = order({
+      type: "renewal",
+      previousPlanTier: "pro",
+      addonLines: [line, ocrLine],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect([...workshops[0].paidAddons].sort()).toEqual(["ocrIntake", "vinLookup"])
+    for (const w of workshops) {
+      for (const f of VIN) expect(w.addons).toContain(f)
+      expect(w.addons).toContain("ocrIntake")
+    }
+    const { Prisma } = await import("@prisma/client")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(auditActions).toEqual(["billing_addon_cancellation_applied"])
+    expect(outerAuditActions).toContain("billing_order_confirmed")
+  })
+})
+
+describe("ilk satın almada paket + ek özellik (#1053)", () => {
+  const ocrLine = { key: "ocrIntake", name: "Ruhsat okuma", quantity: 1, unitAmountMinor: 24_900, amountMinor: 24_900 }
+
+  test("denemedeki hesap: paket etkin, ek özellikler addons + paidAddons'a yazılır, hakediş yalnız paket payı", async () => {
+    workshops = [ws("w1", 1, { planTier: "premium", billingCycle: null, currentPeriodEnd: null })]
+    Object.assign(workshops[0], { subscriptionStatus: "trialing" })
+    // paket 100_000 + kalemler 39_900 + 24_900 = 164_800 brüt
+    currentOrder = order({
+      type: "new_purchase",
+      previousPlanTier: null,
+      amountMinor: 164_800,
+      netAmountMinor: 137_333,
+      addonLines: [line, ocrLine],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    const w = workshops[0] as W & { subscriptionStatus?: string }
+    expect(w.planTier).toBe("pro")
+    expect(w.subscriptionStatus).toBe("active")
+    expect(w.currentPeriodEnd).toBeInstanceOf(Date)
+    expect([...w.addons].sort()).toEqual(["ocrIntake", "partsCatalog", "vinLookup"])
+    expect([...w.paidAddons].sort()).toEqual(["ocrIntake", "vinLookup"])
+    // paket payı 100_000 brüt → 83_333 net; kalemler hakediş tabanına girmez
+    expect(commissions).toHaveLength(1)
+    expect(commissions[0]).toMatchObject({ calculationBaseMinor: 83_333 })
+
+    const again = await activateBillingOrder("o1", opts)
+    expect(again).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
+    expect(commissions).toHaveLength(1)
   })
 })

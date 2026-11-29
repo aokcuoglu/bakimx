@@ -6,8 +6,8 @@ import { getCurrentUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { getEnabledFeatures, getPlanState, isPlanExpiredLock } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
-import { getBranchLapse } from "@/lib/billing/branch-lapse-context"
-import { branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { branchHealRedirectTarget, branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
@@ -89,6 +89,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // (middleware geri atar); onlar şubeye özel bildirimle çıkışa gider.
   if (isPlanExpiredLock(plan.lockReason) && !impersonation) {
     const lapse = await getBranchLapse(workshop.id)
+    // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108); sayfa ile layout
+    // paralel render olduğundan devam etmeden rol ana sayfasına yönlendirilir.
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      (await healBranchLapse(workshop.id, { actorUserId: user.id, source: "app_layout" }))
+    ) {
+      redirect(branchHealRedirectTarget({ isTechnicianRole }))
+    }
     redirect(
       branchLapseRedirectTarget({
         lapsed: lapse.lapsedUnderActiveAccount,
