@@ -174,7 +174,7 @@ export function ManagePlanDialog({
             )}
             {!canPurchase && (
               <Alert>
-                <AlertDescription>{planManageable ? "Paket değişikliği için yöneticinizle görüşün." : "Paket ve dönem ana şubeden yönetilir."}</AlertDescription>
+                <AlertDescription>{planManageable ? "Paket değişikliği için yöneticinizle görüşün." : "Paket ve ek özellikler ana şubeden yönetilir."}</AlertDescription>
               </Alert>
             )}
 
