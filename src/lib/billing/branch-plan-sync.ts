@@ -6,6 +6,27 @@ import { pickAccountWorkshopId } from "./account-pick"
  * `approvalStatus`, `extraSeats`, `liteFreeGrantedAt` ve `addons` BİLİNÇLİ
  * olarak dışarıda: koltuk atölye başınadır, ek özellikler kendi fan-out'unu
  * (`applyAddonEntitlementsTx`) kullanır.
+ *
+ * #1128 kararları (2026-11-29):
+ * - `liteFreeGrantedAt` bu fan-out'ta ve #1108 onarımında devralınmaz (alan
+ *   listede yok). Lite satıştan kalktı (#782, #830); alan, #626 kampanyasından
+ *   kalan ömür boyu ücretsiz damgasıdır ve yalnız `planTier === "lite"` iken
+ *   geçerlidir (`hasLifetimeLite`). Pratikte şube yine hesabın erişimini izler:
+ *   bu hesaplar `active` + dönemsiz yazılır (`approveWorkshop`), şube de altı
+ *   alanı devralınca damgasız aynı erişimi alır. Damga yalnız hesabın kendi
+ *   durumu kilitliyken (`expired`/`canceled`) fark yaratır; o şube
+ *   `still_locked` kalır ve elle ele alınır. Şube AÇILIRKEN damga kopyalanır
+ *   (`api/branches/route.ts`); bu bilinen ve zararsız bir farktır.
+ * - Kilitlemeyen kayma için ayrı ya da toplu eşitleme yapılmaz. Kendi dönemi
+ *   hesaptan uzun olan şube (#1050 öncesi aldığı yıllık paket) ya da kilitlemeyen
+ *   eski `trialEndsAt` kendi değerini korur; ne #1108 onarımı ne `sync-branches`
+ *   onu kendiliğinden kısaltır. Şubenin kendi dönemi bitip kilitlendiğinde #1108'in
+ *   tembel onarımı onu hesaba hizalar.
+ * - İSTİSNA (bilinçli, kabul edildi): hesabın paketi yazıldığında
+ *   (`syncBranchPlanIfAccountTx` — aktivasyon, admin onayı/plan, CLI) tüm şubeler
+ *   hesabın alanlarını devralır; uzun dönemli eski şube de bu anda hesaba
+ *   hizalanır. Tek paket modeli budur; durum yalnız eski veride ve nadirdir,
+ *   gerekirse tek tek elle telafi edilir.
  */
 export const BRANCH_INHERITED_PLAN_FIELDS = [
   "planTier",

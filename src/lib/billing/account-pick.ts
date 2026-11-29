@@ -27,7 +27,8 @@ function sameDate(a: Date | null, b: Date | null): boolean {
  * öncesi açılmış ya da kendi paketini almış şubeler; plan alanları geri
  * doldurulmadı; paket aktivasyonu `trialEndsAt`'i temizlemez; `rejectWorkshop`
  * yalnız hesabın `approvalStatus`'unu değiştirir) ve şube girişte kendi
- * satırıyla kapılanır. Bu yüzden şube YALNIZ iki koşul birlikte sağlanınca
+ * satırıyla kapılanır. Garanti olması da gerekmez: kilitlemeyen kayma için ayrı
+ * eşitleme yapılmaz (#1128). Bu yüzden şube YALNIZ iki koşul birlikte sağlanınca
  * atlanır: hesap atölyesi de aynı süpürmenin adayıdır VE şubenin `dateField`'i
  * (deneme: `trialEndsAt`, abonelik: `currentPeriodEnd`) hesabınkiyle aynıdır —
  * yani hesap gerçekten aynı e-postayı alacaktır. Hesap aday değilse şubelerin
