@@ -22,6 +22,28 @@ const TOP_GAP = "max(2.5rem, env(safe-area-inset-top) + 0.75rem)"
 export type BottomSheetSize = "auto" | "full"
 
 /**
+ * Alt sayfa bağlamı (#1099): `null` = alt sayfa dışında; aksi hâlde ekran
+ * klavyesinin açık olup olmadığı. İçerik klavye açıkken ikincil blokları
+ * (bilgi kartı, kip geçişi) gizleyip yeri asıl girdiye bırakabilir.
+ */
+const BottomSheetKeyboardContext = React.createContext<boolean | null>(null)
+
+/** Alt sayfa içindeyse klavye durumunu (`true`/`false`), dışındaysa `null` döner. */
+export function useBottomSheetKeyboard(): boolean | null {
+  return React.useContext(BottomSheetKeyboardContext)
+}
+
+/**
+ * Alt sayfada klavye açıkken ikincil içeriği gizler (#1099). `display:none` ile
+ * gizler, söküp takmaz: içerideki durum (ör. VIN aday listesi) klavye kapanınca
+ * aynen geri gelir. Alt sayfa dışında etkisizdir.
+ */
+export function HideOnSheetKeyboard({ children }: { children: React.ReactNode }) {
+  const keyboard = useBottomSheetKeyboard()
+  return <div className={keyboard ? "hidden" : undefined}>{children}</div>
+}
+
+/**
  * Mobil-öncelikli alt sayfa (bottom sheet) — mevcut `Sheet side="bottom"` üzerine.
  * Üstte drag-handle, kaydırılabilir gövde, gerçek `safe-area-bottom` footer'ı.
  *
@@ -36,6 +58,11 @@ export type BottomSheetSize = "auto" | "full"
  * - `"full"`: tepeye yakın açılan sabit yükseklik (iOS büyük sayfa kipi). Arama
  *   ya da çok alanlı form gibi klavye açan içerik için: içerik yazdıkça büyüyüp
  *   zıplamaz, klavye açılınca yalnız daralır.
+ *
+ * Odak kipi (#1099): klavye açıkken telefonda dikey alan çok kısıtlı (~450 px).
+ * Açıklama satırı ekran okuyucuya kalır (görsel olarak gizlenir), tutamak ve
+ * başlık sıkışır, footer'ın safe-area payı düşer — klavye ev çubuğunu zaten örter.
+ * İçerik `useBottomSheetKeyboard()` ile aynı duruma bakabilir.
  */
 export function BottomSheet({
   open,
@@ -75,13 +102,14 @@ export function BottomSheet({
   // kaydırmayı daralmadan önce yapmış olabilir.
   const keyboardInset = box?.bottom
   const availableHeight = box?.available
+  const keyboard = box?.keyboard ?? false
   React.useEffect(() => {
     if (availableHeight === undefined) return
     const active = document.activeElement
     if (active instanceof HTMLElement && bodyRef.current?.contains(active)) {
       active.scrollIntoView({ block: "nearest" })
     }
-  }, [keyboardInset, availableHeight])
+  }, [keyboardInset, availableHeight, keyboard])
 
   const style: React.CSSProperties | undefined = box
     ? {
@@ -105,18 +133,21 @@ export function BottomSheet({
           className,
         )}
         style={style}
+        data-keyboard={keyboard ? "open" : undefined}
       >
-        <div className="mx-auto mt-2 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25" />
-        <SheetHeader className={cn("pt-2 pb-3 pr-14", hideHeader && "sr-only")}>
+        {!keyboard && <div className="mx-auto mt-2 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25" />}
+        <SheetHeader className={cn(keyboard ? "pt-3 pb-2 pr-14" : "pt-2 pb-3 pr-14", hideHeader && "sr-only")}>
           <SheetTitle>{title}</SheetTitle>
-          {description && <SheetDescription>{description}</SheetDescription>}
+          {description && <SheetDescription className={cn(keyboard && "sr-only")}>{description}</SheetDescription>}
         </SheetHeader>
-        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-2">{children}</div>
-        {footer && (
-          <div className="shrink-0 border-t border-border p-4 safe-area-bottom">
-            {footer}
-          </div>
-        )}
+        <BottomSheetKeyboardContext.Provider value={keyboard}>
+          <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-2">{children}</div>
+          {footer && (
+            <div className={cn("shrink-0 border-t border-border", keyboard ? "px-4 py-2" : "p-4 safe-area-bottom")}>
+              {footer}
+            </div>
+          )}
+        </BottomSheetKeyboardContext.Provider>
       </SheetContent>
     </Sheet>
   )

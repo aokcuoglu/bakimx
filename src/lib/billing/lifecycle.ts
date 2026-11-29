@@ -4,6 +4,7 @@ import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
 import { getPlanState } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getAdminEmails } from "@/lib/admin"
+import { filterAccountWorkshops } from "@/lib/billing/account-pick"
 import { sendSystemEmail } from "@/lib/emails/send-system-email"
 import { trialExpiryWarningEmail, subscriptionExpiryWarningEmail, founderAlertEmail } from "@/lib/emails/system-emails"
 
@@ -100,8 +101,29 @@ async function resolveOwnerEmail(
   return { email: owner?.email || fallbackEmail, firstName: owner?.firstName || "" }
 }
 
+/**
+ * Paket yaşam döngüsü e-postaları hesap başına bir kez gider (#1094): şubeler
+ * hesabın paketini/dönemini devraldığından (#1050) aynı tarihte bitiyorlar ve
+ * sahip aynı e-postayı şube sayısı kadar alıyordu. Hesap atölyesiyle aynı
+ * bitiş tarihini taşıyan şube atlanır; tarihi kaymış şube kendi uyarısını alır
+ * (bkz. `filterAccountWorkshops`). Kardeş atölyeler tek sorguda okunur.
+ */
+async function keepAccountWorkshops<
+  K extends "trialEndsAt" | "currentPeriodEnd",
+  T extends { id: string; organizationId: string | null } & Record<K, Date | null>,
+>(workshops: readonly T[], dateField: K): Promise<T[]> {
+  const organizationIds = [...new Set(workshops.map((w) => w.organizationId).filter((id): id is string => id != null))]
+  if (organizationIds.length === 0) return [...workshops]
+  const orgWorkshops = await prisma.workshop.findMany({
+    where: { organizationId: { in: organizationIds }, kind: "customer" },
+    select: { id: true, organizationId: true, createdAt: true, trialEndsAt: true, currentPeriodEnd: true },
+  })
+  return filterAccountWorkshops(workshops, orgWorkshops, dateField)
+}
+
 type TrialWorkshop = {
   id: string
+  organizationId: string | null
   name: string
   email: string | null
   planTier: "starter" | "pro" | "premium"
@@ -128,6 +150,7 @@ export async function sweepTrialWarnings(): Promise<LifecycleSweepResult> {
     },
     select: {
       id: true,
+      organizationId: true,
       name: true,
       email: true,
       planTier: true,
@@ -139,7 +162,7 @@ export async function sweepTrialWarnings(): Promise<LifecycleSweepResult> {
     },
   })
 
-  for (const workshop of workshops as TrialWorkshop[]) {
+  for (const workshop of await keepAccountWorkshops(workshops as TrialWorkshop[], "trialEndsAt")) {
     result.processed++
     try {
       const state = getPlanState(workshop)
@@ -201,6 +224,7 @@ export async function sweepSubscriptionWarnings(): Promise<LifecycleSweepResult>
     },
     select: {
       id: true,
+      organizationId: true,
       name: true,
       email: true,
       planTier: true,
@@ -212,7 +236,7 @@ export async function sweepSubscriptionWarnings(): Promise<LifecycleSweepResult>
     },
   })
 
-  for (const workshop of workshops as SubscriptionWorkshop[]) {
+  for (const workshop of await keepAccountWorkshops(workshops as SubscriptionWorkshop[], "currentPeriodEnd")) {
     result.processed++
     try {
       const state = getPlanState(workshop)
