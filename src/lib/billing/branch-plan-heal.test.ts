@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { Prisma } from "@prisma/client"
-import { healLapsedBranchTx } from "./branch-plan-heal"
+import { branchHealSucceeded, healLapsedBranchTx } from "./branch-plan-heal"
 import { BRANCH_INHERITED_PLAN_FIELDS } from "./branch-plan-sync"
 
 const past = new Date(Date.now() - 5 * 86_400_000)
@@ -133,5 +133,21 @@ describe("healLapsedBranchTx", () => {
     const { tx, updates } = fakeTx({ br: branchRow, acc: { ...accountRow, organizationId: "org2" } })
     expect(await healLapsedBranchTx(tx, "br", opts).then((r) => r.healed)).toBe(false)
     expect(updates).toHaveLength(0)
+  })
+})
+
+describe("branchHealSucceeded", () => {
+  test("onarıldı → başarı", () => {
+    expect(branchHealSucceeded({ healed: true, accountWorkshopId: "acc", changed: ["currentPeriodEnd"] })).toBe(true)
+  })
+
+  test("eşzamanlı istek zaten onardı (not_lapsed) → başarı, çağıran 409/çıkışa düşmez", () => {
+    expect(branchHealSucceeded({ healed: false, reason: "not_lapsed" })).toBe(true)
+  })
+
+  test("gerçek atlama sebepleri → başarısız", () => {
+    for (const reason of ["account_locked", "still_locked", "account_missing", "account_workshop", "no_organization", "not_customer", "write_missed"] as const) {
+      expect(branchHealSucceeded({ healed: false, reason })).toBe(false)
+    }
   })
 })

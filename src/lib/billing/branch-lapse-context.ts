@@ -2,7 +2,7 @@ import "server-only"
 import { prisma } from "@/lib/db"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
-import { healLapsedBranchTx, type BranchHealSource } from "@/lib/billing/branch-plan-heal"
+import { branchHealSucceeded, healLapsedBranchTx, type BranchHealSource } from "@/lib/billing/branch-plan-heal"
 import { getPlanState, isPlanExpiredLock } from "@/lib/plan"
 
 const PLAN_SELECT = {
@@ -43,7 +43,8 @@ export async function getBranchLapse(workshopId: string, db = prisma): Promise<B
 }
 
 /**
- * Hesap aktifken kaymış şubeyi onarır (#1108). ASLA fırlatmaz: hata olursa false
+ * Hesap aktifken kaymış şubeyi onarır (#1108). Onarıldıysa ya da eşzamanlı bir
+ * istek zaten onardıysa true döner. ASLA fırlatmaz: hata olursa false
  * döner ve çağıran mevcut bilgilendirmeye düşer. Çağıran `redirect()`'i bunun
  * DIŞINDA çağırmalıdır. Taklit oturumunda çağrılmaz (çağıran korur).
  */
@@ -53,7 +54,7 @@ export async function healBranchLapse(
 ): Promise<boolean> {
   try {
     const result = await prisma.$transaction((tx) => healLapsedBranchTx(tx, workshopId, opts))
-    return result.healed
+    return branchHealSucceeded(result)
   } catch (error) {
     console.error("[BRANCH PLAN HEAL FAILED]", { workshopId, source: opts.source, error })
     return false

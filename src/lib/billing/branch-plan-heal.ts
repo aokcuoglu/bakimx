@@ -13,6 +13,16 @@ export type BranchHealResult =
   | { healed: true; accountWorkshopId: string; changed: BranchInheritedField[] }
   | { healed: false; reason: BranchHealSkipReason | "no_organization" | "not_customer" | "write_missed" }
 
+/**
+ * Çağıranın "şube artık erişimde" sayacağı sonuç (#1108). Eşzamanlı iki istekte
+ * (iki sekme, çift tık) kaybeden taraf kilidi bekler, yeniden okur ve şubeyi
+ * kazananın onardığı hâlde bulur → `not_lapsed`. Bu da başarıdır; aksi hâlde
+ * çağıran bayat "kaymış" bilgisiyle teknisyeni oturumdan atar ya da 409 döner.
+ */
+export function branchHealSucceeded(result: BranchHealResult): boolean {
+  return result.healed || result.reason === "not_lapsed"
+}
+
 const PLAN_SELECT = {
   organizationId: true,
   kind: true,

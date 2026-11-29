@@ -152,9 +152,16 @@ describe("planBranchHeal (#1108)", () => {
     expect(d.heal).toBe(false)
   })
 
-  test("tarihler getTime ile karşılaştırılır", () => {
-    const d = heal(inherit(expiredSub, { billingCycle: "yearly" }), { ...accountActive, currentPeriodEnd: expiredSub.currentPeriodEnd })
-    expect(d.heal).toBe(false)
+  test("tarihler getTime ile karşılaştırılır: aynı an, ayrı Date nesnesi → değişmiş sayılmaz", () => {
+    const sameMs = Date.now() - 3 * 86_400_000
+    const d = heal(
+      inherit(expiredSub, { trialStartedAt: new Date(sameMs) }),
+      inherit(base, { billingCycle: "yearly", trialStartedAt: new Date(sameMs) }),
+    )
+    expect(d.heal).toBe(true)
+    if (!d.heal) return
+    expect(d.changed).not.toContain("trialStartedAt")
+    expect(d.changed).toContain("billingCycle")
   })
 })
 
