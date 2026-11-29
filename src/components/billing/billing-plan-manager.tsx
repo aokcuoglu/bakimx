@@ -284,7 +284,6 @@ export function BillingPlanManager({
           ocr={usage.ocr}
           canPurchase={canPurchase}
           isAccountWorkshop={isAccountWorkshop}
-          onManageSeats={() => openManage()}
         />
       )}
 

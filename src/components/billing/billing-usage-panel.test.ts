@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { creditsDescription, creditsMissingHint } from "./billing-usage-panel"
+import { creditsDescription, creditsMissingHint, MANAGE_MEMBERS_HREF } from "./billing-usage-panel"
 
 describe("Krediler metni şubede yöneticiye yönlendirmez (#1110)", () => {
   test("şube: hangi rolde olursa olsun 'yöneticinizle görüşün' yok", () => {
@@ -23,5 +23,11 @@ describe("Krediler metni şubede yöneticiye yönlendirmez (#1110)", () => {
     expect(creditsMissingHint(false)).toContain("ana şubeden")
     expect(creditsMissingHint(false)).not.toContain("satın alabilirsiniz")
     expect(creditsMissingHint(true)).toContain("Paketler’den satın alabilirsiniz")
+  })
+})
+
+describe("Üyeleri yönet ekip sayfasına gider (#1150)", () => {
+  test("hedef ekip sayfası", () => {
+    expect(MANAGE_MEMBERS_HREF).toBe("/settings/members-and-teams/members")
   })
 })
