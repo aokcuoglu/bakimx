@@ -66,7 +66,9 @@ function sameValue(a: unknown, b: unknown): boolean {
  * Dönemi hesaptan kaymış şubeyi onarmalı mı (#1108)? Yalnız şube kilitli VE hesap
  * erişimdeyken; yazılacak veri yalnız devralınan altı alandır. Onarımdan sonra
  * şube hâlâ kilitli kalacaksa (Lite hakkı devralınmaz) yazılmaz: aksi halde her
- * istek yeniden yazar ve yönlendirme döngüsü olur.
+ * istek yeniden yazar ve yönlendirme döngüsü olur. #1128 kararı: Lite hakkı
+ * (`liteFreeGrantedAt`) bilerek devralınmaz, `still_locked` şube elle ele alınır;
+ * kilitli olmayan şubenin kayması da bilerek onarılmaz (ödenmiş dönem kısalmaz).
  */
 export function planBranchHeal(input: {
   isAccountWorkshop: boolean

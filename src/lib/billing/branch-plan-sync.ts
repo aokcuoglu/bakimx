@@ -6,6 +6,17 @@ import { pickAccountWorkshopId } from "./account-pick"
  * `approvalStatus`, `extraSeats`, `liteFreeGrantedAt` ve `addons` BİLİNÇLİ
  * olarak dışarıda: koltuk atölye başınadır, ek özellikler kendi fan-out'unu
  * (`applyAddonEntitlementsTx`) kullanır.
+ *
+ * #1128 kararları (2026-11-29):
+ * - `liteFreeGrantedAt` devralınmaz. Lite satıştan kalktı (#782, #830); alan,
+ *   #626 kampanyasından kalan ömür boyu ücretsiz damgasıdır ve yalnız
+ *   `planTier === "lite"` iken geçerlidir (`hasLifetimeLite`). Böyle bir hesabın
+ *   kilitli şubesi kilitli kalır ve elle ele alınır; #1108 onarımının onu
+ *   `still_locked` diye atlaması istenen davranıştır.
+ * - Kilitlemeyen kayma senkronlanmaz. Kendi dönemi hesaptan uzun olan şube
+ *   (#1050 öncesi aldığı yıllık paket) ya da kilitlemeyen eski `trialEndsAt`
+ *   kendi değerini korur; müşterinin ödediği dönem asla kısaltılmaz. Şubenin
+ *   kendi dönemi bitip kilitlendiğinde #1108'in tembel onarımı onu hesaba hizalar.
  */
 export const BRANCH_INHERITED_PLAN_FIELDS = [
   "planTier",
