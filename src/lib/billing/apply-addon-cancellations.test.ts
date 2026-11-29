@@ -118,6 +118,17 @@ describe("applyDueAddonCancellationsTx", () => {
     ])
   })
 
+  test("şube id'si gelirse hiçbir kilit alınmaz ve hiçbir şey yazılmaz (hesap → şube kilit sırası, #1127)", async () => {
+    workshops[1].addonCancellations = json(entry("vinLookup", inDays(-1)))
+    workshops[1].paidAddons = ["vinLookup"]
+    const res = await applyDueAddonCancellationsTx(tx as never, "w2", now)
+    expect(res.removedKeys).toEqual([])
+    expect(lockedIds).toEqual([])
+    expect(branchLockIds).toEqual([])
+    expect(workshops[1].paidAddons).toEqual(["vinLookup"])
+    expect(audits).toEqual([])
+  })
+
   test("vadesi gelmemiş iptal dokunulmadan kalır (erken yenileme özelliği effectiveAt'e kadar korur)", async () => {
     const pending = json(entry("vinLookup", inDays(3)))
     workshops[0].addonCancellations = pending

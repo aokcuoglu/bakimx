@@ -30,6 +30,13 @@ export async function applyDueAddonCancellationsTx(
   accountWorkshopId: string,
   now: Date,
 ): Promise<{ removedKeys: AddonOrderKey[] }> {
+  // İptal listesi yalnız hesap satırında yaşar. Şube id'si gelirse kilit ALINMADAN
+  // çıkılır: önce şubeyi kilitlemek hesap → şubeler sırasını ters çevirir (#1127).
+  const head = await tx.workshop.findUnique({
+    where: { id: accountWorkshopId },
+    select: { id: true, organizationId: true },
+  })
+  if (!head || !(await resolveBillingAccount(head, tx)).isAccountWorkshop) return { removedKeys: [] }
   await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountWorkshopId} FOR UPDATE`
   const account = await tx.workshop.findUnique({
     where: { id: accountWorkshopId },
