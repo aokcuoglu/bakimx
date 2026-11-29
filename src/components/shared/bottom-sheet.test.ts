@@ -51,7 +51,9 @@ describe("klavyeye duyarlı alt sayfa (#1092)", () => {
 
   test("klavye açan formlar tam boy açılır: FormSurface ve Parça/İşçilik ekleme", () => {
     const surface = read("src/components/shared/form-surface.tsx")
-    expect(surface).toMatch(/<BottomSheet[\s\S]*?size="full"/)
+    // #1149: boy `sheetSize` ile seçilir; VARSAYILAN tam boydur (alan formları değişmedi).
+    expect(surface).toContain('sheetSize = "full"')
+    expect(surface).toMatch(/<BottomSheet[\s\S]*?size=\{sheetSize\}/)
     const grid = read("src/components/orders/parts-labor-grid.tsx")
     const add = grid.slice(grid.lastIndexOf("<BottomSheet"), grid.lastIndexOf("<BottomSheet") + 400)
     expect(add).toContain('size="full"')

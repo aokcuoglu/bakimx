@@ -7,11 +7,13 @@ import {
   GETIRBAKIM_SOURCE_LABEL,
   getirbakimDiscountLabel,
   getirbakimFreshnessLabel,
+  getirbakimOwnStockLabel,
   getirbakimStockLabel,
 } from "@/lib/parts/getirbakim/labels"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import { getirbakimFitLevel } from "@/lib/parts/getirbakim/fitment"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
+import type { StockPartLite } from "@/lib/parts/suggestions"
 import { cn } from "@/lib/utils"
 
 /**
@@ -32,10 +34,13 @@ export function GetirbakimProductRow({
   product,
   onSelect,
   nested = false,
+  ownStock = null,
 }: {
   product: GetirbakimProduct
   onSelect?: () => void
   nested?: boolean
+  /** Aynı parça numaralı atölye stok kartı (#1149): stok metni tek birleşik satıra döner. */
+  ownStock?: StockPartLite | null
 }) {
   const unavailable = product.availability === "UNAVAILABLE"
   const selectable = !!onSelect && isGetirbakimSelectable(product)
@@ -91,9 +96,15 @@ export function GetirbakimProductRow({
           ) : (
             <span className="text-muted-foreground">Fiyat sorulur</span>
           )}
-          <span className={cn(unavailable ? "text-warning-strong" : "text-muted-foreground")}>
-            · {getirbakimStockLabel(product)}
-          </span>
+          {ownStock ? (
+            <span className="font-medium text-success-strong">
+              · {getirbakimOwnStockLabel(ownStock.stockQty, ownStock.unit, product)}
+            </span>
+          ) : (
+            <span className={cn(unavailable ? "text-warning-strong" : "text-muted-foreground")}>
+              · {getirbakimStockLabel(product)}
+            </span>
+          )}
           {discountNote && <span className="text-success-strong">· {discountNote}</span>}
           <span className="text-muted-foreground">
             · {getirbakimFreshnessLabel(product.lastSyncedAt)}

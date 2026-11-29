@@ -43,7 +43,7 @@ import {
 import { splitRowActions } from "@/lib/orders/row-actions"
 import { PRICE_NOT_ENTERED, compactRowDetail } from "@/lib/orders/compact-row"
 import { PurchaseDetailDialog } from "@/components/purchases/purchase-detail-dialog"
-import { PartAddForm, type PartPurchaseContext } from "@/components/parts/part-add-form"
+import { PartAddForm, type PartAddLineOptions, type PartPurchaseContext } from "@/components/parts/part-add-form"
 import type { PartLineDraft } from "@/lib/parts/part-add-draft"
 import { cn } from "@/lib/utils"
 import { Label } from "@/components/ui/label"
@@ -90,6 +90,7 @@ import { TecdocPartPicker, type PickerVehicle } from "@/components/parts/tecdoc-
 import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import { PartAttrOptionsProvider } from "@/components/parts/part-attr-options"
 import { SupplierPriceDialog } from "@/components/parts/supplier-price-dialog"
+import { shouldOpenSupplierPricesAfterAdd } from "@/lib/parts/getirbakim-source"
 import { ManualPartDialog, type ManualPartDraft } from "@/components/parts/manual-part-dialog"
 import { OrderItemUnitCombobox } from "@/components/orders/order-item-unit-combobox"
 import { PartDetailDialog, type PartDetailTarget } from "@/components/parts/part-detail-dialog"
@@ -272,7 +273,7 @@ export function PartsLaborEditor({
   flash: { rowId: string; kind: FlashKind } | null
   /** Silinmekte olan satırlar: listeden düşmeden önce kayarak sönerler (#1104). */
   removingIds?: ReadonlySet<string>
-  onAdd: (draft: Row) => Promise<boolean>
+  onAdd: (draft: Row, options?: PartAddLineOptions) => Promise<boolean>
   onCell: OnCell
   onRemove: (row: Row) => void
   /** İş emri satırları bir taslak modalında düzenlenir; teklif editörü inline kalır. */
@@ -382,8 +383,8 @@ export function PartsLaborEditor({
   )
 
   // Parça ekle formu: Ekle ile gelen kalem taslağını iş emri/teklif taslağına bindirir.
-  const addPartLine = (line: PartLineDraft) =>
-    onAdd({ ...emptyDraft("part", line.source, vat.defaultLiable), ...line })
+  const addPartLine = (line: PartLineDraft, options?: PartAddLineOptions) =>
+    onAdd({ ...emptyDraft("part", line.source, vat.defaultLiable), ...line }, options)
 
   const headCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
   const optionsTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
@@ -715,6 +716,10 @@ export function PartsLaborGrid({
     setPrevAddingType(addingType)
     setAddError(null)
   }
+  // #1149: GetirBakım siparişi için eklenen kalemin "Tedarikçi fiyatları" penceresi.
+  const [supplierFollowUp, setSupplierFollowUp] = useState<
+    { id: string; name: string; sku: string | null; brand: string | null; quantity: number } | null
+  >(null)
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // Sessiz otosave'i / yeni eklemeyi görünür kılan geçici satır işareti:
@@ -768,7 +773,7 @@ export function PartsLaborGrid({
   // Composer'dan gelen taslağı TEK POST ile ekle. Başarıda optimistik olarak
   // listeye ekler + router.refresh() ile sunucudan doğrular. true dönerse
   // composer kendini sıfırlar.
-  async function addItem(draft: Row): Promise<boolean> {
+  async function addItem(draft: Row, options?: PartAddLineOptions): Promise<boolean> {
     const name = draft.name.trim()
     if (!name) return false
     setAddError(null)
@@ -814,6 +819,16 @@ export function PartsLaborGrid({
         // listeye düşen satırı kısa süre "✓ Eklendi" ile işaretle.
         toast.success(formatItemAddedMessage(draft.type, name))
         flashRow(realId, "added")
+        // #1149 — "GetirBakım'dan sipariş et": yeni kalemin "Tedarikçi fiyatları"
+        // penceresi açılır; sipariş orada kullanıcı onayıyla verilir (otomatik
+        // teklif/satın alma yok). Yetkisiz kullanıcıya yalnız kısa not düşer.
+        if (options?.getirbakimChoice) {
+          if (shouldOpenSupplierPricesAfterAdd({ choice: options.getirbakimChoice, hasOrder: true, canProcure: purchase != null })) {
+            setSupplierFollowUp({ id: realId, name, sku: draft.sku, brand: draft.brand ?? null, quantity: draft.quantity })
+          } else if (options.getirbakimChoice === "order") {
+            toast.info("Siparişi satırdaki “Tedarikçi fiyatları” işleminden verebilirsiniz.")
+          }
+        }
         router.refresh()
         return true
       }
@@ -951,6 +966,7 @@ export function PartsLaborGrid({
   }
 
   return (
+    <>
       <PartsLaborEditor
         rows={rows}
         vehicle={vehicle}
@@ -977,6 +993,17 @@ export function PartsLaborGrid({
       purchase={purchase}
       addError={addError}
     />
+    {supplierFollowUp && (
+      <SupplierPriceDialog
+        open
+        onOpenChange={(open) => { if (!open) setSupplierFollowUp(null) }}
+        part={{ name: supplierFollowUp.name, sku: supplierFollowUp.sku, brand: supplierFollowUp.brand }}
+        orderId={orderId}
+        orderItemId={supplierFollowUp.id}
+        quantity={supplierFollowUp.quantity}
+      />
+    )}
+    </>
   )
 }
 

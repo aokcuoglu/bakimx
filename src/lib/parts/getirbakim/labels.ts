@@ -67,3 +67,17 @@ export function getirbakimFreshnessLabel(
   const days = Math.floor(hours / 24)
   return `${days} gün önce güncellendi`
 }
+
+/**
+ * Aynı parça numarası hem atölye stoğunda hem GetirBakım'da bulununca tek satırın
+ * stok metni (#1149): "Stokta 3 · GetirBakım'da var" (adet dışı birimde birim yazılır). Atölye stoğu önce gelir;
+ * GetirBakım tarafı yalnız var/yok söyler (adet orada anlık değildir, BAK-183).
+ */
+export function getirbakimOwnStockLabel(
+  stockQty: number,
+  unit: string,
+  product: GetirbakimProduct,
+): string {
+  const own = unit && unit !== "adet" ? `Stokta ${stockQty} ${unit}` : `Stokta ${stockQty}`
+  return `${own} · GetirBakım'da ${product.availability === "UNAVAILABLE" ? "yok" : "var"}`
+}

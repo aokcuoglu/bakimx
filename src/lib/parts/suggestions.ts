@@ -1,6 +1,7 @@
 import type { ArticleSearchResult } from "@/lib/tecdoc/catalog"
 import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
+import { normalizePartSearchTerm } from "@/lib/tr-search"
 import {
   getirbakimFitLevel,
   getirbakimMatchesVehicle,
@@ -39,7 +40,12 @@ export interface StockPartLite {
 export type PartSuggestion =
   | { kind: "catalog"; article: ArticleSearchResult }
   | { kind: "bakimx"; product: BakimxProductSummary }
-  | { kind: "getirbakim"; product: GetirbakimProduct }
+  /**
+   * `stockPart`: aynı parça numarasını taşıyan atölye stok kartı (#1149). Varsa
+   * liste tek satır gösterir ("Stokta 3 · GetirBakım'da var") ve stok kartı ayrıca
+   * listelenmez.
+   */
+  | { kind: "getirbakim"; product: GetirbakimProduct; stockPart: StockPartLite | null }
   | { kind: "stock"; part: StockPartLite }
 
 /**
@@ -106,6 +112,13 @@ export function buildPartSuggestions(
   bakimxProducts: BakimxProductSummary[],
   stockParts: StockPartLite[],
   getirbakimProducts: GetirbakimProduct[] = [],
+  /**
+   * Aynı parça numaralı stok kartını GetirBakım satırına birleştir (#1149). Yalnız
+   * kaynak sorusunu soran çağıran açar: birleşince stok kartı ayrı satır olmaktan
+   * çıkar, GetirBakım satırını doğrudan kaleme yazan çağıranda stok kartına
+   * erişim kaybolurdu.
+   */
+  mergeOwnStock = true,
 ): PartSuggestion[] {
   const cataloged = new Set(
     [
@@ -120,14 +133,45 @@ export function buildPartSuggestions(
     return !candidates.some((n) => cataloged.has(n))
   })
   const getirbakim = sortGetirbakimByFit(getirbakimProducts)
-  const getirbakimRow = (product: GetirbakimProduct): PartSuggestion => ({ kind: "getirbakim", product })
+  // Aynı parça numarası hem stokta hem GetirBakım'da: tek satır (#1149). Bir stok
+  // kartı yalnız İLK eşleşen GetirBakım satırına bağlanır.
+  const merged = new Map<string, StockPartLite>()
+  const claimed = new Set<string>()
+  for (const product of mergeOwnStock ? getirbakim : []) {
+    const match = stock.find((part) => !claimed.has(part.id) && matchesGetirbakimPartNo(part, product))
+    if (match) {
+      merged.set(product.id, match)
+      claimed.add(match.id)
+    }
+  }
+  const getirbakimRow = (product: GetirbakimProduct): PartSuggestion => ({
+    kind: "getirbakim",
+    product,
+    stockPart: merged.get(product.id) ?? null,
+  })
   return [
     ...getirbakim.filter(getirbakimMatchesVehicle).map(getirbakimRow),
     ...articles.map((article): PartSuggestion => ({ kind: "catalog", article })),
     ...bakimxProducts.map((product): PartSuggestion => ({ kind: "bakimx", product })),
     ...getirbakim.filter((product) => !getirbakimMatchesVehicle(product)).map(getirbakimRow),
-    ...stock.map((part): PartSuggestion => ({ kind: "stock", part })),
+    ...stock.filter((part) => !claimed.has(part.id)).map((part): PartSuggestion => ({ kind: "stock", part })),
   ]
+}
+
+/**
+ * Stok kartı ile GetirBakım ürünü AYNI parça mı (#1149)? Stok `sku`/`oemNo`'su
+ * ürünün `partNo`'su ya da üretici parça numarasıyla birebir (ayraç/harf durumu
+ * duyarsız) eşitse evet; iki tarafın da markası doluysa markalar da eşit olmalı.
+ * `oemNumbers` / `references` ile eşleşme YAPILMAZ: OEM çapraz referansı aynı
+ * parça demek değildir (uyum OEM'den çıkarılmaz).
+ */
+export function matchesGetirbakimPartNo(part: StockPartLite, product: GetirbakimProduct): boolean {
+  const stockNos = [part.sku, part.oemNo].map(normalizePartNo).filter(Boolean)
+  const productNos = [product.partNo, product.manufacturerPartNumber?.value].map(normalizePartNo).filter(Boolean)
+  if (!stockNos.some((no) => productNos.includes(no))) return false
+  const stockBrand = normalizePartSearchTerm(part.brand ?? "")
+  const productBrand = normalizePartSearchTerm(product.brandName)
+  return !stockBrand || !productBrand || stockBrand === productBrand
 }
 
 /** "C 27 125" ↔ "c27125" aynı parçadır; ayraç ve harf durumu elenir. */
