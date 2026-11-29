@@ -57,7 +57,7 @@ export type BranchHealDecision =
 /** Şube onarımının audit eylemi (#1108). */
 export const BRANCH_PLAN_HEALED_ACTION = "branch_plan_healed"
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime()
   return a === b
 }

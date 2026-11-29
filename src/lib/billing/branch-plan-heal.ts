@@ -7,7 +7,7 @@ import {
 } from "./branch-lapse"
 import { BRANCH_INHERITED_PLAN_FIELDS, findAccountIdTx } from "./branch-plan-sync"
 
-export type BranchHealSource = "app_layout" | "onboarding_layout" | "checkout" | "branch_switch"
+export type BranchHealSource = "app_layout" | "onboarding_layout" | "checkout" | "branch_switch" | "cli"
 
 export type BranchHealResult =
   | { healed: true; accountWorkshopId: string; changed: BranchInheritedField[] }
