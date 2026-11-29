@@ -77,6 +77,10 @@ test("dönemi bitmiş şube hesap aktifken çıkışa atılmaz; plan yönetimi �
   const layout = read("src/app/(app)/layout.tsx")
   expect(layout).toContain("getBranchLapse(")
   expect(layout).toContain("branchLapseRedirectTarget(")
+  // Kurulum bekleyen şube de aynı yolu izler (#1109): çıkışa atmak çıkmaz yaratır.
+  const onboardingLayout = read("src/app/onboarding/layout.tsx")
+  expect(onboardingLayout).toContain("getBranchLapse(")
+  expect(onboardingLayout).toContain("branchLapseRedirectTarget(")
   expect(read("src/lib/billing/branch-lapse.ts")).toContain("/login?expired=")
   expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
   expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("planManageable={isAccountWorkshop}")
