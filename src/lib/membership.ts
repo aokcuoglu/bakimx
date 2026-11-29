@@ -62,28 +62,6 @@ export async function findActiveMembership(userId: string, workshopId: string) {
 }
 
 /**
- * Ensure a workshop has an Organization. Legacy rows after migration always do;
- * defensive create covers register paths that forgot to attach one.
- */
-export async function ensureWorkshopOrganization(
-  workshopId: string,
-  workshopName: string,
-  existingOrganizationId: string | null | undefined,
-  tx: Prisma.TransactionClient = prisma,
-): Promise<string> {
-  if (existingOrganizationId) return existingOrganizationId
-  const org = await tx.organization.create({
-    data: { name: workshopName },
-    select: { id: true },
-  })
-  await tx.workshop.update({
-    where: { id: workshopId },
-    data: { organizationId: org.id },
-  })
-  return org.id
-}
-
-/**
  * Guarantee the user keeps a seat in a workshop they already act in, without
  * touching `User.workshopId`. Creates the row only when missing and never
  * re-activates or re-roles an existing one. Branch creation calls this for the
