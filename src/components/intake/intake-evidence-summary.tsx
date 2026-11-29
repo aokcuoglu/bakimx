@@ -2,6 +2,8 @@
 
 import { AlertTriangle, Camera, CheckCircle2, Images, Link2, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { MOTION } from "@/lib/motion"
+import { cn } from "@/lib/utils"
 
 type PhotoCompletionBarProps = {
   percentage: number
@@ -68,7 +70,7 @@ export function PhotoCompletionBar({
         className="h-1.5 overflow-hidden rounded-full bg-muted"
       >
         <div
-          className={`h-full rounded-full ${isComplete ? "bg-success" : "bg-primary"}`}
+          className={cn("h-full rounded-full", MOTION.meterFill, isComplete ? "bg-success" : "bg-primary")}
           style={{ width: `${percentage}%` }}
         />
       </div>
