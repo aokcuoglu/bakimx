@@ -182,11 +182,13 @@ describe("applyAddonEntitlementsTx (#1049)", () => {
 })
 
 describe("ödenmiş kalem bekleyen iptali geçersiz kılar (#1052)", () => {
+  // Sabit an: her çağrıda `new Date()` ms sınırında farklı değer üretip karşılaştırmayı oynatıyordu.
+  const REQUESTED_AT = new Date(FUTURE.getTime() - 20 * 86_400_000).toISOString()
   const entry = (key: string) => ({
     key,
     quantity: 1,
     effectiveAt: FUTURE.toISOString(),
-    requestedAt: new Date().toISOString(),
+    requestedAt: REQUESTED_AT,
     requestedByUserId: "u1",
   })
 
