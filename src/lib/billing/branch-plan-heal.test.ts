@@ -32,7 +32,8 @@ function fakeTx(rows: Record<string, Row>, customers = [
   const audits: { data: Row }[] = []
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      log.push(`lock:${values[0]}`)
+      const v = values[0]
+      log.push(`lock:${typeof v === "object" && v !== null && "values" in v ? (v as { values: unknown[] }).values.join(",") : v}`)
       return []
     },
     workshop: {

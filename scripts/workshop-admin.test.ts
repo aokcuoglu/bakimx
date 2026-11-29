@@ -1,4 +1,5 @@
 import { test, expect, describe } from "bun:test"
+import { readFileSync } from "node:fs"
 import { parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
@@ -136,5 +137,18 @@ describe("parseSyncBranchesArgs", () => {
   test("bilinmeyen bayrak ve boş çağrı reddedilir", () => {
     expect(parseSyncBranchesArgs("w1", ["--force"]).error).toContain("Bilinmeyen seçenek")
     expect(parseSyncBranchesArgs(undefined, []).error).toContain("Kullanım")
+  })
+})
+
+describe("syncBranches kaynak sözleşmesi (#1126)", () => {
+  const source = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+  const start = source.indexOf("async function syncBranches(")
+  const end = source.indexOf("\nasync function ", start + 1)
+  const body = source.slice(start, end)
+
+  test("onarım healLapsedBranchTx ile yapılır, toplu eşitleme yardımcısı çağrılmaz", () => {
+    expect(start).toBeGreaterThan(-1)
+    expect(body).toContain("healLapsedBranchTx")
+    expect(body).not.toContain("syncBranchPlanFromAccountTx")
   })
 })

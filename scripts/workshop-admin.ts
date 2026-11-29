@@ -8,10 +8,10 @@ import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import {
   approveBranchInheritingPlanTx,
-  findAccountIdTx,
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
 import { clampPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
@@ -198,14 +198,11 @@ async function approve(idOrEmail: string) {
   const now = new Date()
   await prisma.$transaction(async (tx) => {
     // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
-    const accountId = await findAccountIdTx(tx, id)
-    if (accountId && accountId !== id) {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    const accountId = await lockAccountOfWorkshopTx(tx, id)
+    if (accountId !== id) {
       await approveBranchInheritingPlanTx(tx, id, accountId)
       return
     }
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
     await tx.workshop.update({
       where: { id },
       data: {
@@ -245,7 +242,7 @@ async function setPlan(idOrEmail: string, tier: string, status: string, options:
     return fail(`Bu iş yeri bir şube; paketi hesap atölyesinden ayarlayın: ${account.accountId}`)
   }
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${id} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, id)
     await tx.workshop.update({
       where: { id },
       data: {
@@ -308,7 +305,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
   if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\nUygulamak için --apply ekleyin.`)
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
+    await lockAccountThenBranchesTx(tx, account.accountId)
     await tx.workshop.update({ where: { id: account.accountId }, data: { extraBranchSlots: n, paidBranchSlots: paid } })
     await tx.auditLog.create({
       data: {
@@ -378,20 +375,27 @@ async function syncBranches(idOrEmail: string, apply: boolean) {
         ? "ONARILACAK"
         : kind === "locked_unhealable"
           ? "onarılamaz (hesap Lite hakkı devralınmaz)"
-          : "korunuyor (#1128)"
+          : kind === "account_locked"
+            ? "hesap da kilitli (önce hesabı açın)"
+            : "korunuyor (#1128)"
     return `${b.id}: ${verdict} — ${values}`
   }
   if (!apply) {
     return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${drifted.map(describe).join("\n")}\nUygulamak için --apply ekleyin (yalnız ONARILACAK şubeler yazılır).`)
   }
-  const results = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${account.accountId} FOR UPDATE`
-    const out: { id: string; result: Awaited<ReturnType<typeof healLapsedBranchTx>> }[] = []
-    for (const b of branches) {
-      out.push({ id: b.id, result: await healLapsedBranchTx(tx, b.id, { actorUserId: null, source: "cli" }) })
-    }
-    return out
-  })
+  // Yalnız onarılabilir şubeler döngüye girer (sorgu başına ~80 ms tünel; onarım kilit altında yeniden doğrular).
+  const healableIds = classified.filter((c) => c.kind === "locked_healable").map((c) => c.b.id)
+  const results = await prisma.$transaction(
+    async (tx) => {
+      await lockAccountThenBranchesTx(tx, account.accountId, healableIds)
+      const out: { id: string; result: Awaited<ReturnType<typeof healLapsedBranchTx>> }[] = []
+      for (const branchId of healableIds) {
+        out.push({ id: branchId, result: await healLapsedBranchTx(tx, branchId, { actorUserId: null, source: "cli" }) })
+      }
+      return out
+    },
+    { timeout: 30_000 },
+  )
   const healed = results.flatMap(({ id: branchId, result }) =>
     result.healed ? [`${branchId}: [${result.changed.join(", ")}]`] : [],
   )
@@ -403,7 +407,7 @@ async function syncBranches(idOrEmail: string, apply: boolean) {
   const skippedNote = [...skipped].map(([reason, n]) => `${reason}=${n}`).join(", ")
   console.log(
     `✅ ${healed.length} şube onarıldı${healed.length ? `:\n${healed.join("\n")}` : ""}` +
-      `\nOnarılmayan: ${results.length - healed.length}${skippedNote ? ` (${skippedNote})` : ""} — kilitlemeyen ayrışma korunur (#1128)`,
+      `\nOnarılmayan: ${drifted.length - healed.length}${skippedNote ? ` (${skippedNote})` : ""} — kilitlemeyen ayrışma korunur (#1128)`,
   )
 }
 

@@ -8,7 +8,7 @@ import { BRANCH_INHERITED_PLAN_FIELDS } from "./branch-plan-sync"
  * Şube ayrışma sınıfı (#1126). Karar (#1128): kilitlemeyen ayrışma
  * eşitlenmez — şubenin kendi daha uzun ücretli dönemi kısaltılmaz.
  */
-export type BranchDriftKind = "in_sync" | "locked_healable" | "locked_unhealable" | "drift_not_locking"
+export type BranchDriftKind = "in_sync" | "locked_healable" | "locked_unhealable" | "account_locked" | "drift_not_locking"
 
 type PlanRow = Pick<Workshop, "approvalStatus" | "liteFreeGrantedAt"> & BranchInheritedPlan
 
@@ -20,6 +20,7 @@ export function classifyBranchDrift(input: { branch: PlanRow; account: PlanRow }
   const decision = planBranchHeal({ isAccountWorkshop: false, branch, account })
   if (decision.heal) return { kind: "locked_healable", changed: decision.changed }
   const changed = BRANCH_INHERITED_PLAN_FIELDS.filter((f) => !sameValue(branch[f], account[f]))
+  if (decision.reason === "account_locked" && changed.length > 0) return { kind: "account_locked", changed }
   if (decision.reason === "still_locked") return { kind: "locked_unhealable", changed }
   return { kind: changed.length > 0 ? "drift_not_locking" : "in_sync", changed }
 }
@@ -61,6 +62,7 @@ export function scanOrgBranchDrift(rows: readonly DriftRow[]): OrgDriftReport[] 
 const KIND_LABEL: Record<Exclude<BranchDriftKind, "in_sync">, string> = {
   locked_healable: "kilitli, onarılabilir",
   locked_unhealable: "kilitli, onarılamaz",
+  account_locked: "hesap da kilitli",
   drift_not_locking: "korunuyor (#1128)",
 }
 
@@ -69,6 +71,7 @@ export function formatDriftReport(reports: readonly OrgDriftReport[]): string[] 
   const lines: string[] = []
   let healable = 0
   let unhealable = 0
+  let accountLocked = 0
   let notLocking = 0
   for (const report of reports) {
     if (report.branches.length === 0) continue
@@ -76,12 +79,13 @@ export function formatDriftReport(reports: readonly OrgDriftReport[]): string[] 
     for (const b of report.branches) {
       if (b.kind === "locked_healable") healable++
       else if (b.kind === "locked_unhealable") unhealable++
+      else if (b.kind === "account_locked") accountLocked++
       else notLocking++
       lines.push(`  şube ${b.id}: ${KIND_LABEL[b.kind]} [${b.changed.join(", ")}]`)
     }
   }
   lines.push(
-    `Taranan kuruluş ${reports.length} · kilitli şube ${healable + unhealable} (onarılabilir ${healable}, onarılamayan ${unhealable}) · kilitlemeyen kayma ${notLocking} (korunuyor)`,
+    `Taranan kuruluş ${reports.length} · kilitli şube ${healable + unhealable} (onarılabilir ${healable}, onarılamayan ${unhealable}) · hesap da kilitli ${accountLocked} · kilitlemeyen kayma ${notLocking} (korunuyor)`,
   )
   return lines
 }

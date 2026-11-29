@@ -50,7 +50,13 @@ describe("classifyBranchDrift", () => {
     const locked = row({ id: "a", currentPeriodEnd: PAST })
     const branch = row({ id: "b", currentPeriodEnd: PAST, billingCycle: "yearly" })
     const r = classifyBranchDrift({ branch, account: locked })
-    expect(r.kind).toBe("drift_not_locking")
+    expect(r.kind).toBe("account_locked")
+  })
+
+  test("hesap kilitli ama şube kilitsiz kayma → hâlâ korunur", () => {
+    const locked = row({ id: "a", currentPeriodEnd: PAST })
+    const branch = row({ id: "b", currentPeriodEnd: FUTURE, billingCycle: "yearly" })
+    expect(classifyBranchDrift({ branch, account: locked }).kind).toBe("drift_not_locking")
   })
 })
 
@@ -88,7 +94,7 @@ describe("formatDriftReport", () => {
     expect(text).not.toContain("gizli@")
     expect(text).not.toContain("2100")
     expect(lines.at(-1)).toBe(
-      "Taranan kuruluş 1 · kilitli şube 1 (onarılabilir 1, onarılamayan 0) · kilitlemeyen kayma 1 (korunuyor)",
+      "Taranan kuruluş 1 · kilitli şube 1 (onarılabilir 1, onarılamayan 0) · hesap da kilitli 0 · kilitlemeyen kayma 1 (korunuyor)",
     )
   })
 })
