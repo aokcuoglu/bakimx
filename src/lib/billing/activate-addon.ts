@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { addonFeaturesFor, isPerBranchAddon, parseAddonOrderLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { applyPurchasedBranchSlots } from "@/lib/billing/branch-slots"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { getSeatLimit, normalizeAddons } from "@/lib/plan"
 import type { ActivateBillingOrderOpts } from "@/lib/billing/activate"
 
@@ -14,8 +15,8 @@ type Result =
 
 /**
  * Anahtarların özelliklerini hesabın tüm atölyelerine yazar ve hesap
- * atölyesinde `paidAddons`'a ekler. Hesap atölyesi satırı çağıranda zaten
- * kilitlidir; şube satırları sıralı id ile kilitlenir (kilit sırası sabit).
+ * atölyesinde `paidAddons`'a ekler. Önce hesap satırı, sonra şube
+ * satırları sıralı id ile kilitlenir (`account-lock.ts`, kilit sırası sabit).
  * Ek özellik siparişi (#829) ve ek özellik taşıyan paket siparişi (#1049) paylaşır.
  *
  * `branchSlotsDelta > 0` (yalnız ek özellik siparişi, #1087): hak sütunları kilitli
@@ -28,11 +29,10 @@ export async function applyAddonEntitlementsTx(
   keys: readonly AddonOrderKey[],
   opts?: { branchSlotsDelta?: number },
 ): Promise<{ slotsClamped: boolean }> {
-  const { workshopIds } = await resolveBillingAccount(account, tx)
+  const { accountWorkshopId, workshopIds } = await resolveBillingAccount(account, tx)
   // Şube satırları da kilitlenir (sıralı id): eşzamanlı yazımlar okunan `addons`
   // üzerinden birbirini ezmesin.
-  const lockIds = [...new Set(workshopIds)].sort()
-  await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`
+  await lockAccountThenBranchesTx(tx, accountWorkshopId, workshopIds)
   const targets = await tx.workshop.findMany({
     where: { id: { in: workshopIds } },
     select: { id: true, addons: true },
@@ -87,7 +87,7 @@ export async function activateAddonOrder(
 
   try {
     periodEnd = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${order.workshopId} FOR UPDATE`
+      await lockAccountOfWorkshopTx(tx, order.workshopId)
       const account = await tx.workshop.findUnique({
         where: { id: order.workshopId },
         select: { id: true, organizationId: true, currentPeriodEnd: true, paidAddons: true, planTier: true, extraSeats: true },
