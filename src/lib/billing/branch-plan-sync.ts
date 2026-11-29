@@ -13,10 +13,16 @@ import { pickAccountWorkshopId } from "./account-pick"
  *   `planTier === "lite"` iken geçerlidir (`hasLifetimeLite`). Böyle bir hesabın
  *   kilitli şubesi kilitli kalır ve elle ele alınır; #1108 onarımının onu
  *   `still_locked` diye atlaması istenen davranıştır.
- * - Kilitlemeyen kayma senkronlanmaz. Kendi dönemi hesaptan uzun olan şube
- *   (#1050 öncesi aldığı yıllık paket) ya da kilitlemeyen eski `trialEndsAt`
- *   kendi değerini korur; müşterinin ödediği dönem asla kısaltılmaz. Şubenin
- *   kendi dönemi bitip kilitlendiğinde #1108'in tembel onarımı onu hesaba hizalar.
+ * - Kilitlemeyen kayma için ayrı ya da toplu eşitleme yapılmaz. Kendi dönemi
+ *   hesaptan uzun olan şube (#1050 öncesi aldığı yıllık paket) ya da kilitlemeyen
+ *   eski `trialEndsAt` kendi değerini korur; ne #1108 onarımı ne `sync-branches`
+ *   onu kendiliğinden kısaltır. Şubenin kendi dönemi bitip kilitlendiğinde #1108'in
+ *   tembel onarımı onu hesaba hizalar.
+ * - İSTİSNA (bilinçli, kabul edildi): hesabın paketi yazıldığında
+ *   (`syncBranchPlanIfAccountTx` — aktivasyon, admin onayı/plan, CLI) tüm şubeler
+ *   hesabın alanlarını devralır; uzun dönemli eski şube de bu anda hesaba
+ *   hizalanır. Tek paket modeli budur; durum yalnız eski veride ve nadirdir,
+ *   gerekirse tek tek elle telafi edilir.
  */
 export const BRANCH_INHERITED_PLAN_FIELDS = [
   "planTier",
