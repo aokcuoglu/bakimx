@@ -135,6 +135,10 @@ const buttonVariants = cva(
         // Teknisyen iş ekranı kutucuğu (#1036): eldivenli/yağlı elle tek dokunuş
         // için büyük, ikon üstte etiket altta. Genişliği çağrı yeri verir (`w-full`).
         kiosk: "min-h-24 flex-col justify-center gap-2 rounded-lg px-2 py-3 text-(length:--control-fs-sm) font-medium leading-4 whitespace-normal [&_svg:not([class*='size-'])]:size-6",
+        // Yapışkan işlem şeridi düğmesi (#1143): ikon üstte, kısa etiket altta;
+        // dar telefonda dört düğme yan yana sığsın diye yatay dolgu az.
+        // En az kontrol yüksekliği (44px dokunma alanı). Genişliği çağrı yeri verir.
+        dock: "min-h-(--control-h) flex-col justify-center gap-0.5 rounded-md px-1 py-1 text-(length:--control-fs-xs) font-medium leading-4 whitespace-nowrap [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {
