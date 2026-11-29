@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/autocomplete"
 import { Info, PackageSearch, Search, XIcon, Plus, PencilLine, TriangleAlert, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useBottomSheetKeyboard } from "@/components/shared/bottom-sheet"
 import type { InputSize } from "@/components/ui/input"
 import { VehicleFitToggle } from "@/components/parts/vehicle-fit-toggle"
 import { formatTRY } from "@/lib/format"
@@ -39,6 +40,9 @@ import {
   type PartSuggestion,
   type StockPartLite,
 } from "@/lib/parts/suggestions"
+
+/** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
+const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
 
 /**
  * "Parça adı" alanı: serbest metin + üç kaynakta canlı arama — araç kataloğa
@@ -145,6 +149,12 @@ export function PartSearchInput({
   // bare (liste satırı) kullanımında showCreate geçilmez → hiç render edilmez.
   // (Düz fonksiyon olarak çağrılır — JSX component tag'i DEĞİL — render sırasında
   // component tanımlamaktan kaçınmak için; react-hooks/static-components.)
+  // #1099 — alt sayfada (telefon) liste yukarı DÖNMEZ: klavye açılınca girdinin
+  // altı kısa kalıyor ve Floating UI listeyi başlıkla girdi arasındaki dar şeride
+  // çeviriyordu. Altta kalır, yüksekliği klavyenin üstüne kadar kalan alanla
+  // (`--available-height`) sınırlanır.
+  const inBottomSheet = useBottomSheetKeyboard() !== null
+
   function renderCreateActions(text: string) {
     const t = text.trim()
     if (!showCreate || !t) return null
@@ -473,7 +483,11 @@ export function PartSearchInput({
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
-        <AutocompleteContent>
+        <AutocompleteContent
+          collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}
+          // Alt sayfada yer dar: liste esner, "Oluştur" eylemleri altta kırpılmadan kalır.
+          className={inBottomSheet ? "flex flex-col" : undefined}
+        >
           {showFitToggle && (
             <VehicleFitToggle
               pressed={onlyFits}
@@ -500,7 +514,7 @@ export function PartSearchInput({
               </InputGroupButton>
             )}
           </AutocompleteEmpty>
-          <AutocompleteList>
+          <AutocompleteList className={inBottomSheet ? "min-h-0 flex-1" : undefined}>
             {(s: PartSuggestion) => (s.kind === "getirbakim" ? (
               <AutocompleteItem
                 key={suggestionKey(s)}
