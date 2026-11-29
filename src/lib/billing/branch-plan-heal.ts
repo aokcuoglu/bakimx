@@ -8,7 +8,7 @@ import {
 import { BRANCH_INHERITED_PLAN_FIELDS, findAccountIdTx } from "./branch-plan-sync"
 import { lockAccountThenBranchesTx } from "./account-lock"
 
-export type BranchHealSource = "app_layout" | "onboarding_layout" | "checkout" | "branch_switch"
+export type BranchHealSource = "app_layout" | "onboarding_layout" | "checkout" | "branch_switch" | "cli"
 
 export type BranchHealResult =
   | { healed: true; accountWorkshopId: string; changed: BranchInheritedField[] }
