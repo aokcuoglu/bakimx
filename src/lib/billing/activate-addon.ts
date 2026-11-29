@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db"
 import { addonFeaturesFor, isPerBranchAddon, parseAddonOrderLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { applyPurchasedBranchSlots } from "@/lib/billing/branch-slots"
+import { parseAddonCancellations } from "@/lib/billing/addon-cancellation"
+import { addonCancellationsColumn } from "@/lib/billing/apply-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { getSeatLimit, normalizeAddons } from "@/lib/plan"
 import type { ActivateBillingOrderOpts } from "@/lib/billing/activate"
@@ -35,7 +37,7 @@ export async function applyAddonEntitlementsTx(
   await lockAccountThenBranchesTx(tx, accountWorkshopId, workshopIds)
   const targets = await tx.workshop.findMany({
     where: { id: { in: workshopIds } },
-    select: { id: true, addons: true },
+    select: { id: true, addons: true, addonCancellations: true },
   })
   const granted = addonFeaturesFor(keys)
   for (const w of targets) {
@@ -58,9 +60,18 @@ export async function applyAddonEntitlementsTx(
     slots = { extraBranchSlots: next.extraBranchSlots, paidBranchSlots: next.paidBranchSlots }
     slotsClamped = next.clamped
   }
+  // #1052: ödenmiş kalem, aynı anahtarın bekleyen dönem sonu iptalini geçersiz kılar.
+  const cancellations = parseAddonCancellations(targets.find((w) => w.id === account.id)?.addonCancellations)
+  const keptCancellations = cancellations.filter((e) => !keys.includes(e.key))
   await tx.workshop.update({
     where: { id: account.id },
-    data: { paidAddons: [...new Set([...account.paidAddons, ...keys])], ...(slots ?? {}) },
+    data: {
+      paidAddons: [...new Set([...account.paidAddons, ...keys])],
+      ...(slots ?? {}),
+      ...(keptCancellations.length !== cancellations.length
+        ? { addonCancellations: addonCancellationsColumn(keptCancellations) }
+        : {}),
+    },
   })
   return { slotsClamped }
 }

@@ -75,6 +75,11 @@ model Workshop {
   addons             String[]               @default([])
   // #829: satın alınmış (ücretli) ek özellik anahtarları, hesap atölyesinde. Admin anahtarı `addons`'tan ayrıdır.
   paidAddons         String[]               @default([])
+  // #1052: dönem sonunda iptal edilecek satın alınmış ek özellikler, yalnız hesap
+  // atölyesinde. `[{ key, quantity, effectiveAt, requestedAt, requestedByUserId }]`;
+  // okuma `parseAddonCancellations()` ile (bozuk girdi düşer). `effectiveAt` gelince
+  // anahtar `paidAddons`'tan, özellikleri hesabın tüm atölyelerinin `addons`'undan çıkar.
+  addonCancellations Json?
 
   acquisitionSource    AcquisitionSource @default(unknown)
   acquisitionAdvisorId String?

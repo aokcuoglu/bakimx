@@ -1,5 +1,6 @@
 import { z } from "zod/v4"
 import { ADDON_ORDER_KEYS, isPerBranchAddon } from "@/lib/billing/addon-pricing"
+import { SELF_CANCELLABLE_ADDON_KEYS } from "@/lib/billing/addon-cancellation"
 
 export const addonOrderSchema = z.object({
   items: z
@@ -22,3 +23,9 @@ export const addonOrderSchema = z.object({
   taxOffice: z.string().optional().default(""),
 })
 export type AddonOrderValues = z.infer<typeof addonOrderSchema>
+
+/** Dönem sonunda iptal / iptali geri alma (#1052): istemci yalnız anahtarı gönderir. */
+export const addonCancelSchema = z.object({
+  key: z.enum(SELF_CANCELLABLE_ADDON_KEYS, { error: "Bu ek özellik buradan iptal edilemez; destek ekibiyle görüşün." }),
+})
+export type AddonCancelValues = z.infer<typeof addonCancelSchema>

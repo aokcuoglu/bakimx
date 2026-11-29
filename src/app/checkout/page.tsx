@@ -61,6 +61,7 @@ export default async function CheckoutPage({
           currentPeriodEnd: workshop.currentPeriodEnd,
           addons: workshop.addons,
           paidAddons: workshop.paidAddons,
+          addonCancellations: workshop.addonCancellations,
           now: new Date(),
         })
       : []

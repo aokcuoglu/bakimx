@@ -2,6 +2,7 @@ import { CYCLE_DAYS, DAY_MS } from "@/lib/billing/proration"
 import { MAX_EXTRA_BRANCH_SLOTS, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
 import { hasFeature, normalizeAddons, type AddonFeature, type PlanTier } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
+import { parseAddonCancellations, pendingCancelledKeys, planDueCancellations, serializeAddonCancellations } from "@/lib/billing/addon-cancellation"
 import type { BillingCycle } from "@prisma/client"
 
 /** Uygulama içinden sipariş verilebilen ek özellikler (#829). */
@@ -197,11 +198,17 @@ export function paidAddonKeysAfterFeatureChange(
 export function effectivePaidAddonKeys(workshop: {
   paidAddons: readonly string[]
   addons: readonly string[]
+  /**
+   * #1052: dönem sonunda iptal edilecek anahtarlar yenilemede tahsil edilmez.
+   * Bilerek zorunlu: alanı seçmeyi unutan çağıran iptal edilmiş özelliği tahsil ederdi.
+   */
+  addonCancellations: unknown
 }): AddonOrderKey[] {
+  const cancelled = new Set<string>(pendingCancelledKeys(workshop.addonCancellations))
   return paidAddonKeysAfterFeatureChange(
     workshop.paidAddons.filter(isAddonOrderKey),
     normalizeAddons(workshop.addons),
-  )
+  ).filter((key) => !cancelled.has(key))
 }
 
 /**
@@ -280,7 +287,37 @@ export type FirstPurchaseAddonInput = {
   currentPeriodEnd: Date | null
   addons: readonly string[]
   paidAddons: readonly string[]
+  /** #1052: dönem sonu iptal girdileri; uygulanmamış olsa da sahipliği düşürür. */
+  addonCancellations: unknown
   now: Date
+}
+
+/**
+ * Sahiplik için iptal girdilerinin uygulanmış hâli (#1052). Vadesi gelmiş
+ * girdi ve dönem kapalıyken HER girdi uygulanmış sayılır (girdi `effectiveAt`
+ * = eski dönem sonu; uygulama henüz koşmamış olabilir). Kalan ücretli anahtarla
+ * paylaşılan özellik `planDueCancellations` kuralıyla korunur.
+ */
+function withCancellationsProjected(i: FirstPurchaseAddonInput): {
+  addons: readonly string[]
+  paidAddons: readonly string[]
+  addonCancellations: unknown
+} {
+  const entries = parseAddonCancellations(i.addonCancellations)
+  if (entries.length === 0) return i
+  const periodOpen = isAddonPeriodOpen({ subscriptionStatus: i.subscriptionStatus, currentPeriodEnd: i.currentPeriodEnd }, i.now)
+  // Dönem kapalıysa en geç girdiyi de kapsayan an: hepsi vadesi gelmiş sayılır.
+  const asOf = periodOpen
+    ? i.now
+    : new Date(Math.max(i.now.getTime(), ...entries.map((e) => e.effectiveAt.getTime())))
+  const plan = planDueCancellations({ entries, now: asOf, paidAddons: i.paidAddons })
+  const removedKeys = new Set<string>(plan.removeKeys)
+  const removedFeatures = new Set<string>(Object.values(plan.removedFeaturesByKey).flat())
+  return {
+    addons: i.addons.filter((f) => !removedFeatures.has(f)),
+    paidAddons: i.paidAddons.filter((k) => !removedKeys.has(k)),
+    addonCancellations: serializeAddonCancellations(plan.remaining),
+  }
 }
 
 /**
@@ -289,10 +326,11 @@ export type FirstPurchaseAddonInput = {
  * Deneme erişimi (`TRIAL_INCLUDES_ADDONS`) sahiplik SAYILMAZ — bu yüzden
  * `hasWorkshopFeature` kullanılmaz; denemedeki hesap tam da hedef kullanıcıdır.
  */
-function ownsAddon(key: AddonOrderKey, i: { addons: readonly string[]; paidAddons: readonly string[] }): boolean {
+function ownsAddon(key: AddonOrderKey, input: FirstPurchaseAddonInput): boolean {
+  const i = withCancellationsProjected(input)
   const have = new Set(normalizeAddons(i.addons))
   if (addonFeaturesFor([key]).every((f) => have.has(f))) return true
-  return effectivePaidAddonKeys({ paidAddons: i.paidAddons, addons: i.addons }).includes(key)
+  return effectivePaidAddonKeys(i).includes(key)
 }
 
 /**

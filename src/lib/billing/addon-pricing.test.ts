@@ -187,8 +187,20 @@ describe("yenilemede ek özellik kalemleri (#1049)", () => {
 
   test("effectivePaidAddonKeys: özelliği admin tarafından kapatılmış anahtar tahsil edilmez", () => {
     const vin = addonFeaturesFor(["vinLookup"])
-    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake", "bogus"], addons: [...vin] })).toEqual(["vinLookup"])
-    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup"], addons: [] })).toEqual([])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake", "bogus"], addons: [...vin], addonCancellations: null })).toEqual(["vinLookup"])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup"], addons: [], addonCancellations: null })).toEqual([])
+  })
+
+  test("effectivePaidAddonKeys: dönem sonunda iptale alınmış anahtar yenilemede tahsil edilmez (#1052)", () => {
+    const addons = [...addonFeaturesFor(["vinLookup", "ocrIntake"])]
+    const addonCancellations = [
+      { key: "vinLookup", quantity: 1, effectiveAt: inDays(5).toISOString(), requestedAt: now.toISOString(), requestedByUserId: "u1" },
+    ]
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake"], addons, addonCancellations })).toEqual(["ocrIntake"])
+    expect(effectivePaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake"], addons, addonCancellations: null })).toEqual([
+      "vinLookup",
+      "ocrIntake",
+    ])
   })
 
   const line = { key: "vinLookup", name: "VIN ile araç tanıma", quantity: 1, unitAmountMinor: 39_900, amountMinor: 39_900 }
@@ -278,6 +290,7 @@ describe("ilk satın almada paketle ek özellik (#1053)", () => {
     currentPeriodEnd: null as Date | null,
     addons: [] as string[],
     paidAddons: [] as string[],
+    addonCancellations: null as unknown,
     now,
   }
 
@@ -368,6 +381,58 @@ describe("ilk satın almada paketle ek özellik (#1053)", () => {
   })
 })
 
+describe("iptal edilen ek özellik yeniden alınabilir (#1052 × #1053)", () => {
+  const VIN = addonFeaturesFor(["vinLookup"])
+  const OCR = addonFeaturesFor(["ocrIntake"])
+  const cancel = (key: string, effectiveAt: Date) => [
+    { key, quantity: 1, effectiveAt: effectiveAt.toISOString(), requestedAt: inDays(-30).toISOString(), requestedByUserId: "u1" },
+  ]
+  // Dönemi bitmiş hesap; vinLookup iptali vadesi gelmiş ama henüz uygulanmamış.
+  const expired = {
+    isAccountWorkshop: true,
+    subscriptionStatus: "active" as string | null,
+    currentPeriodEnd: inDays(-1) as Date | null,
+    addons: [...VIN, ...OCR],
+    paidAddons: ["vinLookup", "ocrIntake"],
+    addonCancellations: cancel("vinLookup", inDays(-1)) as unknown,
+    now,
+  }
+
+  test("vadesi gelmiş iptal: anahtar sunulur ve seçim kabul edilir; kalan ücretli anahtar sunulmaz", () => {
+    expect(offerableFirstPurchaseAddonKeys(expired)).toEqual(["vinLookup"])
+    expect(evaluatePackageAddonSelection({ ...expired, selected: ["vinLookup"] })).toEqual({ ok: true, keys: ["vinLookup"] })
+    expect(evaluatePackageAddonSelection({ ...expired, selected: ["ocrIntake"] }).ok).toBe(false)
+  })
+
+  test("dönem kapalıyken girdi effectiveAt'i henüz gelmemiş olsa da sahiplik düşer", () => {
+    const later = { ...expired, addonCancellations: cancel("vinLookup", inDays(3)) }
+    expect(offerableFirstPurchaseAddonKeys(later)).toEqual(["vinLookup"])
+    expect(evaluatePackageAddonSelection({ ...later, selected: ["vinLookup"] }).ok).toBe(true)
+  })
+
+  test("iptal girdisi olmayan ücretli anahtar dönem bitince de sahip sayılır (yenilemede kalem olur)", () => {
+    expect(offerableFirstPurchaseAddonKeys({ ...expired, addonCancellations: null })).toEqual([])
+  })
+
+  test("admin tanımlı (ödenmemiş) anahtarın girdisi sahipliği düşürmez", () => {
+    const granted = { ...expired, paidAddons: ["ocrIntake"] }
+    expect(offerableFirstPurchaseAddonKeys(granted)).toEqual([])
+  })
+
+  test("yeniden alınan anahtar sipariş kalemlerinde tam bir kez yer alır", () => {
+    const sel = evaluatePackageAddonSelection({ ...expired, selected: ["vinLookup"] })
+    if (!sel.ok) throw new Error(sel.error)
+    // Fiyatlamadan önce iptal uygulanmamış (ham satır) ya da uygulanmış (taze satır): ikisinde de tek kalem.
+    for (const row of [expired, { ...expired, paidAddons: ["ocrIntake"], addons: [...OCR], addonCancellations: null }]) {
+      const lines = priceRenewalAddonLines({
+        keys: packageOrderAddonKeys(effectivePaidAddonKeys(row), sel.keys),
+        cycle: "monthly",
+      })
+      expect(lines.map((l) => l.key)).toEqual(["vinLookup", "ocrIntake"])
+    }
+  })
+})
+
 describe("paket siparişinin ek özellik anahtarları (#1053)", () => {
   test("ücretli olanlar + seçilenler birlikte, katalog sırasında", () => {
     expect(packageOrderAddonKeys(["ocrIntake"], ["vinLookup"])).toEqual(["vinLookup", "ocrIntake"])
@@ -391,6 +456,7 @@ describe("paket siparişinin ek özellik anahtarları (#1053)", () => {
       currentPeriodEnd: null,
       addons: [],
       paidAddons: [],
+      addonCancellations: null,
       now: new Date("2026-11-29T09:00:00.000Z"),
     }
     expect(evaluatePackageAddonSelection({ ...branch, selected: ["vinLookup"] }).ok).toBe(false)

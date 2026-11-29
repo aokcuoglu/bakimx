@@ -16,7 +16,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots } =
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots, addonCancel } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -73,6 +73,7 @@ export default async function SettingsPlansPage({
           offerableAddonKeys={offerableAddonKeys}
           trialOpenAddonKeys={trialOpenAddonKeys}
           branchSlots={branchSlots}
+          addonCancel={addonCancel}
         />
       </div>
     </AppShell>

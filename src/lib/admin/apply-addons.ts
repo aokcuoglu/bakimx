@@ -1,6 +1,7 @@
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { lockAccountThenBranchesTx } from "../billing/account-lock"
 import { pickAccountWorkshopId } from "../billing/account-pick"
+import { parseAddonCancellations, serializeAddonCancellations } from "../billing/addon-cancellation"
 import { normalizeAddons } from "../plan"
 import { planAddonFanOut, resolveAddonTargets, type AddonFanOutPlan, type AddonTargetClient } from "./addon-targets"
 import { planPaidAddonsAfterAdminChange, type PaidAddonsClient } from "./paid-addons-sync"
@@ -56,7 +57,24 @@ export async function applyAdminAddonsTx(
   // Satın alınmış anahtarın özelliği kapatılırsa sonraki yenilemede tahsil edilmez (#1049).
   const paid = await planPaidAddonsAfterAdminChange(tx as unknown as PaidAddonsClient, input.workshopId, next)
   await tx.workshop.updateMany({ where: { id: { in: plan.workshopIds }, kind: "customer" }, data: { addons: next } })
-  if (paid) await tx.workshop.update({ where: { id: paid.accountId }, data: { paidAddons: paid.paidAddons } })
+  if (paid) {
+    // #1052: `paidAddons`'tan düşen anahtarın dönem sonu iptali de düşer (kapatılacak bir şey kalmadı).
+    const row = await tx.workshop.findUnique({ where: { id: paid.accountId }, select: { addonCancellations: true } })
+    const cancellations = parseAddonCancellations(row?.addonCancellations)
+    const kept = cancellations.filter((e) => !paid.removed.includes(e.key))
+    await tx.workshop.update({
+      where: { id: paid.accountId },
+      data: {
+        paidAddons: paid.paidAddons,
+        ...(kept.length !== cancellations.length
+          ? {
+              addonCancellations:
+                kept.length > 0 ? (serializeAddonCancellations(kept) as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+            }
+          : {}),
+      },
+    })
+  }
   // `AuditLogAction` tek satır yazar; yazım + şube başına kayıt atomik olmalı,
   // bu yüzden aynı şemayla doğrudan `auditLog.create` kullanılır.
   for (const { id, diff } of plan.entries) {

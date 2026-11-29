@@ -5,6 +5,7 @@ import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
 import { effectivePaidAddonKeys, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
+import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { getPlanState, type PlanTier } from "@/lib/plan"
@@ -36,14 +37,17 @@ export async function getAccountBillingContext() {
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   const planName = getPlanPackage(ownedTier ?? plan.tier)?.name ?? plan.tier
+  const now = new Date()
   // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik seçebilir; şubede boş.
+  // #1052: iptal edilip dönemi kapanmış ek özellik yeniden sunulur (girdi henüz uygulanmamış olsa da).
   const offerableAddonKeys = offerableFirstPurchaseAddonKeys({
     isAccountWorkshop: account.isAccountWorkshop,
     subscriptionStatus: workshop.subscriptionStatus,
     currentPeriodEnd: workshop.currentPeriodEnd,
     addons: workshop.addons,
     paidAddons: workshop.paidAddons,
-    now: new Date(),
+    addonCancellations: workshop.addonCancellations,
+    now,
   })
 
   return {
@@ -61,6 +65,16 @@ export async function getAccountBillingContext() {
     offerableAddonKeys,
     /** Sunulanlardan denemede şu an açık olanlar (#1053). */
     trialOpenAddonKeys: trialOpenAddonKeys(offerableAddonKeys, plan),
+    /** Dönem sonu iptal edilebilir / iptali bekleyen ek özellikler; yalnız hesap atölyesinde (#1052). */
+    addonCancel: buildAddonCancelState({
+      isAccountWorkshop: account.isAccountWorkshop,
+      subscriptionStatus: workshop.subscriptionStatus,
+      currentPeriodEnd: workshop.currentPeriodEnd,
+      paidAddons: workshop.paidAddons,
+      addons: workshop.addons,
+      addonCancellations: workshop.addonCancellations,
+      now,
+    }),
     /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir); şubede hesap değerleri. */
     branchSlots: {
       used: slotUsage.used,

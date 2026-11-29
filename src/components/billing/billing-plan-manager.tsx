@@ -24,6 +24,8 @@ import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
+import { AddonCancelDialog } from "@/components/billing/addon-cancel-dialog"
+import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
@@ -79,6 +81,7 @@ export function BillingPlanManager({
   initialAddon,
   addonNotice,
   usage,
+  addonCancel,
 }: {
   ownedTier: PlanTier | null
   currentPlanName: string
@@ -122,6 +125,8 @@ export function BillingPlanManager({
   /** `?addon=` geldi ama pencere açılmadıysa nedeni (ek özellik bölümünde uyarı). */
   addonNotice?: { reason: AddonLandingReason; message: string }
   usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
+  /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
+  addonCancel?: AddonCancelState
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -129,6 +134,7 @@ export function BillingPlanManager({
   const [pendingPaymentOpen, setPendingPaymentOpen] = useState(false)
   const [managePreferredCycle, setManagePreferredCycle] = useState<Cycle | null>(null)
   const [addonDialogKey, setAddonDialogKey] = useState<AddonOrderKey | null>(initialAddon ?? null)
+  const [cancelDialogKey, setCancelDialogKey] = useState<SelfCancellableAddonKey | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState<PaymentResult | null>(null)
@@ -260,6 +266,8 @@ export function BillingPlanManager({
             branchSlots={branchSlots}
             addonNotice={addonNotice}
             onPurchaseAddon={setAddonDialogKey}
+            addonCancel={addonCancel}
+            onCancelAddon={setCancelDialogKey}
             onSelectPlan={choosePlan}
             onManagePlan={() => openManage()}
             onRequestCycleChange={(next) => openManage(next)}
@@ -351,6 +359,16 @@ export function BillingPlanManager({
           defaultTaxOffice={defaultTaxOffice}
           havale={havale}
           maxQuantity={branchSlots?.maxPurchasable}
+        />
+      )}
+
+      {cancelDialogKey && currentPeriodEnd && (
+        <AddonCancelDialog
+          key={cancelDialogKey}
+          addonKey={cancelDialogKey}
+          effectiveAt={currentPeriodEnd}
+          open
+          onOpenChange={(next) => { if (!next) setCancelDialogKey(null) }}
         />
       )}
 

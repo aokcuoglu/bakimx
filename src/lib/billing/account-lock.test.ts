@@ -79,6 +79,8 @@ describe("kaynak sözleşmesi (#1127)", () => {
     "src/lib/billing/branch-plan-heal.ts",
     "src/app/admin/actions.ts",
     "scripts/workshop-admin.ts",
+    "src/lib/billing/apply-addon-cancellations.ts",
+    "src/app/(app)/billing/addon-actions.ts",
   ]
   for (const f of files) {
     test(`${f} Workshop kilidini yardımcıdan alır`, () => {
