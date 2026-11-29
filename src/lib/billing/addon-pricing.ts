@@ -204,6 +204,15 @@ export function effectivePaidAddonKeys(workshop: {
   )
 }
 
+/**
+ * Bekleyen sipariş metinlerinde "teyit edilince … aktifleşecek" öznesi. Paket
+ * siparişi ek özellik satırı taşıyorsa (#1053) ikisi birlikte anılır.
+ */
+export function pendingOrderActivationSubject(o: { type?: string | null; addonLines?: unknown }): string {
+  if (o.type === "addon") return "ek özelliğiniz"
+  return parseAddonOrderLines(o.addonLines).length > 0 ? "paketiniz ve ek özellikleriniz" : "paketiniz"
+}
+
 export function describeBillingOrder(o: {
   type: string
   planTier: string

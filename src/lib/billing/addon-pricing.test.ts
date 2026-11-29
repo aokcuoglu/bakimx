@@ -4,6 +4,7 @@ import {
   addonFeaturesFor,
   computeAddonProrationMinor,
   describeBillingOrder,
+  pendingOrderActivationSubject,
   evaluateAddonOrderEligibility,
   isAddonPeriodOpen,
   isPerBranchAddon,
@@ -397,4 +398,13 @@ describe("paket siparişinin ek özellik anahtarları (#1053)", () => {
     expect(none).toEqual({ ok: true, keys: [] })
     if (none.ok) expect(packageOrderAddonKeys([], none.keys)).toEqual([])
   })
+})
+
+test("bekleyen sipariş metni ek özellikleri de anar (#1053)", () => {
+  const line = { key: "vinLookup", name: "Şaseden parça", quantity: 1, unitAmountMinor: 100, amountMinor: 100 }
+  expect(pendingOrderActivationSubject({ type: "new_purchase" })).toBe("paketiniz")
+  expect(pendingOrderActivationSubject({ type: "new_purchase", addonLines: [] })).toBe("paketiniz")
+  expect(pendingOrderActivationSubject({ type: "new_purchase", addonLines: [line] })).toBe("paketiniz ve ek özellikleriniz")
+  expect(pendingOrderActivationSubject({ type: "addon", addonLines: [line] })).toBe("ek özelliğiniz")
+  expect(pendingOrderActivationSubject({})).toBe("paketiniz")
 })

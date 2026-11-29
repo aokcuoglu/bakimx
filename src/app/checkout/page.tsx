@@ -14,6 +14,7 @@ import { healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import {
   describeBillingOrder,
+  pendingOrderActivationSubject,
   effectivePaidAddonKeys,
   isReleasableExpiredAddonOrder,
   offerableFirstPurchaseAddonKeys,
@@ -161,7 +162,7 @@ export default async function CheckoutPage({
                 <p className="text-muted-foreground mt-2">
                   Havale açıklamasına{" "}
                   <span className="font-semibold text-foreground">{pendingOrder.reference}</span>{" "}
-                  yazıp ödemenizi yaptıysanız, teyit edilince {pendingOrder.type === "addon" ? "ek özelliğiniz" : "paketiniz"} aktifleşecek. Onay beklerken
+                  yazıp ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay beklerken
                   yeni bir talep oluşturamazsınız.
                 </p>
               )}
