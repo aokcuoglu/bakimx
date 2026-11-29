@@ -1,11 +1,10 @@
 "use client"
 
-import { useState, useTransition } from "react"
 import { Building2, Loader2 } from "lucide-react"
-import { toast } from "sonner"
 import { logoutAction } from "@/app/(site)/(auth)/login/actions"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { useBranchSwitch } from "@/hooks/use-branch-switch"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 
 /**
@@ -27,30 +26,10 @@ export function BranchCheckoutNotice({
   branchLapsed?: boolean
   branchName?: string
 }) {
-  const [pending, startTransition] = useTransition()
-  const [redirecting, setRedirecting] = useState(false)
-  const busy = pending || redirecting
+  const { busy, switchTo } = useBranchSwitch()
 
   function switchToAccount() {
-    if (busy) return
-    startTransition(async () => {
-      try {
-        const res = await fetch("/api/branches/switch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ workshopId: accountWorkshopId }),
-        })
-        const body = (await res.json().catch(() => ({}))) as { error?: string }
-        if (!res.ok) {
-          toast.error(body.error || "Şube değiştirilemedi.")
-          return
-        }
-        setRedirecting(true)
-        window.location.assign(branchLapsed ? "/dashboard" : "/checkout")
-      } catch {
-        toast.error("Şube değiştirilemedi.")
-      }
-    })
+    switchTo(accountWorkshopId, { redirectTo: branchLapsed ? "/dashboard" : "/checkout" })
   }
 
   const title = branchLapsed ? "Bu şubeye şu an giriş yapılamıyor" : "Paket ana şubeden yönetilir"

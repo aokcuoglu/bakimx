@@ -16,7 +16,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots, addonCancel } =
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots, addonCancel } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -32,7 +32,7 @@ export default async function SettingsPlansPage({
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
       <div className="space-y-7">
-        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} />}
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} accountSwitch={accountSwitch} />}
         {pendingOrder && <PendingPaymentNotice canPurchase={canPurchase} order={{
           planTier: pendingOrder.planTier,
           billingCycle: pendingOrder.billingCycle,
