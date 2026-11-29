@@ -207,6 +207,44 @@ export const ADDON_CATALOG: readonly AddonCatalogItem[] = [
   },
 ]
 
+/** Satışta mı? Kullanıma açık (`shipped`) ve fiyatlı. */
+export function isAddonLive(addon: AddonCatalogItem): boolean {
+  return addon.shipped && addon.monthlyPrice !== null
+}
+
+/** Herkese açık yüzeylerde (landing, /fiyatlar) gösterilen ek özellik teklifi (#1054). */
+export type PublicAddonOffer = {
+  key: AddonCatalogItem["key"]
+  name: string
+  description: string
+  /** Satışta mı? `shipped` ve fiyatlı. Değilse "Yakında". */
+  live: boolean
+  monthlyPrice: number | null
+  monthlyLabel: string | null
+  /** Birim notu; yalnız ek şube başına fiyatlananlarda. */
+  unitLabel: string | null
+  includedUsage: string | null
+}
+
+/** Katalogdan türetilir; canlı satırlar önce, katalog sırası korunur. */
+export function getPublicAddonOffers(): readonly PublicAddonOffer[] {
+  const offers = ADDON_CATALOG.map((addon): PublicAddonOffer => {
+    const live = isAddonLive(addon)
+    const perBranch = live && addon.unit === "extraBranch"
+    return {
+      key: addon.key,
+      name: addon.name,
+      description: addon.description,
+      live,
+      monthlyPrice: live ? addon.monthlyPrice : null,
+      monthlyLabel: live && addon.monthlyPrice !== null ? priceLabel(addon.monthlyPrice, "ay") : null,
+      unitLabel: perBranch ? addon.includedUsage : null,
+      includedUsage: live && !perBranch ? addon.includedUsage : null,
+    }
+  })
+  return [...offers.filter((o) => o.live), ...offers.filter((o) => !o.live)]
+}
+
 export type PlanComparisonValue = {
   state: "included" | "unavailable" | "coming-soon" | "text"
   label: string
