@@ -176,7 +176,12 @@ export function TecdocPartPicker({
   // açılışında dış servise sorgu göndermek boşa maliyet olurdu. `getirbakimCatalog`
   // kapısı kapalı atölyede uç 403 döner → liste hep boş → satırlar hiç render
   // edilmez, aramanın geri kalanı etkilenmez.
-  const { products: getirbakimResults, searching: getirbakimSearching } = useGetirbakimSearch({
+  const {
+    products: getirbakimResults,
+    searching: getirbakimSearching,
+    unavailable: getirbakimUnavailable,
+    locked: getirbakimLocked,
+  } = useGetirbakimSearch({
     enabled: open && globalSearch,
     q: trimmedQuery,
     limit: SEARCH_LIMIT,
@@ -617,6 +622,7 @@ export function TecdocPartPicker({
                 onBakimxSelect={onSelectBakimx ? selectBakimx : undefined}
                 getirbakimProducts={getirbakimResults}
                 getirbakimSearching={getirbakimSearching}
+                getirbakimUnavailable={getirbakimUnavailable && !getirbakimLocked}
                 onGetirbakimSelect={onSelectGetirbakim ? selectGetirbakim : undefined}
                 vehicleTypeId={vehicleTypeId}
                 brandFilter={searchBrand}

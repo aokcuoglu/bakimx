@@ -18,14 +18,16 @@ import { dropForeignFitment, sortGetirbakimByFit } from "./fitment"
  * eder. Kapalı kapı süreç boyunca hatırlanır — aksi hâlde her tuş vuruşunda
  * 403 alacak bir istek daha atılırdı.
  *
- * Ağ/sunucu hatası da sessizce boş listeye düşer ama HATIRLANMAZ: geçici bir
- * hatanın kaynağı oturum boyunca kapatmaması için.
+ * Ağ/sunucu hatası ya da sağlayıcıya ulaşılamaması `unavailable` olur: bölüm
+ * gizlenmez, kısa bir "ulaşılamıyor" notu çıkar (#1155). HATIRLANMAZ: geçici
+ * bir hatanın kaynağı oturum boyunca kapatmaması için.
  */
 
 export type GetirbakimFetchResult =
   | { status: "ok"; data: GetirbakimProduct[] }
   | { status: "locked" }
-  | { status: "error" }
+  /** Sağlayıcıya ulaşılamadı (gövde bayrağı, 403 dışı HTTP hatası, ağ hatası) — yapışkan DEĞİL (#1155). */
+  | { status: "unavailable" }
 
 let gateLocked = false
 
@@ -57,14 +59,13 @@ export async function fetchGetirbakimProducts(
       gateLocked = true
       return { status: "locked" }
     }
-    if (!res.ok) return { status: "error" }
+    if (!res.ok) return { status: "unavailable" }
     const body = (await res.json()) as Record<string, unknown>
     const data = body?.products
-    return Array.isArray(data)
-      ? { status: "ok", data: data as GetirbakimProduct[] }
-      : { status: "error" }
+    if (!Array.isArray(data) || body.unavailable === true) return { status: "unavailable" }
+    return { status: "ok", data: data as GetirbakimProduct[] }
   } catch {
-    return { status: "error" }
+    return { status: "unavailable" }
   }
 }
 
@@ -72,19 +73,26 @@ export async function fetchGetirbakimProducts(
  * GetirBakım araması — TecDoc/BakımX aramasıyla AYNI kalıp: eşik altı sorgu
  * sunucuya gitmez, sorgu 300 ms geciktirilir.
  *
- * `locked`: kapı kapalı ya da uç okunamadı → bölüm hiç render EDİLMEMELİ.
+ * `locked`: yalnız gerçek özellik kapısı (403) → bölüm hiç render EDİLMEMELİ.
+ * `unavailable`: GetirBakım'a şu an ulaşılamadı → bölümde kısa not gösterilir.
  */
 export function useGetirbakimSearch(input: {
   enabled: boolean
   q?: string | null
   limit?: number | null
   vehicleTypeId?: number | null
-}): { products: GetirbakimProduct[]; locked: boolean; searching: boolean } {
+}): {
+  products: GetirbakimProduct[]
+  locked: boolean
+  searching: boolean
+  unavailable: boolean
+} {
   const { enabled, limit = null, vehicleTypeId = null } = input
   const q = (input.q ?? "").trim()
   const [products, setProducts] = useState<GetirbakimProduct[]>([])
   const [locked, setLocked] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
   // Etkin olmayan/eşik altı sorguda temizliği render'da değil effect'te yapmak
   // için son yayınlanan sorguyu takip ediyoruz (React Compiler render'da
   // setState yasaklıyor) — bakimx-client.ts ile aynı gerekçe.
@@ -100,6 +108,7 @@ export function useGetirbakimSearch(input: {
         lastQueryRef.current = null
         setProducts([])
         setSearching(false)
+        setUnavailable(false)
       }
       return
     }
@@ -111,7 +120,8 @@ export function useGetirbakimSearch(input: {
       void fetchGetirbakimProducts({ q, limit, vehicleTypeId }).then((result) => {
         if (!active) return
         setProducts(result.status === "ok" ? result.data : [])
-        setLocked(result.status !== "ok")
+        setLocked(result.status === "locked")
+        setUnavailable(result.status === "unavailable")
         setSearching(false)
       })
     }, 300)
@@ -129,5 +139,5 @@ export function useGetirbakimSearch(input: {
     () => sortGetirbakimByFit(products.map((product) => dropForeignFitment(product, vehicleTypeId))),
     [products, vehicleTypeId],
   )
-  return { products: safeProducts, locked, searching }
+  return { products: safeProducts, locked, searching, unavailable }
 }
