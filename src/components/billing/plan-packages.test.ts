@@ -48,3 +48,17 @@ test("planManageable=false (şube) 'Paketi yönet' ve dönem geçişini gizler, 
   expect(branch).not.toContain("Aylığa geç")
   expect(branch).toContain("Mevcut")
 })
+
+test("şubede tek not: 'yöneticinizle görüşün' ve satır başı 'Ana şubeden yönetilir' yok; hesap sahibi olmayan kullanıcı eski metni görür (#1110)", () => {
+  const ws = { subscriptionStatus: "active", planTier: "pro", currentPeriodEnd: new Date(Date.now() + 86_400_000 * 20), addons: [] } as never
+  const props = { ...common, ownedTier: "pro", presentation: "settings", checkoutBasePath: "/checkout", canPurchase: false } as const
+  const branch = renderToStaticMarkup(
+    createElement(PlanPackages, { ...props, planManageable: false, addonViews: resolveAddonRowViews(ws, { isAccountWorkshop: false }) }),
+  )
+  expect(branch).not.toContain("yöneticinizle görüşün")
+  expect(branch).not.toContain("Ana şubeden yönetilir")
+  const member = renderToStaticMarkup(
+    createElement(PlanPackages, { ...props, addonViews: resolveAddonRowViews(ws, { isAccountWorkshop: true }) }),
+  )
+  expect(member).toContain("Paket değişikliği için yöneticinizle görüşün.")
+})
