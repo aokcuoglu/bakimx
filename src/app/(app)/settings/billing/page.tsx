@@ -30,7 +30,7 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
   // Ruhsat OCR adil kullanım sayacı yalnız özellik açıkken gösterilir (#1051).
   const showOcrFairUse = hasWorkshopFeature(workshop, "ocrIntake")
@@ -53,7 +53,7 @@ export default async function SettingsBillingPage({ searchParams }: {
         description="Aboneliğinizi, kullanımınızı, fatura bilgilerinizi ve ödeme geçmişinizi izleyin."
       />
       <div className="space-y-7">
-        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} />}
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} accountSwitch={accountSwitch} />}
         {plan.isTrialing && (
           <Alert variant="info" role="status" className="hidden flex-wrap items-center justify-between gap-3 lg:flex">
             <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; ek şube hakkı denemede açık değildir, diğer ek özellikler deneme süresince açıktır" : ""}; otomatik ücretlendirme yapılmaz.</p>

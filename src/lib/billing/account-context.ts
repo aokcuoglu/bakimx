@@ -4,6 +4,8 @@ import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
+import { canSwitchToAccountWorkshop } from "@/lib/billing/account-switch"
+import { findActiveMembership } from "@/lib/membership"
 import { effectivePaidAddonKeys, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
 import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
@@ -29,10 +31,23 @@ export async function getAccountBillingContext() {
     resolveBillingAccount(workshop),
   ])
   // #1050: şubede paket/ek özellik satın alınmaz; ana şube adı bilgi notu için okunur.
-  const accountWorkshopName = account.isAccountWorkshop
-    ? null
-    : ((await prisma.workshop.findUnique({ where: { id: account.accountWorkshopId }, select: { name: true } }))?.name ??
-      "ana şube")
+  const [accountWorkshop, accountMembership] = account.isAccountWorkshop
+    ? [null, null]
+    : await Promise.all([
+        prisma.workshop.findUnique({ where: { id: account.accountWorkshopId }, select: { name: true } }),
+        findActiveMembership(user.id, account.accountWorkshopId),
+      ])
+  const accountWorkshopName = account.isAccountWorkshop ? null : (accountWorkshop?.name ?? "ana şube")
+  // #1132: ana şubede aktif üyelik sunucuda doğrulanırsa şube notunda geçiş düğmesi çıkar.
+  const accountSwitch =
+    !account.isAccountWorkshop &&
+    canSwitchToAccountWorkshop({
+      isAccountWorkshop: account.isAccountWorkshop,
+      isImpersonating: Boolean(user.impersonatorAdminId),
+      membership: accountMembership,
+    })
+      ? { workshopId: account.accountWorkshopId }
+      : null
   const slotUsage = await getBranchSlotUsage(workshop, account)
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
@@ -57,6 +72,8 @@ export async function getAccountBillingContext() {
     accountWorkshopIds: account.workshopIds,
     /** Şubedeyken hesap (ana şube) atölyesinin adı; hesap atölyesinde null (#1050). */
     accountWorkshopName,
+    /** Şubede ve ana şubede aktif üyelik varken geçiş hedefi; aksi halde null (#1132). */
+    accountSwitch,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
     /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
