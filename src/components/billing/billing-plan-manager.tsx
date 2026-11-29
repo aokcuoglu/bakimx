@@ -33,6 +33,7 @@ import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { getSeatLimit, isSalePlanTier, type PlanState, type PlanTier, type SalePlanTier } from "@/lib/plan"
 import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
+import type { OcrFairUseSummary } from "@/lib/ocr/fair-use"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { TRIAL_PLAN_NAME } from "@/lib/billing/sidebar-plan-status"
 import { typedResolver } from "@/lib/validations/resolver"
@@ -110,7 +111,7 @@ export function BillingPlanManager({
   initialAddon?: AddonOrderKey
   /** `?addon=` geldi ama pencere açılmadıysa nedeni (ek özellik bölümünde uyarı). */
   addonNotice?: { reason: AddonLandingReason; message: string }
-  usage?: { plan: PlanState; quota: WorkshopQuotaUsage }
+  usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -259,6 +260,7 @@ export function BillingPlanManager({
           seatUsage={seatUsage}
           extraSeats={extraSeats}
           quota={usage.quota}
+          ocr={usage.ocr}
           canPurchase={canPurchase}
           onManageSeats={() => openManage()}
         />

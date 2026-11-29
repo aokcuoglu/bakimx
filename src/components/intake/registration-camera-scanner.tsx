@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useRef } from "react"
+import { toast } from "sonner"
 import { ScanLine } from "lucide-react"
 import { CameraScanner } from "@/components/shared/camera-scanner"
 import { postImageScan, ScanError, type ScanImagePayload } from "@/lib/ocr/scan-client"
@@ -32,7 +33,9 @@ export function RegistrationCameraScanner({ onResult, onClose, onManualEntry }: 
 
   const scan = useCallback(async (payload: ScanImagePayload) => {
     lastResult.current = null
-    const data = await postImageScan<{ result?: RegistrationOcrFields }>("/api/smart-capture/ocr", payload)
+    const data = await postImageScan<{ result?: RegistrationOcrFields; notice?: string }>("/api/smart-capture/ocr", payload)
+    // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
+    if (data.notice) toast.warning(data.notice)
     const parsed = data.result ? parseRegistrationOcr(data.result) : null
     if (!parsed || !hasRegistrationData(parsed)) {
       throw new ScanError("Ruhsat okunamadı. Ruhsatın tamamı kadrajda ve yazılar net olacak şekilde tekrar çekin.")

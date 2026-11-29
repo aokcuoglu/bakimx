@@ -15,7 +15,8 @@ import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
 import { formatTrLongDate } from "@/lib/format-date"
 import { describeBillingOrder } from "@/lib/billing/addon-pricing"
-import { TRIAL_INCLUDES_ADDONS } from "@/lib/plan"
+import { TRIAL_INCLUDES_ADDONS, hasWorkshopFeature } from "@/lib/plan"
+import { countOcrFairUseScans, ocrFairUseScope, summarizeOcrFairUse } from "@/lib/ocr/fair-use"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
 import { resolveWorkshopQuotaContext, getWorkshopQuotaUsage } from "@/lib/rapidapi-quota"
 import { Alert } from "@/components/ui/alert"
@@ -29,16 +30,20 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, accountWorkshopName, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
-  const [quota, orders] = await Promise.all([
+  // Ruhsat OCR adil kullanım sayacı yalnız özellik açıkken gösterilir (#1051).
+  const showOcrFairUse = hasWorkshopFeature(workshop, "ocrIntake")
+  const [quota, orders, ocrScans] = await Promise.all([
     resolveWorkshopQuotaContext(workshop).then((context) => getWorkshopQuotaUsage(context)),
     prisma.billingOrder.findMany({
       where: { workshopId: workshop.id, status: "confirmed" },
       orderBy: { confirmedAt: "desc" },
       take: 20,
     }),
+    showOcrFairUse ? countOcrFairUseScans(ocrFairUseScope(workshop.id, accountWorkshopIds)) : Promise.resolve(null),
   ])
+  const ocr = ocrScans === null ? undefined : summarizeOcrFairUse(ocrScans)
 
   return (
     <AppShell pageTitle="Faturalandırma" wide workshopName={workshop.name}>
@@ -90,7 +95,7 @@ export default async function SettingsBillingPage({ searchParams }: {
             referralDiscountBps={getReferralDiscountBps(workshop)}
             paidAddonKeys={paidAddonKeys}
             paidBranchSlots={paidBranchSlots}
-            usage={{ plan, quota }}
+            usage={{ plan, quota, ocr }}
             showComparison={false}
             explorePlansHref="/settings/plans"
           />

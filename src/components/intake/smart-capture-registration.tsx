@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef } from "react"
+import { toast } from "sonner"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -132,6 +133,8 @@ export function SmartCaptureRegistration() {
           return
         }
 
+        // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
+        if (data.notice) toast.warning(data.notice)
         setOcrResult(data.result)
         setOcrLogId(data.ocrLogId)
         setOcrProvider(data.provider || null)

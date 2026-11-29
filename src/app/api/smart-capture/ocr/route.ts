@@ -10,6 +10,16 @@ import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { grantVehicleHistoryAccess } from "@/lib/vehicle-history/access"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import {
+  OCR_FAIR_USE_EXCEEDED_CODE,
+  countOcrFairUseScans,
+  ocrFairUseExceededMessage,
+  ocrFairUseNotice,
+  ocrFairUseScope,
+  ocrFairUseWindow,
+} from "@/lib/ocr/fair-use"
+import { ADDON_OCR_FAIR_USE_LIMIT } from "@/lib/plan"
 
 export async function POST(request: Request) {
   try {
@@ -65,6 +75,9 @@ export async function POST(request: Request) {
           rawText: cachedLog.rawText,
           extractedJson: cachedLog.extractedJson,
           imageHash,
+          scanType: "registration",
+          // Sağlayıcı çağrılmadı: adil kullanım sayımına girmez (#1051).
+          cacheHit: true,
           userId: user.id,
         },
       })
@@ -94,6 +107,22 @@ export async function POST(request: Request) {
         provider: provider.name,
         previewDataUrl: normalizedImage.previewDataUrl,
       })
+    }
+
+    // Adil kullanım (#1051): ücretli sağlayıcı çağrısından ÖNCE, hesap geneli
+    // aylık sayım. Cache hit yukarıda döndüğü için sınırdan etkilenmez. Şube
+    // kimlikleri yalnız oturum atölyesinden çözülür, istekten okunmaz.
+    const account = await resolveBillingAccount(workshop)
+    const fairUseScope = ocrFairUseScope(workshop.id, account.workshopIds)
+    const usedBefore = await countOcrFairUseScans(fairUseScope)
+    if (usedBefore >= ADDON_OCR_FAIR_USE_LIMIT) {
+      return NextResponse.json(
+        {
+          error: ocrFairUseExceededMessage(ADDON_OCR_FAIR_USE_LIMIT, ocrFairUseWindow().renewsAt),
+          code: OCR_FAIR_USE_EXCEEDED_CODE,
+        },
+        { status: 429 },
+      )
     }
 
     const result = await provider.extractRegistration(
@@ -127,6 +156,7 @@ export async function POST(request: Request) {
         rawText: result.rawText,
         extractedJson,
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "registration",
         userId: user.id,
       },
     })
@@ -150,12 +180,14 @@ export async function POST(request: Request) {
     })
 
     const { rawText: _, ...publicResult } = result
+    const notice = ocrFairUseNotice(usedBefore + 1, ADDON_OCR_FAIR_USE_LIMIT, fairUseScope.length)
 
     return NextResponse.json({
       result: publicResult,
       ocrLogId: ocrLog.id,
       provider: provider.name,
       previewDataUrl: normalizedImage.previewDataUrl,
+      ...(notice ? { notice } : {}),
     })
   } catch (err) {
     const unavailable = ocrProviderErrorResponse(err, "smart-capture")

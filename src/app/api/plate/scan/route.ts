@@ -76,6 +76,7 @@ export async function POST(request: Request) {
             workshopId: user.workshopId,
             ocrProvider: provider.name,
             extractedJson: JSON.stringify({ plate, confident: result.confident, brand }),
+            scanType: "plate",
             userId: user.id,
           },
         })
