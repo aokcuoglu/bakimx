@@ -11,7 +11,7 @@ describe("canSwitchToAccountWorkshop (#1132)", () => {
   test("aktif üyelikte geçişe izin verir", () => {
     expect(canSwitchToAccountWorkshop(ok)).toBe(true)
   })
-  test("manager gibi billing.manage olmayan roller de görür", () => {
+  test("advisor gibi billing.manage olmayan roller de görür", () => {
     expect(canSwitchToAccountWorkshop({ ...ok, membership: { ...ok.membership, role: "advisor" } })).toBe(true)
   })
   test("hesap atölyesinde gizli", () => {

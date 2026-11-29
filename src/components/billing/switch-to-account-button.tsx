@@ -11,8 +11,7 @@ export function SwitchToAccountButton({ workshopId }: { workshopId: string }) {
     <Button
       type="button"
       variant="outline"
-      size="default"
-      className="w-full shrink-0 sm:w-auto"
+      className="w-full sm:w-auto"
       disabled={busy}
       onClick={() => switchTo(workshopId, { redirectTo: ACCOUNT_SWITCH_LANDING })}
     >
