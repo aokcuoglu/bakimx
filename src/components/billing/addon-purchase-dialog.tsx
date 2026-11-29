@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
@@ -81,8 +81,9 @@ export function AddonPurchaseDialog({
   const method = useWatch({ control: form.control, name: "method" })
   const watchedQuantity = useWatch({ control: form.control, name: "items.0.quantity" })
   const perBranch = addon?.unit === "extraBranch"
-  const quantity = perBranch ? Math.max(1, watchedQuantity ?? 1) : 1
   const quantityCap = perBranch ? (maxQuantity ?? 20) : 1
+  const quantity = perBranch ? Math.min(Math.max(1, watchedQuantity ?? 1), quantityCap) : 1
+  const quantityLabelId = useId()
 
   const periodEnd = useMemo(() => new Date(currentPeriodEnd), [currentPeriodEnd])
   const pricing = useMemo(() => {
@@ -117,7 +118,7 @@ export function AddonPurchaseDialog({
     setLoading(true)
     setError("")
     try {
-      const result = await createAddonOrder(values)
+      const result = await createAddonOrder(perBranch ? { ...values, items: [{ key: addonKey, quantity }] } : values)
       if (result.ok) setDone(result)
       else setError(result.error)
     } catch {
@@ -145,13 +146,13 @@ export function AddonPurchaseDialog({
 
         {done ? (
           done.method === "card" ? (
-            <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={perBranch ? `${addon.name} × ${quantity}` : `${addon.name} · ek özellik`} />
+            <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={perBranch ? `Ek şube hakkı × ${quantity}` : `${addon.name} · ek özellik`} />
           ) : (
             <HavaleInstructions
               havale={havale}
               reference={done.reference}
               amountMinor={done.amountMinor}
-              subtitle="Ödemeniz teyit edilince ek özellik etkinleşecek."
+              subtitle={perBranch ? "Ödemeniz teyit edilince ek şube hakkınız tanımlanacak." : "Ödemeniz teyit edilince ek özellik etkinleşecek."}
               onClose={() => handleOpenChange(false)}
             />
           )
@@ -179,13 +180,13 @@ export function AddonPurchaseDialog({
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
               {perBranch && !maxReached && (
-                <section className="flex items-center justify-between gap-3" aria-label="Ek şube adedi">
+                <section className="flex items-center justify-between gap-3" aria-labelledby={quantityLabelId}>
                   <div>
-                    <p className="text-sm font-medium">Kaç ek şube?</p>
+                    <p id={quantityLabelId} className="text-sm font-medium">Kaç ek şube?</p>
                     <p className="text-xs leading-5 text-muted-foreground">En fazla {quantityCap} hak daha alabilirsiniz.</p>
                   </div>
                   <QuantityStepper
-                    value={Math.min(quantity, quantityCap)}
+                    value={quantity}
                     min={1}
                     max={quantityCap}
                     onChange={(n) => form.setValue("items.0.quantity", n, { shouldValidate: true })}
@@ -252,7 +253,7 @@ export function AddonPurchaseDialog({
                 <p className="text-xs leading-5 text-muted-foreground">
                   {method === "card"
                     ? "Siparişten sonra kart bilgilerinizi girip bankanızın 3D Secure ekranına geçersiniz."
-                    : "Siparişten sonra havale talimatı ve referans kodu gösterilir. Ek özellik, ödeme teyidinde etkinleşir."}
+                    : `Siparişten sonra havale talimatı ve referans kodu gösterilir. ${perBranch ? "Ek şube hakkı, ödeme teyidinde tanımlanır." : "Ek özellik, ödeme teyidinde etkinleşir."}`}
                 </p>
               </section>
 

@@ -197,4 +197,25 @@ describe("yenileme ek şube hakkı eklemez (#1087)", () => {
     expect(workshops[0].extraBranchSlots).toBe(5)
     expect(workshops[0].paidBranchSlots).toBe(3)
   })
+
+  const branchLine = { key: "multiBranch", name: "Çoklu şube", quantity: 4, unitAmountMinor: 1000, amountMinor: 4000 }
+
+  test("admin multiBranch'i kapattıktan sonra yenileme: paidBranchSlots = min(limit, adet)", async () => {
+    workshops[0].extraBranchSlots = 6
+    workshops[0].paidBranchSlots = 0
+    currentOrder = order({ type: "renewal", addonLines: [branchLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(6)
+    expect(workshops[0].paidBranchSlots).toBe(4)
+  })
+
+  test("limit bu arada düşürüldüyse ücretli hak yeni limite kısılır", async () => {
+    workshops[0].extraBranchSlots = 2
+    workshops[0].paidBranchSlots = 4
+    currentOrder = order({ type: "renewal", addonLines: [branchLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+  })
 })

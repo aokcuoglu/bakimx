@@ -154,11 +154,19 @@ export async function activateBillingOrder(
         // Satır kilitli: paidAddons'u kilit altında taze oku (eşzamanlı ek özellik aktivasyonu).
         const account = await tx.workshop.findUnique({
           where: { id: order.workshopId },
-          select: { id: true, organizationId: true, paidAddons: true },
+          select: { id: true, organizationId: true, paidAddons: true, extraBranchSlots: true },
         })
         if (!account) throw new Error("WORKSHOP_MISSING")
-        // Yenileme ek şube hakkı eklemez: kalemdeki adet zaten sahip olunan `paidBranchSlots`'tur (#1087).
         await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
+        // Yenileme ek şube hakkı eklemez; kalem adedi sipariş anında dondurulmuştur. Bu arada admin limiti
+        // değiştirdiyse ücretli hak sayısı kilit altındaki taze limite göre kısılır (#1087).
+        const branchLine = order.type === "renewal" ? addonLines.find((l) => l.key === "multiBranch") : undefined
+        if (branchLine) {
+          await tx.workshop.update({
+            where: { id: account.id },
+            data: { paidBranchSlots: Math.min(account.extraBranchSlots, branchLine.quantity) },
+          })
+        }
       }
       if (order.amountMinor > 0 && ["new_purchase", "upgrade"].includes(order.type)) {
         await recordMarketingConversion(tx, { name: "paid_subscription_confirmed", workshopId: order.workshopId, key: order.id, payload: { plan_tier: order.planTier, billing_cycle: order.billingCycle } })

@@ -45,6 +45,8 @@ interface WorkshopAddonsFormProps {
   allUnlockedReason?: "trial" | "premium"
   /** Hesabın müşteri şubesi sayısı; birden fazlaysa değişiklik hepsine uygulanır (#829). */
   branchCount?: number
+  /** Hesaptaki satın alınmış (ücretli) ek şube hakkı; kapatma uyarısı için. */
+  paidBranchSlots?: number
 }
 
 const UNLOCKED_NOTES: Record<NonNullable<WorkshopAddonsFormProps["allUnlockedReason"]>, string> = {
@@ -70,6 +72,7 @@ export function WorkshopAddonsForm({
   addonBaseQuota,
   allUnlockedReason,
   branchCount = 1,
+  paidBranchSlots = 0,
 }: WorkshopAddonsFormProps) {
   const [isPending, startTransition] = useTransition()
   const [serverError, setServerError] = useState("")
@@ -143,6 +146,12 @@ export function WorkshopAddonsForm({
       {paidAddonFeatures.length > 0 && (
         <p className="text-xs text-muted-foreground">
           Satın alınmış bir ek özelliği kapatırsanız sonraki yenilemede tahsil edilmez.
+        </p>
+      )}
+
+      {paidBranchSlots > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Kapatınca satın alınmış haklar ücretsiz tanımlı hakka döner; limiti düşürmek için ayrıca ayarlayın.
         </p>
       )}
 

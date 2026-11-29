@@ -56,3 +56,11 @@ test("yenileme tutarı ücretli hak sayısından gelir; sunucu ve istemci aynı 
     expect(read(path)).toContain("effectivePaidBranchSlots(")
   }
 })
+
+test("ek özellik siparişi uygunluğa adet ve ek şube hakkını geçirir (#1087)", () => {
+  const src = read("src/app/(app)/billing/addon-actions.ts")
+  const call = src.slice(src.indexOf("evaluateAddonOrderEligibility({"))
+  const block = call.slice(0, call.indexOf("})\n  if (!eligibility.ok"))
+  expect(block).toContain("extraBranchSlots: workshop.extraBranchSlots")
+  expect(block).toContain("quantity: item.quantity")
+})

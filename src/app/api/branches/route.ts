@@ -12,6 +12,7 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { BranchSlotsExhaustedError, branchPurchaseAvailability, evaluateBranchSlots } from "@/lib/billing/branch-slots"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { actorCan } from "@/lib/roles"
+import { assertCan } from "@/lib/rbac"
 import { createBranchSchema } from "@/lib/validations/branch"
 import { establishSession } from "@/lib/session"
 
@@ -222,6 +223,8 @@ export async function POST(request: Request) {
 export async function GET() {
   try {
     const { user, workshop } = await getCurrentUserWithWorkshop()
+    // POST ile aynı yetki kapısı: teknisyen hak durumunu okuyamaz (sihirbaz 403'te açık kapı kalır).
+    assertCan(user, "settings.manage")
     const usage = await getBranchSlotUsage(workshop)
     const purchase = branchPurchaseAvailability({
       isAccountWorkshop: usage.isAccountWorkshop,

@@ -167,7 +167,7 @@ export type BranchSlotsView = { used: number; limit: number; paid: number; grant
 
 function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
   if (!slots) return undefined
-  const lines = [`Kullanılan ${slots.used} / ${slots.limit} şube hakkı`]
+  const lines = [`Kullanılan: ${slots.used} / ${slots.limit} şube hakkı`]
   if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
   if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
   return lines
@@ -534,7 +534,7 @@ export function PlanPackages({
                   const key = addon.key
                   return (
                     <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
-                      Şube hakkı ekle
+                      Ek şube hakkı ekle
                       <span className="sr-only"> {addon.name}</span>
                     </Button>
                   )
