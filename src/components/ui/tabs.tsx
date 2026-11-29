@@ -134,7 +134,12 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      className={cn(
+        // Sekme değişince yeni panel kısa bir belirme + 4px yükselişle gelir (#1103).
+        // Radix pasif paneli DOM'dan kaldırır; her geçişte mount animasyonu oynar.
+        "flex-1 text-sm outline-none animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-enter motion-reduce:animate-none",
+        className
+      )}
       {...props}
     />
   )

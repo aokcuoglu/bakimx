@@ -23,6 +23,18 @@ test("şube oluşturma hesap satırını kilitler ve hakkı transaction içinde 
   expect(src).not.toMatch(/:\s*source\.(planTier|subscriptionStatus|currentPeriodEnd|addons)/)
 })
 
+test("ilk şubede kuruluş işlem içinde, hesap kilidinden önce kilitli oluşturulur (#1095)", () => {
+  const src = read("src/app/api/branches/route.ts")
+  expect(src).toContain("ensureWorkshopOrganizationTx(")
+  const ensureAt = src.indexOf("ensureWorkshopOrganizationTx(tx")
+  expect(ensureAt).toBeGreaterThan(src.indexOf("prisma.$transaction("))
+  expect(ensureAt).toBeLessThan(src.indexOf("resolveBillingAccount("))
+  expect(ensureAt).toBeLessThan(src.indexOf("tx.workshop.count("))
+  // İşlem dışı okunan bayat kuruluş değeri yeniden kullanılamaz.
+  expect(src).not.toContain("source.organizationId")
+  expect(read("src/lib/membership.ts")).not.toContain("organization.create(")
+})
+
 test("şubeden paket siparişi açılamaz (#1050)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
   expect(src).toContain("Paket ana şubeden yönetilir.")
