@@ -20,6 +20,7 @@ import {
   offerableFirstPurchaseAddonKeys,
   trialOpenAddonKeys,
   evaluatePackageAddonSelection,
+  packageOrderAddonKeys,
 } from "@/lib/billing/addon-pricing"
 
 const now = new Date("2026-01-01T00:00:00Z")
@@ -363,5 +364,37 @@ describe("ilk satın almada paketle ek özellik (#1053)", () => {
       ["vinLookup", 1, 399_000],
       ["ocrIntake", 1, 249_000],
     ])
+  })
+})
+
+describe("paket siparişinin ek özellik anahtarları (#1053)", () => {
+  test("ücretli olanlar + seçilenler birlikte, katalog sırasında", () => {
+    expect(packageOrderAddonKeys(["ocrIntake"], ["vinLookup"])).toEqual(["vinLookup", "ocrIntake"])
+    expect(packageOrderAddonKeys(["multiBranch"], ["ocrIntake", "vinLookup"])).toEqual(["vinLookup", "ocrIntake", "multiBranch"])
+  })
+
+  test("aynı anahtar iki kez gelse de tek kalem: çift tahsilat yok", () => {
+    expect(packageOrderAddonKeys(["vinLookup"], ["vinLookup"])).toEqual(["vinLookup"])
+    expect(packageOrderAddonKeys(["vinLookup", "vinLookup"], [])).toEqual(["vinLookup"])
+  })
+
+  test("seçim yoksa yalnız ücretli olanlar; ikisi de boşsa boş", () => {
+    expect(packageOrderAddonKeys(["ocrIntake"], [])).toEqual(["ocrIntake"])
+    expect(packageOrderAddonKeys([], [])).toEqual([])
+  })
+
+  test("şube: seçim reddedilir, seçimsiz siparişe yeni kalem eklenmez", () => {
+    const branch = {
+      isAccountWorkshop: false,
+      subscriptionStatus: "trialing",
+      currentPeriodEnd: null,
+      addons: [],
+      paidAddons: [],
+      now: new Date("2026-11-29T09:00:00.000Z"),
+    }
+    expect(evaluatePackageAddonSelection({ ...branch, selected: ["vinLookup"] }).ok).toBe(false)
+    const none = evaluatePackageAddonSelection({ ...branch, selected: [] })
+    expect(none).toEqual({ ok: true, keys: [] })
+    if (none.ok) expect(packageOrderAddonKeys([], none.keys)).toEqual([])
   })
 })

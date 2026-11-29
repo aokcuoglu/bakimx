@@ -19,7 +19,7 @@ import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
-import { effectivePaidAddonKeys, evaluatePackageAddonSelection, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
+import { effectivePaidAddonKeys, evaluatePackageAddonSelection, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
 import type { Prisma } from "@prisma/client"
 
 /**
@@ -154,7 +154,7 @@ export async function createBillingOrder(input: {
   // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
   // #1053: ilk satın almada seçilen ek özellikler de aynı kurala, tam dönem fiyatına girer.
   const addonLines = priceRenewalAddonLines({
-    keys: [...effectivePaidAddonKeys(workshop), ...selection.keys],
+    keys: packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys),
     cycle,
     paidBranchSlots: effectivePaidBranchSlots(workshop),
   })

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BillingCycleToggle } from "./billing-cycle-toggle"
@@ -24,7 +24,7 @@ import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
-import { AddonSelect } from "@/components/billing/addon-select"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
@@ -422,18 +422,17 @@ export function BillingPlanManager({
                         Bu paket {getSeatLimit(tier, extraSeats)} koltuk destekliyor. Ödeme teyidinde {excessSeats} fazla kullanıcı veya davet devre dışı bırakılacak. Kayıt geçmişleri silinmeyecek.
                       </AlertDescription></Alert>}
                       {canPurchase && !hasPendingOrder && offerableAddonKeys.length > 0 && (
-                        <section className="space-y-3 rounded-md border p-4 sm:p-5">
-                          <FormField control={form.control} name="addons" render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Ek özellik ekleyin (isteğe bağlı)</FormLabel>
-                              <p className="text-xs text-muted-foreground">Seçtiğiniz ek özellikler paketle aynı dönemde başlar ve birlikte yenilenir. Sonradan bu sayfadan da ekleyebilirsiniz.</p>
-                              <FormControl>
-                                <AddonSelect keys={offerableAddonKeys} value={field.value ?? []} onChange={field.onChange} cycle={cycle} trialOpenKeys={trialOpenAddonKeys} />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )} />
-                        </section>
+                        <FormField control={form.control} name="addons" render={({ field }) => (
+                          <FormItem>
+                            {/* Grup (role="group") <label for> ile adlanmaz; etiket aria-labelledby ile bağlanır. */}
+                            <FormLabel id="plan-addons-label">{ADDON_SELECT_HEADING}</FormLabel>
+                            <FormDescription className="text-xs">{ADDON_SELECT_DESCRIPTION}</FormDescription>
+                            <FormControl>
+                              <AddonSelect aria-labelledby="plan-addons-label" keys={offerableAddonKeys} value={field.value ?? []} onChange={field.onChange} cycle={cycle} trialOpenKeys={trialOpenAddonKeys} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
                       )}
                       {canPurchase && !hasPendingOrder && (
                         <section className="space-y-4 rounded-md border p-4 sm:p-5">

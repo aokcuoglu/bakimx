@@ -10,6 +10,11 @@ import {
 } from "@/lib/billing/addon-pricing"
 import { ADDON_CATALOG } from "@/lib/plans-catalog"
 
+/** Paket satın alımındaki ek özellik seçiminin başlığı ve açıklaması (#1053) — sihirbaz ve pencere ortak. */
+export const ADDON_SELECT_HEADING = "Ek özellik seçin (isteğe bağlı)"
+export const ADDON_SELECT_DESCRIPTION =
+  "Seçtiğiniz ek özellikler paketle aynı dönemde başlar ve birlikte yenilenir. Sonradan Ayarlar → Paketler’den de ekleyebilirsiniz."
+
 /**
  * Paket satın alımında isteğe bağlı ek özellik seçimi (#1053). Hiçbiri önceden
  * seçili gelmez; fiyat paketin dönemiyle (aylık/yıllık) aynı dönemin tam fiyatıdır.
@@ -21,6 +26,8 @@ export function AddonSelect({
   onChange,
   cycle,
   trialOpenKeys = [],
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   ...a11y
 }: {
   keys: readonly AddonOrderKey[]
@@ -29,6 +36,9 @@ export function AddonSelect({
   cycle: "monthly" | "yearly"
   /** Denemede şu an açık olanlar: paket alınıp eklenmezse kapanır. */
   trialOpenKeys?: readonly AddonOrderKey[]
+  /** Görünür başlığa bağlanır; verilmezse varsayılan `aria-label` kullanılır. */
+  "aria-labelledby"?: string
+  "aria-label"?: string
   /** shadcn `FormControl` (Slot) bağladığı kimlik/aria nitelikleri gruba iner. */
   id?: string
   "aria-describedby"?: string
@@ -45,7 +55,8 @@ export function AddonSelect({
       size="row"
       value={[...value]}
       onValueChange={(next) => onChange(next.filter(isAddonOrderKey))}
-      aria-label="Ek özellikler"
+      aria-labelledby={ariaLabelledBy}
+      aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? "Ek özellikler (isteğe bağlı)")}
       className="grid w-full grid-cols-1 items-stretch gap-2"
       {...a11y}
     >
@@ -80,7 +91,7 @@ export function AddonSelect({
               <span className="block font-semibold tabular-nums">
                 +{formatAddonMinor(getAddonPriceMinor(key, cycle))}
               </span>
-              <span className="block text-[11px] font-normal text-muted-foreground-strong">
+              <span className="block text-xs font-normal text-muted-foreground-strong">
                 {periodSuffix} · KDV dahil
               </span>
             </span>

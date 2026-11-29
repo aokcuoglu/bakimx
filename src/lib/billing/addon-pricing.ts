@@ -337,6 +337,19 @@ export function evaluatePackageAddonSelection(
   return { ok: true, keys: FIRST_PURCHASE_ADDON_KEYS.filter((key) => wanted.has(key)) }
 }
 
+/**
+ * Paket siparişinde fiyatlanacak ek özellik anahtarları (#1053): hesapta zaten
+ * ücretli olanlar (yenilenir) + bu siparişte doğrulanmış seçim. Tekrarsız ve
+ * katalog sırasında döner; çift kalem / çift tahsilat oluşmaz.
+ */
+export function packageOrderAddonKeys(
+  paidKeys: readonly AddonOrderKey[],
+  selectedKeys: readonly AddonOrderKey[],
+): AddonOrderKey[] {
+  const wanted = new Set<AddonOrderKey>([...paidKeys, ...selectedKeys])
+  return ADDON_ORDER_KEYS.filter((key) => wanted.has(key))
+}
+
 /** Adet yalnız şube başına satılan kalemlerde birden fazla olabilir; hesap
  *  lisansı (`unit: "account"`) tek adettir. Birim katalogdan türetilir. */
 export function isPerBranchAddon(key: AddonOrderKey): boolean {

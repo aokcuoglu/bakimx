@@ -47,7 +47,10 @@ test("ilk satın almada seçilen ek özellikler fiyatlanmadan önce sunucuda do�
   expect(evalAt).toBeGreaterThan(-1)
   expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
   expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
-  expect(src).toContain("keys: [...effectivePaidAddonKeys(workshop), ...selection.keys]")
+  // Kalem anahtarları saf yardımcıdan gelir (davranış: addon-pricing.test.ts).
+  const composeAt = src.indexOf("packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys)")
+  expect(composeAt).toBeGreaterThan(evalAt)
+  expect(composeAt).toBeGreaterThan(src.indexOf("priceRenewalAddonLines("))
   // Tutar istemciden gelmez: şema yalnız anahtar taşır.
   expect(read("src/lib/validations/billing.ts")).toContain(".array(z.enum(ADDON_ORDER_KEYS))")
 })

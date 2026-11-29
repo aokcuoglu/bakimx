@@ -31,7 +31,7 @@ import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines, renewalAddonLines } from "@/components/billing/order-summary-lines"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
-import { AddonSelect } from "@/components/billing/addon-select"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
@@ -294,10 +294,17 @@ export function PurchaseWizard({
                       </section>
                       {!isPublic && offerableAddonKeys.length > 0 && (
                         <section aria-labelledby="purchase-addons-heading" className="space-y-2">
-                          <h3 id="purchase-addons-heading" className="text-sm font-semibold text-foreground">
-                            Ek özellik ekleyin (isteğe bağlı)
-                          </h3>
+                          <div>
+                            <h3 id="purchase-addons-heading" className="text-sm font-semibold text-foreground">
+                              {ADDON_SELECT_HEADING}
+                            </h3>
+                            <p id="purchase-addons-description" className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                              {ADDON_SELECT_DESCRIPTION}
+                            </p>
+                          </div>
                           <AddonSelect
+                            aria-labelledby="purchase-addons-heading"
+                            aria-describedby="purchase-addons-description"
                             keys={offerableAddonKeys}
                             value={selectedAddons}
                             onChange={setSelectedAddons}
@@ -316,9 +323,11 @@ export function PurchaseWizard({
                           className="rounded-xl border bg-card p-4"
                         />
                       )}
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        {!isPublic && offerableAddonKeys.length > 0 ? "Seçtiğiniz ek özellikler paketle aynı dönemde başlar ve birlikte yenilenir. Sonradan Ayarlar → Paketler’den de ekleyebilirsiniz." : <>Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.</>}
-                      </p>
+                      {(isPublic || offerableAddonKeys.length === 0) && (
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.
+                        </p>
+                      )}
                       {!isPublic && excessSeatCount > 0 && seatUsage && (
                         <Alert variant="warning">
                           <AlertTriangle />
