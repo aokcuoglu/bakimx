@@ -1627,9 +1627,9 @@ model VehiclePassportToken {
 }
 
 model OcrLog {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   workshopId     String
-  workshop       Workshop  @relation(fields: [workshopId], references: [id])
+  workshop       Workshop     @relation(fields: [workshopId], references: [id])
   /// OCR provider name: "mock", "deepseek", "openai", or "tesseract"
   ocrProvider    String
   /// Raw OCR text — sensitive, never exposed via public API
@@ -1646,14 +1646,30 @@ model OcrLog {
   /// SHA-256 (hex) of the raw uploaded image bytes — byte-hash dedup cache key.
   /// Null on legacy rows and on mock-provider scans (never cached).
   imageHash      String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  /// Hangi okuma akışı (#1051). NULL = bilinmiyor (geçiş öncesi/eski görev),
+  /// adil kullanım sayımına girmez. Varsayılan bilinçli olarak yok: dağıtım
+  /// sırasında eski görevlerin satırları yanlış türle etiketlenmesin.
+  scanType       OcrScanType?
+  /// Byte-hash dedup'tan dönen okuma (sağlayıcı çağrılmadı) — adil kullanım
+  /// sayımına girmez (#1051).
+  cacheHit       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   @@index([workshopId])
   @@index([workshopId, imageHash])
+  @@index([workshopId, scanType, createdAt])
   @@index([customerId])
   @@index([vehicleId])
   @@index([serviceOrderId])
+}
+
+/// OCR okuma akışı (#1051): ruhsat adil kullanım sayımı yalnız `registration`.
+enum OcrScanType {
+  registration
+  plate
+  vin
+  part_box
 }
 
 model ChecklistItem {

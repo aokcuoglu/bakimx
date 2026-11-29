@@ -63,6 +63,8 @@ export async function POST(request: Request) {
           ocrProvider: provider.name,
           extractedJson: cachedLog.extractedJson,
           imageHash,
+          scanType: "part_box",
+          cacheHit: true,
           userId: user.id,
         },
       })
@@ -98,6 +100,7 @@ export async function POST(request: Request) {
         ocrProvider: provider.name,
         extractedJson,
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "part_box",
         userId: user.id,
       },
     })

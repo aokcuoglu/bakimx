@@ -40,6 +40,8 @@ export async function getAccountBillingContext() {
   return {
     user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage,
     isAccountWorkshop: account.isAccountWorkshop,
+    /** Hesabın müşteri şubeleri — hesap geneli sayaçlar için (ruhsat OCR adil kullanımı, #1051). */
+    accountWorkshopIds: account.workshopIds,
     /** Şubedeyken hesap (ana şube) atölyesinin adı; hesap atölyesinde null (#1050). */
     accountWorkshopName,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */

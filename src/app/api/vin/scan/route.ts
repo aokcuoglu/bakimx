@@ -79,6 +79,8 @@ export async function POST(request: Request) {
             ocrProvider: provider.name,
             extractedJson: cachedLog.extractedJson,
             imageHash,
+            scanType: "vin",
+            cacheHit: true,
             userId: user.id,
           },
         })
@@ -113,6 +115,7 @@ export async function POST(request: Request) {
         ocrProvider: provider.name,
         extractedJson: JSON.stringify({ vin, confident: result.confident }),
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "vin",
         userId: user.id,
       },
     })

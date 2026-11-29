@@ -1,5 +1,7 @@
 import { FEATURE_CATALOG } from "@/lib/feature-catalog"
+import { formatNumber } from "@/lib/format"
 import {
+  ADDON_OCR_FAIR_USE_LIMIT,
   PLAN_LABELS,
   PLAN_SEATS,
   SALE_PLAN_TIERS,
@@ -176,7 +178,7 @@ export const ADDON_CATALOG: readonly AddonCatalogItem[] = [
     monthlyPrice: 249,
     yearlyPrice: 2490,
     unit: "account",
-    includedUsage: "Adil kullanım: 1.000 tarama/ay",
+    includedUsage: `Adil kullanım: ${formatNumber(ADDON_OCR_FAIR_USE_LIMIT)} tarama/ay`,
     purchasable: true,
   },
   {
