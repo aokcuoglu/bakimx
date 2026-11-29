@@ -72,3 +72,13 @@ test("ek özellik satırı durumu yalnız ayarlar sayfasından iner (#879)", () 
   expect(source).toContain('"bg-success/10 text-success-strong"')
   for (const label of ["Etkin", "Denemede açık", "Kısmen etkin"]) expect(source).toContain(label)
 })
+
+test("dönemi bitmiş şube hesap aktifken çıkışa atılmaz; plan yönetimi şubede gizlenir (#1096, #1097)", () => {
+  const layout = read("src/app/(app)/layout.tsx")
+  expect(layout).toContain("getBranchLapse(")
+  expect(layout).toContain("branchLapseRedirectTarget(")
+  expect(read("src/lib/billing/branch-lapse.ts")).toContain("/login?expired=")
+  expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
+  expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("planManageable={isAccountWorkshop}")
+  expect(read("src/app/checkout/page.tsx")).toContain("branchLapsed")
+})

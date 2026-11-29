@@ -58,18 +58,28 @@ const EXPIRED_NOTICE: Record<string, string> = {
     "Oturumunuzda bir sorun oluştu ve güvenliğiniz için kapatıldı. Lütfen tekrar giriş yapın.",
 }
 
+const BRANCH_LAPSED_LOGIN_NOTICE =
+  "Şubenizin paket dönemi güncellenmediği için şu an giriş yapılamıyor. İş yeri sahibinize haber verin."
+
 /** Giriş isteğinin istemci tarafı üst sınırı — sunucunun bağlantı sınırından uzun. */
 const LOGIN_TIMEOUT_MS = 20_000
 
 export function LoginForm({
   expiredReason,
+  branchLapsedNotice = false,
   successNotice,
 }: {
   expiredReason?: string | null
+  /** ?notice=branch_plan_lapsed — şubenin dönemi bitti, hesap aktif (#1096); yalnız beyaz listeli bayrak. */
+  branchLapsedNotice?: boolean
   successNotice?: string
 }) {
   const router = useRouter()
-  const expiredNotice = expiredReason ? EXPIRED_NOTICE[expiredReason] : undefined
+  const expiredNotice = branchLapsedNotice
+    ? BRANCH_LAPSED_LOGIN_NOTICE
+    : expiredReason
+      ? EXPIRED_NOTICE[expiredReason]
+      : undefined
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
