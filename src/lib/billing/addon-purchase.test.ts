@@ -5,7 +5,7 @@ test("satın alınabilen kapılar ek özelliğe eşlenir; satılmayanlar eşlenm
   expect(purchasableAddonKeyForFeature("vinLookup")).toBe("vinLookup")
   expect(purchasableAddonKeyForFeature("partsCatalog")).toBe("vinLookup")
   expect(purchasableAddonKeyForFeature("ocrIntake")).toBe("ocrIntake")
-  expect(purchasableAddonKeyForFeature("multiBranch")).toBeNull()
+  expect(purchasableAddonKeyForFeature("multiBranch")).toBe("multiBranch")
   expect(purchasableAddonKeyForFeature("eInvoice")).toBeNull()
   expect(purchasableAddonKeyForFeature("quotes")).toBeNull()
 })

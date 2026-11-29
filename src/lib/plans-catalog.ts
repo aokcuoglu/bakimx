@@ -1,5 +1,7 @@
 import { FEATURE_CATALOG } from "@/lib/feature-catalog"
+import { formatNumber } from "@/lib/format"
 import {
+  ADDON_OCR_FAIR_USE_LIMIT,
   PLAN_LABELS,
   PLAN_SEATS,
   SALE_PLAN_TIERS,
@@ -138,7 +140,7 @@ export type AddonCatalogItem = {
   unit: "account" | "extraBranch"
   /** Fiyata dahil kullanım notu. */
   includedUsage: string | null
-  /** Uygulama içinden sipariş verilebilir mi (yuva zorlaması gelene dek multiBranch kapalı). */
+  /** Uygulama içinden sipariş verilebilir mi (yalnız e-Fatura gibi iletişimle satılanlar kapalı). */
   purchasable: boolean
 }
 
@@ -176,7 +178,7 @@ export const ADDON_CATALOG: readonly AddonCatalogItem[] = [
     monthlyPrice: 249,
     yearlyPrice: 2490,
     unit: "account",
-    includedUsage: "Adil kullanım: 1.000 tarama/ay",
+    includedUsage: `Adil kullanım: ${formatNumber(ADDON_OCR_FAIR_USE_LIMIT)} tarama/ay`,
     purchasable: true,
   },
   {
@@ -201,9 +203,47 @@ export const ADDON_CATALOG: readonly AddonCatalogItem[] = [
     yearlyPrice: 7490,
     unit: "extraBranch",
     includedUsage: "Ek şube başına",
-    purchasable: false,
+    purchasable: true,
   },
 ]
+
+/** Satışta mı? Kullanıma açık (`shipped`) ve fiyatlı. */
+export function isAddonLive(addon: AddonCatalogItem): boolean {
+  return addon.shipped && addon.monthlyPrice !== null
+}
+
+/** Herkese açık yüzeylerde (landing, /fiyatlar) gösterilen ek özellik teklifi (#1054). */
+export type PublicAddonOffer = {
+  key: AddonCatalogItem["key"]
+  name: string
+  description: string
+  /** Satışta mı? `shipped` ve fiyatlı. Değilse "Yakında". */
+  live: boolean
+  monthlyPrice: number | null
+  monthlyLabel: string | null
+  /** Birim notu; yalnız ek şube başına fiyatlananlarda. */
+  unitLabel: string | null
+  includedUsage: string | null
+}
+
+/** Katalogdan türetilir; canlı satırlar önce, katalog sırası korunur. */
+export function getPublicAddonOffers(): readonly PublicAddonOffer[] {
+  const offers = ADDON_CATALOG.map((addon): PublicAddonOffer => {
+    const live = isAddonLive(addon)
+    const perBranch = live && addon.unit === "extraBranch"
+    return {
+      key: addon.key,
+      name: addon.name,
+      description: addon.description,
+      live,
+      monthlyPrice: live ? addon.monthlyPrice : null,
+      monthlyLabel: live && addon.monthlyPrice !== null ? priceLabel(addon.monthlyPrice, "ay") : null,
+      unitLabel: perBranch ? addon.includedUsage : null,
+      includedUsage: live && !perBranch ? addon.includedUsage : null,
+    }
+  })
+  return [...offers.filter((o) => o.live), ...offers.filter((o) => !o.live)]
+}
 
 export type PlanComparisonValue = {
   state: "included" | "unavailable" | "coming-soon" | "text"

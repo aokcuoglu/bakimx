@@ -31,7 +31,7 @@ test("resolveAddonAccess: açık özellik listesi ve saha rolünde upsell yok (#
 test("VinLinkPrompt: şase ek özelliği kapalıyken düğme yok, yöneticiye kilit notu (#853)", () => {
   const html = render([], "owner")
   expect(html).not.toContain("Şaseden bağla")
-  expect(html).toContain("VIN ile araç tanıma")
+  expect(html).toContain("Şaseden parça")
   expect(html).toContain("Ek özellik")
 })
 

@@ -8,7 +8,7 @@ import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
 import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
 import { manualPlanActivationSchema } from "@/lib/validations/plan-activation"
 import { computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
-import { extraSeatsSchema, extraVinQuotaSchema, workshopAddonsSchema } from "@/lib/validations/workshop-addons"
+import { branchSlotsSchema, extraSeatsSchema, extraVinQuotaSchema, workshopAddonsSchema } from "@/lib/validations/workshop-addons"
 import { activateBillingOrder } from "@/lib/billing/activate"
 import { activateVerifiedWorkshop } from "@/lib/billing/verify-activation"
 import { verifiedRegistrationTrialData } from "@/lib/billing/registration-trial"
@@ -25,6 +25,10 @@ import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
+import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
+import { clampPaidBranchSlots } from "@/lib/billing/branch-slots"
+import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -106,16 +110,27 @@ export async function approveWorkshop(workshopId: string): Promise<Result> {
   // atölyesi ise süresiz hakkını korur.
   const pendingRegistration = currentPlan?.approvalStatus === "pending"
   const lifetimeLite = currentPlan && !pendingRegistration ? hasLifetimeLite(currentPlan) : false
-  const ws = await prisma.workshop.update({
-    where: { id: workshopId },
-    data: pendingRegistration
-      ? verifiedRegistrationTrialData(now)
-      : {
-          approvalStatus: "approved",
-          subscriptionStatus: lifetimeLite ? "active" : "trialing",
-          trialStartedAt: lifetimeLite ? null : now,
-          trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
-        },
+  const ws = await prisma.$transaction(async (tx) => {
+    // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
+    const accountId = await lockAccountOfWorkshopTx(tx, workshopId)
+    if (accountId !== workshopId) {
+      await approveBranchInheritingPlanTx(tx, workshopId, accountId)
+      return tx.workshop.findUniqueOrThrow({ where: { id: workshopId } })
+    }
+    const updated = await tx.workshop.update({
+      where: { id: workshopId },
+      data: pendingRegistration
+        ? verifiedRegistrationTrialData(now)
+        : {
+            approvalStatus: "approved",
+            subscriptionStatus: lifetimeLite ? "active" : "trialing",
+            trialStartedAt: lifetimeLite ? null : now,
+            trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
+          },
+    })
+    // #1050: hesap atölyesinin dönemi şubelere yazılır.
+    await syncBranchPlanIfAccountTx(tx, workshopId)
+    return updated
   })
   await AuditLogAction(workshopId, ctx.user.id, "Workshop", workshopId, "admin_workshop_approved")
   if (!lifetimeLite) await sendOwnerDecisionEmail(workshopId, ws.name, ws.email, "approved")
@@ -166,18 +181,37 @@ export async function activateWorkshopPlan(
   // Dönem ya da açık "süresiz" seçimi yazılır (#1040); sessiz süresiz erişim yok.
   const period = resolveManualActivationPeriod(parsed.data, new Date())
 
-  await prisma.workshop.update({
-    where: { id: workshopId },
-    data: {
-      planTier: tier,
-      subscriptionStatus: "active",
-      billingCycle: period.billingCycle,
-      currentPeriodEnd: period.currentPeriodEnd,
-      approvalStatus: "approved",
-      requestedPlanTier: null,
-      planRequestedAt: null,
-    },
+  const blockedBy = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findUnique({ where: { id: workshopId }, select: { organizationId: true } })
+    const rows = self?.organizationId
+      ? await tx.workshop.findMany({
+          where: { organizationId: self.organizationId, kind: "customer" },
+          select: { id: true, createdAt: true },
+        })
+      : []
+    // #1050: paket ve dönem hesap atölyesine aittir; şubeler devralır.
+    const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : workshopId
+    if (accountId !== workshopId) {
+      const account = await tx.workshop.findUnique({ where: { id: accountId }, select: { name: true } })
+      return account?.name ?? "ana şube"
+    }
+    await lockAccountThenBranchesTx(tx, workshopId)
+    await tx.workshop.update({
+      where: { id: workshopId },
+      data: {
+        planTier: tier,
+        subscriptionStatus: "active",
+        billingCycle: period.billingCycle,
+        currentPeriodEnd: period.currentPeriodEnd,
+        approvalStatus: "approved",
+        requestedPlanTier: null,
+        planRequestedAt: null,
+      },
+    })
+    await syncBranchPlanIfAccountTx(tx, workshopId)
+    return null
   })
+  if (blockedBy) return { ok: false, error: `Paket hesap atölyesinden etkinleştirilir: ${blockedBy}` }
   await AuditLogAction(
     workshopId,
     ctx.user.id,
@@ -248,6 +282,67 @@ export async function setWorkshopExtraSeats(workshopId: string, extraSeats: numb
     "admin_extra_seats_set",
     JSON.stringify({ extraSeats: parsedSeats.data })
   )
+  revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Hesabın ek şube hakkını (`Workshop.extraBranchSlots`) ayarla (#1050). Yalnız hesap
+ * atölyesi satırına yazılır; şube hedeflenirse hesap atölyesine çözülür. Kullanımın
+ * altına inmek serbesttir (mevcut şubeler çalışır, yalnız yeni şube engellenir);
+ * ücretli kısım yeni limite indirilir.
+ */
+export async function setWorkshopBranchSlots(workshopId: string, slots: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = branchSlotsSchema.safeParse(slots)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz şube hakkı." }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return null
+    const rows = self.organizationId
+      ? await tx.workshop.findMany({
+          where: { organizationId: self.organizationId, kind: "customer" },
+          select: { id: true, createdAt: true },
+        })
+      : []
+    const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
+    await lockAccountThenBranchesTx(tx, accountId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountId },
+      select: { extraBranchSlots: true, paidBranchSlots: true },
+    })
+    if (!account) return null
+    const paidBranchSlots = clampPaidBranchSlots(account.paidBranchSlots, parsed.data)
+    if (account.extraBranchSlots === parsed.data && paidBranchSlots === account.paidBranchSlots) {
+      return { accountId }
+    }
+    await tx.workshop.update({
+      where: { id: accountId },
+      data: { extraBranchSlots: parsed.data, paidBranchSlots },
+    })
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountId,
+        action: "admin_branch_slots_set",
+        metadataJson: JSON.stringify({
+          before: account.extraBranchSlots,
+          after: parsed.data,
+          paidBranchSlotsRemoved: account.paidBranchSlots - paidBranchSlots,
+          used: Math.max(0, rows.length - 1),
+        }),
+      },
+    })
+    return { accountId }
+  })
+  if (!result) return { ok: false, error: "İş yeri bulunamadı." }
   revalidatePath("/admin", "layout")
   return { ok: true }
 }

@@ -537,6 +537,16 @@ export function getEnabledFeatures(workshop: WorkshopEntitlementFields): GatedFe
 export const ADDON_VIN_LOOKUP_QUOTA = 1_000
 
 /**
+ * Ruhsat OCR (`ocrIntake`) adil kullanım sınırı: İstanbul takvim ayı başına
+ * hesap genelinde 1.000 sağlayıcı okuması (#1051). TİCARİ sayı (#829) — ek
+ * özelliğin satış metni (`plans-catalog.ts` → `includedUsage`) de buradan
+ * üretilir. Özelliğin nereden açıldığına bakılmaz (ücretli ek özellik, deneme,
+ * yönetici tanımı); hesabın tüm şubeleri aynı hakkı paylaşır, byte-hash cache
+ * hit'leri sayılmaz. Sayım: `@/lib/ocr/fair-use`.
+ */
+export const ADDON_OCR_FAIR_USE_LIMIT = 1_000
+
+/**
  * Atölyenin aylık taban katalog kotası (ek kota `extraVinQuota` HARİÇ):
  * paketin kotası ile, şaseden parça ek özelliği açıksa
  * {@link ADDON_VIN_LOOKUP_QUOTA}'nın büyüğü (#827).
@@ -569,7 +579,7 @@ export const ADDON_CONTACT_LOCKED_MESSAGE = "Bu özellik pakete dahil değildir.
  * (`purchasable: false`) ile aynı olmalıdır; plan.test.ts eşitliği doğrular
  * (katalog bu dosyayı içe aktardığı için buradan okunamaz).
  */
-export const CONTACT_ONLY_ADDON_FEATURES: readonly AddonFeature[] = ["eInvoice", "multiBranch"]
+export const CONTACT_ONLY_ADDON_FEATURES: readonly AddonFeature[] = ["eInvoice"]
 
 /** Pakette olan ama eski (Lite/Başlangıç) satırda kapalı özelliğin metni. */
 export const PACKAGE_FEATURE_LOCKED_MESSAGE = "Bu özellik paketinizde bulunmuyor."

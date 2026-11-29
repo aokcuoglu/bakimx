@@ -21,7 +21,8 @@ export type FormSurfaceKind = "dialog" | "sheet"
  * seçer (teknisyen iş ekranı telefonda `"sheet"`, masaüstünde `"dialog"`), form
  * gövdesi ve alt düğmeler iki yüzeyde de aynıdır. Alt sayfada düğmeler
  * `BottomSheet`'in safe-area'lı yapışkan footer'ına, diyalogda `DialogFooter`'a
- * oturur.
+ * oturur. Alt sayfa tam boydur (#1092): klavye açılınca daralır, alt düğmeler
+ * klavyenin üstünde kalır.
  */
 export function FormSurface({
   surface = "dialog",
@@ -58,6 +59,8 @@ export function FormSurface({
         description={description}
         footer={footer}
         onCloseAutoFocus={onCloseAutoFocus}
+        // Form alanları klavye açar: tam boy, düğmeler klavyenin üstünde (#1092).
+        size="full"
       >
         {children}
       </BottomSheet>

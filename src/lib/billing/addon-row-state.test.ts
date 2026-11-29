@@ -45,7 +45,15 @@ test("aktif deneme: kapılı satırlar denemede açık; satın alınan etkin", (
   expect(v.vinLookup.state).toBe("trial")
   const mixed = resolveAddonRowViews(trial({ addons: ["ocrIntake"] }))
   expect(mixed.ocrIntake.state).toBe("active")
-  expect(mixed.multiBranch.state).toBe("trial")
+  expect(mixed.vinLookup.state).toBe("trial")
+})
+
+test("deneme: ek şube hakkı denemede açık değil (#1050)", () => {
+  expect(resolveAddonRowViews(trial()).multiBranch.state).toBe("locked")
+  // Denemede ücretli dönem yok: önce paket (ek hak satışı #1087).
+  expect(resolveAddonRowViews(trial(), { isAccountWorkshop: true }).multiBranch.state).toBe("needsPackage")
+  // Satın alınmış (admin verdi) ek şube hakkı denemede de etkin görünür.
+  expect(resolveAddonRowViews(trial({ addons: ["multiBranch"] })).multiBranch.state).toBe("active")
 })
 
 test("süresi dolmuş deneme kilitli", () => {
@@ -133,8 +141,8 @@ describe("satın alma bağlamı (#829)", () => {
     expect(v.ocrIntake.state).toBe("purchasable")
   })
 
-  test("çoklu şube fiyatlı ama satılmaz: iletişim", () => {
-    expect(resolveAddonRowViews(ws(paid), account).multiBranch.state).toBe("contact")
+  test("çoklu şube satılır (#1087): ücretli dönemde satın alınabilir", () => {
+    expect(resolveAddonRowViews(ws(paid), account).multiBranch.state).toBe("purchasable")
   })
 
   test("yayında olmayan satır yakında kalır", () => {
@@ -146,7 +154,19 @@ describe("satın alma bağlamı (#829)", () => {
   test("şube (hesap atölyesi değil): ana şubeden yönetilir", () => {
     const v = resolveAddonRowViews(ws(paid), { isAccountWorkshop: false })
     expect(v.vinLookup.state).toBe("notAccount")
-    expect(v.multiBranch.state).toBe("contact")
+    expect(v.multiBranch.state).toBe("notAccount")
+  })
+
+  test("açık çoklu şube: ek hak alınabilirliği addUnits ile verilir (#1087)", () => {
+    const own = ws({ ...paid, addons: ["multiBranch"] })
+    expect(resolveAddonRowViews(own, account).multiBranch).toMatchObject({ state: "active", addUnits: "purchasable" })
+    expect(resolveAddonRowViews(own, { isAccountWorkshop: false }).multiBranch).toMatchObject({
+      state: "active",
+      addUnits: "notAccount",
+    })
+    expect(resolveAddonRowViews(ws({ ...paid, currentPeriodEnd: past(), addons: ["multiBranch"] }), account).multiBranch.state).not.toBe("purchasable")
+    // Hesap tek adetli satırlarda addUnits yoktur.
+    expect(resolveAddonRowViews(ws({ ...paid, addons: ["vinLookup", "partsCatalog"] }), account).vinLookup.addUnits).toBeUndefined()
   })
 
   test("ücretli dönem yok (dönem bitti, dönem tarihi yok): önce paket", () => {

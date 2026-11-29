@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.19.0 hazırlandı.
+Henüz yok — v0.20.0 hazırlandı.
+
+## 0.20.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.20.0 | Ek şube hakkı, ek özelliği dönem sonunda iptal, ilk satın almada ek özellik, Ruhsat OCR adil kullanım | [v0.20.0](./docs/releases/v0.20.0.md) |
+
+0.20.0 öne çıkanlar: **ek şube hakkı** adetle satın alınıyor ve yenilemede adet × fiyat tahsil ediliyor (#1050, #1087). Ek özellik **dönem sonunda self-servis iptal** edilebiliyor ve geri alınabiliyor (#1052), **ilk satın almada paketle birlikte** seçilebiliyor (#1053), fiyatları landing ve `/fiyatlar`'da görünüyor (#1054). **Ruhsat OCR adil kullanımı** hesap başına ayda 1.000 tarama; önbellek sayılmıyor, sınırda elle giriş açık (#1051). Şube/hesap tutarlılığında da düzeltmeler var: dönemi biten şube hesap aktifken çıkışa atılmıyor, kaymış şube kendiliğinden onarılıyor, satır kilidi sırası tek yardımcıda (#1096, #1108, #1127). Araç kabulünde **fotoğraf isteğe bağlı** oldu (#1117), ortak bileşenlere hareket dili geldi (#1103, #1104). **3 geriye uyumlu migration.** Elle eklenecek env yok. Operasyon adımı: prod'da `/api/cron/billing` zamanlaması (#1120).
 
 ## 0.19.x
 

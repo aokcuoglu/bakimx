@@ -18,15 +18,16 @@ test("paket siparişi toplamı = paket + ek özellik kalemleri; KDV snapshot'ı 
 
 test("referans indirimi ve yükseltme kredisi yalnız paket tutarında kalır (#1049)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
-  const pkg = src.slice(src.indexOf("const packageAmountMinor"), src.indexOf("const billingAccount"))
+  const pkg = src.slice(src.indexOf("const packageAmountMinor"), src.indexOf("const addonLines"))
   expect(pkg).toContain("computeUpgradeAmountMinor(")
   expect(pkg).toContain("discountedAmountMinor")
   expect(pkg).not.toContain("addonLines")
 })
 
-test("yalnız hesap atölyesi kalem taşır; şube siparişi taşımaz (#1049)", () => {
+test("yalnız hesap atölyesi sipariş açar; şube reddedilir (#1049, #1050)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
-  expect(src).toContain("billingAccount.isAccountWorkshop")
+  expect(src).toContain("!billingAccount.isAccountWorkshop")
+  expect(src.indexOf("!billingAccount.isAccountWorkshop")).toBeLessThan(src.indexOf("duplicatePending"))
   expect(read("src/lib/billing/account-context.ts")).toContain("account.isAccountWorkshop ? effectivePaidAddonKeys(workshop)")
 })
 
@@ -40,8 +41,40 @@ test("yenileme kalemleri süzülmüş anahtarlardan gelir; sunucu ve istemci ayn
   }
 })
 
+test("ilk satın almada seçilen ek özellikler fiyatlanmadan önce sunucuda doğrulanır (#1053)", () => {
+  const src = read("src/app/(app)/billing/actions.ts")
+  const evalAt = src.indexOf("evaluatePackageAddonSelection(")
+  expect(evalAt).toBeGreaterThan(-1)
+  expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
+  expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
+  // Kalem anahtarları saf yardımcıdan gelir (davranış: addon-pricing.test.ts).
+  const composeAt = src.indexOf("packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys)")
+  expect(composeAt).toBeGreaterThan(evalAt)
+  expect(composeAt).toBeGreaterThan(src.indexOf("priceRenewalAddonLines("))
+  // Tutar istemciden gelmez: şema yalnız anahtar taşır.
+  expect(read("src/lib/validations/billing.ts")).toContain(".array(z.enum(ADDON_ORDER_KEYS))")
+})
+
 // Davranış testleri: activate.test.ts (kalemler + hakediş tabanı), apply-addons.test.ts (kilit sırası).
 test("admin ek özellik yazımı tek interaktif transaction'da yapılır (#1049)", () => {
   expect(read("src/app/admin/actions.ts")).toContain("applyAdminAddonsTx(")
   expect(read("scripts/workshop-admin.ts")).toContain("applyAdminAddonsTx(")
+})
+
+test("yenileme tutarı ücretli hak sayısından gelir; sunucu ve istemci aynı yardımcıyı kullanır (#1087)", () => {
+  for (const path of [
+    "src/app/(app)/billing/actions.ts",
+    "src/lib/billing/account-context.ts",
+    "src/app/checkout/page.tsx",
+  ]) {
+    expect(read(path)).toContain("effectivePaidBranchSlots(")
+  }
+})
+
+test("ek özellik siparişi uygunluğa adet ve ek şube hakkını geçirir (#1087)", () => {
+  const src = read("src/app/(app)/billing/addon-actions.ts")
+  const call = src.slice(src.indexOf("evaluateAddonOrderEligibility({"))
+  const block = call.slice(0, call.indexOf("})\n  if (!eligibility.ok"))
+  expect(block).toContain("extraBranchSlots: workshop.extraBranchSlots")
+  expect(block).toContain("quantity: item.quantity")
 })

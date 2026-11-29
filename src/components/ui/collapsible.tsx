@@ -37,7 +37,10 @@ function CollapsibleContent({
       forceMount={keepMounted ? true : undefined}
       className={cn(
         keepMounted
-          ? "data-[state=closed]:hidden"
+          ? // Kapalıyken `hidden` (görünmez, DOM'da); açılırken yükseklik
+            // animasyonu yok (forceMount'ta ölçü güvenilmez), kısa bir belirme
+            // var (#1103). İlk açık mount'ta Radix animasyonu kendisi bastırır.
+            "data-[state=closed]:hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1 data-[state=open]:duration-200 data-[state=open]:ease-enter motion-reduce:data-[state=open]:animate-none"
           : "overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up",
         className
       )}

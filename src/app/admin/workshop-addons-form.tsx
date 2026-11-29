@@ -45,6 +45,8 @@ interface WorkshopAddonsFormProps {
   allUnlockedReason?: "trial" | "premium"
   /** Hesabın müşteri şubesi sayısı; birden fazlaysa değişiklik hepsine uygulanır (#829). */
   branchCount?: number
+  /** Hesaptaki satın alınmış (ücretli) ek şube hakkı; kapatma uyarısı için. */
+  paidBranchSlots?: number
 }
 
 const UNLOCKED_NOTES: Record<NonNullable<WorkshopAddonsFormProps["allUnlockedReason"]>, string> = {
@@ -70,6 +72,7 @@ export function WorkshopAddonsForm({
   addonBaseQuota,
   allUnlockedReason,
   branchCount = 1,
+  paidBranchSlots = 0,
 }: WorkshopAddonsFormProps) {
   const [isPending, startTransition] = useTransition()
   const [serverError, setServerError] = useState("")
@@ -146,6 +149,12 @@ export function WorkshopAddonsForm({
         </p>
       )}
 
+      {paidBranchSlots > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Kapatınca satın alınmış haklar ücretsiz tanımlı hakka döner; limiti düşürmek için ayrıca ayarlayın.
+        </p>
+      )}
+
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
           <div className="divide-y rounded-lg border">
@@ -182,7 +191,7 @@ export function WorkshopAddonsForm({
                   <Input {...field} type="number" inputMode="numeric" step="1" min={0} max={100000} placeholder="0" disabled={isPending} />
                 </FormControl>
                 <FormDescription className="text-xs">
-                  Taban kotanın üzerine eklenir; 0 = ek kota yok. VIN ile araç tanıma ya da parça kataloğu
+                  Taban kotanın üzerine eklenir; 0 = ek kota yok. Şaseden parça ya da parça kataloğu
                   açıksa taban kota {addonBaseQuota.toLocaleString("tr-TR")} sorgu/ay.
                 </FormDescription>
                 <FormMessage />

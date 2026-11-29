@@ -5,9 +5,12 @@ import { addPeriod, periodStartFrom } from "@/lib/billing/period"
 import { createCommissionDraftForBillingOrderTx } from "@/lib/sales/commission"
 import { getSeatLimit } from "@/lib/plan"
 import { activateAddonOrder, applyAddonEntitlementsTx } from "@/lib/billing/activate-addon"
+import { applyDueAddonCancellationsTx } from "@/lib/billing/apply-addon-cancellations"
 import { getOrderAmountSplit, parseAddonOrderLines } from "@/lib/billing/addon-pricing"
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
+import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
+import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
 
 export type SeatAdjustmentResult = {
   limit: number
@@ -71,7 +74,7 @@ export async function activateBillingOrder(
   }
   try {
     await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${order.workshopId} FOR UPDATE`
+      await lockAccountOfWorkshopTx(tx, order.workshopId)
       const claimed = await tx.billingOrder.updateMany({
         where: { id: order.id, status: "pending_payment" },
         data: {
@@ -86,6 +89,10 @@ export async function activateBillingOrder(
         // Another confirm already processed this order — abort the whole tx.
         throw new Error("ALREADY_PROCESSED")
       }
+      // #1052: vadesi gelmiş dönem sonu iptalleri, dönem uzamadan ÖNCE kapanır (geç
+      // yenileme). Erken yenilemede `effectiveAt` henüz gelmemiştir; özellik o ana
+      // kadar açık kalır ve cron kapatır. Paket kendisi hiçbir ek özelliği kaldırmaz.
+      await applyDueAddonCancellationsTx(tx, order.workshopId, now)
       const nowForSeats = new Date()
       const [activeUsers, pendingInvites] = await Promise.all([
         tx.user.findMany({
@@ -146,14 +153,27 @@ export async function activateBillingOrder(
           planRequestedAt: null,
         },
       })
+      // #1050: dönem hesaba aittir; şubeler paket alanlarını yazım anında devralır.
+      // Eski şube siparişi (hesap olmayan atölye) fan-out yapmaz.
+      await syncBranchPlanIfAccountTx(tx, order.workshopId)
       if (addonLines.length > 0) {
         // Satır kilitli: paidAddons'u kilit altında taze oku (eşzamanlı ek özellik aktivasyonu).
         const account = await tx.workshop.findUnique({
           where: { id: order.workshopId },
-          select: { id: true, organizationId: true, paidAddons: true },
+          select: { id: true, organizationId: true, paidAddons: true, extraBranchSlots: true },
         })
         if (!account) throw new Error("WORKSHOP_MISSING")
         await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
+        // Paket siparişi (yenileme / yeni alım / yükseltme) ek şube hakkı eklemez; kalem adedi sipariş
+        // anında dondurulmuştur. Bu arada admin limiti ya da ek özelliği değiştirdiyse ücretli hak sayısı
+        // kilit altındaki taze limite göre ödenen adede eşitlenir (#1087).
+        const branchLine = addonLines.find((l) => l.key === "multiBranch")
+        if (branchLine) {
+          await tx.workshop.update({
+            where: { id: account.id },
+            data: { paidBranchSlots: Math.min(account.extraBranchSlots, branchLine.quantity) },
+          })
+        }
       }
       if (order.amountMinor > 0 && ["new_purchase", "upgrade"].includes(order.type)) {
         await recordMarketingConversion(tx, { name: "paid_subscription_confirmed", workshopId: order.workshopId, key: order.id, payload: { plan_tier: order.planTier, billing_cycle: order.billingCycle } })

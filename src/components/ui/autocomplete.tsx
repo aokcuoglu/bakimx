@@ -3,6 +3,7 @@
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete"
 
 import { cn } from "@/lib/utils"
+import { letPopupListScrollInModal } from "@/components/ui/popup-list-scroll"
 import type { InputSize } from "@/components/ui/input"
 import { InputGroup, type InputGroupAppearance } from "@/components/ui/input-group"
 
@@ -67,21 +68,25 @@ function AutocompleteContent({
   side = "bottom",
   sideOffset = 6,
   align = "start",
+  collisionAvoidance,
   ...props
 }: AutocompletePrimitive.Popup.Props &
-  Pick<AutocompletePrimitive.Positioner.Props, "side" | "align" | "sideOffset">) {
+  Pick<AutocompletePrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "collisionAvoidance">) {
   return (
     <AutocompletePrimitive.Portal>
       <AutocompletePrimitive.Positioner
         side={side}
         sideOffset={sideOffset}
         align={align}
+        collisionAvoidance={collisionAvoidance}
         // Radix modals disable pointer events on body. A portalled popup must
         // restore them and sit above the modal, just like ComboboxContent.
         className="pointer-events-auto isolate z-[60]"
       >
         <AutocompletePrimitive.Popup
           data-slot="autocomplete-content"
+          // Radix modal kaydırma kilidi portal'daki listeyi bloke etmesin (#1141).
+          ref={letPopupListScrollInModal}
           className={cn(
             "group/autocomplete-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className

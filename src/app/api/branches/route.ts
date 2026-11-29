@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server"
-import { requireWritableFeatureWorkshop } from "@/lib/auth"
+import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { prisma } from "@/lib/db"
-import {
-  activateWorkshopForUser,
-  ensureMembership,
-  ensureWorkshopOrganization,
-} from "@/lib/membership"
+import { activateWorkshopForUser, ensureMembership } from "@/lib/membership"
+import { ensureWorkshopOrganizationTx } from "@/lib/billing/branch-organization"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { BranchSlotsExhaustedError, branchPurchaseAvailability, evaluateBranchSlots } from "@/lib/billing/branch-slots"
+import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
+import { actorCan } from "@/lib/roles"
+import { assertCan } from "@/lib/rbac"
 import { createBranchSchema } from "@/lib/validations/branch"
 import { establishSession } from "@/lib/session"
 
@@ -47,7 +49,6 @@ export async function POST(request: Request) {
       select: {
         id: true,
         name: true,
-        organizationId: true,
         planTier: true,
         subscriptionStatus: true,
         approvalStatus: true,
@@ -57,9 +58,6 @@ export async function POST(request: Request) {
         billingCycle: true,
         currentPeriodEnd: true,
         bakimxDiscountBps: true,
-        extraSeats: true,
-        extraVinQuota: true,
-        addons: true,
         email: true,
         settings: {
           select: {
@@ -83,12 +81,43 @@ export async function POST(request: Request) {
       const loginCode = workshopCodeCandidate(data.name, attempt)
       try {
         created = await prisma.$transaction(async (tx) => {
-          const organizationId = await ensureWorkshopOrganization(
-            source.id,
-            source.name,
-            source.organizationId,
+          // Kuruluş işlem içinde, kaynak satır kilidiyle okunur/oluşturulur (#1095): işlem
+          // dışı bayat değer eşzamanlı iki ilk-şube isteğinde iki ayrı kuruluş açıyordu.
+          const organizationId = await ensureWorkshopOrganizationTx(tx, source.id, source.name)
+
+          // Plan alanları ve ek özellikler hesap atölyesinden devralınır (#1050);
+          // hesap satırı kilitli okunur, böylece eşzamanlı iki istek son hakkı paylaşamaz.
+          const { accountWorkshopId } = await resolveBillingAccount(
+            { id: source.id, organizationId },
             tx,
           )
+          await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountWorkshopId} FOR UPDATE`
+          const account = await tx.workshop.findUnique({
+            where: { id: accountWorkshopId },
+            select: {
+              planTier: true,
+              subscriptionStatus: true,
+              trialStartedAt: true,
+              trialEndsAt: true,
+              liteFreeGrantedAt: true,
+              billingCycle: true,
+              currentPeriodEnd: true,
+              bakimxDiscountBps: true,
+              addons: true,
+              extraBranchSlots: true,
+            },
+          })
+          if (!account) throw new Error("WORKSHOP_MISSING")
+          // Sayım kilitten SONRA okunur: kilit öncesi sayım eşzamanlı iki isteği geçirirdi.
+          const customerWorkshopCount = await tx.workshop.count({
+            where: { organizationId, kind: "customer" },
+          })
+          const slots = evaluateBranchSlots({
+            customerWorkshopCount,
+            extraBranchSlots: account.extraBranchSlots,
+            isTrialing: account.subscriptionStatus === "trialing",
+          })
+          if (!slots.canCreate) throw new BranchSlotsExhaustedError(slots.used, slots.limit)
 
           const branch = await tx.workshop.create({
             data: {
@@ -100,21 +129,23 @@ export async function POST(request: Request) {
               address: data.address,
               email: source.email,
               organizationId,
-              planTier: source.planTier,
-              subscriptionStatus: source.subscriptionStatus,
+              planTier: account.planTier,
+              subscriptionStatus: account.subscriptionStatus,
               approvalStatus: "approved",
-              trialStartedAt: source.trialStartedAt,
-              trialEndsAt: source.trialEndsAt,
-              liteFreeGrantedAt: source.liteFreeGrantedAt,
-              billingCycle: source.billingCycle,
-              currentPeriodEnd: source.currentPeriodEnd,
-              bakimxDiscountBps: source.bakimxDiscountBps,
+              trialStartedAt: account.trialStartedAt,
+              trialEndsAt: account.trialEndsAt,
+              liteFreeGrantedAt: account.liteFreeGrantedAt,
+              billingCycle: account.billingCycle,
+              currentPeriodEnd: account.currentPeriodEnd,
+              bakimxDiscountBps: account.bakimxDiscountBps,
               extraSeats: 0,
               extraVinQuota: 0,
-              // Ek özellikler hesap başınadır (#829); yeni şube kaynağın açık ek
+              extraBranchSlots: 0,
+              paidBranchSlots: 0,
+              // Ek özellikler hesap başınadır (#829); yeni şube hesap atölyesinin açık ek
               // özelliklerini devralır. Katalog kotası hesap genelinde sayılır
               // (`resolveWorkshopQuotaContext`): extraVinQuota 0 kalır, toplam kapsar.
-              addons: source.addons,
+              addons: account.addons,
               onboardingProfile: {
                 status: "completed",
                 sector: data.sector,
@@ -170,6 +201,37 @@ export async function POST(request: Request) {
       { workshop: created },
       { status: 201 },
     )
+  } catch (error) {
+    if (error instanceof BranchSlotsExhaustedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    return apiErrorResponse(error)
+  }
+}
+
+/**
+ * Şube sihirbazının ön kontrolü: kullanılan/limit ve hak bittiğinde satın alma yolu.
+ * Salt okunur; atölye ve hesap oturumdan çözülür, istemci id'si almaz.
+ */
+export async function GET() {
+  try {
+    const { user, workshop } = await getCurrentUserWithWorkshop()
+    // POST ile aynı yetki kapısı: teknisyen hak durumunu okuyamaz (sihirbaz 403'te açık kapı kalır).
+    assertCan(user, "settings.manage")
+    const usage = await getBranchSlotUsage(workshop)
+    const purchase = branchPurchaseAvailability({
+      isAccountWorkshop: usage.isAccountWorkshop,
+      hasPaidPeriod: usage.hasPaidPeriod,
+      canPurchase: actorCan(user, "billing.manage"),
+      maxPurchasable: usage.maxPurchasable,
+    })
+    return NextResponse.json({
+      used: usage.used,
+      limit: usage.limit,
+      remaining: usage.remaining,
+      canCreate: usage.canCreate,
+      purchase,
+    })
   } catch (error) {
     return apiErrorResponse(error)
   }

@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/layout/app-shell"
 import { BillingPlanManager } from "@/components/billing/billing-plan-manager"
+import { BranchManagedNotice } from "@/components/billing/branch-managed-notice"
 import { PendingPaymentNotice } from "@/components/billing/pending-payment-notice"
 import { getAccountBillingContext } from "@/lib/billing/account-context"
 import { getHavaleInstructions } from "@/lib/billing/provider"
@@ -15,7 +16,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, paidAddonKeys } =
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots, addonCancel } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -31,6 +32,7 @@ export default async function SettingsPlansPage({
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
       <div className="space-y-7">
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} />}
         {pendingOrder && <PendingPaymentNotice canPurchase={canPurchase} order={{
           planTier: pendingOrder.planTier,
           billingCycle: pendingOrder.billingCycle,
@@ -58,6 +60,7 @@ export default async function SettingsPlansPage({
           pendingPlanTier={pendingOrder?.planTier}
           pendingCycle={pendingOrder?.billingCycle}
           canPurchase={canPurchase}
+          isAccountWorkshop={isAccountWorkshop}
           defaultInvoiceTitle={workshop.invoiceTitle || workshop.name}
           defaultTaxNumber={workshop.taxNumber || ""}
           defaultTaxOffice={workshop.taxOffice || ""}
@@ -66,6 +69,11 @@ export default async function SettingsPlansPage({
           havale={getHavaleInstructions()}
           referralDiscountBps={getReferralDiscountBps(workshop)}
           paidAddonKeys={paidAddonKeys}
+          paidBranchSlots={paidBranchSlots}
+          offerableAddonKeys={offerableAddonKeys}
+          trialOpenAddonKeys={trialOpenAddonKeys}
+          branchSlots={branchSlots}
+          addonCancel={addonCancel}
         />
       </div>
     </AppShell>

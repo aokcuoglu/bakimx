@@ -11,11 +11,11 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BillingCycleToggle } from "./billing-cycle-toggle"
-import { PlanPackages } from "@/components/billing/plan-packages"
+import { PlanPackages, type BranchSlotsView } from "@/components/billing/plan-packages"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonLandingReason } from "@/lib/billing/addon-landing"
@@ -24,6 +24,9 @@ import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
+import { AddonCancelDialog } from "@/components/billing/addon-cancel-dialog"
+import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
@@ -33,6 +36,7 @@ import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { getSeatLimit, isSalePlanTier, type PlanState, type PlanTier, type SalePlanTier } from "@/lib/plan"
 import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
+import type { OcrFairUseSummary } from "@/lib/ocr/fair-use-shared"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { TRIAL_PLAN_NAME } from "@/lib/billing/sidebar-plan-status"
 import { typedResolver } from "@/lib/validations/resolver"
@@ -57,6 +61,7 @@ export function BillingPlanManager({
   pendingPlanTier,
   pendingCycle,
   canPurchase,
+  isAccountWorkshop = true,
   defaultInvoiceTitle,
   defaultTaxNumber,
   defaultTaxOffice,
@@ -68,10 +73,15 @@ export function BillingPlanManager({
   explorePlansHref,
   referralDiscountBps = 0,
   paidAddonKeys = [],
+  paidBranchSlots = 0,
+  offerableAddonKeys = [],
+  trialOpenAddonKeys = [],
+  branchSlots,
   addonViews,
   initialAddon,
   addonNotice,
   usage,
+  addonCancel,
 }: {
   ownedTier: PlanTier | null
   currentPlanName: string
@@ -86,6 +96,8 @@ export function BillingPlanManager({
   pendingPlanTier?: PlanTier
   pendingCycle?: Cycle
   canPurchase: boolean
+  /** Şubede paket yönetimi yok (#1097). */
+  isAccountWorkshop?: boolean
   defaultInvoiceTitle: string
   defaultTaxNumber: string
   defaultTaxOffice: string
@@ -98,13 +110,23 @@ export function BillingPlanManager({
   referralDiscountBps?: number
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
+  /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı (#1087). */
+  paidBranchSlots?: number
+  /** Paket satın alımında seçtirilecek ek özellikler (#1053); açık dönemde ve şubede boş. */
+  offerableAddonKeys?: readonly AddonOrderKey[]
+  /** Sunulanlardan denemede şu an açık olanlar (#1053). */
+  trialOpenAddonKeys?: readonly AddonOrderKey[]
+  /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir). */
+  branchSlots?: BranchSlotsView
   /** Ek özellik satırlarının atölyedeki durumu (yalnız ayarlar görünümü). */
   addonViews?: AddonRowViews
   /** `?addon=` bağlantısından gelen: satın alma penceresi açık başlar. */
   initialAddon?: AddonOrderKey
   /** `?addon=` geldi ama pencere açılmadıysa nedeni (ek özellik bölümünde uyarı). */
   addonNotice?: { reason: AddonLandingReason; message: string }
-  usage?: { plan: PlanState; quota: WorkshopQuotaUsage }
+  usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
+  /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
+  addonCancel?: AddonCancelState
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -112,6 +134,7 @@ export function BillingPlanManager({
   const [pendingPaymentOpen, setPendingPaymentOpen] = useState(false)
   const [managePreferredCycle, setManagePreferredCycle] = useState<Cycle | null>(null)
   const [addonDialogKey, setAddonDialogKey] = useState<AddonOrderKey | null>(initialAddon ?? null)
+  const [cancelDialogKey, setCancelDialogKey] = useState<SelfCancellableAddonKey | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState<PaymentResult | null>(null)
@@ -128,15 +151,17 @@ export function BillingPlanManager({
       invoiceTitle: defaultInvoiceTitle,
       taxNumber: defaultTaxNumber,
       taxOffice: defaultTaxOffice,
+      addons: [],
     },
   })
   const tier = useWatch({ control: form.control, name: "tier" })
   const cycle = useWatch({ control: form.control, name: "cycle" })
   const method = useWatch({ control: form.control, name: "method" })
+  const selectedAddons = useWatch({ control: form.control, name: "addons" })
   const pkg = getPlanPackage(tier)
   const catalogAmount = getPlanPriceMinor(tier, cycle)
   const discountedAmount = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
-  const renewalLines = renewalAddonLines(paidAddonKeys, cycle)
+  const renewalLines = renewalAddonLines([...paidAddonKeys, ...(selectedAddons ?? [])], cycle, paidBranchSlots)
   const payableAmount = discountedAmount + sumAddonLines(renewalLines)
   const excessSeats = Math.max(0, seatUsage.used - getSeatLimit(tier, extraSeats))
   const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
@@ -213,14 +238,14 @@ export function BillingPlanManager({
             </div>
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            {explorePlansHref && <Button asChild variant="outline"><Link href={explorePlansHref}>Paketleri incele</Link></Button>}
-            {saleOwned && canPurchase && <Button type="button" variant="outline" onClick={() => openManage()}>Paketi yönet</Button>}
+            {explorePlansHref && <Button asChild variant="outline"><Link href={explorePlansHref}>{isAccountWorkshop ? "Paketleri incele" : "Paketi görüntüle"}</Link></Button>}
+            {saleOwned && canPurchase && isAccountWorkshop && <Button type="button" variant="outline" onClick={() => openManage()}>Paketi yönet</Button>}
           </div>
         </div>
       )}
       {showComparison && explorePlansHref && (
         <div className="flex justify-end">
-          <Button asChild variant="outline"><Link href={explorePlansHref}>Paketleri incele</Link></Button>
+          <Button asChild variant="outline"><Link href={explorePlansHref}>{isAccountWorkshop ? "Paketleri incele" : "Paketi görüntüle"}</Link></Button>
         </div>
       )}
 
@@ -232,13 +257,17 @@ export function BillingPlanManager({
             workshopName={workshopName}
             hasPendingOrder={hasPendingOrder}
             canPurchase={canPurchase}
+            planManageable={isAccountWorkshop}
             currentCycle={currentCycle}
             isTrialing={isTrialing}
             trialDaysLeft={trialDaysLeft}
             referralDiscountBps={referralDiscountBps}
             addonViews={addonViews}
+            branchSlots={branchSlots}
             addonNotice={addonNotice}
             onPurchaseAddon={setAddonDialogKey}
+            addonCancel={addonCancel}
+            onCancelAddon={setCancelDialogKey}
             onSelectPlan={choosePlan}
             onManagePlan={() => openManage()}
             onRequestCycleChange={(next) => openManage(next)}
@@ -252,7 +281,9 @@ export function BillingPlanManager({
           seatUsage={seatUsage}
           extraSeats={extraSeats}
           quota={usage.quota}
+          ocr={usage.ocr}
           canPurchase={canPurchase}
+          isAccountWorkshop={isAccountWorkshop}
           onManageSeats={() => openManage()}
         />
       )}
@@ -267,6 +298,7 @@ export function BillingPlanManager({
           currentCycle={currentCycle}
           currentPeriodEnd={currentPeriodEnd}
           canPurchase={canPurchase}
+          planManageable={isAccountWorkshop}
           hasPendingOrder={hasPendingOrder}
           pendingActions={hasPendingOrder && pendingReference && canPurchase ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -286,6 +318,7 @@ export function BillingPlanManager({
           defaultTaxOffice={defaultTaxOffice}
           referralDiscountBps={referralDiscountBps}
           paidAddonKeys={paidAddonKeys}
+          paidBranchSlots={paidBranchSlots}
           onConfirm={(draft) => {
             const nextTier = saleOwned ?? "pro"
             form.setValue("tier", nextTier)
@@ -294,6 +327,7 @@ export function BillingPlanManager({
             form.setValue("invoiceTitle", draft.invoiceTitle)
             form.setValue("taxNumber", draft.taxNumber)
             form.setValue("taxOffice", draft.taxOffice)
+            form.setValue("addons", [])
             setManageOpen(false)
             setDone(null)
             setError("")
@@ -305,6 +339,7 @@ export function BillingPlanManager({
               invoiceTitle: draft.invoiceTitle,
               taxNumber: draft.taxNumber,
               taxOffice: draft.taxOffice,
+              addons: [],
             })
           }}
         />
@@ -323,6 +358,17 @@ export function BillingPlanManager({
           defaultTaxNumber={defaultTaxNumber}
           defaultTaxOffice={defaultTaxOffice}
           havale={havale}
+          maxQuantity={branchSlots?.maxPurchasable}
+        />
+      )}
+
+      {cancelDialogKey && currentPeriodEnd && (
+        <AddonCancelDialog
+          key={cancelDialogKey}
+          addonKey={cancelDialogKey}
+          effectiveAt={currentPeriodEnd}
+          open
+          onOpenChange={(next) => { if (!next) setCancelDialogKey(null) }}
         />
       )}
 
@@ -352,14 +398,14 @@ export function BillingPlanManager({
             {done ? (
               done.method === "card" ? (
                 <div className="mx-auto max-w-lg py-3">
-                  <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={`${pkg?.name} · ${cycle === "yearly" ? "Yıllık" : "Aylık"}`} />
+                  <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={`${pkg?.name}${renewalLines.length > 0 ? " + ek özellikler" : ""} · ${cycle === "yearly" ? "Yıllık" : "Aylık"}`} />
                 </div>
               ) : (
                 <HavaleInstructions
                   havale={havale}
                   reference={done.reference}
                   amountMinor={done.amountMinor}
-                  subtitle="Ödemeniz teyit edilince paketiniz güncellenecek."
+                  subtitle={renewalLines.length > 0 ? "Ödemeniz teyit edilince paketiniz ve ek özellikleriniz güncellenecek." : "Ödemeniz teyit edilince paketiniz güncellenecek."}
                   onClose={() => closeDialog(false)}
                 />
               )
@@ -395,6 +441,19 @@ export function BillingPlanManager({
                       {excessSeats > 0 && <Alert variant="warning"><AlertTriangle /><AlertDescription>
                         Bu paket {getSeatLimit(tier, extraSeats)} koltuk destekliyor. Ödeme teyidinde {excessSeats} fazla kullanıcı veya davet devre dışı bırakılacak. Kayıt geçmişleri silinmeyecek.
                       </AlertDescription></Alert>}
+                      {canPurchase && !hasPendingOrder && offerableAddonKeys.length > 0 && (
+                        <FormField control={form.control} name="addons" render={({ field }) => (
+                          <FormItem>
+                            {/* Grup (role="group") <label for> ile adlanmaz; etiket aria-labelledby ile bağlanır. */}
+                            <FormLabel id="plan-addons-label">{ADDON_SELECT_HEADING}</FormLabel>
+                            <FormDescription className="text-xs">{ADDON_SELECT_DESCRIPTION}</FormDescription>
+                            <FormControl>
+                              <AddonSelect aria-labelledby="plan-addons-label" keys={offerableAddonKeys} value={field.value ?? []} onChange={field.onChange} cycle={cycle} trialOpenKeys={trialOpenAddonKeys} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                      )}
                       {canPurchase && !hasPendingOrder && (
                         <section className="space-y-4 rounded-md border p-4 sm:p-5">
                           <div><h3 className="font-semibold">Fatura bilgileri</h3><p className="text-xs text-muted-foreground">Sipariş oluşturulurken mevcut iş yerinize kaydedilir.</p></div>

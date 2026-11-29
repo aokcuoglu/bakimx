@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react"
 import { cn } from "@/lib/utils"
 import {
+  addonLineLabel,
   isAddonOrderKey,
   priceRenewalAddonLines,
   type AddonOrderLine,
@@ -10,8 +11,12 @@ import { formatMinor } from "@/lib/billing/pricing"
 type Cycle = "monthly" | "yearly"
 
 /** Yenilemede paket siparişine eklenecek satın alınmış ek özellik kalemleri (#1049). */
-export function renewalAddonLines(keys: readonly string[] | undefined, cycle: Cycle): AddonOrderLine[] {
-  return priceRenewalAddonLines({ keys: (keys ?? []).filter(isAddonOrderKey), cycle })
+export function renewalAddonLines(
+  keys: readonly string[] | undefined,
+  cycle: Cycle,
+  paidBranchSlots = 0,
+): AddonOrderLine[] {
+  return priceRenewalAddonLines({ keys: (keys ?? []).filter(isAddonOrderKey), cycle, paidBranchSlots })
 }
 
 export function sumAddonLines(lines: readonly AddonOrderLine[]): number {
@@ -60,7 +65,7 @@ export function OrderSummaryRows({
       {addonLines.map((l) => (
         <div key={l.key} className="flex justify-between gap-3">
           <dt className={cn("min-w-0", t.dt)}>
-            {l.name} ({cycleLabel})
+            {addonLineLabel(l)} ({cycleLabel})
           </dt>
           <dd className={cn("font-semibold", DD, t.dd)}>{formatMinor(l.amountMinor)}</dd>
         </div>

@@ -24,6 +24,7 @@ import {
   PLAN_COMPARISON,
   SERVICE_PACKAGE,
   getPlanPackage,
+  isAddonLive,
   type AddonCatalogItem,
   type PlanComparisonValue,
 } from "@/lib/plans-catalog"
@@ -36,6 +37,8 @@ import { PLAN_SEATS, TRIAL_INCLUDES_ADDONS, type PlanTier, type SalePlanTier } f
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
+import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
+import { AddonCancelRowAction, addonCancelBadge, addonCancelCaption, hasAddonCancelAction } from "@/components/billing/addon-cancel-dialog"
 
 type BillingCycle = "monthly" | "yearly"
 
@@ -110,7 +113,9 @@ function IncludedTable({ label = "Pakete dahil olanlar" }: { label?: string }) {
   )
 }
 
-const ADDON_STATE_BADGE: Record<AddonRowState, { label: string; variant: "secondary" | "outline"; className?: string }> = {
+type AddonRowBadge = { label: string; variant: "secondary" | "outline"; className?: string }
+
+const ADDON_STATE_BADGE: Record<AddonRowState, AddonRowBadge> = {
   active: { label: "Etkin", variant: "secondary", className: "bg-success/10 text-success-strong" },
   trial: { label: "Denemede açık", variant: "secondary", className: "bg-primary/10 text-primary-strong" },
   partial: { label: "Kısmen etkin", variant: "outline" },
@@ -123,19 +128,18 @@ const ADDON_STATE_BADGE: Record<AddonRowState, { label: string; variant: "second
 }
 
 /**
- * Ayarlarda fiyatsız satır "Yakında" kalır. Herkese açık /fiyatlar yüzeyi
- * fiyat ve satın alma durumunu göstermez (açık fiyat takibi #1054): kapalı
- * satırlar orada "Yakında" der.
+ * Fiyatsız (canlı olmayan) satır her yüzeyde "Yakında" kalır. Canlı ek
+ * özelliklerin fiyatı herkese açık /fiyatlar'da da görünür (#1054); satın alma
+ * düğmesi yalnız ayarlarda (`renderAction`) çıkar.
  */
-function addonBadge(addon: AddonCatalogItem, view: AddonRowView, presentation: "public" | "settings") {
-  if (presentation === "public" && view.state === "locked") return ADDON_STATE_BADGE.comingSoon
+function addonBadge(addon: AddonCatalogItem, view: AddonRowView) {
   return view.state === "locked" && addon.monthlyPrice === null
     ? ADDON_STATE_BADGE.comingSoon
     : ADDON_STATE_BADGE[view.state]
 }
 
 function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
-  if (addon.monthlyPrice === null) return null
+  if (!isAddonLive(addon) || addon.monthlyPrice === null) return null
   return (
     <>
       <p className="mt-1 text-xs font-medium leading-5 text-foreground">
@@ -150,13 +154,27 @@ function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
 }
 
 /** Satırın altında, eylem düğmesi olmayan durumların açıklaması. */
-function addonStateNote(state: AddonRowState, canPurchase: boolean): string | null {
+function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: boolean): string | null {
+  // Açık ama ek hak alınabilen kalem (çoklu şube): not `addUnits` durumundan gelir (#1087).
+  const state = view.state === "active" && view.addUnits ? view.addUnits : view.state
   switch (state) {
-    case "purchasable": return canPurchase ? null : "Satın alma için yöneticinizle görüşün."
-    case "notAccount": return "Ana şubeden yönetilir."
+    case "purchasable":
+      if (!canPurchase) return "Satın alma için yöneticinizle görüşün."
+      return maxReached ? "En fazla 20 ek şube hakkı alınabilir." : null
+    case "notAccount": return null
     case "needsPackage": return "Ek özellik için önce paketi satın alın."
     default: return null
   }
+}
+
+export type BranchSlotsView = { used: number; limit: number; paid: number; granted: number; maxPurchasable: number }
+
+function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
+  if (!slots) return undefined
+  const lines = [`Kullanılan: ${slots.used} / ${slots.limit} şube hakkı`]
+  if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
+  if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
+  return lines
 }
 
 function AddonRow({
@@ -165,16 +183,24 @@ function AddonRow({
   action,
   presentation,
   canPurchase,
+  caption,
+  badgeOverride,
+  maxReached = false,
 }: {
   addon: AddonCatalogItem
   view: AddonRowView
   action?: React.ReactNode
   presentation: "public" | "settings"
   canPurchase: boolean
+  /** Satır başlığının altında ek bilgi satırları (ör. kullanılan şube hakkı). */
+  caption?: readonly string[]
+  /** Durum rozetinin yerine geçen rozet (ör. "İptal edilecek", #1052). */
+  badgeOverride?: AddonRowBadge
+  maxReached?: boolean
 }) {
   const isSettings = presentation === "settings"
-  const badge = addonBadge(addon, view, presentation)
-  const note = isSettings ? addonStateNote(view.state, canPurchase) : null
+  const badge = badgeOverride ?? addonBadge(addon, view)
+  const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
   const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -185,7 +211,10 @@ function AddonRow({
           <Badge variant={badge.variant} className={badge.className}>{badge.label}</Badge>
         </div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{addon.description}</p>
-        {isSettings && <AddonPrice addon={addon} />}
+        <AddonPrice addon={addon} />
+        {isSettings && caption?.map((line) => (
+          <p key={line} className="mt-0.5 text-xs leading-5 text-muted-foreground">{line}</p>
+        ))}
         {note && <p className="mt-1 text-xs font-medium leading-5 text-foreground">{note}</p>}
         {view.state === "partial" && (
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
@@ -206,6 +235,9 @@ function AddonList({
   presentation = "public",
   canPurchase = false,
   notice,
+  branchSlots,
+  addonCaption,
+  badgeFor,
 }: {
   headingId: string
   presentation?: "public" | "settings"
@@ -213,8 +245,14 @@ function AddonList({
   /** `?addon=` ile gelindi ama pencere açılmadı: neden ve çıkış yolu. */
   notice?: { reason: AddonLandingReason; message: string }
   views?: AddonRowViews
+  /** Şube hakkı durumu: çoklu şube satırının açıklaması ve tavan bilgisi. */
+  branchSlots?: BranchSlotsView
   /** Satır eylemi yuvası (ör. satın al); yoksa satır eylemsiz kalır. */
   renderAction?: (addon: AddonCatalogItem, view: AddonRowView) => React.ReactNode
+  /** Satırın ek açıklaması (ör. dönem sonu iptal tarihi, #1052). */
+  addonCaption?: (addon: AddonCatalogItem) => readonly string[] | undefined
+  /** Satırın durum rozetini değiştirir (ör. iptali bekleyen ek özellik, #1052). */
+  badgeFor?: (addon: AddonCatalogItem) => AddonRowBadge | undefined
 }) {
   const hasTrialRow = Object.values(views).some((view) => view.state === "trial")
   return (
@@ -223,13 +261,10 @@ function AddonList({
         <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
         <p className="text-xs leading-5 text-muted-foreground">
           {presentation === "public"
-            ? "Uygulama içinden ayrıca alınır; satın alma yakında açılacak."
+            ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."
             : hasTrialRow
-            ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; deneme bitince yalnız “Etkin” olanlar açık kalır."
-            : <>
-                Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir.
-                {TRIAL_INCLUDES_ADDONS && " Deneme süresince ücretsiz deneyebilirsiniz."}
-              </>}
+            ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; ek şube hakkı denemede açık değildir. Deneme bitince yalnız “Etkin” olanlar açık kalır."
+            : "Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir."}
         </p>
       </div>
       {notice && (
@@ -253,6 +288,9 @@ function AddonList({
             action={renderAction?.(addon, views[addon.key])}
             presentation={presentation}
             canPurchase={canPurchase}
+            caption={addon.unit === "extraBranch" && views[addon.key].state === "active" ? branchSlotCaption(branchSlots) : addonCaption?.(addon)}
+            badgeOverride={badgeFor?.(addon)}
+            maxReached={addon.unit === "extraBranch" && branchSlots?.maxPurchasable === 0}
           />
         ))}
       </ul>
@@ -266,6 +304,7 @@ function PlanAction({
   ownedTier,
   hasPendingOrder,
   canPurchase,
+  planManageable = true,
   onSelectPlan,
 }: {
   billing: BillingCycle
@@ -273,8 +312,10 @@ function PlanAction({
   ownedTier: PlanTier | null
   hasPendingOrder: boolean
   canPurchase: boolean
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
 }) {
+  if (!planManageable) return null
   const isOwned = ownedTier === PACKAGE.tier
   const isRegistration = checkoutBasePath.startsWith("/register")
 
@@ -336,6 +377,7 @@ export function PlanPackages({
   checkoutBasePath = "/checkout",
   hasPendingOrder = false,
   canPurchase = true,
+  planManageable = true,
   onSelectPlan,
   onManagePlan,
   onRequestCycleChange,
@@ -347,6 +389,9 @@ export function PlanPackages({
   addonViews,
   onPurchaseAddon,
   addonNotice,
+  branchSlots,
+  addonCancel,
+  onCancelAddon,
 }: {
   /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
   presentation?: "public" | "settings"
@@ -358,6 +403,8 @@ export function PlanPackages({
   hasPendingOrder?: boolean
   /** Billing viewers without billing.manage can compare, but cannot start checkout. */
   canPurchase?: boolean
+  /** Şubede paket/dönem yönetimi yok (#1097): "Paketi yönet" ve dönem geçişi gizlenir. */
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
   onManagePlan?: () => void
   /** “Aylığa geç” / “Yıllığa geç” opens the manage-plan dialog on that cycle. */
@@ -374,6 +421,12 @@ export function PlanPackages({
   onPurchaseAddon?: (key: AddonOrderKey) => void
   /** Ek özellik bölümünün üstünde gösterilen açıklama (bkz. `resolveAddonLanding`). */
   addonNotice?: { reason: AddonLandingReason; message: string }
+  /** Şube hakkı durumu (yalnız `settings`): "Kullanılan x / y" ve "Şube hakkı ekle" tavanı. */
+  branchSlots?: BranchSlotsView
+  /** Dönem sonu iptal durumu (yalnız `settings`, #1052). */
+  addonCancel?: AddonCancelState
+  /** "Dönem sonunda iptal et" tıklanınca onay penceresini açar. */
+  onCancelAddon?: (key: SelfCancellableAddonKey) => void
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
@@ -437,13 +490,13 @@ export function PlanPackages({
                     </div>
                   </div>
                   <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-                    {onManagePlan && (
+                    {planManageable && onManagePlan && (
                       <Button type="button" variant="outline" className="shrink-0" onClick={onManagePlan}>
                         <Pencil className="size-4" aria-hidden="true" />
                         Paketi yönet
                       </Button>
                     )}
-                    {hasCommittedCycle && (
+                    {planManageable && hasCommittedCycle && (
                       <Button
                         type="button"
                         variant="tint-ghost"
@@ -482,13 +535,14 @@ export function PlanPackages({
                 {planBillingCaption(billing)} · KDV dahil
                 {referralDiscountBps > 0 && <> · İlk yıl %10 indirim</>}
               </p>
-              <div className="mt-4">
+              <div className="mt-4 empty:hidden">
                 <PlanAction
                   billing={billing}
                   checkoutBasePath={checkoutBasePath}
                   ownedTier={ownedTier}
                   hasPendingOrder={hasPendingOrder}
                   canPurchase={canPurchase}
+                  planManageable={planManageable}
                   onSelectPlan={onSelectPlan}
                 />
               </div>
@@ -499,8 +553,24 @@ export function PlanPackages({
               canPurchase={canPurchase}
               notice={addonNotice}
               views={addonViews}
+              branchSlots={branchSlots}
+              addonCaption={(addon) => addonCancelCaption(addonCancel, addon.key)}
+              badgeFor={(addon) => addonCancelBadge(addonCancel, addon.key)}
               renderAction={(addon, view) => {
+                if (hasAddonCancelAction(addonCancel, addon.key, canPurchase && !!onCancelAddon)) {
+                  return <AddonCancelRowAction addonKey={addon.key} state={addonCancel} canManage={canPurchase} onCancel={onCancelAddon} />
+                }
                 if (!canPurchase) return null
+                if (view.state === "active" && view.addUnits === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
+                  if ((branchSlots?.maxPurchasable ?? 1) <= 0) return null
+                  const key = addon.key
+                  return (
+                    <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
+                      Ek şube hakkı ekle
+                      <span className="sr-only"> {addon.name}</span>
+                    </Button>
+                  )
+                }
                 if (view.state === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
                   const key = addon.key
                   return (

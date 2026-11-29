@@ -6,6 +6,9 @@ import { getCurrentUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { getEnabledFeatures, getPlanState, isPlanExpiredLock } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { branchHealRedirectTarget, branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
+import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { LOGOUT_REASON_PARAM, SESSION_INVALID_REASON } from "@/lib/session-recovery"
@@ -56,6 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       requestedPlanTier: true,
       addons: true,
       kind: true,
+      organizationId: true,
       onboardingProfile: true,
     },
   })
@@ -78,8 +82,28 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // düşer (bkz. lib/auth-login.ts + api/auth/login/route.ts).
   // İSTİSNA — impersonation: bu yönlendirme KURUCUNUN oturumunu kapatırdı, o yüzden
   // kilitli tenant'ı incelerken aşağıdaki salt-okunur mod korunur.
+  // İSTİSNA — şube (#1096): şubenin kendi dönemi bitmiş ama hesap (ana şube)
+  // erişimdeyse çıkış yapmak çıkmaz yaratır (şubeden satın alma yok); doğrudan
+  // /checkout'taki şube bilgilendirmesine gidilir (oturum açık kalır, /checkout
+  // (app) dışındadır, döngü oluşmaz). Teknisyen rolleri /checkout'a giremez
+  // (middleware geri atar); onlar şubeye özel bildirimle çıkışa gider.
   if (isPlanExpiredLock(plan.lockReason) && !impersonation) {
-    redirect(`/login?expired=${plan.lockReason}`)
+    const lapse = await getBranchLapse(workshop.id)
+    // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108); sayfa ile layout
+    // paralel render olduğundan devam etmeden rol ana sayfasına yönlendirilir.
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      (await healBranchLapse(workshop.id, { actorUserId: user.id, source: "app_layout" }))
+    ) {
+      redirect(branchHealRedirectTarget({ isTechnicianRole }))
+    }
+    redirect(
+      branchLapseRedirectTarget({
+        lapsed: lapse.lapsedUnderActiveAccount,
+        isTechnicianRole,
+        lockReason: plan.lockReason,
+      }),
+    )
   }
 
   const cookieStore = await cookies()
@@ -169,6 +193,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? "Bu iş yerinin deneme süresi doldu — plan kilidi nedeniyle salt-okunur."
       : "Bu iş yerinin aboneliği sona erdi — plan kilidi nedeniyle salt-okunur."
 
+  // Şubede paket yönetimi yok (#1097): yakın bitiş bandı yalnız bilgi verir.
+  const showExpiryBanner =
+    !readOnlyLocked && !plan.isTrialing && plan.subscriptionDaysLeft != null && plan.subscriptionDaysLeft <= 7
+  const onBranch =
+    showExpiryBanner && !isTechnicianRole
+      ? !(await resolveBillingAccount(workshop)).isAccountWorkshop
+      : false
+
   return (
     // `data-impersonating`: taklit bandı (40px, yapışkan) kabuğun yapışkan
     // ofsetine girer — üst bar, çipler ve ray bandın altında kalmaz (#913).
@@ -191,11 +223,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {!isTechnicianRole && <Link href="/settings/plans" className="font-semibold underline underline-offset-2">Paketleri incele</Link>}
         </div>
       )}
-      {!readOnlyLocked && !plan.isTrialing && plan.subscriptionDaysLeft != null && plan.subscriptionDaysLeft <= 7 && (
+      {showExpiryBanner && (
         <div className={`bg-warning/10 text-warning-strong text-xs sm:text-sm px-4 py-2 text-center ${isTechnicianRole ? "" : "lg:hidden"}`}>
           Aboneliğinizin bitmesine{" "}
-          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{" "}
-          {!isTechnicianRole && <Link href="/settings/billing" className="font-semibold underline underline-offset-2">Paketi yönet</Link>}
+          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{onBranch ? " Yenileme ana şubeden yapılır." : ""}{" "}
+          {!isTechnicianRole && <Link href="/settings/billing" className="font-semibold underline underline-offset-2">{onBranch ? "Paket bilgisi" : "Paketi yönet"}</Link>}
         </div>
       )}
       <div className="flex-1">

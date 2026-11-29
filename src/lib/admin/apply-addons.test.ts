@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { addonFeaturesFor } from "@/lib/billing/addon-pricing"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 
-type Row = { id: string; organizationId: string | null; createdAt: Date; addons: string[]; paidAddons: string[] }
+type Row = { id: string; organizationId: string | null; createdAt: Date; addons: string[]; paidAddons: string[]; extraBranchSlots?: number; paidBranchSlots?: number; addonCancellations?: unknown }
 
 function fakeTx(rows: Row[], log: string[]) {
   return {
@@ -63,4 +63,42 @@ test("hedef yoksa not_found; değişiklik yoksa yazmaz", async () => {
   const res = await applyAdminAddonsTx(fakeTx(rows, log), { workshopId: "a", next: [], actorUserId: null })
   expect(res.status).toBe("noop")
   expect(log).not.toContain("write")
+})
+
+test("multiBranch kapanınca ücretli hak sayısı sıfırlanır, tanımlı limit kalır; denetim kaydı bunu taşır (#1087)", async () => {
+  const all = addonFeaturesFor(["multiBranch"])
+  const rows = [mk("a", 1, { addons: [...all], paidAddons: ["multiBranch"], extraBranchSlots: 5, paidBranchSlots: 3 })]
+  const log: string[] = []
+  const res = await applyAdminAddonsTx(fakeTx(rows, log), { workshopId: "a", next: [], actorUserId: "u1" })
+  expect(res.status).toBe("ok")
+  expect(rows[0].paidBranchSlots).toBe(0)
+  expect(rows[0].extraBranchSlots).toBe(5)
+})
+
+test("admin ücretli anahtarı kapatınca o anahtarın dönem sonu iptali de düşer, ötekisi kalır (#1052)", async () => {
+  const all = addonFeaturesFor(["vinLookup", "ocrIntake"])
+  const entry = (key: string) => ({
+    key,
+    quantity: 1,
+    effectiveAt: "2026-12-31T21:00:00.000Z",
+    requestedAt: "2026-11-01T09:00:00.000Z",
+    requestedByUserId: "u1",
+  })
+  const rows = [
+    mk("a", 1, { paidAddons: ["vinLookup", "ocrIntake"], addons: [...all], addonCancellations: [entry("vinLookup"), entry("ocrIntake")] }),
+  ]
+  const next = addonFeaturesFor(["ocrIntake"])
+  await applyAdminAddonsTx(fakeTx(rows, []), { workshopId: "a", next, actorUserId: "u1" })
+  expect(rows[0].paidAddons).toEqual(["ocrIntake"])
+  expect(rows[0].addonCancellations).toEqual([entry("ocrIntake")])
+
+  await applyAdminAddonsTx(fakeTx(rows, []), { workshopId: "a", next: [], actorUserId: "u1" })
+  expect(rows[0].addonCancellations).toBe(Prisma.DbNull)
+})
+
+test("iptal listesi değişmiyorsa sütuna yazılmaz (#1052)", async () => {
+  const all = addonFeaturesFor(["vinLookup", "ocrIntake"])
+  const rows = [mk("a", 1, { paidAddons: ["vinLookup", "ocrIntake"], addons: [...all] })]
+  await applyAdminAddonsTx(fakeTx(rows, []), { workshopId: "a", next: addonFeaturesFor(["ocrIntake"]), actorUserId: "u1" })
+  expect("addonCancellations" in rows[0]).toBe(false)
 })

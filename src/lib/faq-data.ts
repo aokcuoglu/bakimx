@@ -49,12 +49,12 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: "Ruhsat okuma nasıl çalışır?",
     answer:
-      "Ruhsat fotoğrafından plaka, marka/model, şasi numarası ve model yılı okunur; bilgileri kontrol edip onaylarsınız. Ruhsat okuma Servis Paketi'ne dahil olmayan bir ek özelliktir ve yakında uygulama içinden ayrıca alınabilecek. Plaka okuma ise pakete dahildir.",
+      "Ruhsat fotoğrafından plaka, marka/model, şasi numarası ve model yılı okunur; bilgileri kontrol edip onaylarsınız. Ruhsat okuma Servis Paketi'ne dahil olmayan bir ek özelliktir; uygulama içinden ayrıca alınır. Plaka okuma ise pakete dahildir.",
   },
   {
     question: "Hangi modüller bugün hazır?",
     answer:
-      "İş emri, teklif, randevu, stok/parça, tedarikçi, kasa, müşteri ve araç yönetimi, bakım hatırlatmaları ve raporlar Servis Paketi'nde kullanıma hazır. e-Fatura/e-Arşiv ve çoklu şube yönetimi ek özellik olarak planlanan geliştirmelerdir; henüz kullanıma açık değildir.",
+      "İş emri, teklif, randevu, stok/parça, tedarikçi, kasa, müşteri ve araç yönetimi, bakım hatırlatmaları ve raporlar Servis Paketi'nde kullanıma hazır. Çoklu şube yönetimi ek özellik olarak uygulama içinden alınabilir. e-Fatura/e-Arşiv ise planlanan bir geliştirmedir; henüz kullanıma açık değildir.",
   },
   {
     question: "Stok, tedarikçi ve tahsilat takibi var mı?",
@@ -89,7 +89,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: "Fiyatlandırma nasıl çalışıyor?",
     answer:
-      "Tek paket var: Servis Paketi aylık ₺1.499 (KDV dahil), yıllık ödemede ₺14.990 — 2 ay bedava. Pakette 5 kullanıcı vardır; daha fazlası için bizimle iletişime geçebilirsiniz. Şaseden parça, ruhsat okuma, AI danışmanı, e-Fatura ve çoklu şube pakete dahil değildir; ek özellik olarak yakında uygulama içinden alınabilecek.",
+      "Tek paket var: Servis Paketi aylık ₺1.499 (KDV dahil), yıllık ödemede ₺14.990 — 2 ay bedava. Pakette 5 kullanıcı vardır; daha fazlası için bizimle iletişime geçebilirsiniz. Şaseden parça, ruhsat okuma ve çoklu şube pakete dahil değildir; ek özellik olarak uygulama içinden alınır. AI danışmanı ve e-Fatura yakında.",
   },
   {
     question: "Mevcut verilerimi içeri aktarabilir miyim?",

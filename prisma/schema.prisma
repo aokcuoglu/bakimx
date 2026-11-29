@@ -60,6 +60,12 @@ model Workshop {
   // Extra monthly VIN/katalog kotası (satın alınan ek kota — base tier kotasının üzerine eklenir).
   // Yazan tek yer admin `setWorkshopExtraVinQuota` (#827).
   extraVinQuota      Int                    @default(0)
+  // #1050: ek şube hakkı (ana şube hariç). Yalnız hesap atölyesi satırında anlamlıdır;
+  // şube satırlarında 0 kalır. Limit = extraBranchSlots, kullanım = org'daki müşteri
+  // atölyesi sayısı - 1. Yazan: admin `setWorkshopBranchSlots`, `workshop-admin.ts`
+  // (ve satış, #1087). `paidBranchSlots <= extraBranchSlots` (ücretli kısım).
+  extraBranchSlots   Int                    @default(0)
+  paidBranchSlots    Int                    @default(0)
   // Atölye bazında açılmış ek özellikler (#827). Geçerli değerler
   // `ADDON_FEATURES` (src/lib/plan.ts); bütünlük kodda tutulur — okuma
   // `normalizeAddons()` ile yapılır, bilinmeyen dize yok sayılır. Bugün yazan
@@ -69,6 +75,11 @@ model Workshop {
   addons             String[]               @default([])
   // #829: satın alınmış (ücretli) ek özellik anahtarları, hesap atölyesinde. Admin anahtarı `addons`'tan ayrıdır.
   paidAddons         String[]               @default([])
+  // #1052: dönem sonunda iptal edilecek satın alınmış ek özellikler, yalnız hesap
+  // atölyesinde. `[{ key, quantity, effectiveAt, requestedAt, requestedByUserId }]`;
+  // okuma `parseAddonCancellations()` ile (bozuk girdi düşer). `effectiveAt` gelince
+  // anahtar `paidAddons`'tan, özellikleri hesabın tüm atölyelerinin `addons`'undan çıkar.
+  addonCancellations Json?
 
   acquisitionSource    AcquisitionSource @default(unknown)
   acquisitionAdvisorId String?
@@ -1621,9 +1632,9 @@ model VehiclePassportToken {
 }
 
 model OcrLog {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   workshopId     String
-  workshop       Workshop  @relation(fields: [workshopId], references: [id])
+  workshop       Workshop     @relation(fields: [workshopId], references: [id])
   /// OCR provider name: "mock", "deepseek", "openai", or "tesseract"
   ocrProvider    String
   /// Raw OCR text — sensitive, never exposed via public API
@@ -1640,14 +1651,30 @@ model OcrLog {
   /// SHA-256 (hex) of the raw uploaded image bytes — byte-hash dedup cache key.
   /// Null on legacy rows and on mock-provider scans (never cached).
   imageHash      String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  /// Hangi okuma akışı (#1051). NULL = bilinmiyor (geçiş öncesi/eski görev),
+  /// adil kullanım sayımına girmez. Varsayılan bilinçli olarak yok: dağıtım
+  /// sırasında eski görevlerin satırları yanlış türle etiketlenmesin.
+  scanType       OcrScanType?
+  /// Byte-hash dedup'tan dönen okuma (sağlayıcı çağrılmadı) — adil kullanım
+  /// sayımına girmez (#1051).
+  cacheHit       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   @@index([workshopId])
   @@index([workshopId, imageHash])
+  @@index([workshopId, scanType, createdAt])
   @@index([customerId])
   @@index([vehicleId])
   @@index([serviceOrderId])
+}
+
+/// OCR okuma akışı (#1051): ruhsat adil kullanım sayımı yalnız `registration`.
+enum OcrScanType {
+  registration
+  plate
+  vin
+  part_box
 }
 
 model ChecklistItem {

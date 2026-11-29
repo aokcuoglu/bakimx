@@ -2,10 +2,12 @@
 
 import { useState, useTransition } from "react"
 import { useForm, useWatch } from "react-hook-form"
-import { Check, X, Loader2, Minus, Plus, AlertCircle } from "lucide-react"
+import Link from "next/link"
+import { Check, X, Loader2, AlertCircle } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { QuantityStepper } from "@/components/shared/quantity-stepper"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -15,7 +17,9 @@ import {
   rejectWorkshop,
   activateWorkshopPlan,
   setWorkshopExtraSeats,
+  setWorkshopBranchSlots,
 } from "@/app/admin/actions"
+import { MAX_EXTRA_BRANCH_SLOTS } from "@/lib/billing/branch-slots"
 import { isSalePlanTier, PLAN_LABELS, PLAN_SEATS, planLabel } from "@/lib/plan"
 import { addPeriod } from "@/lib/billing/period"
 import { formatTrDate } from "@/lib/format-date"
@@ -39,6 +43,16 @@ export interface WorkshopActionState {
   currentPeriodEnd?: string | null
   subscriptionStatus?: string
   activeUsers?: number
+  /** Ek şube hakkı (#1050); yalnız iş yeri detayında verilir. Şubede salt okunur. */
+  branchSlots?: {
+    extra: number
+    used: number
+    paid: number
+    /** Bu satır hesap atölyesi mi? Değilse hakkı hesap atölyesi yönetir. */
+    isAccount: boolean
+    accountId: string
+    accountName: string | null
+  }
 }
 
 /** Shared founder controls for a workshop (approve/reject · assign plan · extra
@@ -47,6 +61,7 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState("")
   const [seats, setSeats] = useState(w.extraSeats)
+  const [branchSlots, setBranchSlots] = useState(w.branchSlots?.extra ?? 0)
   const [open, setOpen] = useState(false)
   // Dönem seçimi bilinçli: varsayılan yok, ya dönem ya da açık "süresiz" (#1040).
   const form = useForm<ManualPlanActivationInput, unknown, ManualPlanActivationInput>({
@@ -190,17 +205,54 @@ export function WorkshopActions({ w }: { w: WorkshopActionState }) {
             <div className="rounded-md border p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-sm">Ek koltuk</span>
-                <div className="flex items-center gap-2">
-                  <Button size="icon" variant="outline" disabled={pending || seats === 0} onClick={() => setSeats(seats - 1)} aria-label="Ek koltuğu azalt"><Minus /></Button>
-                  <span className="w-6 text-center">{seats}</span>
-                  <Button size="icon" variant="outline" disabled={pending || seats >= 500} onClick={() => setSeats(seats + 1)} aria-label="Ek koltuğu artır"><Plus /></Button>
-                </div>
+                <QuantityStepper
+                  value={seats}
+                  max={500}
+                  disabled={pending}
+                  onChange={setSeats}
+                  label="Ek koltuk"
+                  decreaseLabel="Ek koltuğu azalt"
+                  increaseLabel="Ek koltuğu artır"
+                />
               </div>
               <p className="text-xs text-muted-foreground">Yeni limit: {includedSeats + seats} koltuk{w.activeUsers != null ? ` · ${w.activeUsers} aktif kullanıcı` : ""}</p>
               <Button variant="outline" disabled={pending || seats === w.extraSeats} onClick={() => run(() => setWorkshopExtraSeats(w.id, seats), "Ek koltuklar kaydedildi")}>
                 {pending && <Loader2 className="animate-spin" />}Koltukları kaydet
               </Button>
             </div>
+            {w.branchSlots && (
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-sm">Ek şube hakkı</span>
+                  {w.branchSlots.isAccount && (
+                    <QuantityStepper
+                      value={branchSlots}
+                      max={MAX_EXTRA_BRANCH_SLOTS}
+                      disabled={pending}
+                      onChange={setBranchSlots}
+                      label="Ek şube hakkı"
+                      decreaseLabel="Ek şube hakkını azalt"
+                      increaseLabel="Ek şube hakkını artır"
+                    />
+                  )}
+                </div>
+                <div className="space-y-0.5 text-xs text-muted-foreground">
+                  <p>Kullanılan: {w.branchSlots.used} / {w.branchSlots.extra} şube hakkı</p>
+                  <p>{w.branchSlots.paid} ücretli · {Math.max(0, w.branchSlots.extra - w.branchSlots.paid)} tanımlı (ücretsiz)</p>
+                  <p>Tanımlı haklar yenilemede ücretlendirilmez.</p>
+                  <p>Limitin altına inmek mevcut şubeleri silmez; yalnız yeni şube açmayı engeller.</p>
+                </div>
+                {w.branchSlots.isAccount ? (
+                  <Button variant="outline" disabled={pending || branchSlots === w.branchSlots.extra} onClick={() => run(() => setWorkshopBranchSlots(w.id, branchSlots), "Ek şube hakkı kaydedildi")}>
+                    {pending && <Loader2 className="animate-spin" />}Şube hakkını kaydet
+                  </Button>
+                ) : (
+                  <Button asChild variant="outline">
+                    <Link href={`/admin/workshops/${w.branchSlots.accountId}`}>Hesap atölyesine git{w.branchSlots.accountName ? `: ${w.branchSlots.accountName}` : ""}</Link>
+                  </Button>
+                )}
+              </div>
+            )}
             {error && (
               <Alert variant="destructive">
                 <AlertCircle className="size-4" />

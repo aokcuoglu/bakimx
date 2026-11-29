@@ -72,3 +72,27 @@ test("ek özellik satırı durumu yalnız ayarlar sayfasından iner (#879)", () 
   expect(source).toContain('"bg-success/10 text-success-strong"')
   for (const label of ["Etkin", "Denemede açık", "Kısmen etkin"]) expect(source).toContain(label)
 })
+
+test("dönemi bitmiş şube hesap aktifken çıkışa atılmaz; plan yönetimi şubede gizlenir (#1096, #1097)", () => {
+  const layout = read("src/app/(app)/layout.tsx")
+  expect(layout).toContain("getBranchLapse(")
+  expect(layout).toContain("branchLapseRedirectTarget(")
+  // Kaymış şube hesap aktifken kendiliğinden onarılır (#1108); taklit asla yazmaz.
+  expect(layout).toContain("healBranchLapse(")
+  expect(layout).toContain("isPlanExpiredLock(plan.lockReason) && !impersonation")
+  // Kurulum bekleyen şube de aynı yolu izler (#1109): çıkışa atmak çıkmaz yaratır.
+  const onboardingLayout = read("src/app/onboarding/layout.tsx")
+  expect(onboardingLayout).toContain("getBranchLapse(")
+  expect(onboardingLayout).toContain("branchLapseRedirectTarget(")
+  expect(onboardingLayout).toContain("healBranchLapse(")
+  expect(read("src/lib/billing/branch-lapse.ts")).toContain("/login?expired=")
+  expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
+  expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("planManageable={isAccountWorkshop}")
+  // #1110: faturalama sayfası da bayrağı geçirir; şubede bağlantı "Paketi görüntüle" der.
+  expect(read("src/app/(app)/settings/billing/page.tsx")).toContain("isAccountWorkshop={isAccountWorkshop}")
+  expect(read("src/components/billing/billing-plan-manager.tsx")).toContain("Paketi görüntüle")
+  const checkout = read("src/app/checkout/page.tsx")
+  expect(checkout).toContain("branchLapsed")
+  expect(checkout).toContain("healBranchLapse(")
+  expect(checkout).toContain("!user.impersonatorAdminId")
+})

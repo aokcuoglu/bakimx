@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import {
   addonsFromToggles,
+  branchSlotsSchema,
   diffAddons,
   extraVinQuotaSchema,
   togglesFromAddons,
@@ -47,4 +48,11 @@ test("form anahtar haritası ile liste birbirine döner", () => {
   expect(toggles.ocrIntake).toBe(true)
   expect(toggles.vinLookup).toBe(false)
   expect(addonsFromToggles(toggles)).toEqual(["ocrIntake"])
+})
+
+describe("branchSlotsSchema (#1050)", () => {
+  test("0–20 tam sayı kabul, dışı red", () => {
+    for (const ok of [0, 1, 20]) expect(branchSlotsSchema.safeParse(ok).success).toBe(true)
+    for (const bad of [-1, 21, 1.5, "2", null]) expect(branchSlotsSchema.safeParse(bad).success).toBe(false)
+  })
 })

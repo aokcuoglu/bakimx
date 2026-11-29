@@ -103,6 +103,14 @@
   --animate-check-pop: check-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-item-done: item-done 700ms ease-out;
   --animate-row-remove: row-remove 200ms ease-in forwards;
+  /* Hareket dili (#1103): ortak bileşenlerin açılış/kapanış eğrileri.
+     `ease-enter` → iOS alt sayfa eğrisi (hızlı çıkış, yumuşak duruş);
+     `ease-exit` → kapanışta hızlanarak çekilir. Süreler bileşende:
+     alt sayfa açılış 300 ms / kapanış 200 ms, diyalog 200 / 150 ms,
+     içerik geçişi (sekme, açılır bölüm) 200 ms. Hepsi `motion-reduce:`
+     altında kapanır — kapı: `src/components/ui/motion.test.ts`. */
+  --ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 /* Teknisyen "Yapılacak İşler" listesinde dokunma geri bildirimi (BAK-21).
@@ -215,6 +223,18 @@
   .enter-up,
   .enter-pop {
     animation: none;
+  }
+
+  /* #1103 — ortak bileşenlerin (tw-animate-css) giriş/çıkış ve yükseklik
+     animasyonları için güvenlik ağı: popover, menü, seçim listesi, ipucu gibi
+     bileşen başına `motion-reduce:` yazılmamış yüzeyler de dahil, hareket
+     azaltma tercihinde hepsi anında açılıp kapanır. Radix `Presence`
+     `animation-name: none` görünce kapanan katmanı beklemeden kaldırır. */
+  [class*="animate-in"],
+  [class*="animate-out"],
+  [class*="animate-collapsible-"],
+  [class*="animate-accordion-"] {
+    animation: none !important;
   }
 
   .version-reload-iris {

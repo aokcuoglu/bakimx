@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { BottomSheet } from "@/components/shared/bottom-sheet"
+import { BottomSheet, HideOnSheetKeyboard } from "@/components/shared/bottom-sheet"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import surface from "@/components/dashboard/surface.module.css"
 import { Input, type InputAppearance } from "@/components/ui/input"
@@ -62,6 +62,8 @@ import { formatTRY } from "@/lib/format"
 import { procurementCancelAction, procurementCanRefresh, procurementPillTone, procurementStatusLabel } from "@/lib/external-procurement/presentation"
 import { readCancellationResponse } from "@/lib/parts/supplier-price-responses"
 import { formatItemAddedMessage } from "@/lib/orders/item-added-message"
+import { MOTION, rowRemoveDelayMs } from "@/lib/motion"
+import { reinsertRow, withoutPending } from "@/lib/orders/optimistic-rows"
 import { kurusToLira, parseTRYToKurus } from "@/lib/money"
 import { evaluateMoneyExpression } from "@/lib/money-expression"
 import { isDivisibleOrderItemUnit, ORDER_ITEM_UNIT_LABELS, ORDER_ITEM_UNITS } from "@/lib/orders/quantity"
@@ -84,7 +86,7 @@ import { formatTrDateTime } from "@/lib/format-date"
 import { PartSearchInput } from "@/components/parts/part-search-input"
 import { PartAttributeField } from "@/components/parts/part-attribute-field"
 import { TecdocPartPicker, type PickerVehicle } from "@/components/parts/tecdoc-part-picker"
-import { VinLinkPrompt } from "@/components/parts/vin-link-prompt"
+import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import { PartAttrOptionsProvider } from "@/components/parts/part-attr-options"
 import { SupplierPriceDialog } from "@/components/parts/supplier-price-dialog"
 import { ManualPartDialog, type ManualPartDraft } from "@/components/parts/manual-part-dialog"
@@ -240,7 +242,7 @@ export function PartsLaborEditor({
   rows, vehicle, locked, loading, laborCatalog, orderId,
   allowExternalLabor = true, showAttributes = true,
   taxRateBps, onApplyStandardTax, vatPerLine = true, defaultVatLiable = false,
-  flash, onAdd, onCell, onRemove,
+  flash, removingIds, onAdd, onCell, onRemove,
   onSaveRow,
   addingType: addingTypeProp, onAddingTypeChange, onAddDialogCloseAutoFocus,
   addSurface = "dialog", hideAddToolbar = false, editRequest,
@@ -271,6 +273,8 @@ export function PartsLaborEditor({
   /** Yeni satırın KDV varsayılanı — iş emrinde kapalı (BAK-75), teklifte açık. */
   defaultVatLiable?: boolean
   flash: { rowId: string; kind: FlashKind } | null
+  /** Silinmekte olan satırlar: listeden düşmeden önce kayarak sönerler (#1104). */
+  removingIds?: ReadonlySet<string>
   onAdd: (draft: Row) => Promise<boolean>
   onCell: OnCell
   onRemove: (row: Row) => void
@@ -310,6 +314,12 @@ export function PartsLaborEditor({
   const [ownAddingType, setOwnAddingType] = useState<PartsAddType | null>(null)
   const addingType = addingTypeProp !== undefined ? addingTypeProp : ownAddingType
   const setAddingType = onAddingTypeChange ?? setOwnAddingType
+  // Dış Alım, Parça ekle'nin kip geçişinden mi açıldı? Öyleyse İptal Parça Ekle
+  // formuna geri döner (#1091); "+" menüsünden doğrudan açıldıysa dönülecek form yok.
+  const [purchaseFromParts, setPurchaseFromParts] = useState(false)
+  // Geri dönüşte dış alım formu kapanırken hatırlanan açıcı harcanmasın: odak
+  // yeniden açılan Parça Ekle formuna gider, açıcı onun kapanışına saklanır.
+  const returningToPartsRef = useRef(false)
   const [editingRow, setEditingRow] = useState<Row | null>(null)
   // Dışarıdan gelen düzenleme isteği render sırasında işlenir (effect'te setState yok).
   const [handledEditRequest, setHandledEditRequest] = useState<typeof editRequest>(null)
@@ -379,13 +389,21 @@ export function PartsLaborEditor({
         <div className="space-y-3">
           {/* "Dış Alım" seçilince bu diyalog kapanır, dış alım formu açılır:
               tek durum (`addingType`), iki ayrı form. */}
+          {/* Klavye açıkken (telefon) kip geçişi gizlenir: yer arama listesine kalır (#1099). */}
           {canAddPurchase && (
-            <ModeToggle
-              value="stock"
-              options={PART_MODE_OPTIONS}
-              onChange={(mode) => { if (mode === "purchase") setAddingType("dis_alim") }}
-              disabled={loading}
-            />
+            <HideOnSheetKeyboard>
+              <ModeToggle
+                value="stock"
+                options={PART_MODE_OPTIONS}
+                onChange={(mode) => {
+                  if (mode !== "purchase") return
+                  returningToPartsRef.current = false
+                  setPurchaseFromParts(true)
+                  setAddingType("dis_alim")
+                }}
+                disabled={loading}
+              />
+            </HideOnSheetKeyboard>
           )}
           <UnifiedPartComposer vehicle={vehicle} onAdd={async (draft) => {
             const added = await onAdd(draft)
@@ -407,6 +425,26 @@ export function PartsLaborEditor({
   const handleAddCloseAutoFocus = (event: Event) => {
     if (addingType === "dis_alim") { event.preventDefault(); return }
     onAddDialogCloseAutoFocus?.(event)
+  }
+
+  const handlePurchaseCloseAutoFocus = (event: Event) => {
+    if (returningToPartsRef.current) {
+      returningToPartsRef.current = false
+      event.preventDefault()
+      return
+    }
+    onAddDialogCloseAutoFocus?.(event)
+  }
+
+  const closePurchase = () => {
+    setPurchaseFromParts(false)
+    setAddingType(null)
+  }
+
+  const backToParts = () => {
+    returningToPartsRef.current = true
+    setPurchaseFromParts(false)
+    setAddingType("parca")
   }
 
   const headCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
@@ -467,6 +505,8 @@ export function PartsLaborEditor({
           title={addTitle}
           description={addDescription}
           onCloseAutoFocus={handleAddCloseAutoFocus}
+          // Arama kutusu klavye açar; sonuç listesi klavyenin üstünde kalsın (#1092).
+          size="full"
         >
           {addComposer}
         </BottomSheet>
@@ -497,9 +537,10 @@ export function PartsLaborEditor({
           defaultTechnicianId={purchase.defaultTechnicianId}
           item={null}
           open
-          onOpenChange={(open) => { if (!open) setAddingType(null) }}
+          onOpenChange={(open) => { if (!open) closePurchase() }}
           surface={addSurface}
-          onCloseAutoFocus={onAddDialogCloseAutoFocus}
+          onCloseAutoFocus={handlePurchaseCloseAutoFocus}
+          onCancel={purchaseFromParts ? backToParts : undefined}
         />
       )}
 
@@ -564,6 +605,7 @@ export function PartsLaborEditor({
                   onCell={onCell}
                   onRemove={onRemove}
                   flash={flash?.rowId === row.id ? flash.kind : null}
+                  removing={removingIds?.has(row.id)}
                   onShowDetail={setDetail}
                 />
               ))
@@ -590,6 +632,7 @@ export function PartsLaborEditor({
               onCell,
               onRemove,
               flash: flash?.rowId === row.id ? flash.kind : null,
+              removing: removingIds?.has(row.id),
               onShowDetail: setDetail,
             }
             return compactRows
@@ -747,11 +790,18 @@ export function PartsLaborGrid({
   // Sunucu items'ı yerele senkronla. Runtime-only brandSupplierId (persist
   // EDİLMEZ) önceki satırdan id ile taşınır ki marka→kategori filtresi
   // router.refresh() sonrası da (tam yeniden yüklemeye kadar) yaşasın.
+  // Silmesi sürmekte olan satırlar (#1104): yanıttan önce gelen bir yenileme
+  // iyimser olarak düşen satırı listeye geri koymasın.
+  const pendingDeletes = useRef<Set<string>>(new Set())
+  const [removingIds, setRemovingIds] = useState<ReadonlySet<string>>(() => new Set())
+  const removeTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // Ref, güncelleyicinin (render sırasında koşar) dışında okunur.
+    const synced = withoutPending(items, pendingDeletes.current)
     setRows((prev) => {
       const prevById = new Map(prev.map((r) => [r.id, r]))
-      return items.map((i) => {
+      return synced.map((i) => {
         const prevRow = prevById.get(i.id)
         return prevRow ? { ...toRow(i), brandSupplierId: prevRow.brandSupplierId } : toRow(i)
       })
@@ -760,9 +810,12 @@ export function PartsLaborGrid({
 
   useEffect(() => {
     const timers = saveTimers.current
+    const removals = removeTimers.current
     return () => {
       Object.values(timers).forEach((t) => clearTimeout(t))
       if (flashTimer.current) clearTimeout(flashTimer.current)
+      removals.forEach((t) => clearTimeout(t))
+      removals.clear()
     }
   }, [])
 
@@ -902,12 +955,53 @@ export function PartsLaborGrid({
     }
   }
 
+  // İyimser silme (#1104): satır hemen kayarak söner ve sunucu yanıtı
+  // beklenmeden listeden düşer; istek animasyonla paralel gider. Sunucu
+  // reddederse satır eski yerine döner ve hata gösterilir. (Önceden yanıt
+  // okunmuyordu: 400 dönen silme de satırı ekrandan siliyordu.)
   async function removeRow(row: Row) {
+    if (pendingDeletes.current.has(row.id)) return
+    const index = rows.findIndex((r) => r.id === row.id)
+    pendingDeletes.current.add(row.id)
+    setRemovingIds((prev) => new Set(prev).add(row.id))
+    const dropped = dropRowAfterAnimation(row.id)
+
+    let error: string | null = null
     try {
-      await fetch(`/api/orders/items?id=${row.id}&orderId=${orderId}`, { method: "DELETE" })
-      setRows((prev) => prev.filter((r) => r.id !== row.id))
-      router.refresh()
-    } catch { onError("Kalem silinemedi") }
+      const res = await fetch(`/api/orders/items?id=${row.id}&orderId=${orderId}`, { method: "DELETE" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.success) error = data?.error || "Kalem silinemedi"
+    } catch {
+      error = "Kalem silinemedi"
+    }
+    // Animasyon bitmeden dönen hata satırı ikinci kez oynatmasın diye geri
+    // koyma, satır düştükten sonra yapılır.
+    await dropped
+    pendingDeletes.current.delete(row.id)
+    if (error) {
+      setRows((prev) => reinsertRow(prev, row, index))
+      onError(error)
+      return
+    }
+    router.refresh()
+  }
+
+  // Kayma animasyonu bitince satırı yerel listeden düşürür; silme isteği bunu
+  // beklemez, paralel gider.
+  function dropRowAfterAnimation(rowId: string): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        removeTimers.current.delete(timer)
+        setRows((prev) => prev.filter((r) => r.id !== rowId))
+        setRemovingIds((prev) => {
+          const next = new Set(prev)
+          next.delete(rowId)
+          return next
+        })
+        resolve()
+      }, rowRemoveDelayMs())
+      removeTimers.current.add(timer)
+    })
   }
 
   return (
@@ -922,6 +1016,7 @@ export function PartsLaborGrid({
         onApplyStandardTax={onApplyStandardTax}
         allowExternalLabor={allowExternalLabor}
         flash={flash}
+        removingIds={removingIds}
       onAdd={addItem}
       onCell={onCell}
       onRemove={removeRow}
@@ -1087,15 +1182,20 @@ function LaborComposer({ onAdd, disabled, catalog, allowExternal = true, modalLa
   return (
     <div className="space-y-3">
       {allowExternal && <ModeToggle value={mode} options={LABOR_MODE_OPTIONS} onChange={setMode} disabled={disabled} />}
-      <LaborComposerBody
+      {/* Kip değişince / eklemeden sonra yeni form kısa bir belirmeyle gelir (#1103). */}
+      <div
         key={`${effectiveMode}-${nonce}`}
-        mode={effectiveMode}
-        onAdd={onAdd}
-        disabled={disabled}
-        onAdded={() => setNonce((n) => n + 1)}
-        catalog={catalog}
-        modalLayout={modalLayout}
-      />
+        className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-enter motion-reduce:animate-none"
+      >
+        <LaborComposerBody
+          mode={effectiveMode}
+          onAdd={onAdd}
+          disabled={disabled}
+          onAdded={() => setNonce((n) => n + 1)}
+          catalog={catalog}
+          modalLayout={modalLayout}
+        />
+      </div>
     </div>
   )
 }
@@ -1404,14 +1504,11 @@ function UnifiedPartComposer({ vehicle, onAdd, disabled, onShowDetail }: {
         // Bağlama yolu burada da dursun: aksi hâlde katalogsuz araçta kullanıcı
         // "sınırlı" uyarısıyla baş başa kalıyor (VinLinkPrompt yalnız
         // TecdocPartPicker içinde ve o da `linked` iken basılıyordu).
-        <div className="space-y-2 rounded-md bg-muted/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">
-            Araç katalogla eşleşmediği için araca özel parça araması sınırlı — BakımX ürünleri ve
-            kendi stok kartlarınız yine aranabilir, ya da parçayı{" "}
-            <span className="font-semibold text-foreground">Oluştur</span> ile elle ekleyebilirsiniz.
-          </p>
-          {vehicle && <VinLinkPrompt vehicle={vehicle} />}
-        </div>
+        // #1099 — tek satırlık uyarı kartı; telefonda klavye açıkken gizlenir
+        // (söküp takılmaz, aday listesi korunur).
+        <HideOnSheetKeyboard>
+          {vehicle ? <VinLinkPrompt vehicle={vehicle} variant="card" /> : <CatalogUnlinkedCard />}
+        </HideOnSheetKeyboard>
       )}
 
       <PartSearchInput
@@ -2274,7 +2371,7 @@ function RowFlash({ kind, iconOnly }: { kind?: FlashKind | null; iconOnly?: bool
       title={label}
       aria-live="polite"
     >
-      <CheckCircle2 className="size-3.5" />
+      <CheckCircle2 className={cn("size-3.5", MOTION.confirmPop)} />
       {!iconOnly && label}
     </span>
   )
@@ -2689,7 +2786,7 @@ function VatCell({ row, ed, onCell }: { row: Row; ed: RowEditor; onCell: OnCell 
   )
 }
 
-function DesktopPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, vehicle, showAttributes = true, onCell, onRemove, flash, onShowDetail }: {
+function DesktopPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, vehicle, showAttributes = true, onCell, onRemove, flash, removing = false, onShowDetail }: {
   row: Row
   /** Yalnız iş emrinde dolu — dış alım detay modalı orderId ister. */
   orderId?: string
@@ -2701,6 +2798,8 @@ function DesktopPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
   onCell: OnCell
   onRemove: (row: Row) => void
   flash?: FlashKind | null
+  /** Satır silinmekte: kayarak söner (#1104). */
+  removing?: boolean
   onShowDetail: OnShowDetail
 }) {
   const ed = useRowEditor(row, vehicle, locked || readOnlyFields, onCell)
@@ -2709,7 +2808,7 @@ function DesktopPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
   const showMeta = showAttributes && ed.isPart && (ed.editable || !!row.brand || !!row.category)
 
   return (
-    <TableRow className={cn(GHOST_ROW, "align-middle")}>
+    <TableRow className={cn(GHOST_ROW, "align-middle", flash === "added" && MOTION.rowAdded, removing && MOTION.rowRemoving)}>
       {/* Tür: sol renk aksanı (mutlak bar) + tür çipi + kaynak rozeti.
           BAK-104 — dış alım detay ikonu buradan ÇIKTI: çip + rozet + ikon üçlüsü
           w-40'lık kolona sığmıyor, ikon alt satıra düşüp ad kolonundaki
@@ -2810,7 +2909,7 @@ function DesktopPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
  * Tutar `ed.grossLineTotal` — masaüstü tablonun Toplam hücresiyle aynı kaynak.
  * Alanlar hep salt okunur: iş emrinde satır diyalogdan düzenlenir.
  */
-function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, vehicle, onCell, onRemove, flash, onShowDetail }: {
+function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, vehicle, onCell, onRemove, flash, removing = false, onShowDetail }: {
   row: Row
   orderId?: string
   locked: boolean
@@ -2820,6 +2919,8 @@ function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
   onCell: OnCell
   onRemove: (row: Row) => void
   flash?: FlashKind | null
+  /** Satır silinmekte: kayarak söner (#1104). */
+  removing?: boolean
   onShowDetail: OnShowDetail
 }) {
   const ed = useRowEditor(row, vehicle, locked || readOnlyFields, onCell)
@@ -2827,7 +2928,7 @@ function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
   const detailText = compactRowDetail(row)
 
   return (
-    <div className="relative flex items-start gap-1 py-3 pl-3.5 pr-1.5" data-pl="card" data-compact="">
+    <div className={cn("relative flex items-start gap-1 py-3 pl-3.5 pr-1.5", flash === "added" && MOTION.rowAdded, removing && MOTION.rowRemoving)} data-pl="card" data-compact="">
       <span className={cn("absolute inset-y-3 left-0 w-[3px] rounded-r-full", ROW_ACCENT[type] ?? "bg-transparent")} data-pl="accent" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex items-start justify-between gap-3">
@@ -2866,7 +2967,7 @@ function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
 }
 
 // ── Mobil satırı: kart (çarşaf liste) ────────────────────────────────────────
-function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, showActions = true, vehicle, showAttributes = true, onCell, onRemove, flash, onShowDetail }: {
+function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, showActions = true, vehicle, showAttributes = true, onCell, onRemove, flash, removing = false, onShowDetail }: {
   row: Row
   /** Yalnız iş emrinde dolu — dış alım detay modalı orderId ister. */
   orderId?: string
@@ -2879,6 +2980,8 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
   onCell: OnCell
   onRemove: (row: Row) => void
   flash?: FlashKind | null
+  /** Satır silinmekte: kayarak söner (#1104). */
+  removing?: boolean
   onShowDetail: OnShowDetail
 }) {
   const ed = useRowEditor(row, vehicle, locked || readOnlyFields, onCell)
@@ -2887,7 +2990,11 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
   const showMeta = showAttributes && ed.isPart && (ed.editable || !!row.brand || !!row.category)
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-card p-2.5 pl-3.5 shadow-sm" data-pl="card">
+    <div className={cn("relative overflow-hidden rounded-md border border-border bg-card p-2.5 pl-3.5 shadow-sm", removing && MOTION.rowRemoving)} data-pl="card">
+      {/* Yeni eklenen kart: parlama kartın kendi zeminine değil üst katmana
+          uygulanır — `item-done` saydama söner, kart zemininde sonda beyaza
+          sıçrardı (#1104). */}
+      {flash === "added" && <span aria-hidden className={cn("pointer-events-none absolute inset-0", MOTION.rowAdded)} />}
       {/* Sol tür aksanı */}
       <span className={cn("absolute inset-y-3 left-0 w-[3px] rounded-r-full", ROW_ACCENT[type] ?? "bg-transparent")} data-pl="accent" />
 

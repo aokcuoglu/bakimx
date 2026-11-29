@@ -26,6 +26,7 @@ import {
 import { WizardActions, WizardHeading, WizardStepper } from "@/components/intake/wizard-ui"
 import { Plate } from "@/components/shared/plate"
 import { EntryVehicleFields, EMPTY_VEHICLE_FIELDS, type VehicleFields } from "@/components/intake/entry-vehicle-fields"
+import { VehicleBrandModelPicker } from "@/components/vehicles/vehicle-brand-model-picker"
 import { CustomerSearchOrCreate } from "@/components/customers/customer-search-or-create"
 import { PlateScanner } from "@/components/intake/plate-scanner"
 import { RegistrationCameraScanner } from "@/components/intake/registration-camera-scanner"
@@ -263,7 +264,7 @@ export function VehicleEntryWizard({
   const [ocrUnlockKey, setOcrUnlockKey] = useState(0)
 
   // Odaklı plaka akışı (?entry=plate): araç bilgileri ekranı plaka → müşteri
-  // kartı → (elle girişte) zorunlu araç fotoğrafı → opsiyonel ruhsat → araç
+  // kartı → (elle girişte) önerilen araç fotoğrafı (#1117) → opsiyonel ruhsat → araç
   // alanları sırasıyla tek ekrandır; ayrı "Müşteri" adımı yaşanmaz.
   const focused = initialMethod != null
   // Odaklı plaka akışında ruhsat alanları ayrı bir "Ruhsat bilgileri" ekranında
@@ -274,7 +275,6 @@ export function VehicleEntryWizard({
 
   // Araç fotoğrafı (kabul "Ön" fotoğrafı olacak)
   const [vehiclePhoto, setVehiclePhotoState] = useState<PendingVehiclePhoto | null>(null)
-  const [photoMissing, setPhotoMissing] = useState(false)
   const [photoPreparing, setPhotoPreparing] = useState(false)
   // Fotoğraftan okunan plaka (kompakt): fotoğraf ve o sırada girilen müşteri
   // bilgileri bu araca ait. Plaka sonradan değişirse "aynı araç mı" sorulur.
@@ -573,7 +573,6 @@ export function VehicleEntryWizard({
       const compressed = await compressImageForUpload(raw)
       if (!compressed.ok) { setError(compressed.error); return }
       setVehiclePhoto(createPendingVehiclePhoto(compressed.file, source), plate)
-      setPhotoMissing(false)
       setError("")
     } finally {
       setPhotoPreparing(false)
@@ -784,13 +783,14 @@ export function VehicleEntryWizard({
     if (plateStatus === "mismatch") return "Plakayı el ile değiştirdiniz: onaylayın ya da vazgeçin."
     const ownerErr = ownerFieldError(ownerForm)
     if (ownerErr) return ownerErr
-    if (photoFeature && !vehiclePhoto) {
-      setPhotoMissing(true)
-      return "Aracın fotoğrafını çekin."
-    }
-    // Araç alanları bu ekranda sorulmuyor: marka fotoğraftan (ya da ruhsattan)
-    // gelir, model sonra araç kaydından tamamlanır.
+    // Fotoğraf zorunlu değil (#1117): eksikse kartın içinde sarı uyarı görünür,
+    // kabul fotoğrafsız da açılır.
+    // Marka fotoğraftan (ya da ruhsattan) gelir; fotoğraf yoksa yeni araçta
+    // ekranda Marka alanı açılır. Model sonra araç kaydından tamamlanır.
     if (!duplicate && !fields.brand.trim()) {
+      if (!vehiclePhoto) {
+        return photoFeature ? "Markayı seçin ya da aracın fotoğrafını çekin." : "Markayı seçin."
+      }
       return entitlements.ocrIntake
         ? "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da ruhsattan doldurun."
         : "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da markayı \"Ruhsat bilgileri\"nden girin."
@@ -911,7 +911,6 @@ export function VehicleEntryWizard({
     clearPickedCustomer()
     setError("")
     setVehiclePhoto(null)
-    setPhotoMissing(false)
     photoBrand.current = ""
     setOwnerForm(initialOwner?.fields ?? EMPTY_OWNER_FIELDS)
     setOwnerOriginal(null)
@@ -1333,7 +1332,7 @@ export function VehicleEntryWizard({
               className="tracking-wide"
             />
           </div>
-          {/* Kabul için aracın fotoğrafı zorunlu. Plaka ekranında çekilen kare
+          {/* Aracın fotoğrafı önerilir ama zorunlu değil (#1117). Plaka ekranında çekilen kare
               burada küçük resim olarak görünür (büyütülür / yeniden yüklenir);
               plaka elle yazıldıysa kart boş başlar. */}
           {photoFeature && (
@@ -1341,9 +1340,23 @@ export function VehicleEntryWizard({
               photo={vehiclePhoto}
               brand={fields.brand}
               busy={photoPreparing}
-              invalid={photoMissing}
               onCapture={() => setScanner("vehiclePhoto")}
             />
+          )}
+          {/* Fotoğraf yoksa marka okunamaz; yeni araçta marka burada seçilir
+              (#1117). Fotoğraf çekilince alan kalkar, marka fotoğraftan gelir
+              (elle seçilen marka ezilmez, bkz. applyPhotoBrand). */}
+          {!duplicate && !vehiclePhoto && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <VehicleBrandModelPicker
+                brand={fields.brand}
+                model={fields.model}
+                onBrandChange={(v) => { setField("brand", v); setCatalogIds({}) }}
+                onModelChange={(v) => { setField("model", v); setCatalogIds((p) => ({ brandId: p.brandId })) }}
+                required
+                modelOptional
+              />
+            </div>
           )}
           {plateStatus === "mismatch" && photoPlate && (
             <Alert variant="warning" className="space-y-3">
@@ -1373,7 +1386,7 @@ export function VehicleEntryWizard({
             registeredVehicleLabel={duplicate?.label}
             loading={ownerLoading || (!!duplicate && !ownerOriginal)}
           />
-          {/* Araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
+          {/* Diğer araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
               görünür, ruhsattan okunanlar arka planda kayda gider. Ruhsat
               okumasının çakışma uyarısı (plaka/şase) yine burada çıkar. */}
           {!duplicate && conflictsBox}

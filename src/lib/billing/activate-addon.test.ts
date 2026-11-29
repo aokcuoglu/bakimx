@@ -17,12 +17,16 @@ type W = {
   currentPeriodEnd: Date | null
   addons: string[]
   paidAddons: string[]
+  extraBranchSlots: number
+  paidBranchSlots: number
+  addonCancellations?: unknown
 }
 
 let workshops: W[] = []
 let orderStatus = "pending_payment"
 let claimWrites: Record<string, unknown>[] = []
 let audits: string[] = []
+let auditMeta: Record<string, unknown>[] = []
 let lockedIds: string[] = []
 let branchLockIds: string[] = []
 
@@ -54,8 +58,9 @@ mock.module("@/lib/db", () => ({
   prisma: { $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) },
 }))
 mock.module("@/lib/audit", () => ({
-  AuditLogAction: async (_w: string, _u: unknown, _e: string, _id: string, action: string) => {
+  AuditLogAction: async (_w: string, _u: unknown, _e: string, _id: string, action: string, meta?: string) => {
     audits.push(action)
+    auditMeta.push(meta ? (JSON.parse(meta) as Record<string, unknown>) : {})
   },
 }))
 
@@ -90,6 +95,8 @@ function ws(id: string, createdAt: number, over: Partial<W> = {}): W {
     currentPeriodEnd: FUTURE,
     addons: [],
     paidAddons: [],
+    extraBranchSlots: 0,
+    paidBranchSlots: 0,
     ...over,
   }
 }
@@ -99,6 +106,7 @@ beforeEach(() => {
   orderStatus = "pending_payment"
   claimWrites = []
   audits = []
+  auditMeta = []
   lockedIds = []
   branchLockIds = []
 })
@@ -129,9 +137,11 @@ describe("activateAddonOrder", () => {
     expect(workshops[0].currentPeriodEnd).toBe(FUTURE)
     expect(workshops[0].extraSeats).toBe(0)
     expect(claimWrites[0]).toMatchObject({ status: "confirmed", periodEnd: FUTURE, confirmedByEmail: "tami" })
-    expect(lockedIds).toEqual(["w1"])
+    // Hesap satırı önce (sipariş girişinde, sonra hak yazımında yeniden); şubeler hesapsız ve sıralı.
+    expect(lockedIds).toEqual(["w1", "w1"])
     expect(branchLockIds).toEqual([...branchLockIds].sort())
-    expect(branchLockIds).toContain("w1")
+    expect(branchLockIds).not.toContain("w1")
+    expect(branchLockIds).toContain("w2")
   })
 
   test("ikinci çağrı talebi kaybeder (idempotent) ve tekrar yazmaz", async () => {
@@ -170,5 +180,93 @@ describe("applyAddonEntitlementsTx (#1049)", () => {
     expect(workshops[0].paidAddons).toEqual(["ocrIntake", "vinLookup"])
     expect(workshops[1].paidAddons).toEqual([])
     expect(branchLockIds).toEqual([...branchLockIds].sort())
+  })
+})
+
+describe("ödenmiş kalem bekleyen iptali geçersiz kılar (#1052)", () => {
+  // Sabit an: her çağrıda `new Date()` ms sınırında farklı değer üretip karşılaştırmayı oynatıyordu.
+  const REQUESTED_AT = new Date(FUTURE.getTime() - 20 * 86_400_000).toISOString()
+  const entry = (key: string) => ({
+    key,
+    quantity: 1,
+    effectiveAt: FUTURE.toISOString(),
+    requestedAt: REQUESTED_AT,
+    requestedByUserId: "u1",
+  })
+
+  test("yenilemede ödenen anahtarın iptali düşer, ötekiler kalır", async () => {
+    workshops[0].paidAddons = ["vinLookup", "ocrIntake"]
+    workshops[0].addonCancellations = [entry("vinLookup"), entry("ocrIntake")]
+    await applyAddonEntitlementsTx(
+      tx as never,
+      { id: "w1", organizationId: "org", paidAddons: ["vinLookup", "ocrIntake"] },
+      ["vinLookup"],
+    )
+    expect(workshops[0].addonCancellations).toEqual([entry("ocrIntake")])
+  })
+
+  test("ek özellik siparişi aynı anahtarın son iptalini kaldırır (sütun NULL olur)", async () => {
+    workshops[0].addonCancellations = [entry("vinLookup")]
+    await activateAddonOrder(order(), opts)
+    const { Prisma } = await import("@prisma/client")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+  })
+
+  test("iptal listesi yoksa sütuna yazmaz", async () => {
+    await activateAddonOrder(order(), opts)
+    expect("addonCancellations" in workshops[0]).toBe(false)
+  })
+})
+
+describe("ek şube hakkı aktivasyonu (#1087)", () => {
+  const slotLines = (quantity: number) => [
+    { key: "multiBranch", name: "Çoklu şube", quantity, unitAmountMinor: 1000, amountMinor: 1000 * quantity },
+  ]
+
+  test("N adet hem limiti hem ücretli sayıyı N artırır; denetim kaydı delta'yı taşır", async () => {
+    workshops[0].extraBranchSlots = 2 // admin'in tanımladığı ücretsiz haklar
+    const res = await activateAddonOrder(order({ addonLines: slotLines(3) }), opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(5)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(workshops[0].paidAddons).toEqual(["multiBranch"])
+    for (const w of workshops) expect(w.addons).toContain("multiBranch")
+    expect(auditMeta[0]).toMatchObject({ branchSlotsDelta: 3, slotsClamped: false })
+  })
+
+  test("şube başına olmayan sipariş hak sütunlarına dokunmaz", async () => {
+    workshops[0].extraBranchSlots = 4
+    workshops[0].paidBranchSlots = 1
+    await activateAddonOrder(order(), opts)
+    expect(workshops[0].extraBranchSlots).toBe(4)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+    expect(auditMeta[0]).toMatchObject({ branchSlotsDelta: 0, slotsClamped: false })
+  })
+
+  test("20'yi aşan ödenmiş sipariş 20'ye çekilir, düşmez ve slotsClamped kaydedilir", async () => {
+    workshops[0].extraBranchSlots = 19
+    workshops[0].paidBranchSlots = 19
+    const res = await activateAddonOrder(order({ addonLines: slotLines(3) }), opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(20)
+    expect(workshops[0].paidBranchSlots).toBe(20)
+    expect(auditMeta[0]).toMatchObject({ branchSlotsDelta: 3, slotsClamped: true })
+  })
+
+  test("çift callback hakkı iki kez eklemez", async () => {
+    await activateAddonOrder(order({ addonLines: slotLines(2) }), opts)
+    const second = await activateAddonOrder(order({ addonLines: slotLines(2) }), opts)
+    expect(second.ok).toBe(false)
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+  })
+
+  test("anahtar yolu (paket yenilemesi) delta vermeden hak eklemez", async () => {
+    workshops[0].extraBranchSlots = 3
+    workshops[0].paidBranchSlots = 3
+    await applyAddonEntitlementsTx(tx as never, { id: "w1", organizationId: "org", paidAddons: [] }, ["multiBranch"])
+    expect(workshops[0].extraBranchSlots).toBe(3)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(workshops[0].paidAddons).toEqual(["multiBranch"])
   })
 })

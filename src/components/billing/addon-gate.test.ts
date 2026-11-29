@@ -5,7 +5,7 @@ import { AddonGate, AddonLockedNote } from "./addon-gate"
 
 test("kompakt not: satın alınabilen ek özellik Ayarlar → Paketler'e gider (#829)", () => {
   const html = renderToStaticMarkup(createElement(AddonLockedNote, { feature: "vinLookup" }))
-  expect(html).toContain("VIN ile araç tanıma")
+  expect(html).toContain("Şaseden parça")
   expect(html).toContain("Ek özellik")
   expect(html).toContain("Satın al")
   expect(html).toContain('href="/settings/plans?addon=vinLookup#ayarlar-ek-ozellikler"')
@@ -22,7 +22,7 @@ test("kompakt not: parça kataloğu kapısı da şaseden parça satın almasına
 })
 
 test("kompakt not: satılmayan ek özellik yeni sekmede açılan destek bağlantısında kalır (#828)", () => {
-  const html = renderToStaticMarkup(createElement(AddonLockedNote, { feature: "multiBranch" }))
+  const html = renderToStaticMarkup(createElement(AddonLockedNote, { feature: "eInvoice" }))
   expect(html).toContain("Bilgi alın")
   expect(html).toContain('target="_blank"')
   expect(html).toContain('rel="noopener noreferrer"')

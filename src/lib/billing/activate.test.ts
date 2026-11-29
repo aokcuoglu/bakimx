@@ -19,20 +19,35 @@ type W = {
   currentPeriodEnd: Date | null
   addons: string[]
   paidAddons: string[]
+  extraBranchSlots: number
+  paidBranchSlots: number
+  addonCancellations?: unknown
 }
 
 let workshops: W[] = []
 let orderStatus = "pending_payment"
 let commissions: Record<string, unknown>[] = []
+let auditActions: string[] = []
+/** Transaction dışındaki `AuditLogAction` kayıtları (sipariş onayı). */
+let outerAuditActions: string[] = []
 
 const tx = {
   $queryRaw: async () => [],
   workshop: {
-    findUnique: async ({ where }: { where: { id: string } }) => workshops.find((w) => w.id === where.id) ?? null,
+    findUnique: async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+      const row = workshops.find((w) => w.id === where.id)
+      if (!row || !select) return row ?? null
+      return Object.fromEntries(Object.keys(select).map((k) => [k, (row as Record<string, unknown>)[k]]))
+    },
     findMany: async ({ where }: { where: { organizationId?: string; id?: { in: string[] } } }) =>
       workshops.filter((w) => (where.id ? where.id.in.includes(w.id) : w.organizationId === where.organizationId)),
     update: async ({ where, data }: { where: { id: string }; data: Partial<W> }) => {
       Object.assign(workshops.find((w) => w.id === where.id) as W, data)
+    },
+    updateMany: async ({ where, data }: { where: { organizationId: string; id: { not: string } }; data: Partial<W> }) => {
+      const rows = workshops.filter((w) => w.organizationId === where.organizationId && w.id !== where.id.not)
+      for (const w of rows) Object.assign(w, data)
+      return { count: rows.length }
     },
   },
   billingOrder: {
@@ -45,7 +60,12 @@ const tx = {
   user: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   invite: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   technician: { updateMany: async () => ({ count: 0 }) },
-  auditLog: { createMany: async () => ({ count: 0 }) },
+  auditLog: {
+    createMany: async () => ({ count: 0 }),
+    create: async ({ data }: { data: { action: string } }) => {
+      auditActions.push(data.action)
+    },
+  },
   salesCommission: {
     findUnique: async () => null,
     create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -65,7 +85,11 @@ mock.module("@/lib/db", () => ({
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
   },
 }))
-mock.module("@/lib/audit", () => ({ AuditLogAction: async () => undefined }))
+mock.module("@/lib/audit", () => ({
+  AuditLogAction: async (_w: string, _u: string | undefined, _e: string, _id: string, action: string) => {
+    outerAuditActions.push(action)
+  },
+}))
 
 const { activateBillingOrder } = await import("./activate")
 
@@ -102,6 +126,8 @@ function ws(id: string, createdAt: number, over: Partial<W> = {}): W {
     currentPeriodEnd: FUTURE,
     addons: [],
     paidAddons: [],
+    extraBranchSlots: 0,
+    paidBranchSlots: 0,
     ...over,
   }
 }
@@ -110,6 +136,8 @@ beforeEach(() => {
   workshops = [ws("w1", 1), ws("w2", 2)]
   orderStatus = "pending_payment"
   commissions = []
+  auditActions = []
+  outerAuditActions = []
 })
 
 describe("activateBillingOrder + addonLines (#1049)", () => {
@@ -124,6 +152,23 @@ describe("activateBillingOrder + addonLines (#1049)", () => {
     expect(workshops[0].paidAddons).toEqual(["ocrIntake", "vinLookup"])
     expect(workshops[1].paidAddons).toEqual([])
     expect(workshops[0].planTier).toBe("pro")
+  })
+
+  test("paket ve dönem şubelere devredilir; koltuk ve ek özellik dokunulmaz (#1050)", async () => {
+    currentOrder = order({ addonLines: null, billingCycle: "yearly" })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[1].planTier).toBe("pro")
+    expect(workshops[1].billingCycle).toBe("yearly")
+    expect(workshops[1].currentPeriodEnd).toEqual(workshops[0].currentPeriodEnd)
+    expect(workshops[1].extraSeats).toBe(0)
+  })
+
+  test("şube siparişi etkinleşirse hesap atölyesine yayılma olmaz (#1050)", async () => {
+    currentOrder = order({ workshopId: "w2", addonLines: null })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].planTier).toBe("starter")
   })
 
   test("hakediş tabanı yalnız paket payının KDV hariç tutarıdır", async () => {
@@ -151,5 +196,149 @@ describe("activateBillingOrder + addonLines (#1049)", () => {
     expect(res).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
     expect(workshops[1].addons).toEqual([])
     expect(commissions).toHaveLength(0)
+  })
+})
+
+describe("yenileme ek şube hakkı eklemez (#1087)", () => {
+  test("multiBranch × n kalemli yenileme hak sütunlarını değiştirmez", async () => {
+    workshops[0].extraBranchSlots = 5
+    workshops[0].paidBranchSlots = 3
+    currentOrder = order({
+      type: "renewal",
+      addonLines: [{ key: "multiBranch", name: "Çoklu şube", quantity: 3, unitAmountMinor: 1000, amountMinor: 3000 }],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(5)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+  })
+
+  const branchLine = { key: "multiBranch", name: "Çoklu şube", quantity: 4, unitAmountMinor: 1000, amountMinor: 4000 }
+
+  test("admin multiBranch'i kapattıktan sonra yenileme: paidBranchSlots = min(limit, adet)", async () => {
+    workshops[0].extraBranchSlots = 6
+    workshops[0].paidBranchSlots = 0
+    currentOrder = order({ type: "renewal", addonLines: [branchLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(6)
+    expect(workshops[0].paidBranchSlots).toBe(4)
+  })
+
+  test("limit bu arada düşürüldüyse ücretli hak yeni limite kısılır", async () => {
+    workshops[0].extraBranchSlots = 2
+    workshops[0].paidBranchSlots = 4
+    currentOrder = order({ type: "renewal", addonLines: [branchLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+  })
+})
+
+describe("dönem sonu ek özellik iptali (#1052)", () => {
+  const VIN = ["vinLookup", "partsCatalog"]
+  const ocrLine = { key: "ocrIntake", name: "Ruhsat okuma", quantity: 1, unitAmountMinor: 19_900, amountMinor: 19_900 }
+  const cancel = (key: string, effectiveAt: Date) => [
+    { key, quantity: 1, effectiveAt: effectiveAt.toISOString(), requestedAt: new Date().toISOString(), requestedByUserId: "u1" },
+  ]
+  const paidBoth = () => {
+    for (const w of workshops) w.addons = [...VIN, "ocrIntake"]
+    workshops[0].paidAddons = ["vinLookup", "ocrIntake"]
+    workshops[0].planTier = "pro"
+  }
+
+  test("erken yenileme: iptal edilen özellik effectiveAt'e kadar açık kalır, girdi bekler", async () => {
+    paidBoth()
+    const pending = cancel("vinLookup", FUTURE)
+    workshops[0].addonCancellations = pending
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro", addonLines: [ocrLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].paidAddons).toEqual(["vinLookup", "ocrIntake"])
+    for (const w of workshops) for (const f of VIN) expect(w.addons).toContain(f)
+    expect(workshops[0].addonCancellations).toBe(pending)
+    expect(workshops[0].currentPeriodEnd!.getTime()).toBeGreaterThan(FUTURE.getTime())
+    expect(auditActions).toEqual([])
+  })
+
+  test("dönemi bitmiş hesap yenilenirken vadesi gelen iptal önce uygulanır", async () => {
+    paidBoth()
+    const past = new Date(Date.now() - 86_400_000)
+    for (const w of workshops) w.currentPeriodEnd = past
+    workshops[0].addonCancellations = cancel("vinLookup", past)
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro", addonLines: [ocrLine] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].paidAddons).toEqual(["ocrIntake"])
+    for (const w of workshops) {
+      for (const f of VIN) expect(w.addons).not.toContain(f)
+      expect(w.addons).toContain("ocrIntake")
+    }
+    expect(auditActions).toEqual(["billing_addon_cancellation_applied"])
+  })
+
+  test("ödenmiş kalem aynı anahtarın bekleyen iptalini geçersiz kılar", async () => {
+    paidBoth()
+    workshops[0].addonCancellations = cancel("vinLookup", FUTURE)
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro" })
+    await activateBillingOrder("o1", opts)
+    const { Prisma } = await import("@prisma/client")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(workshops[0].paidAddons).toContain("vinLookup")
+  })
+
+  test("iptal edilip dönemi biten ek özellik paketle yeniden alınır (#1053): iptal uygulanır, satın alma geri açar", async () => {
+    paidBoth()
+    const past = new Date(Date.now() - 86_400_000)
+    for (const w of workshops) w.currentPeriodEnd = past
+    workshops[0].addonCancellations = cancel("vinLookup", past)
+    currentOrder = order({
+      type: "renewal",
+      previousPlanTier: "pro",
+      addonLines: [line, ocrLine],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect([...workshops[0].paidAddons].sort()).toEqual(["ocrIntake", "vinLookup"])
+    for (const w of workshops) {
+      for (const f of VIN) expect(w.addons).toContain(f)
+      expect(w.addons).toContain("ocrIntake")
+    }
+    const { Prisma } = await import("@prisma/client")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(auditActions).toEqual(["billing_addon_cancellation_applied"])
+    expect(outerAuditActions).toContain("billing_order_confirmed")
+  })
+})
+
+describe("ilk satın almada paket + ek özellik (#1053)", () => {
+  const ocrLine = { key: "ocrIntake", name: "Ruhsat okuma", quantity: 1, unitAmountMinor: 24_900, amountMinor: 24_900 }
+
+  test("denemedeki hesap: paket etkin, ek özellikler addons + paidAddons'a yazılır, hakediş yalnız paket payı", async () => {
+    workshops = [ws("w1", 1, { planTier: "premium", billingCycle: null, currentPeriodEnd: null })]
+    Object.assign(workshops[0], { subscriptionStatus: "trialing" })
+    // paket 100_000 + kalemler 39_900 + 24_900 = 164_800 brüt
+    currentOrder = order({
+      type: "new_purchase",
+      previousPlanTier: null,
+      amountMinor: 164_800,
+      netAmountMinor: 137_333,
+      addonLines: [line, ocrLine],
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    const w = workshops[0] as W & { subscriptionStatus?: string }
+    expect(w.planTier).toBe("pro")
+    expect(w.subscriptionStatus).toBe("active")
+    expect(w.currentPeriodEnd).toBeInstanceOf(Date)
+    expect([...w.addons].sort()).toEqual(["ocrIntake", "partsCatalog", "vinLookup"])
+    expect([...w.paidAddons].sort()).toEqual(["ocrIntake", "vinLookup"])
+    // paket payı 100_000 brüt → 83_333 net; kalemler hakediş tabanına girmez
+    expect(commissions).toHaveLength(1)
+    expect(commissions[0]).toMatchObject({ calculationBaseMinor: 83_333 })
+
+    const again = await activateBillingOrder("o1", opts)
+    expect(again).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
+    expect(commissions).toHaveLength(1)
   })
 })
