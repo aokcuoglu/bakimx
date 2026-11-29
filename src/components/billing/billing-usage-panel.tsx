@@ -9,6 +9,10 @@ import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
 import { ocrFairUseWarningThreshold, type OcrFairUseSummary } from "@/lib/ocr/fair-use-shared"
 import { formatNumber } from "@/lib/format"
 import { formatTrLongDate } from "@/lib/format-date"
+import { SETTINGS_TAB_REDIRECTS } from "@/lib/settings-nav"
+
+/** Koltuk kartındaki "Üyeleri yönet" hedefi: üye yönetimi ekip sayfasındadır, paket diyaloğunda değil (#1150). */
+export const MANAGE_MEMBERS_HREF = SETTINGS_TAB_REDIRECTS.team
 
 type SeatUsage = { activeUsers: number; pendingInvites: number; used: number }
 
@@ -90,7 +94,7 @@ function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boole
   )
 }
 
-export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, isAccountWorkshop = true, onManageSeats }: {
+export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, isAccountWorkshop = true }: {
   plan: PlanState
   seatUsage: SeatUsage
   extraSeats: number
@@ -99,7 +103,6 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
   ocr?: OcrFairUseSummary
   canPurchase: boolean
   isAccountWorkshop?: boolean
-  onManageSeats: () => void
 }) {
   const shared = quota.workshopCount > 1
   const seats = summarizeSeatUsage({ ...seatUsage, includedSeats: plan.includedSeats, extraSeats })
@@ -112,7 +115,7 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
             <p className="text-sm font-semibold tabular-nums">{seats.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {seats.limit.toLocaleString("tr-TR")}</span></p>
             <Meter label="Koltuk kullanımı" used={seats.used} limit={seats.limit} />
           </div>
-          <div className="mt-auto pt-5"><Button type="button" variant="outline" size="sm" onClick={onManageSeats}>Üyeleri yönet</Button></div>
+          <div className="mt-auto pt-5"><Button asChild variant="outline" size="sm"><Link href={MANAGE_MEMBERS_HREF}>Üyeleri yönet</Link></Button></div>
         </div>
         <div className="flex min-w-0 flex-col">
           <UsageHeading title="Kullanımlar" icon={Camera} description="Fotoğraf hakkı her araç kabulü için ayrıdır. Silinmiş fotoğraflar aktif kullanıma dahil edilmez." />
