@@ -1,4 +1,5 @@
-import { Prisma } from "@prisma/client"
+import type { Prisma } from "@prisma/client"
+import { lockAccountThenBranchesTx } from "../billing/account-lock"
 import { pickAccountWorkshopId } from "../billing/account-pick"
 import { normalizeAddons } from "../plan"
 import { planAddonFanOut, resolveAddonTargets, type AddonFanOutPlan, type AddonTargetClient } from "./addon-targets"
@@ -33,11 +34,7 @@ export async function applyAdminAddonsTx(
     : []
   const pool = rows.length > 0 ? rows : [{ id: self.id, createdAt: new Date(0) }]
   const accountId = pickAccountWorkshopId(pool)
-  await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${accountId} FOR UPDATE`
-  const others = [...new Set(pool.map((r) => r.id))].filter((id) => id !== accountId).sort()
-  if (others.length > 0) {
-    await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id IN (${Prisma.join(others)}) ORDER BY id FOR UPDATE`
-  }
+  await lockAccountThenBranchesTx(tx, accountId, pool.map((r) => r.id))
 
   const targets = await resolveAddonTargets(tx as unknown as AddonTargetClient, input.workshopId)
   if (!targets) return { status: "not_found" }
