@@ -274,7 +274,6 @@ export function VehicleEntryWizard({
 
   // Araç fotoğrafı (kabul "Ön" fotoğrafı olacak)
   const [vehiclePhoto, setVehiclePhotoState] = useState<PendingVehiclePhoto | null>(null)
-  const [photoMissing, setPhotoMissing] = useState(false)
   const [photoPreparing, setPhotoPreparing] = useState(false)
   // Fotoğraftan okunan plaka (kompakt): fotoğraf ve o sırada girilen müşteri
   // bilgileri bu araca ait. Plaka sonradan değişirse "aynı araç mı" sorulur.
@@ -573,7 +572,6 @@ export function VehicleEntryWizard({
       const compressed = await compressImageForUpload(raw)
       if (!compressed.ok) { setError(compressed.error); return }
       setVehiclePhoto(createPendingVehiclePhoto(compressed.file, source), plate)
-      setPhotoMissing(false)
       setError("")
     } finally {
       setPhotoPreparing(false)
@@ -784,13 +782,16 @@ export function VehicleEntryWizard({
     if (plateStatus === "mismatch") return "Plakayı el ile değiştirdiniz: onaylayın ya da vazgeçin."
     const ownerErr = ownerFieldError(ownerForm)
     if (ownerErr) return ownerErr
-    if (photoFeature && !vehiclePhoto) {
-      setPhotoMissing(true)
-      return "Aracın fotoğrafını çekin."
-    }
+    // Fotoğraf zorunlu değil (#1117): eksikse kartın içinde sarı uyarı görünür,
+    // kabul fotoğrafsız da açılır.
     // Araç alanları bu ekranda sorulmuyor: marka fotoğraftan (ya da ruhsattan)
     // gelir, model sonra araç kaydından tamamlanır.
     if (!duplicate && !fields.brand.trim()) {
+      if (photoFeature && !vehiclePhoto) {
+        return entitlements.ocrIntake
+          ? "Marka girilmedi. Aracın fotoğrafını çekin ya da ruhsattan doldurun."
+          : "Marka girilmedi. Aracın fotoğrafını çekin ya da markayı \"Ruhsat bilgileri\"nden girin."
+      }
       return entitlements.ocrIntake
         ? "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da ruhsattan doldurun."
         : "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da markayı \"Ruhsat bilgileri\"nden girin."
@@ -911,7 +912,6 @@ export function VehicleEntryWizard({
     clearPickedCustomer()
     setError("")
     setVehiclePhoto(null)
-    setPhotoMissing(false)
     photoBrand.current = ""
     setOwnerForm(initialOwner?.fields ?? EMPTY_OWNER_FIELDS)
     setOwnerOriginal(null)
@@ -1333,7 +1333,7 @@ export function VehicleEntryWizard({
               className="tracking-wide"
             />
           </div>
-          {/* Kabul için aracın fotoğrafı zorunlu. Plaka ekranında çekilen kare
+          {/* Aracın fotoğrafı önerilir ama zorunlu değil (#1117). Plaka ekranında çekilen kare
               burada küçük resim olarak görünür (büyütülür / yeniden yüklenir);
               plaka elle yazıldıysa kart boş başlar. */}
           {photoFeature && (
@@ -1341,7 +1341,6 @@ export function VehicleEntryWizard({
               photo={vehiclePhoto}
               brand={fields.brand}
               busy={photoPreparing}
-              invalid={photoMissing}
               onCapture={() => setScanner("vehiclePhoto")}
             />
           )}

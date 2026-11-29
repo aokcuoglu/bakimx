@@ -1,7 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { Camera, Car, Loader2, RotateCcw } from "lucide-react"
+import { Camera, Car, Loader2, RotateCcw, TriangleAlert } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { PhotoLightbox } from "@/components/shared/photo-lightbox"
@@ -24,7 +25,8 @@ export function createPendingVehiclePhoto(file: File, source: PendingVehiclePhot
 }
 
 /**
- * Araç bilgileri ekranındaki zorunlu fotoğraf kartı. Plaka ekranında çekilen
+ * Araç bilgileri ekranındaki fotoğraf kartı. Fotoğraf zorunlu değildir (#1117):
+ * çekilmediyse kartın içinde sarı bir uyarı görünür, kabul yine açılır. Plaka ekranında çekilen
  * kare de burada küçük resim olarak görünür; dokununca büyür, beğenilmezse
  * "Tekrar çek" ile değiştirilir. Plaka elle girildiyse kart boş başlar. "Kamera" plaka ekranındaki
  * tarayıcının AYNISINI açar (`PlateScanner`: canlı kamera + "Dosyadan"); kartın
@@ -35,7 +37,6 @@ export function VehiclePhotoCapture({
   brand,
   onCapture,
   busy = false,
-  invalid = false,
 }: {
   photo: PendingVehiclePhoto | null
   /** Fotoğrafın sağ üstünde rozet olarak gösterilen marka. */
@@ -44,16 +45,13 @@ export function VehiclePhotoCapture({
   onCapture: () => void
   /** Kare hazırlanıyor (sıkıştırma). */
   busy?: boolean
-  /** Devam'a fotoğrafsız basıldıysa kart vurgulanır. */
-  invalid?: boolean
 }) {
-  const borderClass = invalid && !photo ? "border-destructive/40" : "border-primary/20"
   const [zoomOpen, setZoomOpen] = useState(false)
 
   return (
-    <div className={`space-y-2 rounded-lg border bg-primary/5 p-3 ${borderClass}`}>
+    <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
       <div className="flex items-center gap-2 text-sm font-medium text-primary">
-        <Car className="size-4" /> {photo ? "Aracın fotoğrafı" : "Aracın fotoğrafını çekin *"}
+        <Car className="size-4" /> {photo ? "Aracın fotoğrafı" : "Aracın fotoğrafını çekin"}
       </div>
 
       {busy ? (
@@ -103,6 +101,15 @@ export function VehiclePhotoCapture({
           <p className="text-xs text-muted-foreground-strong">
             Aracın önünü plaka görünecek şekilde çekin; kabul kaydına eklenir.
           </p>
+          {/* Zorunlu değil, yalnız uyarı (#1117): Devam'ı durdurmaz. Kalıcı bir
+              durum notu olduğu için role="note" (Alert varsayılanı "alert"
+              her çizimde ekran okuyucuya bağırır). */}
+          <Alert variant="warning" role="note">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>
+              Fotoğraf çekilmedi. Devam edebilirsiniz; kabul kaydında aracın ön fotoğrafı olmaz.
+            </AlertDescription>
+          </Alert>
           <Button type="button" variant="foreground" className="w-full gap-2" onClick={onCapture}>
             <Camera className="size-4" /> Kamera
           </Button>
