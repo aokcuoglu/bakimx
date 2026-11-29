@@ -709,6 +709,12 @@ export function PartsLaborGrid({
   const [rows, setRows] = useState<Row[]>(items.map(toRow))
   // Son ekleme hatası: Parça ekle formu sayfanın üst uyarısının ÖNÜNDE açık durur.
   const [addError, setAddError] = useState<string | null>(null)
+  // Form her açılıp kapanışta temiz başlar: önceki eklemenin hatası yeni formda kalmaz.
+  const [prevAddingType, setPrevAddingType] = useState(addingType)
+  if (prevAddingType !== addingType) {
+    setPrevAddingType(addingType)
+    setAddError(null)
+  }
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // Sessiz otosave'i / yeni eklemeyi görünür kılan geçici satır işareti:
@@ -811,11 +817,12 @@ export function PartsLaborGrid({
         router.refresh()
         return true
       }
-      setAddError(data.error || "Kalem eklenemedi")
+      // Satır-içi hata yalnız Parça ekle formuna aittir; işçilik hatası orada görünmez.
+      if (draft.type === "part") setAddError(data.error || "Kalem eklenemedi")
       onError(data.error || "Kalem eklenemedi")
       return false
     } catch {
-      setAddError("Bir hata oluştu")
+      if (draft.type === "part") setAddError("Bir hata oluştu")
       onError("Bir hata oluştu")
       return false
     }

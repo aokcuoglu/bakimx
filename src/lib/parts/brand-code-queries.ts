@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { stockBrandCodeQuery } from "@/lib/parts/brand-code-sql"
 import { getWorkshopBrands } from "@/lib/parts/queries"
 import { findBakimxProductsByBrandAndCode, listBakimxBrandOptions } from "@/lib/parts/bakimx-catalog"
 import { findCachedArticlesByBrandAndCode, getVehicleBrands } from "@/lib/tecdoc/catalog"
@@ -40,27 +41,20 @@ export async function listPartBrandOptions(scope: PartLookupScope): Promise<Part
   ])
 }
 
+type StockRow = Extract<PartCodeLookupResult, { source: "stock" }>["part"]
+
+async function findStockRows(workshopId: string, brand: string, code: string): Promise<StockRow[]> {
+  const query = stockBrandCodeQuery(workshopId, brand, code)
+  return query ? prisma.$queryRaw<StockRow[]>(query) : []
+}
+
 export async function lookupPartByBrandAndCode(
   scope: PartLookupScope,
   brand: string,
   code: string,
 ): Promise<PartCodeLookupResult | null> {
   const [stockRows, bakimxRows, catalogRows] = await Promise.all([
-    scope.sources.stock
-      ? prisma.partStockItem.findMany({
-          where: {
-            workshopId: scope.workshopId,
-            isActive: true,
-            brand: { equals: brand.trim(), mode: "insensitive" },
-          },
-          select: {
-            id: true, name: true, sku: true, oemNo: true, brand: true,
-            stockQty: true, unit: true, salePrice: true,
-          },
-          orderBy: { name: "asc" },
-          take: 500,
-        })
-      : [],
+    scope.sources.stock ? findStockRows(scope.workshopId, brand, code) : [],
     scope.sources.bakimx
       ? findBakimxProductsByBrandAndCode(brand, code, scope.vehicleTypeId, scope.workshopId)
       : [],

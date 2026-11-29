@@ -15,6 +15,7 @@ import {
 } from "@/lib/orders/parts-request-guard"
 import { purchaseDeleteDecision } from "@/lib/orders/purchase-delete"
 import { actorCan } from "@/lib/roles"
+import { resolvePurchaseSellPrice } from "@/lib/parts/purchase-sell-price"
 import { recalcOrderPayment } from "@/lib/cashbox/recalc"
 import { reserveStockInTx, returnStockInTx, getActiveWorkshopPart } from "@/lib/parts/stock-movement"
 import { getVisibleBakimxProduct } from "@/lib/parts/bakimx-catalog"
@@ -422,7 +423,11 @@ export async function addPurchaseItemAction(formData: FormData) {
           quantity: parsed.data.quantity,
           // Satış fiyatı alıştan otomatik dolar; totalPrice null → recalc/totals.ts
           // unitPrice×quantity kullanır.
-          unitPrice: parsed.data.unitPrice ?? purchasePriceKurus,
+          unitPrice: resolvePurchaseSellPrice(
+            parsed.data.unitPrice,
+            purchasePriceKurus,
+            actorCan(user, "order.edit"),
+          ),
           totalPrice: null,
           // Katalog eşleşmesi (BAK-84): parça numarası araç kataloğunda çıktıysa
           // kalem TecDoc parçasına bağlanır. Stok/BakımX eşleşmesinde bu alanlar

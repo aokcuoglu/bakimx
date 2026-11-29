@@ -243,7 +243,7 @@ export function PurchaseFormSheet({
       surface={surface}
       open={open}
       onOpenChange={(o) => { if (!o) close() }}
-      title="Dış Alım Kaydını Düzenle"
+      title="Dış alımı düzenle"
       description="Parça bilgilerini güncelleyin; kalem araç kabulünde aynı anda değişir."
       dialogClassName="sm:max-w-md"
       onCloseAutoFocus={onCloseAutoFocus}
@@ -379,7 +379,7 @@ export function PurchaseFormSheet({
 
         <div className="flex gap-2">
           <div className="flex-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Alış fiyatı (₺)</label>
+            <label className="text-xs font-medium text-muted-foreground">Maliyet fiyatı</label>
             <Input
               inputMode="decimal"
               value={price}

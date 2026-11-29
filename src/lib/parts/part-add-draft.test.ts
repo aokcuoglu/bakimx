@@ -5,6 +5,8 @@ import {
   fillFromCatalogArticle,
   fillFromLookup,
   fillFromStock,
+  isCatalogNameLocked,
+  needsStockFitConfirm,
   stockLineDraft,
   toOrderItemUnit,
   type PartLineInput,
@@ -121,5 +123,28 @@ describe("diğer", () => {
     const fill = fillFromLookup({ source: "stock", part: stock })
     expect(fill.identity.partId).toBe("stock-1")
     expect(fill.stockQty).toBe(3)
+  })
+})
+
+describe("needsStockFitConfirm (#157)", () => {
+  test("Stoktan eklenen kendi stok kartı onay ister", () => {
+    expect(needsStockFitConfirm("stock", fillFromStock(stock).identity)).toBe(true)
+  })
+
+  test("manuel satır ve dış alım onay istemez", () => {
+    expect(needsStockFitConfirm("stock", MANUAL_IDENTITY)).toBe(false)
+    expect(needsStockFitConfirm("purchase", fillFromStock(stock).identity)).toBe(false)
+  })
+})
+
+describe("isCatalogNameLocked", () => {
+  test("yalnız Stoktan kipinde BakımX/GetirBakım kimliği adı kilitler", () => {
+    const bakimx = { kind: "bakimx", partId: null, bakimxProductId: "b1", getirbakimProductId: null, tecdocArticleId: null } as unknown as Parameters<typeof isCatalogNameLocked>[1]
+    const getirbakim = { ...bakimx, kind: "getirbakim" } as typeof bakimx
+    expect(isCatalogNameLocked("stock", bakimx)).toBe(true)
+    expect(isCatalogNameLocked("stock", getirbakim)).toBe(true)
+    expect(isCatalogNameLocked("purchase", bakimx)).toBe(false)
+    expect(isCatalogNameLocked("stock", MANUAL_IDENTITY)).toBe(false)
+    expect(isCatalogNameLocked("stock", fillFromStock(stock).identity)).toBe(false)
   })
 })

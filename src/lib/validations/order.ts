@@ -2,6 +2,10 @@ import { z } from "zod/v4"
 import { ORDER_ITEM_UNITS } from "@/lib/orders/quantity"
 import { parseTRYToKurus } from "@/lib/money"
 
+/** Kuruş sütunları int4: üst sınır 20.000.000 ₺ (taşmadan önce anlamlı hata). */
+export const MAX_KURUS = 2_000_000_000
+const MAX_KURUS_MESSAGE = "Tutar en fazla 20.000.000 ₺ olabilir"
+
 export const serviceOrderItemSchema = z.object({
   type: z.enum(["part", "labor", "external_labor"], {
     error: "Geçerli bir kalem tipi seçiniz (parça/işçilik/dış işçilik)",
@@ -82,7 +86,8 @@ export const purchaseItemCreateSchema = z.object({
   purchasePriceKurus: z.coerce
     .number()
     .int("Alış fiyatı kuruş (tam sayı) olmalıdır")
-    .min(0, "Alış fiyatı negatif olamaz"),
+    .min(0, "Alış fiyatı negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE),
   /**
    * Satış birim fiyatı (kuruş, #1148). Verilmezse satış fiyatı alıştan dolar
    * (teknisyen akışı); Parça ekle formunda usta ikisini ayrı girer.
@@ -91,6 +96,7 @@ export const purchaseItemCreateSchema = z.object({
     .number()
     .int("Birim fiyat kuruş (tam sayı) olmalıdır")
     .min(0, "Birim fiyat negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE)
     .optional(),
   supplierName: z.string().optional(),
   supplierId: z.string().optional(),
@@ -116,6 +122,7 @@ export const purchaseItemUpdateSchema = z.object({
     .number()
     .int("Alış fiyatı kuruş (tam sayı) olmalıdır")
     .min(0, "Alış fiyatı negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE)
     .optional(),
   supplierName: z.string().nullable().optional(),
   supplierId: z.string().nullable().optional(),
@@ -175,13 +182,13 @@ export const partAddFormSchema = z
       ctx.addIssue({ code: "custom", path: ["quantity"], message: "Miktar tam sayı olmalıdır" })
     }
     if (value.unitPrice && !isMoneyText(value.unitPrice)) {
-      ctx.addIssue({ code: "custom", path: ["unitPrice"], message: "Geçerli bir birim fiyat giriniz" })
+      ctx.addIssue({ code: "custom", path: ["unitPrice"], message: "Geçerli bir birim fiyat giriniz (en fazla 20.000.000 ₺)" })
     }
     if (value.source === "purchase") {
       if (!value.purchasePrice) {
         ctx.addIssue({ code: "custom", path: ["purchasePrice"], message: "Maliyet fiyatı zorunludur" })
       } else if (!isMoneyText(value.purchasePrice)) {
-        ctx.addIssue({ code: "custom", path: ["purchasePrice"], message: "Geçerli bir maliyet fiyatı giriniz" })
+        ctx.addIssue({ code: "custom", path: ["purchasePrice"], message: "Geçerli bir maliyet fiyatı giriniz (en fazla 20.000.000 ₺)" })
       }
     }
   })
@@ -191,5 +198,5 @@ export type PartAddFormValues = z.infer<typeof partAddFormSchema>
 /** `parseTRYToKurus` ile aynı kabul kümesi: negatif olmayan, kuruşa çevrilebilen tutar. */
 function isMoneyText(text: string): boolean {
   const kurus = parseTRYToKurus(text)
-  return kurus != null && kurus >= 0
+  return kurus != null && kurus >= 0 && kurus <= MAX_KURUS
 }

@@ -10,6 +10,16 @@ import { useForm } from "react-hook-form"
 import { ChevronDown, Package, PackageSearch, Search } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Autocomplete,
@@ -25,11 +35,14 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, useForm
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { HideOnSheetKeyboard } from "@/components/shared/bottom-sheet"
 import { FormSurface, type FormSurfaceKind } from "@/components/shared/form-surface"
 import { OrderItemUnitCombobox } from "@/components/orders/order-item-unit-combobox"
-import { useTecdocTypeId } from "@/components/billing/addon-access"
+import { useAddonAccess, useTecdocTypeId } from "@/components/billing/addon-access"
 import { PartBoxCapture } from "@/components/parts/part-box-capture"
-import { PartSearchInput } from "@/components/parts/part-search-input"
+import { PartSearchInput, SHEET_COLLISION } from "@/components/parts/part-search-input"
+import { CatalogLockedNote } from "@/components/parts/tecdoc-part-picker"
+import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import { SupplierAutocompleteField } from "@/components/suppliers/supplier-autocomplete-field"
 import { formatTrDate } from "@/lib/format-date"
@@ -48,7 +61,9 @@ import {
   fillFromGetirbakim,
   fillFromLookup,
   fillFromStock,
+  isCatalogNameLocked,
   MANUAL_IDENTITY,
+  needsStockFitConfirm,
   stockLineDraft,
   type PartFill,
   type PartLineDraft,
@@ -177,6 +192,8 @@ export function PartAddForm({
   const quantityValue = form.watch("quantity")
   const isPurchase = source === "purchase"
 
+  const access = useAddonAccess()
+  const catalogLocked = !access.has("partsCatalog")
   const tecdocTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
   const linked = tecdocTypeId != null
   const { refreshSignal, handleResultsCount } = useVehiclePartsPrefetch(linked, vehicle?.id)
@@ -187,6 +204,8 @@ export function PartAddForm({
   const [detailOpen, setDetailOpen] = useState(false)
   const [boxFile, setBoxFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // #157: araca bağlı olmayan stok kartı için Ekle öncesi onay (bekleyen form değerleri).
+  const [fitConfirm, setFitConfirm] = useState<PartAddFormValues | null>(null)
   const [brokenImages, setBrokenImages] = useState<ReadonlySet<string>>(new Set())
 
   // Marka + kod aramasının sonucu. `key` hangi marka/kod çiftine ait olduğunu
@@ -271,7 +290,9 @@ export function PartAddForm({
           }
         }
       } catch {
-        // Ağ hatası / iptal: form serbest girişe devam eder.
+        // Ağ hatası: form serbest girişe devam eder (Ekle kilidi açılsın diye
+        // sonuç "bulunamadı" sayılır). İptal edilmiş istek sonuç yazmaz.
+        if (!controller.signal.aborted) storeResolved({ key, fill: null })
       }
     }, 300)
     return () => {
@@ -287,13 +308,31 @@ export function PartAddForm({
   const stockQty = !isPurchase ? (fill?.stockQty ?? null) : null
   const quantityNumber = Number(quantityValue.replace(",", "."))
   const stockShort = stockQty != null && Number.isFinite(quantityNumber) && quantityNumber > stockQty
+  const nameLocked = fill != null && isCatalogNameLocked(source, fill.identity)
+  // Geçerli marka+kod için arama bitmeden Ekle basılırsa eşleşen stok kartı
+  // manuel satır olarak eklenirdi (stok düşmez): arama sürerken Ekle kapalıdır.
+  const lookupPending =
+    brandValue.trim() !== "" &&
+    normalizePartNo(skuValue).length >= CODE_LOOKUP_MIN_LEN &&
+    resolved?.key !== currentKey
   const kindLabel = fill ? FILL_KIND_LABELS[fill.identity.kind] : null
   const shownError = error ?? addError ?? null
+
+  // Sunucu BakımX/GetirBakım kaleminin adını ürün kaydından yazar: form aynısını gösterir.
+  useEffect(() => {
+    if (nameLocked && fill && form.getValues("name") !== fill.name) {
+      form.setValue("name", fill.name, { shouldValidate: true })
+      autoNameRef.current = fill.name
+    }
+    // `form` kararlı; tetikleyici yalnız kilit durumu ve sonuç.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nameLocked, fill])
 
   async function onSubmit(values: PartAddFormValues) {
     setError(null)
     const quantity = Number(values.quantity.replace(",", "."))
-    const unitPriceKurus = values.unitPrice ? parseTRYToKurus(values.unitPrice) : null
+    // Satış fiyatı alanı yalnız `order.edit` yetkisiyle (onAddStockLine) sunulur.
+    const unitPriceKurus = canStock && values.unitPrice ? parseTRYToKurus(values.unitPrice) : null
     const identity = fill?.identity ?? MANUAL_IDENTITY
     const line = {
       name: values.name,
@@ -306,6 +345,10 @@ export function PartAddForm({
 
     if (values.source === "stock") {
       if (!onAddStockLine) return
+      if (needsStockFitConfirm(values.source, identity) && fitConfirm == null) {
+        setFitConfirm(values)
+        return
+      }
       if (await onAddStockLine(stockLineDraft(line, identity))) onClose()
       return
     }
@@ -354,7 +397,7 @@ export function PartAddForm({
       onCloseAutoFocus={onCloseAutoFocus}
       footer={
         <div className="flex gap-2">
-          <Button type="submit" form="part-add-form" variant="foreground" size="lg" className="flex-1 touch-manipulation" disabled={submitting}>
+          <Button type="submit" form="part-add-form" variant="foreground" size="lg" className="flex-1 touch-manipulation" disabled={submitting || lookupPending}>
             {submitting ? "Ekleniyor…" : "Ekle"}
           </Button>
           <Button type="button" variant="outline" size="lg" className="touch-manipulation" disabled={submitting} onClick={onClose}>
@@ -372,6 +415,7 @@ export function PartAddForm({
           )}
 
           {sources.length > 1 && (
+            <HideOnSheetKeyboard>
             <ToggleGroup
               type="single"
               variant="segment"
@@ -389,19 +433,34 @@ export function PartAddForm({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            </HideOnSheetKeyboard>
+          )}
+
+          {/* Katalog bağı yoksa/kapalıysa tek satırlık not (#1099 kartı); klavyede gizlenir. */}
+          {catalogLocked && access.showUpsell && (
+            <HideOnSheetKeyboard>
+              <CatalogLockedNote showUpsell />
+            </HideOnSheetKeyboard>
+          )}
+          {!linked && !catalogLocked && (
+            <HideOnSheetKeyboard>
+              {vehicle ? <VinLinkPrompt vehicle={vehicle} variant="card" /> : <CatalogUnlinkedCard />}
+            </HideOnSheetKeyboard>
           )}
 
           {/* Ada göre ara: formun DIŞINDA — arama kutusundaki Enter formu göndermesin. */}
           <Collapsible open={searchOpen} onOpenChange={setSearchOpen}>
-            <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline" size="row" className="w-full justify-between text-foreground">
-                <span className="flex items-center gap-2">
-                  <Search className="size-4" />
-                  Ada göre ara
-                </span>
-                <ChevronDown className={`size-4 transition-transform ${searchOpen ? "rotate-180" : ""}`} />
-              </Button>
-            </CollapsibleTrigger>
+            <HideOnSheetKeyboard>
+              <CollapsibleTrigger asChild>
+                <Button type="button" variant="outline" size="row" className="w-full justify-between text-foreground">
+                  <span className="flex items-center gap-2">
+                    <Search className="size-4" />
+                    Ada göre ara
+                  </span>
+                  <ChevronDown className={`size-4 transition-transform ${searchOpen ? "rotate-180" : ""}`} />
+                </Button>
+              </CollapsibleTrigger>
+            </HideOnSheetKeyboard>
             <CollapsibleContent className="pt-2">
               <PartSearchInput
                 value={searchText}
@@ -438,7 +497,7 @@ export function PartAddForm({
                       onValueChange={(next: string) => field.onChange(next)}
                     >
                       <BrandAutocompleteInput onBlur={field.onBlur} />
-                      <AutocompleteContent>
+                      <AutocompleteContent collisionAvoidance={surface === "sheet" ? SHEET_COLLISION : undefined}>
                         <AutocompleteEmpty>Kayıtlı marka yok — serbest yazabilirsiniz</AutocompleteEmpty>
                         <AutocompleteList>
                           {(name: string) => (
@@ -497,7 +556,7 @@ export function PartAddForm({
                       )}
                     </div>
                     <FormControl>
-                      <Input {...field} placeholder="Parça adı" autoComplete="off" />
+                      <Input {...field} readOnly={nameLocked} placeholder="Parça adı" autoComplete="off" />
                     </FormControl>
                   </div>
                   <FormMessage />
@@ -513,14 +572,15 @@ export function PartAddForm({
                     {" · "}
                     <span className={stockShort ? "font-medium text-warning-strong" : undefined}>
                       Stokta: {stockQty}
+                      {stockShort && " (yetersiz)"}
                     </span>
-                    {" · araç uyumunu kontrol edin"}
                   </>
                 )}
+                {nameLocked && " · ad katalog kaydından gelir"}
               </p>
             )}
 
-            <div className={isPurchase ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
+            <div className={isPurchase ? (canStock ? "grid grid-cols-2 gap-2" : "grid grid-cols-1 gap-2") : "grid grid-cols-3 gap-2"}>
               <FormField
                 control={form.control}
                 name="quantity"
@@ -547,19 +607,21 @@ export function PartAddForm({
                   )}
                 />
               )}
-              <FormField
-                control={form.control}
-                name="unitPrice"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Birim fiyat</FormLabel>
-                    <FormControl>
-                      <Input {...field} inputMode="decimal" placeholder="0,00" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              {canStock && (
+                <FormField
+                  control={form.control}
+                  name="unitPrice"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Birim fiyat</FormLabel>
+                      <FormControl>
+                        <Input {...field} inputMode="decimal" placeholder="0,00" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
             </div>
 
             {isPurchase && purchase && (
@@ -660,6 +722,31 @@ export function PartAddForm({
           </form>
         </div>
       </Form>
+
+      {/* #157 — araca bağlı olmayan stok kartında onay. Stok adedi burada görünür:
+          sunucu stok yetmezse eklemeyi reddediyor, kullanıcı bunu önceden görsün. */}
+      <AlertDialog open={fitConfirm != null} onOpenChange={(open) => { if (!open) setFitConfirm(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bu parça bu araca bağlı değil</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-medium text-foreground">{fitConfirm?.name}</span> kendi stok
+              kartlarınızdan geliyor; aracın katalog listesinde yer almıyor. Uygun olduğundan emin
+              misiniz?
+              {fitConfirm != null && stockQty != null && (
+                <span className="mt-2 block">
+                  Mevcut stok: {stockQty} {fitConfirm.unit}
+                  {stockQty <= 0 && " — stok yok, ekleme reddedilebilir."}
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Vazgeç</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void form.handleSubmit(onSubmit)()}>Yine de ekle</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FormSurface>
   )
 

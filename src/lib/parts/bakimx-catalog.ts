@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { bakimxProductSearchTerms } from "./bakimx-search-key"
+import { bakimxBrandCodeIdsQuery } from "./brand-code-sql"
 import { normalizePartNo } from "./suggestions"
 import { resolveWorkshopPrice } from "./bakimx-price"
 
@@ -227,9 +228,9 @@ export async function listBakimxBrandOptions(
 }
 
 /**
- * Marka + kod adayları (#1148): markası (büyük/küçük harf duyarsız) tutan ve
- * `searchKey`'inde katlanmış kodu içeren ürünler. Alt-dize adaydır; BİREBİR
- * eşleşmeyi `pickCodeMatch` seçer (burada daraltmak yalnız sorguyu küçültür).
+ * Marka + kod adayları (#1148): markası ve SKU/OEM kodu DB'de KATLANMIŞ eşitlikle
+ * (aksan/ayraç/harf duyarsız, `pickCodeMatch` ile aynı anahtar) daraltılır; görünürlük
+ * süzgeci (aktif, araç uyumu) ürün satırları okunurken uygulanır.
  */
 export async function findBakimxProductsByBrandAndCode(
   brandName: string,
@@ -237,20 +238,15 @@ export async function findBakimxProductsByBrandAndCode(
   vehicleTypeId?: number | null,
   workshopId?: string | null,
 ): Promise<BakimxProductSummary[]> {
-  const term = normalizePartNo(code)
-  if (!term || !brandName.trim()) return []
+  const idsQuery = bakimxBrandCodeIdsQuery(brandName, code)
+  if (!idsQuery) return []
+  const ids = (await prisma.$queryRaw<Array<{ id: string }>>(idsQuery)).map((r) => r.id)
+  if (ids.length === 0) return []
   const discountBps = await resolveWorkshopDiscountBps(workshopId)
   const rows = await prisma.bakimxProduct.findMany({
-    where: {
-      AND: [
-        visibleProductFilter(vehicleTypeId),
-        { brandName: { equals: brandName.trim(), mode: "insensitive" } },
-        { searchKey: { contains: term } },
-      ],
-    },
+    where: { AND: [visibleProductFilter(vehicleTypeId), { id: { in: ids } }] },
     select: BAKIMX_PRODUCT_SUMMARY_SELECT,
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: 20,
   })
   return rows.map((row) => toBakimxProductSummary(row, discountBps))
 }

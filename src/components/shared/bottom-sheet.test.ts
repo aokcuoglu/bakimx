@@ -71,6 +71,7 @@ describe("alt sayfa odak kipi (#1099)", () => {
   const grid = read("src/components/orders/parts-labor-grid.tsx")
   const search = read("src/components/parts/part-search-input.tsx")
   const vin = read("src/components/parts/vin-link-prompt.tsx")
+  const partForm = read("src/components/parts/part-add-form.tsx")
 
   test("klavye durumu bağlamla içeriğe iner; açıklama ekran okuyucuya kalır, footer safe-area'sız sıkışır", () => {
     expect(sheet).toContain("export function useBottomSheetKeyboard(): boolean | null")
@@ -97,5 +98,19 @@ describe("alt sayfa odak kipi (#1099)", () => {
     expect(search).toContain('const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const')
     expect(search).toContain("collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}")
     expect(read("src/components/ui/autocomplete.tsx")).toContain("collisionAvoidance={collisionAvoidance}")
+  })
+
+  test("PartAddForm (telefon alt sayfası yüzeyi): kip anahtarı, Ada göre ara ve VIN notu klavyede gizlenir", () => {
+    // Kip anahtarı + "Ada göre ara" tetikleyicisi + VIN/katalog notları: her biri sarmalanır.
+    expect(partForm.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(4)
+    expect(partForm).toMatch(/<HideOnSheetKeyboard>\s*<ToggleGroup/)
+    expect(partForm).toMatch(/<HideOnSheetKeyboard>\s*<CollapsibleTrigger asChild>/)
+    expect(partForm).toContain('<VinLinkPrompt vehicle={vehicle} variant="card" />')
+    expect(partForm).toContain("<CatalogLockedNote showUpsell />")
+  })
+
+  test("PartAddForm: marka listesi alt sayfada yukarı dönmez (SHEET_COLLISION)", () => {
+    expect(partForm).toContain('collisionAvoidance={surface === "sheet" ? SHEET_COLLISION : undefined}')
+    expect(partForm).toContain("SHEET_COLLISION")
   })
 })

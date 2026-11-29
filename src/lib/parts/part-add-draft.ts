@@ -62,6 +62,25 @@ export interface PartFill {
   identity: PartIdentity
 }
 
+/**
+ * #157 — Stoktan eklenen KENDİ stok kartı araç kataloğunda yer almaz; yanlış araca
+ * takılırsa sahada maliyeti yüksek, bu yüzden Ekle'den önce onay istenir. Manuel,
+ * katalog ve BakımX/GetirBakım kalemlerinde (zaten araç/ürün kaydına bağlı ya da
+ * kullanıcının kendi yazdığı satır) ve dış alımda onay yok.
+ */
+export function needsStockFitConfirm(source: "stock" | "purchase", identity: PartIdentity): boolean {
+  return source === "stock" && identity.kind === "stock"
+}
+
+/**
+ * BakımX/GetirBakım kaleminde ad/marka/kategori sunucuda ürün kaydından yazılır
+ * (kullanıcı metni yok sayılır) — form adı salt-okunur gösterir ki satır sunucunun
+ * saklayacağıyla aynı olsun.
+ */
+export function isCatalogNameLocked(source: "stock" | "purchase", identity: PartIdentity): boolean {
+  return source === "stock" && (identity.kind === "bakimx" || identity.kind === "getirbakim")
+}
+
 /** Bilinmeyen birimi `adet`e düşürür — form birimi sabit listeden seçer. */
 export function toOrderItemUnit(unit: string | null | undefined): OrderItemUnit {
   const found = ORDER_ITEM_UNITS.find((candidate) => candidate === unit)

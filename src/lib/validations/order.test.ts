@@ -69,3 +69,17 @@ test("purchaseItemCreateSchema: unitPrice kuruş tam sayı, negatif olamaz", () 
   expect(ok.success).toBe(true)
   expect(purchaseItemCreateSchema.safeParse({ ...base, unitPrice: "-1" }).success).toBe(false)
 })
+
+test("purchaseItemCreateSchema: tutarlar int4 sınırını aşamaz (20.000.000 ₺)", () => {
+  const base = { serviceOrderId: "o1", name: "Parça", quantity: 1, purchasePriceKurus: 100 }
+  expect(purchaseItemCreateSchema.safeParse({ ...base, unitPrice: "2000000000" }).success).toBe(true)
+  expect(purchaseItemCreateSchema.safeParse({ ...base, unitPrice: "2000000001" }).success).toBe(false)
+  expect(purchaseItemCreateSchema.safeParse({ ...base, purchasePriceKurus: 2_000_000_001 }).success).toBe(false)
+})
+
+test("partAddFormSchema: aşırı büyük tutar reddedilir", () => {
+  expect(partAddFormSchema.safeParse({ ...partForm, unitPrice: "99999999999" }).success).toBe(false)
+  expect(
+    partAddFormSchema.safeParse({ ...partForm, source: "purchase", purchasePrice: "99999999999" }).success,
+  ).toBe(false)
+})
