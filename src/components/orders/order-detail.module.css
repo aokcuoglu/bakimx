@@ -113,6 +113,12 @@ a.item:focus-visible { box-shadow:inset 0 0 0 2px var(--ring); }
 .chips::-webkit-scrollbar { display:none; }
 /* Başlık altındaki hızlı işlem satırı yalnız iki kolonda; tek kolonda şeritte. */
 .quickRow { display:none; }
+/* #1154 — iki kolonda hızlı işlem satırı `.bar` dili: üst barın altına yapışır, yarı saydam kart + bulanıklık,
+   ince sınır, kenardan kenara. Yüksekliği OrderQuickRow `--quick-h` olarak yazar. */
+@container detail (min-width:780px) {
+  .quickRow { display:block; position:sticky; top:var(--app-sticky-top,58px); z-index:20; margin-inline:-16px; padding:6px 16px; border-block:1px solid color-mix(in oklab, var(--foreground) 8%, transparent); background:color-mix(in oklab, var(--card) 85%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px); }
+}
+@media (min-width:640px) { .quickRow { margin-inline:-24px; padding-inline:24px; } }
 .chipList { display:flex; gap:8px; width:max-content; }
 .chipList > li { flex:none; }
 @media (min-width:640px) { .bar { margin-inline:-24px; padding-inline:24px; } .chips { margin-inline:-24px; padding-inline:24px; scroll-padding-inline:24px; } }
@@ -134,12 +140,13 @@ a.item:focus-visible { box-shadow:inset 0 0 0 2px var(--ring); }
 .stepIssueIcon { flex:none; width:16px; height:16px; margin-top:1px; color:var(--warning-strong); }
 /* İki kolon: ana kolon + yapışkan ray. Ray görünür alandan uzunsa kendi içinde
    kaymaz (max-height/overflow yok): sayfayla kayar, alt kenarı görünür kalacak
-   kadar yukarıda yapışır (`--rail-h` ResizeObserver'dan). */
+   kadar yukarıda yapışır (`--rail-h` ResizeObserver'dan); o durumda yapışkan
+   hızlı işlem satırının (z-index 20) arkasına kayar. `--quick-h` satırı ölçer
+   (OrderQuickRow); satır yoksa (işlem yok) tanımsızdır, iki yerde de 0px düşer. */
 @container detail (min-width:780px) {
-  .layout { --chips-h:0px; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:24px; align-items:start; }
-  .rail { display:flex; flex-direction:column; gap:28px; min-width:0; position:sticky; top:min(calc(var(--app-sticky-top,0px) + 16px), calc(100dvh - var(--rail-h,0px) - 16px)); }
+  .layout { --chips-h:var(--quick-h,0px); display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:24px; align-items:start; }
+  .rail { display:flex; flex-direction:column; gap:28px; min-width:0; position:sticky; top:min(calc(var(--app-sticky-top,0px) + var(--quick-h,0px) + 16px), calc(100dvh - var(--rail-h,0px) - 16px)); }
   .inline, .bar, .summary { display:none; }
-  .quickRow { display:block; }
 }
 @container detail (min-width:1040px) {
   .layout { grid-template-columns:minmax(0,1fr) 340px; }
