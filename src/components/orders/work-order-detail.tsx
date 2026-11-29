@@ -106,7 +106,7 @@ import { compressImagesForUpload } from "@/lib/image/compress-image"
 import { cn } from "@/lib/utils"
 import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
 import { DeferUntilVisible } from "@/components/shared/defer-until-visible"
-import { OrderActionBar } from "@/components/orders/order-action-bar"
+import { OrderActionBar, OrderQuickRow } from "@/components/orders/order-action-bar"
 import { OrderMobileSummary, OrderStatusCard } from "@/components/orders/order-status-summary"
 import { useOrderSectionScroll } from "@/components/orders/use-order-section-scroll"
 import { useReturnFocus } from "@/hooks/use-return-focus"
@@ -115,7 +115,6 @@ import { orderChecklist, type OrderChecklistAction } from "@/lib/orders/order-ch
 import { OrderChecklist } from "@/components/orders/order-checklist"
 import { orderTotalsChain, totalsChainText } from "@/lib/orders/totals-chain"
 import { urlWithout, type OrderSectionId } from "@/lib/orders/detail-sections"
-import { OrderQuickActions } from "@/components/orders/order-quick-actions"
 import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
@@ -1129,10 +1128,8 @@ export function WorkOrderDetail({
         rememberOpener={rememberFocus}
       />
 
-      {/* İki kolonda başlığın altında; tek kolonda yapışkan işlem şeridinde (#1143). */}
-      <div className={detail.quickRow}>
-        <OrderQuickActions actions={quickActions} onAction={handleQuickAction} />
-      </div>
+      {/* İki kolonda başlığın altında, kaydırınca yapışkan (#1154); tek kolonda yapışkan işlem şeridinde (#1143). */}
+      <OrderQuickRow rootRef={pageRef} actions={quickActions} onAction={handleQuickAction} />
 
       {error && (
         <Alert variant="destructive">
