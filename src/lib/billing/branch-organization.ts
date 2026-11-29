@@ -23,7 +23,10 @@ import type { Prisma } from "@prisma/client"
  * sayar; kuruluş oluşturulduktan sonra da tek müşteri atölyesi = en eski müşteri
  * atölyesi odur). Çağıranın ardından aldığı hesap `FOR UPDATE` kilidi aynı satırı
  * yeniden kilitler; `approveWorkshop` ve `scripts/workshop-admin.ts`in hesap → şube
- * sırasına yeni bir kilit sırası eklenmez.
+ * sırasına yeni bir kilit sırası eklenmez. Bu iddia `kind = "customer"` kaynak için
+ * geçerlidir: `resolveBillingAccount` yalnız müşteri atölyelerini sayar, kuruluşsuz bir
+ * `internal` kaynakta hesap ilk isteğin şubesi çıkabilir ve kilit sırası ters döner
+ * (Postgres bir tarafı deadlock hatasıyla düşürür; veri bozulmaz).
  *
  * `tx` gerçek bir işlem istemcisi olmak ZORUNDA (global prisma'da FOR UPDATE anlamsız).
  */
