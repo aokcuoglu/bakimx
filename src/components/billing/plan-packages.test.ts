@@ -28,3 +28,21 @@ test("ayarlar görünümü ek özellik fiyatını KDV dahil, kuruşsuz gösterir
   expect(html).not.toContain("₺399,00")
   expect(html).toContain("Ek özellik")
 })
+
+test("planManageable=false (şube) 'Paketi yönet' ve dönem geçişini gizler, 'Mevcut' kalır (#1097)", () => {
+  const props = {
+    ...common,
+    ownedTier: "pro",
+    presentation: "settings",
+    checkoutBasePath: "/checkout",
+    currentCycle: "yearly",
+    onManagePlan: () => {},
+  } as const
+  const open = renderToStaticMarkup(createElement(PlanPackages, props))
+  expect(open).toContain("Paketi yönet")
+  expect(open).toContain("Aylığa geç")
+  const branch = renderToStaticMarkup(createElement(PlanPackages, { ...props, planManageable: false }))
+  expect(branch).not.toContain("Paketi yönet")
+  expect(branch).not.toContain("Aylığa geç")
+  expect(branch).toContain("Mevcut")
+})
