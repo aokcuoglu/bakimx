@@ -17,7 +17,6 @@ import {
   PurchaseFormSheet,
   type PurchaseFormItem,
   type SupplierInfo,
-  type TechnicianInfo,
 } from "@/components/technician/purchase-form-sheet"
 import { TechnicianPhotoUpload } from "@/components/technician/technician-photo-upload"
 import { addInternalNoteAction } from "@/app/(app)/technician/actions"
@@ -26,16 +25,16 @@ import { internalNoteFormSchema, type InternalNoteFormInput } from "@/lib/valida
 
 /** Parça/işçilik ekleme yüzeyi `TechnicianPartsLaborSection` içinde yaşar; burada kalanlar. */
 export type WorkSheetState =
-  | { kind: "purchase"; item: PurchaseFormItem | null }
+  | { kind: "purchase"; item: PurchaseFormItem }
   | { kind: "externalLabor"; item: ExternalLaborFormItem | null }
   | { kind: "photo" }
   | { kind: "note" }
   | null
 
 /**
- * Kutucuklardan açılan yüzeylerin tek durağı. Dış parça / dış işçilik mevcut
- * formlarını (PurchaseFormSheet, ExternalLaborSheet) olduğu gibi açar; yeni
- * kayıt ve "Yapılacaklar" satırından düzenleme aynı yüzeyi paylaşır.
+ * Kutucuklardan açılan yüzeylerin tek durağı. Dış alım düzenleme /
+ * dış işçilik formlarını (PurchaseFormSheet, ExternalLaborSheet) açar; yeni dış
+ * parça alımı "Parça ekle → Dışarıdan alındı"dan yapılır (#1148).
  */
 export function WorkSheets({
   sheet,
@@ -46,8 +45,6 @@ export function WorkSheets({
   existingPhotoTypes,
   vehicle,
   suppliers,
-  technicians,
-  defaultTechnicianId,
 }: {
   sheet: WorkSheetState
   onClose: () => void
@@ -57,8 +54,6 @@ export function WorkSheets({
   existingPhotoTypes: string[]
   vehicle: PickerVehicle
   suppliers: SupplierInfo[]
-  technicians: TechnicianInfo[]
-  defaultTechnicianId: string | null
 }) {
   // Kutucuklardan açılan diğer eklemeler gibi: telefonda alt sayfa, lg'de diyalog (#1061).
   const isMobile = useIsMobile()
@@ -75,8 +70,6 @@ export function WorkSheets({
         orderId={orderId}
         vehicle={vehicle}
         suppliers={suppliers}
-        technicians={technicians}
-        defaultTechnicianId={sheet.item ? null : defaultTechnicianId}
         item={sheet.item}
         surface={surface}
         open

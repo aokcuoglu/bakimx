@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, Package, ShoppingCart, StickyNote, Store, Wrench } from "lucide-react"
+import { Camera, Package, StickyNote, Store, Wrench } from "lucide-react"
 import type { ComponentType } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -9,7 +9,6 @@ import type { WorkTileKey } from "@/lib/technician/work-screen"
 const TILES: Record<WorkTileKey, { label: string; icon: ComponentType }> = {
   part: { label: "Parça Ekle", icon: Package },
   labor: { label: "İşçilik Ekle", icon: Wrench },
-  purchase: { label: "Dış Parça", icon: ShoppingCart },
   externalLabor: { label: "Dış İşçilik", icon: Store },
   photo: { label: "Fotoğraf", icon: Camera },
   note: { label: "Not", icon: StickyNote },

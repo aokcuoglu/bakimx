@@ -3,19 +3,20 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /**
- * #1070 — Ofis iş emri sayfasında "Parça ekle" Dış Alım yolunu da sunar.
- * Yol yalnız sunucunun hesapladığı `canPurchase` (procurement eklentisi +
- * `parts.purchase` yetkisi) doğruysa görünür; kaydı teknisyen ekranıyla aynı
- * `PurchaseFormSheet` / `addPurchaseItemAction` yapar.
+ * #1070 / #1148 — "Parça ekle" tek formdur; "Dışarıdan alındı" kaynağı yalnız
+ * sunucunun hesapladığı `canPurchase` (procurement eklentisi + `parts.purchase`
+ * yetkisi) doğruysa sunulur. Kaydı ofis ve teknisyen aynı `PartAddForm` →
+ * `/api/orders/purchases` → `addPurchaseItemAction` hattıyla yapar.
  */
 
 const read = (rel: string) => readFileSync(join(import.meta.dir, rel), "utf8")
 const grid = read("parts-labor-grid.tsx")
 const panel = read("order-management-panel.tsx")
+const form = read("../parts/part-add-form.tsx")
 const detail = read("work-order-detail.tsx")
 const page = readFileSync(join(process.cwd(), "src/app/(app)/orders/[id]/page.tsx"), "utf8")
 
-describe("ofis Dış Alım parça (#1070)", () => {
+describe("Parça ekle tek form (#1148)", () => {
   test("sayfa canPurchase'ı eklenti + yetkiden hesaplar, tedarikçileri yalnız o zaman yükler", () => {
     expect(page).toContain('enabledFeatures.includes("procurement") && actorCan(user, "parts.purchase")')
     expect(page).toMatch(/canPurchase\s*\?\s*await prisma\.supplier\.findMany/)
@@ -28,58 +29,23 @@ describe("ofis Dış Alım parça (#1070)", () => {
     expect(detail).toContain("purchase={purchaseContext}")
   })
 
-  test("Parça ekle diyaloğunda Stok / Dış Alım geçişi yalnız satın alma bağlamı varken çizilir", () => {
-    expect(grid).toContain("const canAddPurchase = purchase != null && orderId != null && vehicle != null && !locked")
-    expect(grid).toContain("canAddPurchase && (")
-    expect(grid).toContain("options={PART_MODE_OPTIONS}")
-    expect(grid).toContain('setAddingType("dis_alim")')
+  test("ızgara tek PartAddForm çizer; ayrı dış alım yüzeyi ve kip geçişi yok", () => {
+    expect(grid).toContain("<PartAddForm")
+    expect(grid).toContain("purchase={purchase ?? null}")
+    expect(grid).not.toContain("dis_alim")
+    expect(grid).not.toContain("PurchaseFormSheet")
+    expect(panel).not.toContain("dis_alim")
+    expect(panel).not.toContain("Dış alım parça")
   })
 
-  test("Dış Alım formu teknisyenle ortak PurchaseFormSheet'tir ve odağı açana döndürür", () => {
-    const sheet = grid.slice(grid.indexOf('addingType === "dis_alim" && ('))
-    expect(sheet).toContain("<PurchaseFormSheet")
-    expect(sheet).toContain("onCloseAutoFocus={handlePurchaseCloseAutoFocus}")
-    const purchaseClose = grid.slice(grid.indexOf("const handlePurchaseCloseAutoFocus"), grid.indexOf("const closePurchase"))
-    expect(purchaseClose).toContain("onAddDialogCloseAutoFocus?.(event)")
-    // Geçişte kapanan ekleme diyaloğu tek kullanımlık açıcıyı tüketmez.
-    expect(grid).toMatch(/if \(addingType === "dis_alim"\) \{ event\.preventDefault\(\); return \}/)
+  test("kaynak seçimi yalnız iki kaynak varken çizilir; dış alım bağlam + iş emri ister", () => {
+    expect(form).toContain("const canPurchase = purchase != null && orderId != null")
+    expect(form).toContain("sources.length > 1")
   })
 
-  // #1091 — Parça Ekle'nin kip geçişinden açılan Dış Alım'da İptal formu kapatmaz,
-  // Parça Ekle'ye geri döner; ✕ / Escape / Kaydet hepsini kapatır. "+" menüsünden
-  // doğrudan açılan formda dönülecek yer yoktur, İptal yine kapatır.
-  test("Dış Alım'da İptal yalnız kip geçişinden açıldıysa Parça Ekle'ye döner", () => {
-    const toggle = grid.slice(grid.indexOf("options={PART_MODE_OPTIONS}"), grid.indexOf("<UnifiedPartComposer"))
-    expect(toggle).toContain("setPurchaseFromParts(true)")
-    expect(toggle).toContain('setAddingType("dis_alim")')
-    const sheet = grid.slice(grid.indexOf('addingType === "dis_alim" && ('))
-    expect(sheet).toContain("onCancel={purchaseFromParts ? backToParts : undefined}")
-    expect(sheet).toContain("onOpenChange={(open) => { if (!open) closePurchase() }}")
-    const back = grid.slice(grid.indexOf("const backToParts"), grid.indexOf("const headCls"))
-    expect(back).toContain("returningToPartsRef.current = true")
-    expect(back).toContain("setPurchaseFromParts(false)")
-    expect(back).toContain('setAddingType("parca")')
-    const close = grid.slice(grid.indexOf("const closePurchase"), grid.indexOf("const backToParts"))
-    expect(close).toContain("setPurchaseFromParts(false)")
-    expect(close).toContain("setAddingType(null)")
-    // Geri dönüşte açıcı harcanmaz: odak yeniden açılan Parça Ekle'ye gider.
-    const purchaseClose = grid.slice(grid.indexOf("const handlePurchaseCloseAutoFocus"), grid.indexOf("const closePurchase"))
-    expect(purchaseClose).toMatch(/if \(returningToPartsRef\.current\) \{\s+returningToPartsRef\.current = false\s+event\.preventDefault\(\)\s+return/)
-  })
-
-  test("PurchaseFormSheet: İptal onCancel'a gider, yoksa kapatır; Kaydet her zaman kapatır", () => {
-    const form = read("../technician/purchase-form-sheet.tsx")
-    expect(form).toContain("onCancel?: () => void")
-    const cancel = form.slice(form.indexOf("function cancel()"), form.indexOf("function cancel()") + 260)
-    expect(cancel).toContain("if (!onCancel) return close()")
-    expect(cancel).toContain("onCancel()")
-    expect(form).toContain("onClick={cancel}")
-  })
-
-  test("+ menüsünde 'Dış alım parça' öğesi satın alma bağlamına kapılıdır", () => {
-    expect(panel).toContain("const canAddPurchase = purchase != null && vehicle != null")
-    const item = panel.slice(panel.indexOf("canAddPurchase && ("), panel.lastIndexOf("Dış alım parça") + 20)
-    expect(item).toContain('onAddingTypeChange("dis_alim")')
+  test("İptal formu kapatır (onClose); dış alım /api/orders/purchases'a gider", () => {
+    expect(form).toContain("onClick={onClose}")
+    expect(form).toContain('"/api/orders/purchases"')
   })
 })
 
@@ -90,15 +56,14 @@ describe("ofis ekleme yüzeyi telefonda alt sayfa (#1079)", () => {
     expect(detail).toContain('addSurface={isMobile ? "sheet" : "dialog"}')
   })
 
-  test("kart yüzeyi ızgaraya iletir; ızgara Parça/İşçilik ve Dış Alım'ı aynı değerle açar", () => {
+  test("kart yüzeyi ızgaraya iletir; ızgara Parça/İşçilik ve Parça ekle formunu aynı değerle açar", () => {
     expect(panel).toContain("addSurface={addSurface}")
     expect(grid).toContain("surface={addSurface}")
     expect(grid).toContain('addSurface === "sheet" ? (')
   })
 
-  test("alt sayfa yolunda da odak dönüşü bağlıdır ve Dış Alım geçişi açıcıyı tüketmez", () => {
-    expect(grid).toContain("onCloseAutoFocus={handleAddCloseAutoFocus}")
-    expect(grid.match(/onCloseAutoFocus=\{handleAddCloseAutoFocus\}/g)?.length).toBe(2)
+  test("odak dönüşü bağlıdır: Parça ekle formu da açana döner", () => {
+    expect(grid).toContain("onCloseAutoFocus={onAddDialogCloseAutoFocus}")
     expect(read("../shared/bottom-sheet.tsx")).toContain("onCloseAutoFocus={onCloseAutoFocus}")
     expect(read("../shared/form-surface.tsx")).toMatch(/<BottomSheet[\s\S]*onCloseAutoFocus=\{onCloseAutoFocus\}/)
   })

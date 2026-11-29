@@ -584,3 +584,45 @@ export async function getBrandCategoryIds(vehicleId: number, supplierId: number)
   })
   return rows.map((r) => r.categoryId)
 }
+
+/**
+ * Marka + kod ile önbellekteki parçayı bulur (#1148) — SADECE DB okur, kotasız.
+ * Araca (`vehicle_type_id`, indeksli) ve markaya (supplier adı, katlanmış) scope'ludur;
+ * parça no ayraç/harf duyarsız BİREBİR eşleşir ("C 27 125" == "c27125").
+ */
+export async function findCachedArticlesByBrandAndCode(
+  vehicleId: number,
+  brandName: string,
+  code: string,
+): Promise<
+  Array<{
+    tecdocArticleId: number
+    articleNo: string
+    productName: string
+    supplierName: string
+    supplierId: number | null
+    imageUrl: string | null
+    categoryId: number
+  }>
+> {
+  if (!Number.isInteger(vehicleId) || vehicleId <= 0) return []
+  const brandKey = normalizePartSearchTerm(brandName)
+  const codeKey = normalizePartSearchTerm(code)
+  if (!brandKey || !codeKey) return []
+  return prisma.$queryRaw(Prisma.sql`
+    SELECT DISTINCT ON (tecdoc_article_id)
+      tecdoc_article_id AS "tecdocArticleId",
+      article_no        AS "articleNo",
+      product_name      AS "productName",
+      supplier_name     AS "supplierName",
+      supplier_id       AS "supplierId",
+      image_url         AS "imageUrl",
+      category_id       AS "categoryId"
+    FROM tecdoc_articles
+    WHERE vehicle_type_id = ${vehicleId}
+      AND ${fold("supplier_name")} = ${brandKey}
+      AND ${fold("article_no")} = ${codeKey}
+    ORDER BY tecdoc_article_id, category_id
+    LIMIT 5
+  `)
+}

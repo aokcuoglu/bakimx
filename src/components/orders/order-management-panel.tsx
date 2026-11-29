@@ -35,7 +35,6 @@ import {
   Pencil,
   Wallet,
   PackagePlus,
-  ShoppingCart,
   Wrench,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -301,15 +300,13 @@ export function PartsLaborCard({
   onNavigateToPayment?: () => void
   /**
    * Dış alım ekleme bağlamı (#1070). Yalnız `procurement` + `parts.purchase`
-   * varken dolu; menüde "Dış alım parça" ve Parça ekle diyaloğunda Dış Alım kipi.
+   * varken dolu; Parça ekle formunda "Dışarıdan alındı" kaynağı açılır (#1148).
    */
   purchase?: PurchaseAddContext | null
   /** Ekleme yüzeyi: telefonda `"sheet"`, lg'de `"dialog"` (#1079); `PartsLaborGrid`e geçer. */
   addSurface?: "dialog" | "sheet"
 }) {
   const canAdd = !isOrderLocked(status as OrderStatus)
-  // Dış alım formu araç kataloğu araması ister (bkz. PartsLaborEditor).
-  const canAddPurchase = purchase != null && vehicle != null
   const addMenuTriggerRef = useRef<HTMLButtonElement>(null)
   return (
     <DetailPanel
@@ -345,18 +342,6 @@ export function PartsLaborCard({
                   <Wrench className="size-4" />
                   İşçilik ekle
                 </DropdownMenuItem>
-                {canAddPurchase && (
-                  <DropdownMenuItem
-                    className="gap-2"
-                    onClick={() => {
-                      rememberAddOpener?.(addMenuTriggerRef.current)
-                      onAddingTypeChange("dis_alim")
-                    }}
-                  >
-                    <ShoppingCart className="size-4" />
-                    Dış alım parça
-                  </DropdownMenuItem>
-                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -380,7 +365,7 @@ export function PartsLaborCard({
           onAddDialogCloseAutoFocus={onAddDialogCloseAutoFocus}
           addSurface={addSurface}
           compactRows
-          purchase={canAddPurchase ? purchase : null}
+          purchase={purchase}
         />
       </div>
       {totals?.hasAnyPrice && (

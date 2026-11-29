@@ -39,6 +39,7 @@ const ALLOWLIST: Record<string, string> = {
   "components/technician/technician-order-detail.tsx": "not satırı (liste öğesi), uyarı değil",
   "components/technician/work-screen/work-details.tsx": "iç not satırı (silme düğmeli liste öğesi), uyarı değil",
   "components/technician/purchase-form-sheet.tsx": "bağlı kalem özeti ve OCR öneri paneli (etkileşimli), uyarı değil",
+  "components/parts/part-box-capture.tsx": "OCR öneri paneli (etkileşimli çipler), uyarı değil",
   "components/billing/purchase-wizard.tsx": "seçili paket kartı (seçili-durum vurgusu), uyarı değil",
 }
 

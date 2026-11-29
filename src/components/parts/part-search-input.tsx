@@ -42,7 +42,7 @@ import {
 } from "@/lib/parts/suggestions"
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
-const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
+export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
 
 /**
  * "Parça adı" alanı: serbest metin + üç kaynakta canlı arama — araç kataloğa

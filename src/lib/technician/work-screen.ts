@@ -13,7 +13,7 @@ export type WorkScreenPermissions = {
   canEditOrder: boolean
   /** `order.status` — başlat / ara ver / bekle / bitir. */
   canChangeStatus: boolean
-  /** `parts.purchase` — dış parça. */
+  /** `parts.purchase` — dışarıdan alınan parça. */
   canPurchase: boolean
   /** `records.create` — fotoğraf. */
   canAddPhoto: boolean
@@ -39,14 +39,16 @@ export function workScreenPermissions(
   }
 }
 
-export type WorkTileKey = "part" | "labor" | "purchase" | "externalLabor" | "photo" | "note"
+export type WorkTileKey = "part" | "labor" | "externalLabor" | "photo" | "note"
 
 /** Kutucuklar sabit sırada; kilitli işte hiçbiri yok. */
 export function workScreenTiles(p: WorkScreenPermissions, locked: boolean): WorkTileKey[] {
   if (locked) return []
   const tiles: WorkTileKey[] = []
-  if (p.canEditOrder) tiles.push("part", "labor")
-  if (p.canPurchase) tiles.push("purchase")
+  // Parça ekle: kalem yetkisi olmayan ama dış alım yetkisi olan kullanıcıya da
+  // açık — form yalnız "Dışarıdan alındı" kaynağını sunar (#1148).
+  if (p.canEditOrder || p.canPurchase) tiles.push("part")
+  if (p.canEditOrder) tiles.push("labor")
   if (p.canEditOrder) tiles.push("externalLabor")
   if (p.canAddPhoto) tiles.push("photo")
   if (p.canEditOrder) tiles.push("note")

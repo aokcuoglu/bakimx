@@ -1,5 +1,10 @@
 import { z } from "zod/v4"
 import { ORDER_ITEM_UNITS } from "@/lib/orders/quantity"
+import { parseTRYToKurus } from "@/lib/money"
+
+/** Kuruş sütunları int4: üst sınır 20.000.000 ₺ (taşmadan önce anlamlı hata). */
+export const MAX_KURUS = 2_000_000_000
+const MAX_KURUS_MESSAGE = "Tutar en fazla 20.000.000 ₺ olabilir"
 
 export const serviceOrderItemSchema = z.object({
   type: z.enum(["part", "labor", "external_labor"], {
@@ -81,7 +86,18 @@ export const purchaseItemCreateSchema = z.object({
   purchasePriceKurus: z.coerce
     .number()
     .int("Alış fiyatı kuruş (tam sayı) olmalıdır")
-    .min(0, "Alış fiyatı negatif olamaz"),
+    .min(0, "Alış fiyatı negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE),
+  /**
+   * Satış birim fiyatı (kuruş, #1148). Verilmezse satış fiyatı alıştan dolar
+   * (teknisyen akışı); Parça ekle formunda usta ikisini ayrı girer.
+   */
+  unitPrice: z.coerce
+    .number()
+    .int("Birim fiyat kuruş (tam sayı) olmalıdır")
+    .min(0, "Birim fiyat negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE)
+    .optional(),
   supplierName: z.string().optional(),
   supplierId: z.string().optional(),
   purchasedById: z.string().optional(),
@@ -106,6 +122,7 @@ export const purchaseItemUpdateSchema = z.object({
     .number()
     .int("Alış fiyatı kuruş (tam sayı) olmalıdır")
     .min(0, "Alış fiyatı negatif olamaz")
+    .max(MAX_KURUS, MAX_KURUS_MESSAGE)
     .optional(),
   supplierName: z.string().nullable().optional(),
   supplierId: z.string().nullable().optional(),
@@ -131,3 +148,55 @@ export const orderInvoiceSchema = z.object({
     .trim()
     .refine((v) => v === "" || /^\d{2}\.\d{2}\.\d{4}$/.test(v), "Geçerli bir tarih seçiniz"),
 })
+
+/**
+ * Parça ekle formunun (Stoktan / Dışarıdan alındı, #1148) istemci şeması.
+ *
+ * Alanlar formdaki ham metindir (miktar/para `"1.299,50"` gibi gelir); kuruşa ve
+ * sayıya çevirme gönderimde yapılır. Sunucu yine kendi şemasıyla doğrular
+ * (`serviceOrderItemSchema` / `purchaseItemCreateSchema`) — bu şema yalnız
+ * kullanıcıya alan başına doğru mesajı verir. Kaynağa göre kural: Dışarıdan
+ * alındıda maliyet fiyatı zorunlu ve miktar tam sayı; tedarikçi boş kalabilir
+ * (tezgâhta adı bilinmeyen alım kaydedilebilsin).
+ */
+export const partAddFormSchema = z
+  .object({
+    source: z.enum(["stock", "purchase"]),
+    brand: z.string().trim().max(80, "Marka en fazla 80 karakter olabilir"),
+    sku: z.string().trim().max(60, "Stok kodu en fazla 60 karakter olabilir"),
+    name: z.string().trim().min(1, "Açıklama zorunludur").max(200, "Açıklama en fazla 200 karakter olabilir"),
+    quantity: z.string().trim().min(1, "Miktar zorunludur"),
+    unit: z.enum(ORDER_ITEM_UNITS),
+    unitPrice: z.string().trim(),
+    supplierName: z.string().trim().max(120, "Tedarikçi adı en fazla 120 karakter olabilir"),
+    supplierId: z.string(),
+    purchasePrice: z.string().trim(),
+    purchasedAt: z.string(),
+    purchasedById: z.string(),
+  })
+  .superRefine((value, ctx) => {
+    const quantity = Number(value.quantity.replace(",", "."))
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 999) {
+      ctx.addIssue({ code: "custom", path: ["quantity"], message: "Miktar 0'dan büyük, en fazla 999 olmalıdır" })
+    } else if (value.source === "purchase" && !Number.isInteger(quantity)) {
+      ctx.addIssue({ code: "custom", path: ["quantity"], message: "Miktar tam sayı olmalıdır" })
+    }
+    if (value.unitPrice && !isMoneyText(value.unitPrice)) {
+      ctx.addIssue({ code: "custom", path: ["unitPrice"], message: "Geçerli bir birim fiyat giriniz (en fazla 20.000.000 ₺)" })
+    }
+    if (value.source === "purchase") {
+      if (!value.purchasePrice) {
+        ctx.addIssue({ code: "custom", path: ["purchasePrice"], message: "Maliyet fiyatı zorunludur" })
+      } else if (!isMoneyText(value.purchasePrice)) {
+        ctx.addIssue({ code: "custom", path: ["purchasePrice"], message: "Geçerli bir maliyet fiyatı giriniz (en fazla 20.000.000 ₺)" })
+      }
+    }
+  })
+
+export type PartAddFormValues = z.infer<typeof partAddFormSchema>
+
+/** `parseTRYToKurus` ile aynı kabul kümesi: negatif olmayan, kuruşa çevrilebilen tutar. */
+function isMoneyText(text: string): boolean {
+  const kurus = parseTRYToKurus(text)
+  return kurus != null && kurus >= 0 && kurus <= MAX_KURUS
+}

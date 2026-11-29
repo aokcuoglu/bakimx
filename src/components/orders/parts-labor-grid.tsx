@@ -43,7 +43,8 @@ import {
 import { splitRowActions } from "@/lib/orders/row-actions"
 import { PRICE_NOT_ENTERED, compactRowDetail } from "@/lib/orders/compact-row"
 import { PurchaseDetailDialog } from "@/components/purchases/purchase-detail-dialog"
-import { PurchaseFormSheet, type SupplierInfo, type TechnicianInfo } from "@/components/technician/purchase-form-sheet"
+import { PartAddForm, type PartPurchaseContext } from "@/components/parts/part-add-form"
+import type { PartLineDraft } from "@/lib/parts/part-add-draft"
 import { cn } from "@/lib/utils"
 import { Label } from "@/components/ui/label"
 import { salePriceFollowsCost } from "@/lib/orders/external-labor-cost"
@@ -97,7 +98,8 @@ import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
 import { bakimxLineItemFields } from "@/lib/parts/bakimx-item"
 import { getirbakimLineItemFields } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
-import { createQuickPartAction, ensureVehiclePartsPrefetched } from "@/app/(app)/parts/actions"
+import { createQuickPartAction } from "@/app/(app)/parts/actions"
+import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 
 type ItemType = "part" | "labor" | "external_labor"
 const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İşçilik", external_labor: "Dış İşçilik" }
@@ -207,11 +209,10 @@ function emptyDraft(type: ItemType, source: DraftSource, includeVat: boolean): R
 export type PartsLaborRow = Row
 
 /**
- * Ekleme modalının türü: parça, işçilik ya da dış alım (#1070). `"dis_alim"`
- * ekleme diyaloğunu değil dış alım formunu (`PurchaseFormSheet`) açar; yalnız
- * `purchase` bağlamı verilmişse anlamlıdır, aksi hâlde yok sayılır.
+ * Ekleme modalının türü: parça ya da işçilik. Parça ekleme TEK formdur
+ * (`PartAddForm`): Stoktan / Dışarıdan alındı kaynağı formun içinden seçilir (#1148).
  */
-export type PartsAddType = "parca" | "iscilik" | "dis_alim"
+export type PartsAddType = "parca" | "iscilik"
 
 /**
  * Ofiste dış alım (dışarıdan satın alınan parça) ekleme bağlamı (#1070). Çağıran
@@ -219,11 +220,7 @@ export type PartsAddType = "parca" | "iscilik" | "dis_alim"
  * varken verir — `addPurchaseItemAction` aynı iki kapıyı sunucuda uygular, yani
  * görünen seçenek hiçbir zaman yetki hatasına götürmez.
  */
-export type PurchaseAddContext = {
-  suppliers: SupplierInfo[]
-  technicians: TechnicianInfo[]
-  defaultTechnicianId: string | null
-}
+export type PurchaseAddContext = PartPurchaseContext
 
 /**
  * Kalem düzenleyicinin SUNUM çekirdeği: composer'lar (katalog araması, TecDoc
@@ -246,7 +243,7 @@ export function PartsLaborEditor({
   onSaveRow,
   addingType: addingTypeProp, onAddingTypeChange, onAddDialogCloseAutoFocus,
   addSurface = "dialog", hideAddToolbar = false, editRequest,
-  compactRows = false, purchase = null,
+  compactRows = false, purchase = null, addError = null,
 }: {
   rows: Row[]
   vehicle?: PickerVehicle
@@ -308,18 +305,14 @@ export function PartsLaborEditor({
   compactRows?: boolean
   /** Doluysa Parça ekle diyaloğunda "Dış Alım" kipi çıkar (#1070); bkz. `PurchaseAddContext`. */
   purchase?: PurchaseAddContext | null
+  /** Son kalem eklemenin sunucu hatası (ör. yetersiz stok) — Parça ekle formunda gösterilir. */
+  addError?: string | null
 }) {
   // Parça detay modalı (tek örnek) — arama, katalog picker'ı ve kalem satırları besler.
   const [detail, setDetail] = useState<DetailRequest | null>(null)
   const [ownAddingType, setOwnAddingType] = useState<PartsAddType | null>(null)
   const addingType = addingTypeProp !== undefined ? addingTypeProp : ownAddingType
   const setAddingType = onAddingTypeChange ?? setOwnAddingType
-  // Dış Alım, Parça ekle'nin kip geçişinden mi açıldı? Öyleyse İptal Parça Ekle
-  // formuna geri döner (#1091); "+" menüsünden doğrudan açıldıysa dönülecek form yok.
-  const [purchaseFromParts, setPurchaseFromParts] = useState(false)
-  // Geri dönüşte dış alım formu kapanırken hatırlanan açıcı harcanmasın: odak
-  // yeniden açılan Parça Ekle formuna gider, açıcı onun kapanışına saklanır.
-  const returningToPartsRef = useRef(false)
   const [editingRow, setEditingRow] = useState<Row | null>(null)
   // Dışarıdan gelen düzenleme isteği render sırasında işlenir (effect'te setState yok).
   const [handledEditRequest, setHandledEditRequest] = useState<typeof editRequest>(null)
@@ -377,75 +370,20 @@ export function PartsLaborEditor({
     [taxRateBps, vatPerLine, defaultVatLiable, documentTaxSet, onApplyStandardTax]
   )
 
-  // Dış alım formu araç (katalog araması) ve iş emri kimliği ister; kilitli
-  // belgeye kalem eklenmez.
-  const canAddPurchase = purchase != null && orderId != null && vehicle != null && !locked
-  const addDialogOpen = addingType === "parca" || addingType === "iscilik"
-  const addTitle = addingType === "iscilik" ? "İşçilik ekle" : "Parça ekle"
+  const addDialogOpen = addingType === "iscilik"
+  const addTitle = "İşçilik ekle"
   const addDescription = "Yeni kalem araç kabulüne Ekle seçilince kaydedilir."
   const addComposer = (
-    <>
-      {addingType === "parca" && (
-        <div className="space-y-3">
-          {/* "Dış Alım" seçilince bu diyalog kapanır, dış alım formu açılır:
-              tek durum (`addingType`), iki ayrı form. */}
-          {/* Klavye açıkken (telefon) kip geçişi gizlenir: yer arama listesine kalır (#1099). */}
-          {canAddPurchase && (
-            <HideOnSheetKeyboard>
-              <ModeToggle
-                value="stock"
-                options={PART_MODE_OPTIONS}
-                onChange={(mode) => {
-                  if (mode !== "purchase") return
-                  returningToPartsRef.current = false
-                  setPurchaseFromParts(true)
-                  setAddingType("dis_alim")
-                }}
-                disabled={loading}
-              />
-            </HideOnSheetKeyboard>
-          )}
-          <UnifiedPartComposer vehicle={vehicle} onAdd={async (draft) => {
-            const added = await onAdd(draft)
-            if (added) setAddingType(null)
-            return added
-          }} disabled={loading} onShowDetail={setDetail} />
-        </div>
-      )}
-      {addingType === "iscilik" && <LaborComposer onAdd={async (draft) => {
-        const added = await onAdd(draft)
-        if (added) setAddingType(null)
-        return added
-      }} disabled={loading} catalog={laborCatalog} allowExternal={allowExternalLabor} modalLayout />}
-    </>
+    <LaborComposer onAdd={async (draft) => {
+      const added = await onAdd(draft)
+      if (added) setAddingType(null)
+      return added
+    }} disabled={loading} catalog={laborCatalog} allowExternal={allowExternalLabor} modalLayout />
   )
 
-  // Dış Alım'a geçişte ekleme yüzeyi (diyalog ya da alt sayfa) kapanır ama iş
-  // bitmedi: hatırlanan açıcı (tek kullanımlık) dış alım formunun kapanışına saklanır.
-  const handleAddCloseAutoFocus = (event: Event) => {
-    if (addingType === "dis_alim") { event.preventDefault(); return }
-    onAddDialogCloseAutoFocus?.(event)
-  }
-
-  const handlePurchaseCloseAutoFocus = (event: Event) => {
-    if (returningToPartsRef.current) {
-      returningToPartsRef.current = false
-      event.preventDefault()
-      return
-    }
-    onAddDialogCloseAutoFocus?.(event)
-  }
-
-  const closePurchase = () => {
-    setPurchaseFromParts(false)
-    setAddingType(null)
-  }
-
-  const backToParts = () => {
-    returningToPartsRef.current = true
-    setPurchaseFromParts(false)
-    setAddingType("parca")
-  }
+  // Parça ekle formu: Ekle ile gelen kalem taslağını iş emri/teklif taslağına bindirir.
+  const addPartLine = (line: PartLineDraft) =>
+    onAdd({ ...emptyDraft("part", line.source, vat.defaultLiable), ...line })
 
   const headCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground"
   const optionsTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
@@ -504,7 +442,7 @@ export function PartsLaborEditor({
           onOpenChange={(open) => { if (!open) setAddingType(null) }}
           title={addTitle}
           description={addDescription}
-          onCloseAutoFocus={handleAddCloseAutoFocus}
+          onCloseAutoFocus={onAddDialogCloseAutoFocus}
           // Arama kutusu klavye açar; sonuç listesi klavyenin üstünde kalsın (#1092).
           size="full"
         >
@@ -514,7 +452,7 @@ export function PartsLaborEditor({
       <Dialog open={addDialogOpen} onOpenChange={(open) => { if (!open) setAddingType(null) }}>
         <DialogContent
           className="sm:max-w-2xl"
-          onCloseAutoFocus={handleAddCloseAutoFocus}
+          onCloseAutoFocus={onAddDialogCloseAutoFocus}
         >
           <DialogHeader>
             <DialogTitle>{addTitle}</DialogTitle>
@@ -525,22 +463,18 @@ export function PartsLaborEditor({
       </Dialog>
       )}
 
-      {/* Dış alım (#1070): mevcut form, ekleme kipinde. Kayıt
-          `addPurchaseItemAction` ile yapılır, form `router.refresh()` çağırır ve
-          yeni kalem (source=purchase) listeye sunucudan düşer. */}
-      {canAddPurchase && addingType === "dis_alim" && (
-        <PurchaseFormSheet
-          orderId={orderId}
-          vehicle={vehicle}
-          suppliers={purchase.suppliers}
-          technicians={purchase.technicians}
-          defaultTechnicianId={purchase.defaultTechnicianId}
-          item={null}
-          open
-          onOpenChange={(open) => { if (!open) closePurchase() }}
+      {/* Parça ekle (#1148): tek form — Stoktan / Dışarıdan alındı formun içinden
+          seçilir. Kapanınca söküldüğü için her açılış temiz başlar. */}
+      {addingType === "parca" && !locked && (
+        <PartAddForm
           surface={addSurface}
-          onCloseAutoFocus={handlePurchaseCloseAutoFocus}
-          onCancel={purchaseFromParts ? backToParts : undefined}
+          onClose={() => setAddingType(null)}
+          onCloseAutoFocus={onAddDialogCloseAutoFocus}
+          orderId={orderId ?? null}
+          vehicle={vehicle}
+          onAddStockLine={addPartLine}
+          addError={addError}
+          purchase={purchase ?? null}
         />
       )}
 
@@ -773,6 +707,14 @@ export function PartsLaborGrid({
   const router = useRouter()
   const locked = isOrderLocked(status as OrderStatus)
   const [rows, setRows] = useState<Row[]>(items.map(toRow))
+  // Son ekleme hatası: Parça ekle formu sayfanın üst uyarısının ÖNÜNDE açık durur.
+  const [addError, setAddError] = useState<string | null>(null)
+  // Form her açılıp kapanışta temiz başlar: önceki eklemenin hatası yeni formda kalmaz.
+  const [prevAddingType, setPrevAddingType] = useState(addingType)
+  if (prevAddingType !== addingType) {
+    setPrevAddingType(addingType)
+    setAddError(null)
+  }
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // Sessiz otosave'i / yeni eklemeyi görünür kılan geçici satır işareti:
@@ -829,6 +771,7 @@ export function PartsLaborGrid({
   async function addItem(draft: Row): Promise<boolean> {
     const name = draft.name.trim()
     if (!name) return false
+    setAddError(null)
     const fd = new FormData()
     fd.set("serviceOrderId", orderId)
     fd.set("type", draft.type)
@@ -874,9 +817,12 @@ export function PartsLaborGrid({
         router.refresh()
         return true
       }
+      // Satır-içi hata yalnız Parça ekle formuna aittir; işçilik hatası orada görünmez.
+      if (draft.type === "part") setAddError(data.error || "Kalem eklenemedi")
       onError(data.error || "Kalem eklenemedi")
       return false
     } catch {
+      if (draft.type === "part") setAddError("Bir hata oluştu")
       onError("Bir hata oluştu")
       return false
     }
@@ -1029,6 +975,7 @@ export function PartsLaborGrid({
       editRequest={editRequest}
       compactRows={compactRows}
       purchase={purchase}
+      addError={addError}
     />
   )
 }
@@ -1077,14 +1024,7 @@ const LABOR_MODE_OPTIONS: ModeOption<"labor" | "external_labor">[] = [
   { value: "external_labor", label: "Dış İşçilik", Icon: ExternalLink },
 ]
 
-/** Parça ekle diyaloğu: stok/katalog bestecisi ya da dış alım formu (#1070). */
-const PART_MODE_OPTIONS: ModeOption<"stock" | "purchase">[] = [
-  { value: "stock", label: "Stok / Katalog", Icon: PackagePlus },
-  { value: "purchase", label: "Dış Alım", Icon: ShoppingCart },
-]
-
-// İki-düğmeli segment: İşçilik composer'ında İç / Dış işçilik, Parça ekle
-// diyaloğunda Stok / Dış Alım kipi. İki yerde AYNI görünüm.
+// İki-düğmeli segment: İşçilik composer'ında İç / Dış işçilik.
 function ModeToggle<T extends string>({ value: current, options, onChange, disabled }: {
   value: T; options: ModeOption<T>[]; onChange: (m: T) => void; disabled: boolean
 }) {
@@ -1309,52 +1249,7 @@ function UnifiedPartComposer({ vehicle, onAdd, disabled, onShowDetail }: {
   // Parça kataloğu kapalıysa TecDoc kimliği uçlara verilmez (sessiz 403 yok, #853).
   const tecdocTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
   const linked = tecdocTypeId != null
-  const [prefetching, setPrefetching] = useState(false)
-  // Prefetch dolarken mevcut aramayı periyodik yeniden tetikleyen sinyal:
-  // değeri her artışında PartSearchInput aynı query'yi yeniden sorgular.
-  const [refreshSignal, setRefreshSignal] = useState(0)
-  const prefetchStartedRef = useRef(false)
-  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
-
-  const stopPolling = useCallback(() => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current)
-      pollRef.current = undefined
-    }
-    setPrefetching(false)
-  }, [])
-
-  // Güvenlik ağı: araç katalog-bağlı ama parça cache'i boşsa arka planda
-  // doldur. Mount başına EN FAZLA bir kez (StrictMode çift-invoke'a karşı ref).
-  useEffect(() => {
-    if (!linked || !vehicle?.id || prefetchStartedRef.current) return
-    prefetchStartedRef.current = true
-    void ensureVehiclePartsPrefetched(vehicle.id)
-      .then((res) => {
-        if (res.status !== "started") return
-        setPrefetching(true)
-        // Prefetch ~20-40sn sürebilir ve arama YALNIZ query değişince çalışır;
-        // bu yüzden mevcut aramayı ~3sn'de bir yeniden tetikle (refreshSignal),
-        // veri düştükçe sonuçlar kendiliğinden belirsin. Sonuç gelince
-        // (onResultsCount) ya da ~40sn üst sınırda dur.
-        let ticks = 0
-        pollRef.current = setInterval(() => {
-          ticks += 1
-          setRefreshSignal((n) => n + 1)
-          if (ticks >= 13) stopPolling() // 13 × 3sn ≈ 40sn üst sınır
-        }, 3000)
-      })
-      .catch(() => {})
-    return () => stopPolling()
-  }, [linked, vehicle?.id, stopPolling])
-
-  // Arama sonucu geldiğinde prefetch poll'unu erken durdur + notu gizle.
-  const handleResultsCount = useCallback(
-    (count: number) => {
-      if (count > 0) stopPolling()
-    },
-    [stopPolling],
-  )
+  const { prefetching, refreshSignal, handleResultsCount } = useVehiclePartsPrefetch(linked, vehicle?.id)
 
   // #157 — araca bağlı olmayan (kendi stoğumuzdan) bir parça eklenmeden önce
   // kullanıcıya sorulur. Onaysız ekleme yok: katalog dışı parça yanlış araca
