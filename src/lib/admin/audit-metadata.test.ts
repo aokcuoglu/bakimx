@@ -63,8 +63,8 @@ test("admin_addons_set listeleri anahtar yerine okunur ek özellik adıyla gör�
   const metadata = parseAuditMetadata(
     JSON.stringify({ before: [], after: ["vinLookup", "multiBranch"], added: ["vinLookup", "multiBranch"], removed: [] }),
   )
-  expect(metadata.changes[0]).toMatchObject({ before: "Yok", after: "VIN ile araç tanıma, Çoklu şube" })
-  expect(metadata.details.find((detail) => detail.key === "added")?.value).toBe("VIN ile araç tanıma, Çoklu şube")
+  expect(metadata.changes[0]).toMatchObject({ before: "Yok", after: "Şaseden parça, Çoklu şube" })
+  expect(metadata.details.find((detail) => detail.key === "added")?.value).toBe("Şaseden parça, Çoklu şube")
   expect(metadata.details.find((detail) => detail.key === "removed")?.value).toBe("Yok")
 })
 

@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test"
+import { getPublicAddonOffers } from "../src/lib/plans-catalog"
 
-// #782: tek paket — Servis Paketi ₺1.499/ay, yıllık ₺14.990. Ek özellikler fiyatsız listelenir.
+const liveOffers = getPublicAddonOffers().filter((offer) => offer.live)
+const soonCount = getPublicAddonOffers().length - liveOffers.length
+
+// #782: tek paket — Servis Paketi ₺1.499/ay, yıllık ₺14.990. #1054: canlı ek özellikler fiyatıyla, kapalılar "Yakında" olarak listelenir.
 test("public pricing shows the single package with synced price and registration link on desktop and mobile", async ({ page }, testInfo) => {
   await page.goto("/fiyatlar")
   // Radix makes the group tabbable once its client controls have mounted.
@@ -33,8 +37,8 @@ test("public pricing shows the single package with synced price and registration
   const addons = page.getByRole("tabpanel")
   await expect(addons).toContainText("Şaseden parça")
   await expect(addons).toContainText("Ruhsat OCR")
-  await expect(addons).toContainText("Yakında")
-  await expect(addons).not.toContainText("₺")
+  await expect(addons.getByText("Yakında")).toHaveCount(soonCount)
+  for (const offer of liveOffers) await expect(addons).toContainText(offer.monthlyLabel ?? "")
   await page.setViewportSize({ width: 1440, height: 1100 })
   const included = page.getByRole("table", { name: "Pakete dahil olanlar" })
   await expect(included).toBeVisible()
@@ -47,7 +51,7 @@ test("public pricing shows the single package with synced price and registration
   await page.screenshot({ path: testInfo.outputPath("mobile.png") })
 })
 
-test("desktop lists add-ons without prices and never links to a removed tier", async ({ page }, testInfo) => {
+test("desktop lists live add-on prices, marks the rest Yakında and never links to a removed tier", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto("/fiyatlar")
   const addons = page.getByRole("region", { name: "Pakete dahil olmayan ek özellikler" }).filter({ visible: true })
@@ -55,7 +59,9 @@ test("desktop lists add-ons without prices and never links to a removed tier", a
   for (const name of ["Şaseden parça", "AI danışmanı", "Ruhsat OCR", "e-Fatura", "Çoklu şube"]) {
     await expect(addons).toContainText(name)
   }
-  await expect(addons).not.toContainText("₺")
+  for (const offer of liveOffers) await expect(addons).toContainText(offer.monthlyLabel ?? "")
+  await expect(addons.getByText("Yakında")).toHaveCount(soonCount)
+  await expect(addons.getByRole("button", { name: /Satın al/ })).toHaveCount(0)
   await expect(page.locator('a[href*="tier=lite"], a[href*="tier=premium"], a[href*="/checkout"]')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("addons-desktop.png") })
 })

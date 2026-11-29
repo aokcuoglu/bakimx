@@ -11,10 +11,11 @@ export type PriceBlockProps = {
   items: readonly string[]
   cta: ReactNode
   note: string
+  children?: ReactNode
 }
 
 /** Tek paket fiyat kutusu (e-santral `.price`). */
-export function PriceBlock({ titleId, title, subtitle, amount, unit, items, cta, note }: PriceBlockProps) {
+export function PriceBlock({ titleId, title, subtitle, amount, unit, items, cta, note, children }: PriceBlockProps) {
   return (
     <div className={styles.price}>
       <h2 id={titleId} className={styles.priceTitle}>
@@ -28,6 +29,7 @@ export function PriceBlock({ titleId, title, subtitle, amount, unit, items, cta,
       <CheckList items={items} />
       {cta}
       <p className={styles.priceNote}>{note}</p>
+      {children}
     </div>
   )
 }

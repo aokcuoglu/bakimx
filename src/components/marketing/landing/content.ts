@@ -7,6 +7,11 @@
  * özellik, plaka okuma pakete dahil (PRICE.items[1], DAY_CARDS[0].text), e-Fatura
  * ek özellik (LANDING_FAQ[3].answer). Fiyat `SERVICE_PACKAGE` ile aynı kalmak
  * zorunda; content.test.ts bekçidir.
+ *
+ * #1054 istisnası (bilinçli, e-santral'dan sapma): `#fiyat` bölümü paketin
+ * altında "Ek özellikler" listesi gösterir. Fiyat ve kullanım notları
+ * `getPublicAddonOffers()`tan gelir; PRICE_ADDONS yalnız başlık/giriş metnidir,
+ * rakam içermez (content.test.ts bekçidir).
  */
 import type { FeatureIconName } from "./feature-icons"
 
@@ -134,6 +139,12 @@ export const PRICE = {
     "Stok, hatırlatma, ekip yetkileri",
   ],
   note: "Kart bilgisi istenmez.",
+} as const
+
+export const PRICE_ADDONS = {
+  title: "Ek özellikler",
+  lead: "Pakete dahil değildir; isterseniz uygulama içinden eklersiniz. Fiyatlar aylık, KDV dahil.",
+  soon: "Yakında",
 } as const
 
 export const FAQ_TITLE = "Sık sorulan sorular"
