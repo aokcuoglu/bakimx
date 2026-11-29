@@ -195,46 +195,76 @@ test("resolvePurgeLegacyCutoff: çöp/geçersiz env değeri varsayılana düşer
   expect(resolvePurgeLegacyCutoff("2026-13-99", FALLBACK).getTime()).toBe(FALLBACK.getTime())
 })
 
-// #1094: paket yaşam döngüsü e-postaları yalnız hesap atölyesine gider.
+// #1094: paket yaşam döngüsü e-postaları hesap başına bir kez gider; tarihi
+// hesaptan kaymış şube kendi uyarısını almaya devam eder.
 const at = (iso: string) => new Date(iso)
+const END = at("2026-12-10T00:00:00.000Z")
+const DRIFTED = at("2026-12-20T00:00:00.000Z")
+const candidatesOf = <R extends { id: string; organizationId: string | null; trialEndsAt: Date | null }>(rows: R[]) =>
+  rows.map(({ id, organizationId, trialEndsAt }) => ({ id, organizationId, trialEndsAt }))
 
-test("filterAccountWorkshops: çok şubeli hesapta yalnız hesap atölyesi kalır (tek gönderim)", () => {
+test("filterAccountWorkshops: hesapla aynı tarihli şubeler atlanır — çok şubeli hesapta tek gönderim", () => {
   const orgWorkshops = [
-    { id: "branch-2", organizationId: "org-1", createdAt: at("2026-09-01") },
-    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01") },
-    { id: "branch-1", organizationId: "org-1", createdAt: at("2026-06-01") },
+    { id: "branch-2", organizationId: "org-1", createdAt: at("2026-09-01"), trialEndsAt: END },
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01"), trialEndsAt: END },
+    { id: "branch-1", organizationId: "org-1", createdAt: at("2026-06-01"), trialEndsAt: END },
   ]
-  // Şubeler hesabın dönemini devraldığı için üçü de aynı süpürmede aday olur.
-  const candidates = orgWorkshops.map(({ id, organizationId }) => ({ id, organizationId }))
-  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["account"])
+  const kept = filterAccountWorkshops(candidatesOf(orgWorkshops), orgWorkshops, "trialEndsAt")
+  expect(kept.map((w) => w.id)).toEqual(["account"])
 })
 
-test("filterAccountWorkshops: hesap atölyesi aday değilse şubeler de gönderim almaz", () => {
+test("filterAccountWorkshops: hesap adayken tarihi kaymış şube kendi uyarısını alır", () => {
   const orgWorkshops = [
-    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01") },
-    { id: "branch-1", organizationId: "org-1", createdAt: at("2026-06-01") },
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01"), trialEndsAt: END },
+    { id: "same", organizationId: "org-1", createdAt: at("2026-06-01"), trialEndsAt: END },
+    { id: "drifted", organizationId: "org-1", createdAt: at("2026-07-01"), trialEndsAt: DRIFTED },
   ]
-  expect(filterAccountWorkshops([{ id: "branch-1", organizationId: "org-1" }], orgWorkshops)).toEqual([])
+  const kept = filterAccountWorkshops(candidatesOf(orgWorkshops), orgWorkshops, "trialEndsAt")
+  expect(kept.map((w) => w.id)).toEqual(["account", "drifted"])
+})
+
+test("filterAccountWorkshops: hesap aday değilken de karşılaştırma hesap satırıyla yapılır", () => {
+  const orgWorkshops = [
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01"), trialEndsAt: END },
+    { id: "same", organizationId: "org-1", createdAt: at("2026-06-01"), trialEndsAt: END },
+    { id: "drifted", organizationId: "org-1", createdAt: at("2026-07-01"), trialEndsAt: DRIFTED },
+  ]
+  const candidates = candidatesOf(orgWorkshops.filter((w) => w.id !== "account"))
+  expect(filterAccountWorkshops(candidates, orgWorkshops, "trialEndsAt").map((w) => w.id)).toEqual(["drifted"])
+})
+
+test("filterAccountWorkshops: null yalnız null'a eşittir", () => {
+  const orgWorkshops = [
+    { id: "account", organizationId: "org-1", createdAt: at("2026-03-01"), currentPeriodEnd: null },
+    { id: "null-branch", organizationId: "org-1", createdAt: at("2026-06-01"), currentPeriodEnd: null },
+    { id: "dated-branch", organizationId: "org-1", createdAt: at("2026-07-01"), currentPeriodEnd: END },
+  ]
+  const candidates = orgWorkshops.map(({ id, organizationId, currentPeriodEnd }) => ({ id, organizationId, currentPeriodEnd }))
+  const kept = filterAccountWorkshops(candidates.slice(1), orgWorkshops, "currentPeriodEnd")
+  expect(kept.map((w) => w.id)).toEqual(["dated-branch"])
+  // Hesap tarihli, şube tarihsiz → farklı sayılır, şube kalır.
+  const datedAccount = [{ ...orgWorkshops[0], currentPeriodEnd: END }, orgWorkshops[1]]
+  expect(filterAccountWorkshops([candidates[1]], datedAccount, "currentPeriodEnd").map((w) => w.id)).toEqual(["null-branch"])
 })
 
 test("filterAccountWorkshops: şubesiz tek atölyeli hesap ve kuruluşsuz eski atölye değişmeden kalır", () => {
   const candidates = [
-    { id: "solo", organizationId: "org-solo" },
-    { id: "legacy", organizationId: null },
+    { id: "solo", organizationId: "org-solo", trialEndsAt: END },
+    { id: "legacy", organizationId: null, trialEndsAt: END },
   ]
-  const orgWorkshops = [{ id: "solo", organizationId: "org-solo", createdAt: at("2026-05-01") }]
-  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["solo", "legacy"])
+  const orgWorkshops = [{ id: "solo", organizationId: "org-solo", createdAt: at("2026-05-01"), trialEndsAt: END }]
+  expect(filterAccountWorkshops(candidates, orgWorkshops, "trialEndsAt").map((w) => w.id)).toEqual(["solo", "legacy"])
   // Kuruluş satırı hiç okunmadıysa aday kendi hesabı sayılır (resolveBillingAccount ile aynı).
-  expect(filterAccountWorkshops(candidates, []).map((w) => w.id)).toEqual(["solo", "legacy"])
+  expect(filterAccountWorkshops(candidates, [], "trialEndsAt").map((w) => w.id)).toEqual(["solo", "legacy"])
 })
 
 test("filterAccountWorkshops: farklı hesaplar birbirini etkilemez", () => {
   const orgWorkshops = [
-    { id: "a-account", organizationId: "org-a", createdAt: at("2026-01-01") },
-    { id: "a-branch", organizationId: "org-a", createdAt: at("2026-02-01") },
-    { id: "b-account", organizationId: "org-b", createdAt: at("2026-04-01") },
-    { id: "b-branch", organizationId: "org-b", createdAt: at("2026-04-02") },
+    { id: "a-account", organizationId: "org-a", createdAt: at("2026-01-01"), trialEndsAt: END },
+    { id: "a-branch", organizationId: "org-a", createdAt: at("2026-02-01"), trialEndsAt: END },
+    { id: "b-account", organizationId: "org-b", createdAt: at("2026-04-01"), trialEndsAt: DRIFTED },
+    { id: "b-branch", organizationId: "org-b", createdAt: at("2026-04-02"), trialEndsAt: DRIFTED },
   ]
-  const candidates = orgWorkshops.map(({ id, organizationId }) => ({ id, organizationId }))
-  expect(filterAccountWorkshops(candidates, orgWorkshops).map((w) => w.id)).toEqual(["a-account", "b-account"])
+  const kept = filterAccountWorkshops(candidatesOf(orgWorkshops), orgWorkshops, "trialEndsAt")
+  expect(kept.map((w) => w.id)).toEqual(["a-account", "b-account"])
 })

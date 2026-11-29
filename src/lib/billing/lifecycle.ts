@@ -104,19 +104,21 @@ async function resolveOwnerEmail(
 /**
  * Paket yaşam döngüsü e-postaları hesap başına bir kez gider (#1094): şubeler
  * hesabın paketini/dönemini devraldığından (#1050) aynı tarihte bitiyorlar ve
- * sahip aynı e-postayı şube sayısı kadar alıyordu. Kardeş atölyeler tek sorguda
- * okunur; hesap atölyesi kuralı `pickAccountWorkshopId`'dir.
+ * sahip aynı e-postayı şube sayısı kadar alıyordu. Hesap atölyesiyle aynı
+ * bitiş tarihini taşıyan şube atlanır; tarihi kaymış şube kendi uyarısını alır
+ * (bkz. `filterAccountWorkshops`). Kardeş atölyeler tek sorguda okunur.
  */
-async function keepAccountWorkshops<T extends { id: string; organizationId: string | null }>(
-  workshops: readonly T[],
-): Promise<T[]> {
+async function keepAccountWorkshops<
+  K extends "trialEndsAt" | "currentPeriodEnd",
+  T extends { id: string; organizationId: string | null } & Record<K, Date | null>,
+>(workshops: readonly T[], dateField: K): Promise<T[]> {
   const organizationIds = [...new Set(workshops.map((w) => w.organizationId).filter((id): id is string => id != null))]
   if (organizationIds.length === 0) return [...workshops]
   const orgWorkshops = await prisma.workshop.findMany({
     where: { organizationId: { in: organizationIds }, kind: "customer" },
-    select: { id: true, organizationId: true, createdAt: true },
+    select: { id: true, organizationId: true, createdAt: true, trialEndsAt: true, currentPeriodEnd: true },
   })
-  return filterAccountWorkshops(workshops, orgWorkshops)
+  return filterAccountWorkshops(workshops, orgWorkshops, dateField)
 }
 
 type TrialWorkshop = {
@@ -160,7 +162,7 @@ export async function sweepTrialWarnings(): Promise<LifecycleSweepResult> {
     },
   })
 
-  for (const workshop of await keepAccountWorkshops(workshops as TrialWorkshop[])) {
+  for (const workshop of await keepAccountWorkshops(workshops as TrialWorkshop[], "trialEndsAt")) {
     result.processed++
     try {
       const state = getPlanState(workshop)
@@ -234,7 +236,7 @@ export async function sweepSubscriptionWarnings(): Promise<LifecycleSweepResult>
     },
   })
 
-  for (const workshop of await keepAccountWorkshops(workshops as SubscriptionWorkshop[])) {
+  for (const workshop of await keepAccountWorkshops(workshops as SubscriptionWorkshop[], "currentPeriodEnd")) {
     result.processed++
     try {
       const state = getPlanState(workshop)
