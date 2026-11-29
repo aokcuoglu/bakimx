@@ -14,6 +14,7 @@ import { LandingFooter } from "./landing-footer"
 import { LandingHeader } from "./landing-header"
 import { Move } from "./move"
 import { Price } from "./price"
+import { getPublicAddonOffers } from "@/lib/plans-catalog"
 
 const render = (...children: ReactNode[]) =>
   renderToStaticMarkup(createElement(CallbackDialogProvider, null, ...children))
@@ -116,4 +117,18 @@ test("telefon bandı: varsayılan 'Giriş yap' hapı + gizlenen deneme tetikleyi
   expect(phone).toContain(".acts .trialNav {\n    display: none;")
   const site = readFileSync(join(import.meta.dir, "site-header.tsx"), "utf8")
   expect(site).toContain('mobileAction={pathname === "/login" ? "trial" : "login"}')
+})
+
+test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakında satırlarını gösterir (#1054)", () => {
+  const html = render(createElement(Price))
+  expect(html).toContain("Ek özellikler")
+  expect(html).toContain('id="fiyat-ek-t"')
+  const offers = getPublicAddonOffers()
+  for (const offer of offers) {
+    expect(html).toContain(offer.name)
+    if (offer.live) expect(html).toContain(offer.monthlyLabel ?? "")
+  }
+  expect(html).toContain("Ek şube başına")
+  expect(html.match(/Yakında/g)).toHaveLength(offers.filter((o) => !o.live).length)
+  expect(html.match(/Ek şube başına/g)).toHaveLength(1)
 })

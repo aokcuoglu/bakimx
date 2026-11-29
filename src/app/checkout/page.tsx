@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db"
 import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
+import { healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import {
   describeBillingOrder,
@@ -126,7 +127,13 @@ export default async function CheckoutPage({
         />
       </main>
     )
-    if (branchLapsed) return branchNotice
+    if (branchLapsed) {
+      // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108); taklit asla yazmaz.
+      if (!user.impersonatorAdminId && (await healBranchLapse(workshop.id, { actorUserId: user.id, source: "checkout" }))) {
+        redirect("/dashboard")
+      }
+      return branchNotice
+    }
   }
 
   if (pendingOrder && planLocked) {

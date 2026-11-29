@@ -191,7 +191,7 @@ export function WorkshopAddonsForm({
                   <Input {...field} type="number" inputMode="numeric" step="1" min={0} max={100000} placeholder="0" disabled={isPending} />
                 </FormControl>
                 <FormDescription className="text-xs">
-                  Taban kotanın üzerine eklenir; 0 = ek kota yok. VIN ile araç tanıma ya da parça kataloğu
+                  Taban kotanın üzerine eklenir; 0 = ek kota yok. Şaseden parça ya da parça kataloğu
                   açıksa taban kota {addonBaseQuota.toLocaleString("tr-TR")} sorgu/ay.
                 </FormDescription>
                 <FormMessage />

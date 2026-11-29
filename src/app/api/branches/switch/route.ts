@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { requireAuth } from "@/lib/auth"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { activateWorkshopForUser, findActiveMembership } from "@/lib/membership"
-import { getBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { BRANCH_LAPSED_CODE, BRANCH_LAPSED_SWITCH_MESSAGE } from "@/lib/billing/branch-lapse"
 import { establishSession } from "@/lib/session"
 import { switchBranchSchema } from "@/lib/validations/branch"
@@ -45,7 +45,11 @@ export async function POST(request: Request) {
     // Dönemi bitmiş şube, hesap aktifken açılamaz: kullanıcı şube notuna düşmek
     // yerine baştan engellenir (#1096). Hedef id yalnız üyelik doğrulandıktan sonra okunur.
     const lapse = await getBranchLapse(workshopId)
-    if (lapse.lapsedUnderActiveAccount) {
+    // Hesap aktifken kaymış şube önce onarılır (#1108); onarılamazsa 409.
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      !(await healBranchLapse(workshopId, { actorUserId: user.id, source: "branch_switch" }))
+    ) {
       return NextResponse.json(
         { error: BRANCH_LAPSED_SWITCH_MESSAGE, code: BRANCH_LAPSED_CODE },
         { status: 409 },

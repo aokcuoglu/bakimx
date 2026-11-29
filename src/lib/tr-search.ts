@@ -14,6 +14,21 @@ export function trIncludes(haystack: string, needle: string): boolean {
 }
 
 /**
+ * Türkçe noktalı/noktasız I'ya dayanıklı, büyük-küçük harf duyarsız eşitlik
+ * (#1124). "fiat" → "FIAT" eşit olmalı: tr-lower "FIAT" = "fıat" tek başına
+ * "fiat"i kaçırır; trIncludes gibi tr-locale VE nötr lowercase'in OR'u alınır.
+ * Baştaki/sondaki boşluk yok sayılır.
+ */
+export function trEquals(a: string, b: string): boolean {
+  const x = a.trim()
+  const y = b.trim()
+  return (
+    x.toLocaleLowerCase("tr") === y.toLocaleLowerCase("tr") ||
+    x.toLowerCase() === y.toLowerCase()
+  )
+}
+
+/**
  * Aksan katlama tablosu: Türkçe + yaygın Latin aksanlı harfler → ASCII karşılığı.
  * Küçük harfler yeterlidir (katlama her zaman lowercase SONRASI uygulanır).
  *
