@@ -38,7 +38,6 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 function revalidateMembers() {
-  revalidateMembers()
   revalidatePath("/settings/members-and-teams/members")
   revalidatePath("/settings/members-and-teams/teams")
 }
