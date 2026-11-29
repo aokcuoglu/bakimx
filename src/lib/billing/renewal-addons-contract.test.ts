@@ -41,6 +41,17 @@ test("yenileme kalemleri süzülmüş anahtarlardan gelir; sunucu ve istemci ayn
   }
 })
 
+test("ilk satın almada seçilen ek özellikler fiyatlanmadan önce sunucuda doğrulanır (#1053)", () => {
+  const src = read("src/app/(app)/billing/actions.ts")
+  const evalAt = src.indexOf("evaluatePackageAddonSelection(")
+  expect(evalAt).toBeGreaterThan(-1)
+  expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
+  expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
+  expect(src).toContain("keys: [...effectivePaidAddonKeys(workshop), ...selection.keys]")
+  // Tutar istemciden gelmez: şema yalnız anahtar taşır.
+  expect(read("src/lib/validations/billing.ts")).toContain(".array(z.enum(ADDON_ORDER_KEYS))")
+})
+
 // Davranış testleri: activate.test.ts (kalemler + hakediş tabanı), apply-addons.test.ts (kilit sırası).
 test("admin ek özellik yazımı tek interaktif transaction'da yapılır (#1049)", () => {
   expect(read("src/app/admin/actions.ts")).toContain("applyAdminAddonsTx(")

@@ -31,6 +31,8 @@ import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines, renewalAddonLines } from "@/components/billing/order-summary-lines"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
+import { AddonSelect } from "@/components/billing/addon-select"
+import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { ACQUISITION_SOURCE_OPTIONS } from "@/lib/acquisition-sources"
@@ -63,6 +65,8 @@ export function PurchaseWizard({
   referralDiscountBps = 0,
   paidAddonKeys = [],
   paidBranchSlots = 0,
+  offerableAddonKeys = [],
+  trialOpenAddonKeys = [],
 }: {
   mode: Mode
   initialCycle?: Cycle
@@ -78,6 +82,10 @@ export function PurchaseWizard({
   /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
   paidAddonKeys?: readonly string[]
   paidBranchSlots?: number
+  /** Paketle aynı ödemede seçtirilecek ek özellikler (#1053); sunucuda hesaplanır. */
+  offerableAddonKeys?: readonly AddonOrderKey[]
+  /** Sunulanlardan denemede şu an açık olanlar (ipucu). */
+  trialOpenAddonKeys?: readonly AddonOrderKey[]
 }) {
   const isPublic = mode === "public"
   const STEPS = isPublic
@@ -89,6 +97,10 @@ export function PurchaseWizard({
   const tier = pkg.tier
   const [cycle, setCycle] = useState<Cycle>(initialCycle)
   const [method, setMethod] = useState<PayMethod>("card")
+  // #1053: hiçbiri önceden seçili değil; seçilenler paket tutarına canlı eklenir.
+  const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
+  const orderAddonKeys = [...paidAddonKeys, ...selectedAddons]
+  const hasAddonLines = !isPublic && renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots).length > 0
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [done, setDone] = useState<{
@@ -174,6 +186,7 @@ export function PurchaseWizard({
           invoiceTitle: String(values.invoiceTitle ?? ""),
           taxNumber: String(values.taxNumber ?? ""),
           taxOffice: String(values.taxOffice ?? ""),
+          addons: selectedAddons,
         })
         if (res.ok) {
           trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: res.method })
@@ -197,7 +210,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={paidAddonKeys} paidBranchSlots={paidBranchSlots} />
+      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={orderAddonKeys} paidBranchSlots={paidBranchSlots} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -207,10 +220,10 @@ export function PurchaseWizard({
               <CardPaymentPanel
                 reference={done.reference}
                 amountMinor={done.amountMinor}
-                planLabel={planLabelFor(tier, cycle)}
+                planLabel={planLabelFor(tier, cycle, hasAddonLines)}
               />
             ) : (
-              <DonePanel mode={mode} done={done} havale={havale} />
+              <DonePanel mode={mode} done={done} havale={havale} withAddons={hasAddonLines} />
             )
           ) : (
             <>
@@ -279,9 +292,23 @@ export function PurchaseWizard({
                           </p>
                         </div>
                       </section>
+                      {!isPublic && offerableAddonKeys.length > 0 && (
+                        <section aria-labelledby="purchase-addons-heading" className="space-y-2">
+                          <h3 id="purchase-addons-heading" className="text-sm font-semibold text-foreground">
+                            Ek özellik ekleyin (isteğe bağlı)
+                          </h3>
+                          <AddonSelect
+                            keys={offerableAddonKeys}
+                            value={selectedAddons}
+                            onChange={setSelectedAddons}
+                            cycle={cycle}
+                            trialOpenKeys={trialOpenAddonKeys}
+                          />
+                        </section>
+                      )}
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)}
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
@@ -290,7 +317,7 @@ export function PurchaseWizard({
                         />
                       )}
                       <p className="text-xs leading-5 text-muted-foreground">
-                        Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.
+                        {!isPublic && offerableAddonKeys.length > 0 ? "Seçtiğiniz ek özellikler paketle aynı dönemde başlar ve birlikte yenilenir. Sonradan Ayarlar → Paketler’den de ekleyebilirsiniz." : <>Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.</>}
                       </p>
                       {!isPublic && excessSeatCount > 0 && seatUsage && (
                         <Alert variant="warning">
@@ -469,7 +496,7 @@ export function PurchaseWizard({
                       <h2 className="text-lg font-bold text-foreground">Özet</h2>
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)}
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
@@ -569,10 +596,12 @@ function DonePanel({
   mode,
   done,
   havale,
+  withAddons = false,
 }: {
   mode: Mode
   done: { reference: string; amountMinor: number }
   havale: HavaleInfo
+  withAddons?: boolean
 }) {
   return (
     <div className="space-y-4 text-center">
@@ -584,7 +613,9 @@ function DonePanel({
         <p className="mt-1 text-sm text-muted-foreground">
           {mode === "public"
             ? "Hesabınız oluşturuldu, hemen giriş yapabilirsiniz. Ödemeniz teyit edilince paketiniz aktifleşir."
-            : "Havale teyidinden sonra paketiniz aktifleşecek."}
+            : withAddons
+              ? "Havale teyidinden sonra paketiniz ve ek özellikleriniz aktifleşecek."
+              : "Havale teyidinden sonra paketiniz aktifleşecek."}
         </p>
       </div>
       <div className="space-y-1.5 rounded-lg border bg-muted/40 p-4 text-left text-sm">
@@ -637,10 +668,11 @@ function Field({ label, error, children, className }: { label: string; error?: s
   )
 }
 
-function planLabelFor(tier: PlanTier, cycle: Cycle): string {
+function planLabelFor(tier: PlanTier, cycle: Cycle, withAddons = false): string {
   const pkg = getPlanPackage(tier)
   const cycleLabel = cycle === "yearly" ? "Yıllık" : "Aylık"
-  return pkg ? `${pkg.name} · ${cycleLabel}` : cycleLabel
+  if (!pkg) return cycleLabel
+  return withAddons ? `${pkg.name} + ek özellikler · ${cycleLabel}` : `${pkg.name} · ${cycleLabel}`
 }
 
 function fieldError(

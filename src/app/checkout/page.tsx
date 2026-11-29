@@ -11,7 +11,13 @@ import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
-import { describeBillingOrder, effectivePaidAddonKeys, isReleasableExpiredAddonOrder } from "@/lib/billing/addon-pricing"
+import {
+  describeBillingOrder,
+  effectivePaidAddonKeys,
+  isReleasableExpiredAddonOrder,
+  offerableFirstPurchaseAddonKeys,
+  trialOpenAddonKeys,
+} from "@/lib/billing/addon-pricing"
 import { getPlanState, isPlanExpiredLock, type PlanTier } from "@/lib/plan"
 import { Button } from "@/components/ui/button"
 import { PRIVATE_ROBOTS } from "@/lib/seo"
@@ -43,6 +49,20 @@ export default async function CheckoutPage({
     workshop && billingAccount?.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : []
   const paidBranchSlots =
     workshop && billingAccount?.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0
+  // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik seçebilir.
+  // Yalnız oturumdaki hesap atölyesi; şubede boş.
+  const offerableAddonKeys =
+    workshop && billingAccount?.isAccountWorkshop
+      ? offerableFirstPurchaseAddonKeys({
+          isAccountWorkshop: true,
+          subscriptionStatus: workshop.subscriptionStatus,
+          currentPeriodEnd: workshop.currentPeriodEnd,
+          addons: workshop.addons,
+          paidAddons: workshop.paidAddons,
+          now: new Date(),
+        })
+      : []
+  const trialAddonKeys = workshop ? trialOpenAddonKeys(offerableAddonKeys, getPlanState(workshop)) : []
   const seatUsage = workshop ? await getSeatUsage(workshop.id) : null
   // Dönem verildiyse (kilit yüzeyi, e-posta, yenileme bağlantısı) doğrudan fatura
   // adımına atla. Aynı paketin yenilenmesi kasıtlı olarak mümkündür
@@ -174,6 +194,8 @@ export default async function CheckoutPage({
         referralDiscountBps={workshop ? getReferralDiscountBps(workshop) : 0}
         paidAddonKeys={paidAddonKeys}
         paidBranchSlots={paidBranchSlots}
+        offerableAddonKeys={offerableAddonKeys}
+        trialOpenAddonKeys={trialAddonKeys}
       />
     </main>
   )

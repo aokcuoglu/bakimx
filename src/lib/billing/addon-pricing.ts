@@ -1,6 +1,6 @@
 import { CYCLE_DAYS, DAY_MS } from "@/lib/billing/proration"
 import { MAX_EXTRA_BRANCH_SLOTS, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
-import { normalizeAddons, type AddonFeature } from "@/lib/plan"
+import { hasFeature, normalizeAddons, type AddonFeature, type PlanTier } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
 import type { BillingCycle } from "@prisma/client"
 
@@ -252,6 +252,89 @@ export function isAddonPeriodOpen(
     !!account.currentPeriodEnd &&
     account.currentPeriodEnd.getTime() > now.getTime()
   )
+}
+
+/**
+ * İlk satın almada (ya da dönemi bitmiş paketi yeniden alırken) paketle aynı
+ * ödemeye eklenebilecek ek özellikler (#1053): satılan, yayında ve hesap
+ * lisansı olanlar. Şube başına satılan kalem (ek şube) burada yoktur —
+ * denemede etkinleşince hiçbir hak açmadan tahsil ederdi.
+ */
+export const FIRST_PURCHASE_ADDON_KEYS: readonly AddonOrderKey[] = ADDON_ORDER_KEYS.filter((key) => {
+  const item = ADDON_CATALOG.find((a) => a.key === key)
+  return !!item && item.purchasable && item.shipped && item.unit === "account"
+})
+
+export type FirstPurchaseAddonInput = {
+  isAccountWorkshop: boolean
+  subscriptionStatus: string | null
+  currentPeriodEnd: Date | null
+  addons: readonly string[]
+  paidAddons: readonly string[]
+  now: Date
+}
+
+/**
+ * Hesapta gerçekten açık mı: özelliklerinin hepsi `addons`'ta (admin tanımı
+ * ya da satın alma) veya yenilemede tahsil edilen satın alınmış anahtar.
+ * Deneme erişimi (`TRIAL_INCLUDES_ADDONS`) sahiplik SAYILMAZ — bu yüzden
+ * `hasWorkshopFeature` kullanılmaz; denemedeki hesap tam da hedef kullanıcıdır.
+ */
+function ownsAddon(key: AddonOrderKey, i: { addons: readonly string[]; paidAddons: readonly string[] }): boolean {
+  const have = new Set(normalizeAddons(i.addons))
+  if (addonFeaturesFor([key]).every((f) => have.has(f))) return true
+  return effectivePaidAddonKeys({ paidAddons: i.paidAddons, addons: i.addons }).includes(key)
+}
+
+/**
+ * Paket satın alımında seçtirilecek ek özellikler (#1053). Şubede ve açık
+ * ücretli dönemde boş (o durumda ek özellik Ayarlar → Paketler'den orantılı
+ * alınır); hesapta zaten açık olanlar (tanımlı/ücretli) sunulmaz.
+ */
+export function offerableFirstPurchaseAddonKeys(i: FirstPurchaseAddonInput): AddonOrderKey[] {
+  if (!i.isAccountWorkshop) return []
+  if (isAddonPeriodOpen({ subscriptionStatus: i.subscriptionStatus, currentPeriodEnd: i.currentPeriodEnd }, i.now)) {
+    return []
+  }
+  return FIRST_PURCHASE_ADDON_KEYS.filter((key) => !ownsAddon(key, i))
+}
+
+/**
+ * Sunulan anahtarlardan denemede zaten açık olanlar ("Denemede açık —
+ * paketle birlikte kapanır" ipucu). Yalnız erişimi süren denemede dolu.
+ */
+export function trialOpenAddonKeys(
+  keys: readonly AddonOrderKey[],
+  plan: { isTrialing: boolean; hasAccess: boolean; accessTier: PlanTier },
+): AddonOrderKey[] {
+  if (!plan.isTrialing || !plan.hasAccess) return []
+  return keys.filter((key) => addonFeaturesFor([key]).every((f) => hasFeature(plan.accessTier, f)))
+}
+
+export type PackageAddonSelection = { ok: true; keys: AddonOrderKey[] } | { ok: false; error: string }
+
+/**
+ * Paket siparişinde istemcinin seçtiği ek özellikleri sunucuda doğrular
+ * (#1053). İstemci yalnız anahtar gönderir; tutar burada değil
+ * `priceRenewalAddonLines`'ta katalogdan hesaplanır. Seçim yoksa her durumda geçer.
+ */
+export function evaluatePackageAddonSelection(
+  i: FirstPurchaseAddonInput & { selected: readonly string[] },
+): PackageAddonSelection {
+  if (i.selected.length === 0) return { ok: true, keys: [] }
+  if (!i.isAccountWorkshop) return { ok: false, error: "Ek özellikler ana şubeden satın alınır." }
+  if (isAddonPeriodOpen({ subscriptionStatus: i.subscriptionStatus, currentPeriodEnd: i.currentPeriodEnd }, i.now)) {
+    return { ok: false, error: "Ek özellikleri açık dönemde Ayarlar → Paketler’den satın alın." }
+  }
+  const wanted = new Set<AddonOrderKey>()
+  for (const raw of i.selected) {
+    if (!isAddonOrderKey(raw) || !FIRST_PURCHASE_ADDON_KEYS.includes(raw)) {
+      return { ok: false, error: "Bu ek özellik şu an satın alınamaz." }
+    }
+    if (ownsAddon(raw, i)) return { ok: false, error: `${catalogItem(raw).name} zaten hesabınızda açık.` }
+    wanted.add(raw)
+  }
+  return { ok: true, keys: FIRST_PURCHASE_ADDON_KEYS.filter((key) => wanted.has(key)) }
 }
 
 /** Adet yalnız şube başına satılan kalemlerde birden fazla olabilir; hesap

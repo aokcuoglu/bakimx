@@ -24,6 +24,7 @@ import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
+import { AddonSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
@@ -71,6 +72,8 @@ export function BillingPlanManager({
   referralDiscountBps = 0,
   paidAddonKeys = [],
   paidBranchSlots = 0,
+  offerableAddonKeys = [],
+  trialOpenAddonKeys = [],
   branchSlots,
   addonViews,
   initialAddon,
@@ -106,6 +109,10 @@ export function BillingPlanManager({
   paidAddonKeys?: readonly string[]
   /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı (#1087). */
   paidBranchSlots?: number
+  /** Paket satın alımında seçtirilecek ek özellikler (#1053); açık dönemde ve şubede boş. */
+  offerableAddonKeys?: readonly AddonOrderKey[]
+  /** Sunulanlardan denemede şu an açık olanlar (#1053). */
+  trialOpenAddonKeys?: readonly AddonOrderKey[]
   /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir). */
   branchSlots?: BranchSlotsView
   /** Ek özellik satırlarının atölyedeki durumu (yalnız ayarlar görünümü). */
@@ -138,15 +145,17 @@ export function BillingPlanManager({
       invoiceTitle: defaultInvoiceTitle,
       taxNumber: defaultTaxNumber,
       taxOffice: defaultTaxOffice,
+      addons: [],
     },
   })
   const tier = useWatch({ control: form.control, name: "tier" })
   const cycle = useWatch({ control: form.control, name: "cycle" })
   const method = useWatch({ control: form.control, name: "method" })
+  const selectedAddons = useWatch({ control: form.control, name: "addons" })
   const pkg = getPlanPackage(tier)
   const catalogAmount = getPlanPriceMinor(tier, cycle)
   const discountedAmount = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
-  const renewalLines = renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)
+  const renewalLines = renewalAddonLines([...paidAddonKeys, ...(selectedAddons ?? [])], cycle, paidBranchSlots)
   const payableAmount = discountedAmount + sumAddonLines(renewalLines)
   const excessSeats = Math.max(0, seatUsage.used - getSeatLimit(tier, extraSeats))
   const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
@@ -308,6 +317,7 @@ export function BillingPlanManager({
             form.setValue("invoiceTitle", draft.invoiceTitle)
             form.setValue("taxNumber", draft.taxNumber)
             form.setValue("taxOffice", draft.taxOffice)
+            form.setValue("addons", [])
             setManageOpen(false)
             setDone(null)
             setError("")
@@ -319,6 +329,7 @@ export function BillingPlanManager({
               invoiceTitle: draft.invoiceTitle,
               taxNumber: draft.taxNumber,
               taxOffice: draft.taxOffice,
+              addons: [],
             })
           }}
         />
@@ -367,14 +378,14 @@ export function BillingPlanManager({
             {done ? (
               done.method === "card" ? (
                 <div className="mx-auto max-w-lg py-3">
-                  <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={`${pkg?.name} · ${cycle === "yearly" ? "Yıllık" : "Aylık"}`} />
+                  <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={`${pkg?.name}${renewalLines.length > 0 ? " + ek özellikler" : ""} · ${cycle === "yearly" ? "Yıllık" : "Aylık"}`} />
                 </div>
               ) : (
                 <HavaleInstructions
                   havale={havale}
                   reference={done.reference}
                   amountMinor={done.amountMinor}
-                  subtitle="Ödemeniz teyit edilince paketiniz güncellenecek."
+                  subtitle={renewalLines.length > 0 ? "Ödemeniz teyit edilince paketiniz ve ek özellikleriniz güncellenecek." : "Ödemeniz teyit edilince paketiniz güncellenecek."}
                   onClose={() => closeDialog(false)}
                 />
               )
@@ -410,6 +421,20 @@ export function BillingPlanManager({
                       {excessSeats > 0 && <Alert variant="warning"><AlertTriangle /><AlertDescription>
                         Bu paket {getSeatLimit(tier, extraSeats)} koltuk destekliyor. Ödeme teyidinde {excessSeats} fazla kullanıcı veya davet devre dışı bırakılacak. Kayıt geçmişleri silinmeyecek.
                       </AlertDescription></Alert>}
+                      {canPurchase && !hasPendingOrder && offerableAddonKeys.length > 0 && (
+                        <section className="space-y-3 rounded-md border p-4 sm:p-5">
+                          <FormField control={form.control} name="addons" render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Ek özellik ekleyin (isteğe bağlı)</FormLabel>
+                              <p className="text-xs text-muted-foreground">Seçtiğiniz ek özellikler paketle aynı dönemde başlar ve birlikte yenilenir. Sonradan bu sayfadan da ekleyebilirsiniz.</p>
+                              <FormControl>
+                                <AddonSelect keys={offerableAddonKeys} value={field.value ?? []} onChange={field.onChange} cycle={cycle} trialOpenKeys={trialOpenAddonKeys} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+                        </section>
+                      )}
                       {canPurchase && !hasPendingOrder && (
                         <section className="space-y-4 rounded-md border p-4 sm:p-5">
                           <div><h3 className="font-semibold">Fatura bilgileri</h3><p className="text-xs text-muted-foreground">Sipariş oluşturulurken mevcut iş yerinize kaydedilir.</p></div>

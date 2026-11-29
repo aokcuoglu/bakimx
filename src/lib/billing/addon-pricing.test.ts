@@ -16,6 +16,10 @@ import {
   priceAddonOrder,
   priceRenewalAddonLines,
   getOrderAmountSplit,
+  FIRST_PURCHASE_ADDON_KEYS,
+  offerableFirstPurchaseAddonKeys,
+  trialOpenAddonKeys,
+  evaluatePackageAddonSelection,
 } from "@/lib/billing/addon-pricing"
 
 const now = new Date("2026-01-01T00:00:00Z")
@@ -262,5 +266,102 @@ describe("ek şube hakkı satışı (#1087)", () => {
     expect(r.lines[0].unitAmountMinor).toBe(unit)
     expect(r.amountMinor).toBe(unit * 3)
     expect(r.fullCycleAmountMinor).toBe(74_900 * 3)
+  })
+})
+
+describe("ilk satın almada paketle ek özellik (#1053)", () => {
+  const base = {
+    isAccountWorkshop: true,
+    subscriptionStatus: "trialing" as string | null,
+    currentPeriodEnd: null as Date | null,
+    addons: [] as string[],
+    paidAddons: [] as string[],
+    now,
+  }
+
+  test("sunulanlar yalnız satılan, yayında, hesap lisanslı kalemler: ek şube / e-Fatura / AI yok", () => {
+    expect([...FIRST_PURCHASE_ADDON_KEYS]).toEqual(["vinLookup", "ocrIntake"])
+    const keys = offerableFirstPurchaseAddonKeys(base) as string[]
+    for (const never of ["multiBranch", "eInvoice", "aiAssistant"]) expect(keys).not.toContain(never)
+  })
+
+  test("deneme → ikisi de sunulur (deneme erişimi sahiplik sayılmaz)", () => {
+    expect(offerableFirstPurchaseAddonKeys(base)).toEqual(["vinLookup", "ocrIntake"])
+  })
+
+  test("açık ücretli dönem → boş (orantılı satın alma penceresi kullanılır)", () => {
+    expect(offerableFirstPurchaseAddonKeys({ ...base, subscriptionStatus: "active", currentPeriodEnd: inDays(10) })).toEqual([])
+  })
+
+  test("dönemi bitmiş hesap → ücretli olanlar dışındakiler", () => {
+    const expired = {
+      ...base,
+      subscriptionStatus: "active",
+      currentPeriodEnd: inDays(-1),
+      addons: ["ocrIntake"],
+      paidAddons: ["ocrIntake"],
+    }
+    expect(offerableFirstPurchaseAddonKeys(expired)).toEqual(["vinLookup"])
+  })
+
+  test("admin tanımlı (ücretsiz) ek özellik sunulmaz; yarım tanım sahiplik sayılmaz", () => {
+    expect(offerableFirstPurchaseAddonKeys({ ...base, addons: ["vinLookup", "partsCatalog"] })).toEqual(["ocrIntake"])
+    expect(offerableFirstPurchaseAddonKeys({ ...base, addons: ["partsCatalog"] })).toEqual(["vinLookup", "ocrIntake"])
+  })
+
+  test("admin kapattığı ücretli anahtar yeniden sunulur", () => {
+    expect(offerableFirstPurchaseAddonKeys({ ...base, paidAddons: ["ocrIntake"], addons: [] })).toEqual(["vinLookup", "ocrIntake"])
+  })
+
+  test("şube → boş", () => {
+    expect(offerableFirstPurchaseAddonKeys({ ...base, isAccountWorkshop: false })).toEqual([])
+  })
+
+  test("denemede açık ipucu yalnız erişimi süren denemede", () => {
+    const keys = ["vinLookup", "ocrIntake"] as const
+    expect(trialOpenAddonKeys(keys, { isTrialing: true, hasAccess: true, accessTier: "premium" })).toEqual([...keys])
+    expect(trialOpenAddonKeys(keys, { isTrialing: true, hasAccess: false, accessTier: "premium" })).toEqual([])
+    expect(trialOpenAddonKeys(keys, { isTrialing: false, hasAccess: false, accessTier: "premium" })).toEqual([])
+  })
+
+  test("seçim doğrulaması: boş her zaman geçer, sıra katalogdan", () => {
+    expect(evaluatePackageAddonSelection({ ...base, selected: [] })).toEqual({ ok: true, keys: [] })
+    expect(evaluatePackageAddonSelection({ ...base, isAccountWorkshop: false, selected: [] })).toEqual({ ok: true, keys: [] })
+    expect(evaluatePackageAddonSelection({ ...base, selected: ["ocrIntake", "vinLookup"] })).toEqual({
+      ok: true,
+      keys: ["vinLookup", "ocrIntake"],
+    })
+  })
+
+  test("seçim doğrulaması: bilinmeyen / satılmayan / ek şube reddedilir", () => {
+    for (const bogus of ["zzz", "eInvoice", "aiAssistant", "multiBranch"]) {
+      expect(evaluatePackageAddonSelection({ ...base, selected: [bogus] })).toEqual({
+        ok: false,
+        error: "Bu ek özellik şu an satın alınamaz.",
+      })
+    }
+  })
+
+  test("seçim doğrulaması: hesapta açık olan reddedilir", () => {
+    const r = evaluatePackageAddonSelection({ ...base, addons: ["ocrIntake"], selected: ["ocrIntake"] })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain("zaten hesabınızda açık")
+  })
+
+  test("seçim doğrulaması: açık dönemde ve şubede reddedilir", () => {
+    expect(
+      evaluatePackageAddonSelection({ ...base, subscriptionStatus: "active", currentPeriodEnd: inDays(5), selected: ["vinLookup"] }),
+    ).toEqual({ ok: false, error: "Ek özellikleri açık dönemde Ayarlar → Paketler’den satın alın." })
+    expect(evaluatePackageAddonSelection({ ...base, isAccountWorkshop: false, selected: ["vinLookup"] }).ok).toBe(false)
+  })
+
+  test("seçilenler tam dönem fiyatıyla, paket döngüsünde kaleme dönüşür", () => {
+    const sel = evaluatePackageAddonSelection({ ...base, selected: ["vinLookup", "ocrIntake"] })
+    if (!sel.ok) throw new Error(sel.error)
+    const yearly = priceRenewalAddonLines({ keys: sel.keys, cycle: "yearly" })
+    expect(yearly.map((l) => [l.key, l.quantity, l.amountMinor])).toEqual([
+      ["vinLookup", 1, 399_000],
+      ["ocrIntake", 1, 249_000],
+    ])
   })
 })

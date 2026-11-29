@@ -19,7 +19,7 @@ import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
-import { effectivePaidAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
+import { effectivePaidAddonKeys, evaluatePackageAddonSelection, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
 import type { Prisma } from "@prisma/client"
 
 /**
@@ -35,6 +35,8 @@ export async function createBillingOrder(input: {
   invoiceTitle: string
   taxNumber: string
   taxOffice?: string
+  /** #1053: paketle birlikte alınacak ek özellik anahtarları; tutar sunucuda. */
+  addons?: string[]
 }): Promise<
   | { ok: true; reference: string; amountMinor: number; method: "card" | "havale" }
   | { ok: false; error: string }
@@ -96,6 +98,19 @@ export async function createBillingOrder(input: {
     return { ok: false, error: DOWNGRADE_BLOCKED_MESSAGE }
   }
 
+  // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik
+  // seçebilir. Uygunluk ve tutar sunucuda; istemciden yalnız anahtar gelir.
+  const selection = evaluatePackageAddonSelection({
+    isAccountWorkshop: billingAccount.isAccountWorkshop,
+    subscriptionStatus: workshop.subscriptionStatus,
+    currentPeriodEnd: workshop.currentPeriodEnd,
+    addons: workshop.addons,
+    paidAddons: workshop.paidAddons,
+    selected: data.addons,
+    now,
+  })
+  if (!selection.ok) return { ok: false, error: selection.error }
+
   // Sipariş tipini türet. Aktif + aynı paket talebi KASITLI olarak reddedilmez:
   // "renewal" olarak işlenir (dönem sonundan uzar, gün kaybı yok — bkz. activate.ts).
   // Aynı paket için mükerrer talep, yukarıdaki bekleyen-sipariş guard'ı ile
@@ -137,8 +152,9 @@ export async function createBillingOrder(input: {
   // #1049: hesap atölyesinin satın alınmış ek özellikleri paket siparişine tam
   // dönem fiyatıyla eklenir (upgrade'de de kredisiz). Şube siparişleri taşımaz.
   // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
+  // #1053: ilk satın almada seçilen ek özellikler de aynı kurala, tam dönem fiyatına girer.
   const addonLines = priceRenewalAddonLines({
-    keys: effectivePaidAddonKeys(workshop),
+    keys: [...effectivePaidAddonKeys(workshop), ...selection.keys],
     cycle,
     paidBranchSlots: effectivePaidBranchSlots(workshop),
   })
@@ -158,6 +174,7 @@ export async function createBillingOrder(input: {
     catalogAmountMinor,
     packageAmountMinor,
     addonAmountMinor,
+    selectedAddonKeys: selection.keys,
   }
 
   // Persist invoice/tax info on the workshop, keep the legacy admin "talep"
@@ -201,7 +218,7 @@ export async function createBillingOrder(input: {
         "BillingOrder",
         reference,
         "billing_order_created",
-        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), type, method: data.method })
+        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, type, method: data.method })
       )
       revalidatePath("/settings/plans")
       revalidatePath("/settings/billing")
