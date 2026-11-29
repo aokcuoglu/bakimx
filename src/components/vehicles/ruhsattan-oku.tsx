@@ -1,7 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { toast } from "sonner"
+import { notifyOcrFairUse } from "@/lib/ocr/notify-fair-use"
 import { Button } from "@/components/ui/button"
 import { Camera, Loader2, ScanLine, Upload } from "lucide-react"
 import { RegistrationScanner } from "@/components/intake/registration-scanner"
@@ -82,7 +82,7 @@ export function RuhsattanOku({
         return
       }
       // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
-      if (data.notice) toast.warning(data.notice)
+      notifyOcrFairUse(data.notice)
 
       onResult(parseRegistrationOcr(data.result as RegistrationOcrFields))
     } catch (err) {
@@ -190,7 +190,8 @@ export function RuhsattanOku({
         </>
       )}
 
-      {error && <p className="text-xs text-destructive-strong">{error}</p>}
+      {/* Hata metni (ör. aylık hak doldu, #1051) okunması gereken bir yönerge: text-sm. */}
+      {error && <p className="text-sm text-destructive-strong">{error}</p>}
     </div>
   )
 }

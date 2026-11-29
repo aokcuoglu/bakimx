@@ -5,8 +5,10 @@ import type { Prisma } from "@prisma/client"
 import {
   OCR_FAIR_USE_EXCEEDED_CODE,
   countOcrFairUseScans,
+  decideOcrFairUse,
   ocrFairUseExceededMessage,
   ocrFairUseNotice,
+  ocrFairUseWarningThreshold,
   ocrFairUseScope,
   ocrFairUseWindow,
   summarizeOcrFairUse,
@@ -128,10 +130,45 @@ describe("ocrFairUseNotice — tek seferlik eşik uyarısı", () => {
   })
 })
 
+describe("decideOcrFairUse — sağlayıcı çağrısından önceki karar", () => {
+  // `usedBefore` bu okumadan ÖNCEKİ sayım; `<` yerine `<=` yazılırsa 999 reddedilir.
+  const cases: [number, boolean, number | null][] = [
+    [799, true, 800],
+    [899, true, 900],
+    [998, true, null],
+    [999, true, 1000],
+    [1000, false, null],
+    [1001, false, null],
+  ]
+  for (const [usedBefore, allowed, noticeAt] of cases) {
+    test(`${usedBefore} önceki okuma → ${allowed ? "izin" : "ret"}`, () => {
+      const decision = decideOcrFairUse(usedBefore, 1000, 1, NOV)
+      expect(decision.allowed).toBe(allowed)
+      expect(decision.notice).toBe(noticeAt === null ? null : ocrFairUseNotice(noticeAt, 1000, 1, NOV))
+    })
+  }
+
+  test("son hak (999 → 1000) son-hak metnini verir", () => {
+    expect(decideOcrFairUse(999, 1000, 1, NOV).notice).toStartWith("Bu ayki ruhsat okuma hakkınızın sonuncusunu")
+  })
+
+  test("şube sayısı uyarı metnine geçer", () => {
+    expect(decideOcrFairUse(799, 1000, 2, NOV).notice).toEndWith("tüm şubeler için ortaktır.")
+  })
+})
+
+test("uyarı eşiği kesin sayıdır: 799 değil 800", () => {
+  expect(ocrFairUseWarningThreshold(1000)).toBe(800)
+  // Yüzde 799'u %80'e yuvarlar; eşik kararı yüzdeden verilmemeli.
+  expect(summarizeOcrFairUse(799, 1000, NOV).pct).toBe(80)
+  expect(799 >= ocrFairUseWarningThreshold(1000)).toBe(false)
+  expect(ocrFairUseWarningThreshold(15)).toBe(12)
+})
+
 test("ret metni sınırı ve yenilenme tarihini verir, elle girişi işaret eder", () => {
   const message = ocrFairUseExceededMessage(1000, ocrFairUseWindow(NOV).renewsAt)
   expect(message).toBe(
-    "Bu ayki ruhsat okuma adil kullanım sınırına (1.000 tarama) ulaştınız. Bilgileri elle girerek devam edebilirsiniz; sınır 1 Aralık 2026 tarihinde yenilenir. Daha fazlası için bizimle iletişime geçin.",
+    "Bu ay ruhsat okuma hakkınız doldu (1.000 tarama). Bilgileri elle girerek devam edebilirsiniz; hak 1 Aralık 2026 tarihinde yenilenir. Ek hak için bizimle iletişime geçin.",
   )
   expect(OCR_FAIR_USE_EXCEEDED_CODE).toBe("ocr_fair_use_exceeded")
 })
@@ -198,17 +235,64 @@ test("cache hit yazımları cacheHit: true işaretler (sayımdan düşer)", () =
   }
 })
 
-test("ruhsat rotası sayımı cache hit dönüşünden SONRA, sağlayıcı çağrısından ÖNCE yapar", () => {
+test("ruhsat rotası sayımı yalnız cache yokken, normalize ve sağlayıcı çağrısından ÖNCE yapar", () => {
   const source = readFileSync(join(API, "smart-capture", "ocr", "route.ts"), "utf8")
-  const cacheReturn = source.indexOf("if (cachedLog) {")
+  const cacheLookup = source.indexOf("const cachedLog =")
+  const guard = source.indexOf("if (!cachedLog) {")
   const count = source.indexOf("countOcrFairUseScans(")
-  const refuse = source.indexOf("OCR_FAIR_USE_EXCEEDED_CODE,", count)
+  const decide = source.indexOf("decideOcrFairUse(", count)
+  const refuse = source.indexOf("OCR_FAIR_USE_EXCEEDED_CODE,", decide)
+  const normalize = source.indexOf("normalizeRegistrationImage(")
+  const cacheReturn = source.indexOf("if (cachedLog) {")
   const providerCall = source.indexOf("provider.extractRegistration(")
-  expect(cacheReturn).toBeGreaterThan(-1)
-  expect(count).toBeGreaterThan(cacheReturn)
-  expect(refuse).toBeGreaterThan(count)
-  expect(providerCall).toBeGreaterThan(refuse)
+  expect(cacheLookup).toBeGreaterThan(-1)
+  expect(guard).toBeGreaterThan(cacheLookup)
+  expect(count).toBeGreaterThan(guard)
+  expect(decide).toBeGreaterThan(count)
+  expect(refuse).toBeGreaterThan(decide)
+  // Reddedilen istek görsel işleme maliyeti doğurmaz.
+  expect(normalize).toBeGreaterThan(refuse)
+  expect(cacheReturn).toBeGreaterThan(normalize)
+  expect(providerCall).toBeGreaterThan(cacheReturn)
+  // Tek sayım: sağlayıcı çağrısından önce ikinci bir kapı yok.
+  expect(source.indexOf("countOcrFairUseScans(", count + 1)).toBe(-1)
   expect(source).toContain("status: 429")
+  expect(source).toContain("...(fairUseNotice ? { notice: fairUseNotice } : {})")
   // Kapsam yalnız oturum atölyesinden çözülür, istek gövdesinden değil.
   expect(source).toContain("resolveBillingAccount(workshop)")
+})
+
+const RUHSAT_SURFACES = [
+  "components/intake/smart-capture-registration.tsx",
+  "components/vehicles/ruhsattan-oku.tsx",
+  "components/intake/registration-camera-scanner.tsx",
+]
+
+test("üç ruhsat yüzeyi eşik uyarısını tek yardımcıyla gösterir", () => {
+  for (const rel of RUHSAT_SURFACES) {
+    const source = readFileSync(join(SRC, rel), "utf8")
+    expect({ rel, helper: source.includes("notifyOcrFairUse(data.notice)") }).toEqual({ rel, helper: true })
+    expect({ rel, bareToast: source.includes("toast.warning(data.notice") }).toEqual({ rel, bareToast: false })
+  }
+})
+
+test("ruhsat kamerası hak dolunca birincil eylemi el ile girişe çevirir; plaka/şase değişmez", () => {
+  const registration = readFileSync(join(SRC, "components/intake/registration-camera-scanner.tsx"), "utf8")
+  expect(registration).toContain("[OCR_FAIR_USE_EXCEEDED_CODE]")
+  expect(registration).toContain("manualEntryErrorCodes={FAIR_USE_MANUAL_ENTRY_CODES}")
+  for (const rel of ["components/intake/vin-scanner.tsx", "components/intake/plate-scanner.tsx"]) {
+    const source = readFileSync(join(SRC, rel), "utf8")
+    expect({ rel, optIn: source.includes("manualEntryErrorCodes") }).toEqual({ rel, optIn: false })
+  }
+})
+
+test("faturalama paneli uyarıyı kesin eşikle verir, gösterilen sayımı sınırda tutar", () => {
+  const panel = readFileSync(join(SRC, "components/billing/billing-usage-panel.tsx"), "utf8")
+  expect(panel).toContain("ocr.used >= ocrFairUseWarningThreshold(ocr.limit)")
+  expect(panel).not.toContain("ocr.pct >= 80")
+  expect(panel).toContain("Math.min(ocr.used, ocr.limit)")
+  // İstemci paneli Prisma'lı modülü içe aktarmaz.
+  expect(panel).not.toContain('from "@/lib/ocr/fair-use"')
+  const manager = readFileSync(join(SRC, "components/billing/billing-plan-manager.tsx"), "utf8")
+  expect(manager).not.toContain('from "@/lib/ocr/fair-use"')
 })

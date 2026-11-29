@@ -14,8 +14,8 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import {
   OCR_FAIR_USE_EXCEEDED_CODE,
   countOcrFairUseScans,
+  decideOcrFairUse,
   ocrFairUseExceededMessage,
-  ocrFairUseNotice,
   ocrFairUseScope,
   ocrFairUseWindow,
 } from "@/lib/ocr/fair-use"
@@ -55,6 +55,32 @@ export async function POST(request: Request) {
             },
             orderBy: { createdAt: "desc" },
           })
+
+    // Adil kullanım (#1051): ücretli sağlayıcı çağrısından ÖNCE, hesap geneli
+    // aylık sayım. Cache hit sağlayıcıyı çağırmadığı için sınırdan etkilenmez.
+    // Önbellek anahtarı ham baytlardan çıktığı için karar normalize etmeden
+    // verilir: reddedilen istek görsel işleme maliyeti doğurmaz. Şube kimlikleri
+    // yalnız oturum atölyesinden çözülür, istekten okunmaz.
+    let fairUseNotice: string | null = null
+    if (!cachedLog) {
+      const account = await resolveBillingAccount(workshop)
+      const fairUseScope = ocrFairUseScope(workshop.id, account.workshopIds)
+      // Say-sonra-çağır bilinçli olarak atomik değil: sınıra yakın eşzamanlı
+      // okumalar sınırı birkaç adet aşabilir ya da bir eşik uyarısını atlayabilir —
+      // adil kullanım sınırı için kabul edilebilir (kota kilidi gerekmez).
+      const usedBefore = await countOcrFairUseScans(fairUseScope)
+      const fairUse = decideOcrFairUse(usedBefore, ADDON_OCR_FAIR_USE_LIMIT, fairUseScope.length)
+      if (!fairUse.allowed) {
+        return NextResponse.json(
+          {
+            error: ocrFairUseExceededMessage(ADDON_OCR_FAIR_USE_LIMIT, ocrFairUseWindow().renewsAt),
+            code: OCR_FAIR_USE_EXCEEDED_CODE,
+          },
+          { status: 429 },
+        )
+      }
+      fairUseNotice = fairUse.notice
+    }
 
     // Vision OCR için rengi koru (gri tonlama yalnız Tesseract/plaka içindir).
     // Preview UI için cache hit'te de normalize yaparız (ucuz kısım); yalnız OCR atlanır.
@@ -107,22 +133,6 @@ export async function POST(request: Request) {
         provider: provider.name,
         previewDataUrl: normalizedImage.previewDataUrl,
       })
-    }
-
-    // Adil kullanım (#1051): ücretli sağlayıcı çağrısından ÖNCE, hesap geneli
-    // aylık sayım. Cache hit yukarıda döndüğü için sınırdan etkilenmez. Şube
-    // kimlikleri yalnız oturum atölyesinden çözülür, istekten okunmaz.
-    const account = await resolveBillingAccount(workshop)
-    const fairUseScope = ocrFairUseScope(workshop.id, account.workshopIds)
-    const usedBefore = await countOcrFairUseScans(fairUseScope)
-    if (usedBefore >= ADDON_OCR_FAIR_USE_LIMIT) {
-      return NextResponse.json(
-        {
-          error: ocrFairUseExceededMessage(ADDON_OCR_FAIR_USE_LIMIT, ocrFairUseWindow().renewsAt),
-          code: OCR_FAIR_USE_EXCEEDED_CODE,
-        },
-        { status: 429 },
-      )
     }
 
     const result = await provider.extractRegistration(
@@ -180,14 +190,13 @@ export async function POST(request: Request) {
     })
 
     const { rawText: _, ...publicResult } = result
-    const notice = ocrFairUseNotice(usedBefore + 1, ADDON_OCR_FAIR_USE_LIMIT, fairUseScope.length)
 
     return NextResponse.json({
       result: publicResult,
       ocrLogId: ocrLog.id,
       provider: provider.name,
       previewDataUrl: normalizedImage.previewDataUrl,
-      ...(notice ? { notice } : {}),
+      ...(fairUseNotice ? { notice: fairUseNotice } : {}),
     })
   } catch (err) {
     const unavailable = ocrProviderErrorResponse(err, "smart-capture")

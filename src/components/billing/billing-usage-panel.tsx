@@ -6,7 +6,8 @@ import type { PlanState } from "@/lib/plan"
 import { PHOTO_UPLOAD_POLICY } from "@/lib/plans-catalog"
 import { summarizeSeatUsage, usagePercent } from "@/lib/billing/usage"
 import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
-import type { OcrFairUseSummary } from "@/lib/ocr/fair-use"
+import { ocrFairUseWarningThreshold, type OcrFairUseSummary } from "@/lib/ocr/fair-use-shared"
+import { formatNumber } from "@/lib/format"
 import { formatTrLongDate } from "@/lib/format-date"
 
 type SeatUsage = { activeUsers: number; pendingInvites: number; used: number }
@@ -14,7 +15,7 @@ type SeatUsage = { activeUsers: number; pendingInvites: number; used: number }
 function Meter({ label, used, limit }: { label: string; used: number; limit: number }) {
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={limit}
-      aria-valuenow={Math.min(used, limit)} aria-valuetext={`${used} / ${limit}`}
+      aria-valuenow={Math.min(used, limit)} aria-valuetext={`${formatNumber(used)} / ${formatNumber(limit)}`}
       className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
       <div className="h-full rounded-full bg-primary" style={{ width: `${usagePercent(used, limit)}%` }} />
     </div>
@@ -41,19 +42,26 @@ function UsageHeading({ title, description, icon: Icon }: {
 /** Ruhsat OCR adil kullanım hücresi (#1051): yalnız özellik açık atölyede çizilir. */
 function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boolean }) {
   const renews = formatTrLongDate(ocr.renewsAt)
+  // Eşzamanlı okumalar sınırı birkaç adet aşabilir; gösterimde sınırda tut.
+  const shown = Math.min(ocr.used, ocr.limit)
+  // Uyarı kararı yuvarlanmış yüzdeyle değil kesin sayıyla (799/1000 henüz uyarı değil).
+  const nearLimit = ocr.used >= ocrFairUseWarningThreshold(ocr.limit)
   return (
     <div className="flex min-w-0 flex-col">
-      <UsageHeading title="Ruhsat okuma" icon={ScanLine} description={`Ruhsat okuma adil kullanım sınırı aylık ${ocr.limit.toLocaleString("tr-TR")} taramadır; hesabın tüm şubeleri aynı hakkı paylaşır. Aynı görselin yeniden okunması sayılmaz. Her ayın 1’inde yenilenir.`} />
+      <UsageHeading title="Ruhsat okuma" icon={ScanLine} description={`Ruhsat okuma adil kullanım sınırı aylık ${formatNumber(ocr.limit)} taramadır; hesabın tüm şubeleri aynı hakkı paylaşır. Aynı görselin yeniden okunması sayılmaz. Her ayın 1’inde yenilenir.`} />
       <div className="mt-4">
-        <p className="text-sm font-semibold tabular-nums">{ocr.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {ocr.limit.toLocaleString("tr-TR")}</span></p>
-        <Meter label="Aylık ruhsat okuma kullanımı" used={ocr.used} limit={ocr.limit} />
+        <p className="text-sm font-semibold tabular-nums">{formatNumber(shown)} <span className="font-normal text-muted-foreground">/ {formatNumber(ocr.limit)}</span></p>
+        <Meter label="Aylık ruhsat okuma kullanımı" used={shown} limit={ocr.limit} />
         {shared && <p className="mt-1.5 text-xs text-muted-foreground">Hesap genelinde, tüm şubeler için</p>}
+      </div>
+      {/* Diğer hücrelerin düğme satırıyla aynı hizada duran alt satır (bağlantı yok). */}
+      <div className="mt-auto flex min-h-8 items-end pt-5">
         {ocr.exceeded ? (
-          <p className="mt-1.5 text-xs text-destructive-strong">Bu ayki sınıra ulaşıldı; ruhsat bilgileri elle girilebilir. Sınır {renews} tarihinde yenilenir.</p>
-        ) : ocr.pct >= 80 ? (
-          <p className="mt-1.5 text-xs text-warning-strong">Sınıra yaklaşıldı: bu ay {ocr.remaining.toLocaleString("tr-TR")} tarama kaldı.</p>
+          <p className="text-xs text-destructive-strong">Sınıra ulaşıldı; bilgileri elle girebilirsiniz. {renews} tarihinde yenilenir.</p>
+        ) : nearLimit ? (
+          <p className="text-xs text-warning-strong">Sınıra yaklaşıldı: bu ay {formatNumber(ocr.remaining)} tarama kaldı.</p>
         ) : (
-          <p className="mt-1.5 text-xs text-muted-foreground">{renews} tarihinde yenilenir</p>
+          <p className="text-xs text-muted-foreground">{renews} tarihinde yenilenir</p>
         )}
       </div>
     </div>
@@ -74,7 +82,7 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
   const seats = summarizeSeatUsage({ ...seatUsage, includedSeats: plan.includedSeats, extraSeats })
   return (
     <section id="kullanim" aria-label="Paket kullanımı" className="scroll-mt-24 border-t">
-      <div className={ocr ? "grid gap-5 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4" : "grid gap-5 p-4 sm:grid-cols-3 sm:p-5"}>
+      <div className={ocr ? "grid gap-5 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4" : "grid gap-5 p-4 sm:grid-cols-3 sm:p-5"}>
         <div className="flex min-w-0 flex-col">
           <UsageHeading title="Koltuklar" icon={Users} description="Aktif üyeler ve bekleyen davetler koltuk hakkınızdan düşer." />
           <div className="mt-4">
