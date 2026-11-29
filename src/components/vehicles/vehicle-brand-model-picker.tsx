@@ -21,6 +21,7 @@ export function VehicleBrandModelPicker({
   onModelChange,
   disabled,
   required,
+  modelOptional = false,
 }: {
   brand: string
   model: string
@@ -28,6 +29,8 @@ export function VehicleBrandModelPicker({
   onModelChange: (name: string) => void
   disabled?: boolean
   required?: boolean
+  /** Marka zorunluyken model sonra tamamlanabilir (kabul plaka ekranı, #1117). */
+  modelOptional?: boolean
 }) {
   const [brands, setBrands] = useState<Brand[]>([])
   const [models, setModels] = useState<Model[]>([])
@@ -135,7 +138,7 @@ export function VehicleBrandModelPicker({
       </div>
 
       <div className="min-w-0 space-y-1">
-        <Label>Model {required && "*"}</Label>
+        <Label>Model {required && !modelOptional && "*"}</Label>
         <Combobox
           items={models}
           // Filtering is done server-side (see the fetch effect). Internal

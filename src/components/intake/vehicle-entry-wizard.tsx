@@ -26,6 +26,7 @@ import {
 import { WizardActions, WizardHeading, WizardStepper } from "@/components/intake/wizard-ui"
 import { Plate } from "@/components/shared/plate"
 import { EntryVehicleFields, EMPTY_VEHICLE_FIELDS, type VehicleFields } from "@/components/intake/entry-vehicle-fields"
+import { VehicleBrandModelPicker } from "@/components/vehicles/vehicle-brand-model-picker"
 import { CustomerSearchOrCreate } from "@/components/customers/customer-search-or-create"
 import { PlateScanner } from "@/components/intake/plate-scanner"
 import { RegistrationCameraScanner } from "@/components/intake/registration-camera-scanner"
@@ -784,13 +785,11 @@ export function VehicleEntryWizard({
     if (ownerErr) return ownerErr
     // Fotoğraf zorunlu değil (#1117): eksikse kartın içinde sarı uyarı görünür,
     // kabul fotoğrafsız da açılır.
-    // Araç alanları bu ekranda sorulmuyor: marka fotoğraftan (ya da ruhsattan)
-    // gelir, model sonra araç kaydından tamamlanır.
+    // Marka fotoğraftan (ya da ruhsattan) gelir; fotoğraf yoksa yeni araçta
+    // ekranda Marka alanı açılır. Model sonra araç kaydından tamamlanır.
     if (!duplicate && !fields.brand.trim()) {
-      if (photoFeature && !vehiclePhoto) {
-        return entitlements.ocrIntake
-          ? "Marka girilmedi. Aracın fotoğrafını çekin ya da ruhsattan doldurun."
-          : "Marka girilmedi. Aracın fotoğrafını çekin ya da markayı \"Ruhsat bilgileri\"nden girin."
+      if (!vehiclePhoto) {
+        return photoFeature ? "Markayı seçin ya da aracın fotoğrafını çekin." : "Markayı seçin."
       }
       return entitlements.ocrIntake
         ? "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da ruhsattan doldurun."
@@ -1344,6 +1343,21 @@ export function VehicleEntryWizard({
               onCapture={() => setScanner("vehiclePhoto")}
             />
           )}
+          {/* Fotoğraf yoksa marka okunamaz; yeni araçta marka burada seçilir
+              (#1117). Fotoğraf çekilince alan kalkar, marka fotoğraftan gelir
+              (elle seçilen marka ezilmez, bkz. applyPhotoBrand). */}
+          {!duplicate && !vehiclePhoto && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <VehicleBrandModelPicker
+                brand={fields.brand}
+                model={fields.model}
+                onBrandChange={(v) => { setField("brand", v); setCatalogIds({}) }}
+                onModelChange={(v) => { setField("model", v); setCatalogIds((p) => ({ brandId: p.brandId })) }}
+                required
+                modelOptional
+              />
+            </div>
+          )}
           {plateStatus === "mismatch" && photoPlate && (
             <Alert variant="warning" className="space-y-3">
               <div className="flex items-start gap-2">
@@ -1372,7 +1386,7 @@ export function VehicleEntryWizard({
             registeredVehicleLabel={duplicate?.label}
             loading={ownerLoading || (!!duplicate && !ownerOriginal)}
           />
-          {/* Araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
+          {/* Diğer araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
               görünür, ruhsattan okunanlar arka planda kayda gider. Ruhsat
               okumasının çakışma uyarısı (plaka/şase) yine burada çıkar. */}
           {!duplicate && conflictsBox}

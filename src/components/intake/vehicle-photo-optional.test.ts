@@ -26,3 +26,11 @@ test("#1117: fotoğraf yokken kartın içinde sarı uyarı notu var", () => {
   expect(CARD).toContain('<Alert variant="warning" role="note">')
   expect(CARD).toContain("Fotoğraf çekilmedi.")
 })
+
+test("#1117: fotoğraf yokken yeni araçta marka ekranda seçilir", () => {
+  // Marka DB'de zorunlu ve normalde fotoğraftan okunur; fotoğrafsız akışın
+  // gerçekten açık olması için alanın bu koşulla çizilmesi gerekir.
+  expect(WIZARD).toMatch(/\{!duplicate && !vehiclePhoto && \(\s*<div[^>]*>\s*<VehicleBrandModelPicker/)
+  expect(WIZARD).toContain("modelOptional")
+  expect(WIZARD).not.toContain("Marka girilmedi.")
+})
