@@ -39,6 +39,28 @@ function UsageHeading({ title, description, icon: Icon }: {
   )
 }
 
+/**
+ * Krediler hücresinin bilgi metni. Şubede paket ana şubeden yönetildiği için
+ * "yöneticinizle görüşün" yazılmaz; sayfadaki tek şube notu yeterlidir (#1110).
+ */
+export function creditsDescription({ canPurchase, isAccountWorkshop, shared }: {
+  canPurchase: boolean
+  isAccountWorkshop: boolean
+  shared: boolean
+}): string {
+  if (canPurchase || !isAccountWorkshop) {
+    return `VIN ve TecDoc sorguları ${shared ? "hesabın tüm şubeleriyle paylaşılan " : ""}aynı aylık katalog hakkını kullanır. Kullanım her ayın başında yenilenir.`
+  }
+  return `VIN ve TecDoc, ${shared ? "hesap genelinde paylaşılan " : ""}aynı aylık hakkı kullanır. Paket değişikliği için yöneticinizle görüşün.`
+}
+
+/** Kredi hakkı yokken alt satır; şubede satın alma ana şubededir (#1110). */
+export function creditsMissingHint(isAccountWorkshop: boolean): string {
+  return isAccountWorkshop
+    ? "Şaseden parça ek özelliktir; Ayarlar → Paketler’den satın alabilirsiniz."
+    : "Şaseden parça ek özelliktir; ana şubeden satın alınır."
+}
+
 /** Ruhsat OCR adil kullanım hücresi (#1051): yalnız özellik açık atölyede çizilir. */
 function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boolean }) {
   const renews = formatTrLongDate(ocr.renewsAt)
@@ -68,7 +90,7 @@ function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boole
   )
 }
 
-export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, onManageSeats }: {
+export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, isAccountWorkshop = true, onManageSeats }: {
   plan: PlanState
   seatUsage: SeatUsage
   extraSeats: number
@@ -76,6 +98,7 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
   /** Ruhsat OCR adil kullanımı; özellik kapalıysa verilmez (#1051). */
   ocr?: OcrFairUseSummary
   canPurchase: boolean
+  isAccountWorkshop?: boolean
   onManageSeats: () => void
 }) {
   const shared = quota.workshopCount > 1
@@ -100,14 +123,14 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
           <div className="mt-auto pt-5"><Button asChild variant="outline" size="sm"><Link href="/settings/billing/record-usage">Kullanım <ChevronRight className="size-3.5" /></Link></Button></div>
         </div>
         <div className="flex min-w-0 flex-col">
-          <UsageHeading title="Krediler" icon={Coins} description={canPurchase ? `VIN ve TecDoc sorguları ${shared ? "hesabın tüm şubeleriyle paylaşılan " : ""}aynı aylık katalog hakkını kullanır. Kullanım her ayın başında yenilenir.` : `VIN ve TecDoc, ${shared ? "hesap genelinde paylaşılan " : ""}aynı aylık hakkı kullanır. Paket değişikliği için yöneticinizle görüşün.`} />
+          <UsageHeading title="Krediler" icon={Coins} description={creditsDescription({ canPurchase, isAccountWorkshop, shared })} />
           <div className="mt-4">
             {quota.totalCap > 0 ? (
               <><p className="text-sm font-semibold tabular-nums">{quota.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {quota.totalCap.toLocaleString("tr-TR")}</span></p><Meter label="Aylık katalog kredisi kullanımı" used={quota.used} limit={quota.totalCap} />{shared && <p className="mt-1.5 text-xs text-muted-foreground">Hesap genelinde, tüm şubeler için</p>}</>
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">Paketinizde bulunmuyor</p>
-                <p className="mt-1.5 text-xs text-muted-foreground">Şaseden parça ek özelliktir; Ayarlar → Paketler’den satın alabilirsiniz.</p>
+                <p className="mt-1.5 text-xs text-muted-foreground">{creditsMissingHint(isAccountWorkshop)}</p>
               </>
             )}
           </div>
