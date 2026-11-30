@@ -11,11 +11,12 @@ import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
 import { healBranchLapse } from "@/lib/billing/branch-lapse-context"
-import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
 import {
   describeBillingOrder,
   pendingOrderActivationSubject,
   effectivePaidAddonKeys,
+  isAddonPeriodOpen,
   isReleasableExpiredAddonOrder,
   offerableFirstPurchaseAddonKeys,
   trialOpenAddonKeys,
@@ -65,6 +66,16 @@ export default async function CheckoutPage({
           now: new Date(),
         })
       : []
+  // #1121: aynı kural ek şube hakkı için; seçilen adedi sunucu yeniden doğrular.
+  const maxFirstPurchaseBranchSlots =
+    workshop && billingAccount?.isAccountWorkshop
+      ? evaluateFirstPurchaseBranchSlots({
+          isAccountWorkshop: true,
+          periodOpen: isAddonPeriodOpen(workshop, new Date()),
+          extraBranchSlots: workshop.extraBranchSlots,
+          requested: 0,
+        }).max
+      : 0
   const trialAddonKeys = workshop ? trialOpenAddonKeys(offerableAddonKeys, getPlanState(workshop)) : []
   const seatUsage = workshop ? await getSeatUsage(workshop.id) : null
   // Dönem verildiyse (kilit yüzeyi, e-posta, yenileme bağlantısı) doğrudan fatura
@@ -205,6 +216,7 @@ export default async function CheckoutPage({
         paidBranchSlots={paidBranchSlots}
         offerableAddonKeys={offerableAddonKeys}
         trialOpenAddonKeys={trialAddonKeys}
+        maxBranchSlots={maxFirstPurchaseBranchSlots}
       />
     </main>
   )

@@ -31,7 +31,7 @@ import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines, renewalAddonLines } from "@/components/billing/order-summary-lines"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
-import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
@@ -67,6 +67,7 @@ export function PurchaseWizard({
   paidBranchSlots = 0,
   offerableAddonKeys = [],
   trialOpenAddonKeys = [],
+  maxBranchSlots = 0,
 }: {
   mode: Mode
   initialCycle?: Cycle
@@ -86,6 +87,8 @@ export function PurchaseWizard({
   offerableAddonKeys?: readonly AddonOrderKey[]
   /** Sunulanlardan denemede şu an açık olanlar (ipucu). */
   trialOpenAddonKeys?: readonly AddonOrderKey[]
+  /** İlk satın almada eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
+  maxBranchSlots?: number
 }) {
   const isPublic = mode === "public"
   const STEPS = isPublic
@@ -99,8 +102,11 @@ export function PurchaseWizard({
   const [method, setMethod] = useState<PayMethod>("card")
   // #1053: hiçbiri önceden seçili değil; seçilenler paket tutarına canlı eklenir.
   const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
+  // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
+  const [selectedBranchSlots, setSelectedBranchSlots] = useState(0)
   const orderAddonKeys = [...paidAddonKeys, ...selectedAddons]
-  const hasAddonLines = !isPublic && renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots).length > 0
+  const orderBranchSlots = paidBranchSlots + selectedBranchSlots
+  const hasAddonLines = !isPublic && renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots).length > 0
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [done, setDone] = useState<{
@@ -187,6 +193,7 @@ export function PurchaseWizard({
           taxNumber: String(values.taxNumber ?? ""),
           taxOffice: String(values.taxOffice ?? ""),
           addons: selectedAddons,
+          branchSlots: selectedBranchSlots,
         })
         if (res.ok) {
           trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: res.method })
@@ -210,7 +217,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={orderAddonKeys} paidBranchSlots={paidBranchSlots} />
+      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={orderAddonKeys} paidBranchSlots={orderBranchSlots} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -292,7 +299,7 @@ export function PurchaseWizard({
                           </p>
                         </div>
                       </section>
-                      {!isPublic && offerableAddonKeys.length > 0 && (
+                      {!isPublic && (offerableAddonKeys.length > 0 || maxBranchSlots > 0) && (
                         <section aria-labelledby="purchase-addons-heading" className="space-y-2">
                           <div>
                             <h3 id="purchase-addons-heading" className="text-sm font-semibold text-foreground">
@@ -311,11 +318,17 @@ export function PurchaseWizard({
                             cycle={cycle}
                             trialOpenKeys={trialOpenAddonKeys}
                           />
+                          <BranchSlotSelect
+                            value={selectedBranchSlots}
+                            max={maxBranchSlots}
+                            onChange={setSelectedBranchSlots}
+                            cycle={cycle}
+                          />
                         </section>
                       )}
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots)}
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
@@ -323,7 +336,7 @@ export function PurchaseWizard({
                           className="rounded-xl border bg-card p-4"
                         />
                       )}
-                      {(isPublic || offerableAddonKeys.length === 0) && (
+                      {(isPublic || (offerableAddonKeys.length === 0 && maxBranchSlots === 0)) && (
                         <p className="text-xs leading-5 text-muted-foreground">
                           Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.
                         </p>
@@ -505,7 +518,7 @@ export function PurchaseWizard({
                       <h2 className="text-lg font-bold text-foreground">Özet</h2>
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(orderAddonKeys, cycle, paidBranchSlots)}
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}

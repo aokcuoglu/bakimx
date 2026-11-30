@@ -72,6 +72,51 @@ export function effectivePaidBranchSlots(workshop: {
   return clampPaidBranchSlots(workshop.paidBranchSlots, workshop.extraBranchSlots)
 }
 
+/**
+ * Paket siparişinde bu siparişle EKLENEN ek şube hakkı (#1121). Sunucu sipariş
+ * açarken `billingSnapshot.addedBranchSlots`'a yazar, sonra değişmez. Eski
+ * siparişlerde ve bozuk değerde 0 (yenileme davranışı); en fazla `MAX_EXTRA_BRANCH_SLOTS`.
+ */
+export function getOrderAddedBranchSlots(snapshot: unknown): number {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return 0
+  const raw = (snapshot as Record<string, unknown>).addedBranchSlots
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) return 0
+  return Math.min(raw, MAX_EXTRA_BRANCH_SLOTS)
+}
+
+export type FirstPurchaseBranchSlots =
+  | { ok: true; added: number; max: number }
+  | { ok: false; error: string; max: number }
+
+/**
+ * İlk satın almada (ya da dönemi bitmiş paketi yeniden alırken) paketle aynı
+ * ödemeye eklenecek ek şube adedi (#1121). Saf karar: seçim yoksa her durumda
+ * geçer. `max` sunulabilecek en çok adettir; şubede ve açık dönemde 0 (açık
+ * dönemde hak Ayarlar → Paketler'den orantılı alınır).
+ */
+export function evaluateFirstPurchaseBranchSlots(i: {
+  isAccountWorkshop: boolean
+  periodOpen: boolean
+  extraBranchSlots: number
+  requested: number
+}): FirstPurchaseBranchSlots {
+  const offerable = i.isAccountWorkshop && !i.periodOpen
+  const max = offerable ? maxPurchasableBranchSlots(i.extraBranchSlots) : 0
+  if (i.requested <= 0) return { ok: true, added: 0, max }
+  if (!i.isAccountWorkshop) return { ok: false, error: "Ek şube hakkı ana şubeden satın alınır.", max }
+  if (i.periodOpen) {
+    return { ok: false, error: "Ek şube hakkını açık dönemde Ayarlar → Paketler’den satın alın.", max }
+  }
+  if (i.requested > max) {
+    return {
+      ok: false,
+      max,
+      error: `En fazla ${MAX_EXTRA_BRANCH_SLOTS} ek şube hakkı alınabilir; şu an en çok ${max} adet ekleyebilirsiniz.`,
+    }
+  }
+  return { ok: true, added: i.requested, max }
+}
+
 export type BranchPurchaseAvailability = "available" | "notAccount" | "needsPackage" | "noPermission" | "maxReached"
 
 /**

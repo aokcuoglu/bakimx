@@ -19,8 +19,8 @@ import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
-import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
-import { effectivePaidAddonKeys, evaluatePackageAddonSelection, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
+import { effectivePaidAddonKeys, evaluatePackageAddonSelection, isAddonPeriodOpen, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
 import type { Prisma } from "@prisma/client"
 
 /**
@@ -38,6 +38,8 @@ export async function createBillingOrder(input: {
   taxOffice?: string
   /** #1053: paketle birlikte alınacak ek özellik anahtarları; tutar sunucuda. */
   addons?: string[]
+  /** #1121: paketle birlikte eklenecek ek şube hakkı adedi; uygunluk ve tutar sunucuda. */
+  branchSlots?: number
 }): Promise<
   | { ok: true; reference: string; amountMinor: number; method: "card" | "havale" }
   | { ok: false; error: string }
@@ -115,6 +117,15 @@ export async function createBillingOrder(input: {
     now,
   })
   if (!selection.ok) return { ok: false, error: selection.error }
+  // #1121: ilk satın almada adetli ek şube hakkı. Yalnız açık ücretli dönemi
+  // olmayan hesap atölyesi; tavan hesabın tanımlı hakkından hesaplanır.
+  const branchSelection = evaluateFirstPurchaseBranchSlots({
+    isAccountWorkshop: billingAccount.isAccountWorkshop,
+    periodOpen: isAddonPeriodOpen(workshop, now),
+    extraBranchSlots: workshop.extraBranchSlots,
+    requested: data.branchSlots,
+  })
+  if (!branchSelection.ok) return { ok: false, error: branchSelection.error }
 
   // Sipariş tipini türet. Aktif + aynı paket talebi KASITLI olarak reddedilmez:
   // "renewal" olarak işlenir (dönem sonundan uzar, gün kaybı yok — bkz. activate.ts).
@@ -160,10 +171,12 @@ export async function createBillingOrder(input: {
   // #1053: ilk satın almada seçilen ek özellikler de aynı kurala, tam dönem fiyatına girer.
   // #1052: ücretli kısım, sipariş kilit altında açılırken yeniden doğrulanmak üzere saklanır.
   const paidAddonKeysAtPricing = effectivePaidAddonKeys(workshop)
+  // #1121: tek `multiBranch` kalemi = yenilenen ücretli hak + bu siparişte eklenen hak.
+  const paidBranchSlotsAtPricing = effectivePaidBranchSlots(workshop)
   const addonLines = priceRenewalAddonLines({
     keys: packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys),
     cycle,
-    paidBranchSlots: effectivePaidBranchSlots(workshop),
+    paidBranchSlots: paidBranchSlotsAtPricing + branchSelection.added,
   })
   const addonAmountMinor = addonLines.reduce((sum, l) => sum + l.amountMinor, 0)
   const amountMinor = packageAmountMinor + addonAmountMinor
@@ -182,6 +195,8 @@ export async function createBillingOrder(input: {
     packageAmountMinor,
     addonAmountMinor,
     selectedAddonKeys: selection.keys,
+    // #1121: aktivasyon bu adedi hak olarak ekler; sipariş açıldıktan sonra değişmez.
+    addedBranchSlots: branchSelection.added,
   }
 
   // Persist invoice/tax info on the workshop, keep the legacy admin "talep"
@@ -197,9 +212,16 @@ export async function createBillingOrder(input: {
         await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshop.id} FOR UPDATE`
         const fresh = await tx.workshop.findUnique({
           where: { id: workshop.id },
-          select: { paidAddons: true, addons: true, addonCancellations: true },
+          select: { paidAddons: true, addons: true, addonCancellations: true, extraBranchSlots: true, paidBranchSlots: true },
         })
         if (!fresh || !sameAddonKeys(effectivePaidAddonKeys(fresh), paidAddonKeysAtPricing)) return { stale: true as const }
+        // #1121: fiyatlanan şube hakkı ve eklenecek adedin tavanı kilit altında yeniden doğrulanır.
+        if (
+          effectivePaidBranchSlots(fresh) !== paidBranchSlotsAtPricing ||
+          branchSelection.added > maxPurchasableBranchSlots(fresh.extraBranchSlots)
+        ) {
+          return { stale: true as const }
+        }
         await tx.workshop.update({
           where: { id: workshop.id },
           data: {
@@ -229,7 +251,7 @@ export async function createBillingOrder(input: {
         return { stale: false as const }
       })
       if (created.stale) {
-        return { ok: false, error: "Ek özellikleriniz bu sırada değişti. Sayfayı yenileyip tekrar deneyin." }
+        return { ok: false, error: "Ek özellikleriniz ya da şube haklarınız bu sırada değişti. Sayfayı yenileyip tekrar deneyin." }
       }
 
       await AuditLogAction(
@@ -238,7 +260,7 @@ export async function createBillingOrder(input: {
         "BillingOrder",
         reference,
         "billing_order_created",
-        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, type, method: data.method })
+        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, addedBranchSlots: branchSelection.added, type, method: data.method })
       )
       revalidatePath("/settings/plans")
       revalidatePath("/settings/billing")

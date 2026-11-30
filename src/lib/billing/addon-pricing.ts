@@ -273,8 +273,10 @@ export function isAddonPeriodOpen(
 /**
  * İlk satın almada (ya da dönemi bitmiş paketi yeniden alırken) paketle aynı
  * ödemeye eklenebilecek ek özellikler (#1053): satılan, yayında ve hesap
- * lisansı olanlar. Şube başına satılan kalem (ek şube) burada yoktur —
- * denemede etkinleşince hiçbir hak açmadan tahsil ederdi.
+ * lisansı olanlar. Şube başına satılan kalem (ek şube) anahtar olarak burada
+ * yoktur: adetlidir, sipariş girdisinde ayrı bir sayı (`branchSlots`) olarak
+ * gelir ve aktivasyonda `billingSnapshot.addedBranchSlots` ile hak olarak açılır
+ * (#1121, `evaluateFirstPurchaseBranchSlots`).
  */
 export const FIRST_PURCHASE_ADDON_KEYS: readonly AddonOrderKey[] = ADDON_ORDER_KEYS.filter((key) => {
   const item = ADDON_CATALOG.find((a) => a.key === key)
