@@ -77,17 +77,17 @@ describe("bekleyen ek şube iptali: ?addon=multiBranch pencereyi açmaz (#1179)"
       notice: {
         reason: "branchCancelPending",
         message:
-          "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki Çoklu şube satırından iptali geri alın.",
+          "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki “Çoklu şube” satırından “İptali geri al” ile iptali geri alın.",
       },
     })
   })
 
-  test("geri alınamayan iptal: pencere yok, dönem sonuna kadar alınamayacağı söylenir", () => {
+  test("geri alınamayan iptal: pencere yok, satırdaki tarihe kadar alınamayacağı söylenir", () => {
     const r = resolveAddonLanding({ ...base, branchCancelPending: locked, requested: "multiBranch", views: open })
     expect(r.initialAddon).toBeUndefined()
     expect(r.notice).toEqual({
       reason: "branchCancelLocked",
-      message: "Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.",
+      message: "Ek şube hakkı iptaliniz aşağıdaki “Çoklu şube” satırında yazan tarihte uygulanacak; o tarihe kadar yeni hak alınamaz, sonrasında buradan yeniden alabilirsiniz.",
     })
   })
 

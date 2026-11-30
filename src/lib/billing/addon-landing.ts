@@ -20,8 +20,8 @@ export const ADDON_LANDING_MESSAGES: Record<AddonLandingReason, string> = {
   needsPackage: "Ek özellik almak için önce Servis Paketi gerekir.",
   pendingOrder: "Bekleyen bir ödeme talebiniz var.",
   branchCancelPending:
-    "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki Çoklu şube satırından iptali geri alın.",
-  branchCancelLocked: "Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.",
+    "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki “Çoklu şube” satırından “İptali geri al” ile iptali geri alın.",
+  branchCancelLocked: "Ek şube hakkı iptaliniz aşağıdaki “Çoklu şube” satırında yazan tarihte uygulanacak; o tarihe kadar yeni hak alınamaz, sonrasında buradan yeniden alabilirsiniz.",
 }
 
 export type AddonLanding =
