@@ -12,6 +12,7 @@ import {
   maxCancellableBranchSlots,
   maxPurchasableBranchSlots,
   pendingBranchSlotCancellation,
+  pendingBranchSlotCancelNotice,
   planBranchSlotCancellation,
   renewedPaidBranchSlots,
   clampPaidBranchSlots,
@@ -107,13 +108,23 @@ describe("maxPurchasableBranchSlots / effectivePaidBranchSlots (#1087)", () => {
 })
 
 describe("branchPurchaseAvailability (#1087)", () => {
-  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5 }
+  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5, pendingCancel: 0 }
   test("yapısal engeller yetkiden, yetki tavandan önce gelir", () => {
     expect(branchPurchaseAvailability(ok)).toBe("available")
     expect(branchPurchaseAvailability({ ...ok, isAccountWorkshop: false, canPurchase: false })).toBe("notAccount")
     expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false, canPurchase: false })).toBe("needsPackage")
     expect(branchPurchaseAvailability({ ...ok, canPurchase: false, maxPurchasable: 0 })).toBe("noPermission")
     expect(branchPurchaseAvailability({ ...ok, maxPurchasable: 0 })).toBe("maxReached")
+  })
+
+  test("bekleyen ek şube iptali varken satın alma önerilmez (#1175)", () => {
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 1 })).toBe("cancelPending")
+    // Tavan da doluysa neden yine bekleyen iptaldir: yol Ayarlar → Paketler.
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 1, maxPurchasable: 0 })).toBe("cancelPending")
+    // Yapısal engeller ve yetki önce gelir.
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 1, isAccountWorkshop: false })).toBe("notAccount")
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 1, hasPaidPeriod: false })).toBe("needsPackage")
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 1, canPurchase: false })).toBe("noPermission")
   })
 })
 
@@ -339,5 +350,69 @@ describe("branchRowActions (#1122)", () => {
   test("iptal edilebilir hak yoksa iptal gizli; bekleyen iptal varken ikisi de gizli", () => {
     expect(branchRowActions({ ...base, cancellable: 0 })).toEqual({ add: true, cancel: false })
     expect(branchRowActions({ ...base, hasPendingCancel: true })).toEqual({ add: false, cancel: false })
+  })
+})
+
+describe("pendingBranchSlotCancelNotice (#1175)", () => {
+  const base = {
+    isAccountWorkshop: true,
+    addons: ["multiBranch"],
+    extraBranchSlots: 3,
+    paidBranchSlots: 3,
+    addonCancellations: cancelJson(2) as unknown,
+    currentPeriodEnd: periodEnd,
+    now,
+  }
+
+  test("bekleyen girdi yoksa ya da ek şube özelliği kapalıysa null", () => {
+    expect(pendingBranchSlotCancelNotice({ ...base, addonCancellations: null })).toBeNull()
+    expect(pendingBranchSlotCancelNotice({ ...base, addons: [] })).toBeNull()
+  })
+
+  test("adet ücretli hakka çekilir; dönem sonu girdiyle aynıysa geri alınabilir", () => {
+    expect(pendingBranchSlotCancelNotice(base)).toEqual({ quantity: 2, effectiveAt: periodEnd, resumable: true })
+    expect(pendingBranchSlotCancelNotice({ ...base, paidBranchSlots: 1, addonCancellations: cancelJson(3) })).toEqual({
+      quantity: 1,
+      effectiveAt: periodEnd,
+      resumable: true,
+    })
+  })
+
+  test("dönem uzadıysa ya da şubedeyse geri alınamaz", () => {
+    const extended = new Date(periodEnd.getTime() + 30 * 86_400_000)
+    expect(pendingBranchSlotCancelNotice({ ...base, currentPeriodEnd: extended })?.resumable).toBe(false)
+    expect(pendingBranchSlotCancelNotice({ ...base, isAccountWorkshop: false })?.resumable).toBe(false)
+  })
+
+  test("vadesi geçmiş ama uygulanmamış girdi gizlenmez (kapı onu hâlâ düşer); geri alınamaz", () => {
+    const past = new Date(now.getTime() - 86_400_000)
+    expect(pendingBranchSlotCancelNotice({ ...base, addonCancellations: cancelJson(2, past), currentPeriodEnd: past })).toEqual({
+      quantity: 2,
+      effectiveAt: past,
+      resumable: false,
+    })
+  })
+})
+
+describe("BranchSlotsExhaustedError bekleyen iptal (#1175)", () => {
+  test("geri alınabilir iptal: ayrı kod ve Ayarlar → Paketler'de iptali geri alma yolu", () => {
+    const e = new BranchSlotsExhaustedError(1, 1, { quantity: 2, effectiveAt: periodEnd, resumable: true })
+    expect(e.code).toBe("branch_slots_cancel_pending")
+    expect(e.message).toContain("(1/1)")
+    expect(e.message).toContain("iptali geri alın")
+    expect(e.message).not.toContain("ek şube hakkı gerekir")
+  })
+
+  test("geri alınamaz iptal: aynı kod, yeni hak alınamayacağını söyler", () => {
+    const e = new BranchSlotsExhaustedError(1, 1, { quantity: 2, effectiveAt: periodEnd, resumable: false })
+    expect(e.code).toBe("branch_slots_cancel_pending")
+    expect(e.message).toContain("yeni hak alınamaz")
+    expect(e.message).not.toContain("geri alın")
+  })
+
+  test("bildirim null ise eski kod ve metin", () => {
+    const e = new BranchSlotsExhaustedError(2, 2, null)
+    expect(e.code).toBe("branch_slots_exhausted")
+    expect(e.message).toBe("Şube hakkınız doldu (2/2). Yeni şube için ek şube hakkı gerekir.")
   })
 })

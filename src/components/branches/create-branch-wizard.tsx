@@ -41,8 +41,9 @@ import {
   type SetupPreferenceId,
   type TeamSizeId,
 } from "@/lib/register-onboarding"
-import { addonPurchaseHref } from "@/lib/billing/addon-purchase"
+import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
 import type { BranchPurchaseAvailability } from "@/lib/billing/branch-slots"
+import { formatTrLongDate } from "@/lib/format-date"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
 const STEPS = [
@@ -90,18 +91,46 @@ const SETUP_LABELS: Record<SetupPreferenceId, string> = {
   call_me: "Beni arayın",
 }
 
+/** GET /api/branches'teki bekleyen ek şube iptali (#1175); tarih ISO dizesi. */
+type PendingCancelPreflight = {
+  quantity: number
+  effectiveAt: string
+  resumable: boolean
+}
+
 type SlotPreflight = {
   used: number
   limit: number
   canCreate: boolean
   purchase: BranchPurchaseAvailability
+  pendingCancel: PendingCancelPreflight | null
 }
 
-const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available">, string> = {
+const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available" | "cancelPending">, string> = {
   notAccount: "Ana şubeden yönetilir. Ek şube hakkını ana şubenin yöneticisi satın alır.",
   needsPackage: "Ek şube hakkı almak için önce ücretli Servis Paketi gerekir.",
   noPermission: "Ek şube hakkını yalnızca yöneticiniz satın alabilir; lütfen onunla görüşün.",
   maxReached: "En fazla 20 ek şube hakkı alınabilir.",
+}
+
+/**
+ * Bekleyen ek şube iptalinde (#1175) neden yeni şube açılamadığı. Sunucu iptal
+ * beklerken yeni hak satmaz; yol satın alma değil Ayarlar → Paketler'dir.
+ */
+function cancelPendingNote(pending: PendingCancelPreflight | null): string {
+  if (!pending) return "Bekleyen bir ek şube hakkı iptaliniz var. Ayrıntılar Ayarlar → Paketler’de."
+  if (pending.resumable) {
+    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; bu haklarla yeni şube açılamaz. Yeni şube için Ayarlar → Paketler’de “İptali geri al”ı kullanın.`
+  }
+  return `Ek şube hakkı iptaliniz ${formatTrLongDate(pending.effectiveAt)} tarihinde uygulanacak. İptal edilen haklarla yeni şube açılamaz; o tarihe kadar yeni hak da alınamaz.`
+}
+
+function exhaustedNote(slots: SlotPreflight): string {
+  if (slots.purchase === "available") {
+    return "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
+  }
+  if (slots.purchase === "cancelPending") return cancelPendingNote(slots.pendingCancel)
+  return EXHAUSTED_NOTE[slots.purchase]
 }
 
 export function CreateBranchWizard({
@@ -195,6 +224,19 @@ export function CreateBranchWizard({
         workshop?: { name: string }
       }
       if (!res.ok) {
+        // Bekleyen ek şube iptali (#1175): satın alma reddedilir, yol Ayarlar → Paketler.
+        if (body.code === "branch_slots_cancel_pending") {
+          toast.error(body.error || "Şube hakkınız doldu.", {
+            action: {
+              label: "Paketler’e git",
+              onClick: () => {
+                resetAndClose()
+                router.push(addonSectionHref())
+              },
+            },
+          })
+          return
+        }
         if (body.code === "branch_slots_exhausted") {
           toast.error(body.error || "Şube hakkınız doldu.", {
             action: {
@@ -250,11 +292,7 @@ export function CreateBranchWizard({
           <div className="space-y-4 py-5">
             <Alert variant="warning">
               <AlertTriangle />
-              <AlertDescription>
-                {slots.purchase === "available"
-                  ? "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
-                  : EXHAUSTED_NOTE[slots.purchase]}
-              </AlertDescription>
+              <AlertDescription>{exhaustedNote(slots)}</AlertDescription>
             </Alert>
             <DialogFooter className="gap-2 border-t border-border pt-4">
               <Button type="button" variant="ghost" onClick={resetAndClose}>
@@ -264,6 +302,13 @@ export function CreateBranchWizard({
                 <Button asChild variant="foreground">
                   <Link href={addonPurchaseHref("multiBranch")} onClick={resetAndClose}>
                     Ek şube hakkı satın al
+                  </Link>
+                </Button>
+              )}
+              {slots.purchase === "cancelPending" && (
+                <Button asChild variant="foreground">
+                  <Link href={addonSectionHref()} onClick={resetAndClose}>
+                    Paketler’e git
                   </Link>
                 </Button>
               )}

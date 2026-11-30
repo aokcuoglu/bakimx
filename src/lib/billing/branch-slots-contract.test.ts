@@ -80,3 +80,14 @@ test("multiBranch uygulama içinden satılır (#1087)", () => {
   const item = src.slice(src.indexOf('key: "multiBranch"'))
   expect(item.slice(0, item.indexOf("},"))).toContain("purchasable: true")
 })
+
+test("bekleyen ek şube iptalinde satın alma yerine Paketler'e yönlendirilir (#1175)", () => {
+  const route = read("src/app/api/branches/route.ts")
+  // Ön kontrol bekleyen iptali bilir: "available" dönüp reddedilecek satın almayı önermez.
+  expect(route).toContain("pendingCancel: usage.pendingCancel")
+  // 409 yanıtı bekleyen iptali taşır (kod `branch_slots_cancel_pending`).
+  expect(route).toContain("pendingBranchSlotCancelNotice(")
+  const wizard = read("src/components/branches/create-branch-wizard.tsx")
+  expect(wizard).toContain("branch_slots_cancel_pending")
+  expect(wizard).toContain("addonSectionHref(")
+})

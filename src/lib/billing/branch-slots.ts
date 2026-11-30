@@ -261,23 +261,75 @@ export function evaluateFirstPurchaseBranchSlots(i: {
   return { ok: true, added: i.requested, max }
 }
 
-export type BranchPurchaseAvailability = "available" | "notAccount" | "needsPackage" | "noPermission" | "maxReached"
+export type BranchPurchaseAvailability =
+  | "available"
+  | "notAccount"
+  | "needsPackage"
+  | "noPermission"
+  | "cancelPending"
+  | "maxReached"
 
 /**
  * Hak bittiğinde kullanıcıya gösterilecek yol: satın alınabiliyor mu, değilse neden.
- * Sıra: önce yapısal engeller (ana şube, ücretli dönem), sonra yetki, en son tavan.
+ * Sıra: önce yapısal engeller (ana şube, ücretli dönem), sonra yetki, sonra bekleyen
+ * ek şube iptali (#1175), en son tavan. Bekleyen iptal varken sunucu yeni hak satın
+ * almayı reddeder (`multiBranch` için bekleyen iptal); kullanıcı satın almaya değil
+ * Ayarlar → Paketler'deki "İptali geri al"a yönlendirilir. `pendingCancel` bilerek
+ * zorunlu: alanı geçmeyi unutan çağıran reddedilecek bir satın almayı önerirdi.
  */
 export function branchPurchaseAvailability(i: {
   isAccountWorkshop: boolean
   hasPaidPeriod: boolean
   canPurchase: boolean
   maxPurchasable: number
+  /** Dönem sonunda iptal edilecek ücretli hak (`pendingBranchSlotCancellation`). */
+  pendingCancel: number
 }): BranchPurchaseAvailability {
   if (!i.isAccountWorkshop) return "notAccount"
   if (!i.hasPaidPeriod) return "needsPackage"
   if (!i.canPurchase) return "noPermission"
+  if (i.pendingCancel > 0) return "cancelPending"
   if (i.maxPurchasable <= 0) return "maxReached"
   return "available"
+}
+
+/** Şube sihirbazında ve 409 yanıtında gösterilen bekleyen ek şube iptali (#1175). */
+export type BranchSlotCancelNotice = {
+  /** Ücretli hakka çekilmiş iptal adedi (`pendingBranchSlotCancellation`). */
+  quantity: number
+  effectiveAt: Date
+  /** Ayarlar → Paketler'de "İptali geri al" bugün kullanılabilir mi? */
+  resumable: boolean
+}
+
+/**
+ * Bekleyen ek şube iptalinin kullanıcıya anlatılacak hali (#1175); yoksa `null`.
+ * Adet `pendingBranchSlotCancellation` ile aynıdır, yani şube açma kapısının
+ * düştüğü hakla birebir örtüşür. Vadesi geçmiş ama cron'un henüz uygulamadığı
+ * girdi GİZLENMEZ (kapı onu hâlâ düşer): bildirim döner, geri alınamaz işaretlenir.
+ */
+export function pendingBranchSlotCancelNotice(i: {
+  isAccountWorkshop: boolean
+  addons: readonly string[]
+  extraBranchSlots: number
+  paidBranchSlots: number
+  addonCancellations: unknown
+  currentPeriodEnd: Date | null
+  now: Date
+}): BranchSlotCancelNotice | null {
+  const quantity = pendingBranchSlotCancellation(i)
+  if (quantity <= 0) return null
+  const entry = parseAddonCancellations(i.addonCancellations).find((e) => e.key === "multiBranch")
+  if (!entry) return null
+  const resumable = evaluateAddonResumeEligibility({
+    isAccountWorkshop: i.isAccountWorkshop,
+    currentPeriodEnd: i.currentPeriodEnd,
+    now: i.now,
+    key: "multiBranch",
+    hasPendingOrder: false,
+    existing: i.addonCancellations,
+  }).ok
+  return { quantity, effectiveAt: entry.effectiveAt, resumable }
 }
 
 /**
@@ -349,13 +401,29 @@ export function branchRowActions(i: {
   }
 }
 
+function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel: BranchSlotCancelNotice | null): string {
+  const head = `Şube hakkınız doldu (${used}/${limit}).`
+  if (!pendingCancel) return `${head} Yeni şube için ek şube hakkı gerekir.`
+  if (pendingCancel.resumable) {
+    return `${head} Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için Ayarlar → Paketler’de iptali geri alın.`
+  }
+  return `${head} Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.`
+}
+
+/**
+ * Şube hakkı dolduğunda 409 ile dönen hata. Bekleyen ek şube iptali varsa (#1175)
+ * kod `branch_slots_cancel_pending` olur: istemci satın alma yerine Ayarlar →
+ * Paketler'e yönlendirir, çünkü sunucu iptal beklerken yeni hak satmaz.
+ */
 export class BranchSlotsExhaustedError extends Error {
-  readonly code = "branch_slots_exhausted"
+  readonly code: "branch_slots_exhausted" | "branch_slots_cancel_pending"
   constructor(
     readonly used: number,
     readonly limit: number,
+    readonly pendingCancel: BranchSlotCancelNotice | null = null,
   ) {
-    super(`Şube hakkınız doldu (${used}/${limit}). Yeni şube için ek şube hakkı gerekir.`)
+    super(branchSlotsExhaustedMessage(used, limit, pendingCancel))
     this.name = "BranchSlotsExhaustedError"
+    this.code = pendingCancel ? "branch_slots_cancel_pending" : "branch_slots_exhausted"
   }
 }
