@@ -7,7 +7,7 @@ import { can, getAdminContext } from "@/lib/admin"
 import { prisma } from "@/lib/db"
 import { addonFeaturesFor, describeBillingOrder, isAddonOrderKey } from "@/lib/billing/addon-pricing"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { ADDON_VIN_LOOKUP_QUOTA, getEffectiveSeatLimit, getPlanState, hasLifetimeLite, normalizeAddons, planLabel } from "@/lib/plan"
+import { ADDON_OCR_FAIR_USE_LIMIT, ADDON_VIN_LOOKUP_QUOTA, getEffectiveSeatLimit, getPlanState, hasLifetimeLite, normalizeAddons, planLabel } from "@/lib/plan"
 import { FEATURE_CATALOG } from "@/lib/feature-catalog"
 import { formatMinor } from "@/lib/billing/pricing"
 import { cn } from "@/lib/utils"
@@ -19,6 +19,9 @@ import { WorkshopActions } from "@/app/admin/workshop-actions"
 import { ImpersonateButton } from "@/app/admin/impersonate-button"
 import { BakimxDiscountForm } from "@/app/admin/bakimx-discount-form"
 import { WorkshopAddonsForm } from "@/app/admin/workshop-addons-form"
+import { WorkshopOcrAllowanceForm } from "@/app/admin/workshop-ocr-allowance-form"
+import { activeOcrExtraScans, countOcrFairUseScans, effectiveOcrFairUseLimit, ocrFairUseWindow } from "@/lib/ocr/fair-use"
+import { formatNumber } from "@/lib/format"
 import { WorkshopUserActions } from "@/app/admin/workshop-user-actions"
 import { DeleteWorkshopButton } from "@/app/admin/delete-workshop-button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -35,7 +38,7 @@ import {
   type WorkshopDetailSearchParams,
   WORKSHOP_ORDER_PAGE_SIZE,
 } from "@/lib/admin/workshop-detail-query"
-import { formatTrDate } from "@/lib/format-date"
+import { formatTrDate, formatTrLongDate } from "@/lib/format-date"
 
 export const metadata = { title: "İş Yeri Detayı · Yönetim" }
 
@@ -143,7 +146,14 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
     ? workshop
     : await prisma.workshop.findUnique({
         where: { id: billingAccount.accountWorkshopId },
-        select: { id: true, name: true, extraBranchSlots: true, paidBranchSlots: true },
+        select: {
+          id: true,
+          name: true,
+          extraBranchSlots: true,
+          paidBranchSlots: true,
+          ocrExtraScans: true,
+          ocrExtraScansMonth: true,
+        },
       })
   const branchSlotsView = accountRow
     ? {
@@ -155,6 +165,11 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
         accountName: billingAccount.isAccountWorkshop ? null : accountRow.name,
       }
     : undefined
+  // Ek ruhsat okuma hakkı da hesap atölyesinde (#1113); sayaç hesap geneli.
+  const ocrExtraScans = accountRow ? activeOcrExtraScans(accountRow) : 0
+  const ocrFairUseLimit = accountRow ? effectiveOcrFairUseLimit(accountRow) : ADDON_OCR_FAIR_USE_LIMIT
+  const ocrScansUsed = await countOcrFairUseScans(billingAccount.workshopIds)
+  const ocrRenewsAt = ocrFairUseWindow().renewsAt
   const paidAddonFeatures = addonFeaturesFor(accountPaidAddons.filter(isAddonOrderKey))
   // Erişim profili ek özelliklerin hepsini zaten açıyorsa admin'e nedenini söyle (#827).
   const allUnlockedReason =
@@ -365,6 +380,31 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                 value={enabledAddons.length > 0 ? enabledAddons.map((addon) => FEATURE_CATALOG[addon].name).join(", ") : "Yok"}
               />
               <Field label="Ek katalog kotası" value={`${workshop.extraVinQuota.toLocaleString("tr-TR")} sorgu/ay`} />
+            </>
+          )}
+        </Section>
+
+        <Section title="Ruhsat Okuma (Adil Kullanım)">
+          {can(ctx, "manageWorkshops") ? (
+            <WorkshopOcrAllowanceForm
+              key={`ocr-${ocrExtraScans}`}
+              workshopId={workshop.id}
+              extraScans={ocrExtraScans}
+              baseLimit={ADDON_OCR_FAIR_USE_LIMIT}
+              used={ocrScansUsed}
+              renewsAt={ocrRenewsAt}
+              isAccount={billingAccount.isAccountWorkshop}
+              accountId={billingAccount.accountWorkshopId}
+              accountName={billingAccount.isAccountWorkshop ? null : (accountRow?.name ?? null)}
+            />
+          ) : (
+            <>
+              <Field
+                label="Bu ay kullanılan"
+                value={`${formatNumber(ocrScansUsed)} / ${formatNumber(ocrFairUseLimit)} tarama`}
+              />
+              <Field label="Ek ruhsat okuma hakkı (bu ay)" value={formatNumber(ocrExtraScans)} />
+              <Field label="Sıfırlanma" value={formatTrLongDate(ocrRenewsAt)} />
             </>
           )}
         </Section>

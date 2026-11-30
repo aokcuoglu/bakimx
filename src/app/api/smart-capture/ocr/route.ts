@@ -18,8 +18,8 @@ import {
   ocrFairUseExceededMessage,
   ocrFairUseScope,
   ocrFairUseWindow,
+  resolveOcrFairUseLimit,
 } from "@/lib/ocr/fair-use"
-import { ADDON_OCR_FAIR_USE_LIMIT } from "@/lib/plan"
 
 export async function POST(request: Request) {
   try {
@@ -65,15 +65,17 @@ export async function POST(request: Request) {
     if (!cachedLog) {
       const account = await resolveBillingAccount(workshop)
       const fairUseScope = ocrFairUseScope(workshop.id, account.workshopIds)
+      // Etkin sınır = ticari sabit + hesabın bu ayki ek hakkı (#1113, hesap satırından).
+      const limit = await resolveOcrFairUseLimit(workshop, account)
       // Say-sonra-çağır bilinçli olarak atomik değil: sınıra yakın eşzamanlı
       // okumalar sınırı birkaç adet aşabilir ya da bir eşik uyarısını atlayabilir —
       // adil kullanım sınırı için kabul edilebilir (kota kilidi gerekmez).
       const usedBefore = await countOcrFairUseScans(fairUseScope)
-      const fairUse = decideOcrFairUse(usedBefore, ADDON_OCR_FAIR_USE_LIMIT, fairUseScope.length)
+      const fairUse = decideOcrFairUse(usedBefore, limit, fairUseScope.length)
       if (!fairUse.allowed) {
         return NextResponse.json(
           {
-            error: ocrFairUseExceededMessage(ADDON_OCR_FAIR_USE_LIMIT, ocrFairUseWindow().renewsAt),
+            error: ocrFairUseExceededMessage(limit, ocrFairUseWindow().renewsAt),
             code: OCR_FAIR_USE_EXCEEDED_CODE,
           },
           { status: 429 },

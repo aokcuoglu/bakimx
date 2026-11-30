@@ -30,7 +30,7 @@ function formatDate(date: Date | null): string {
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, accountWorkshopIds, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, accountWorkshopIds, ocrFairUseLimit, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
   // Ruhsat OCR adil kullanım sayacı yalnız özellik açıkken gösterilir (#1051).
   const showOcrFairUse = hasWorkshopFeature(workshop, "ocrIntake")
@@ -43,7 +43,7 @@ export default async function SettingsBillingPage({ searchParams }: {
     }),
     showOcrFairUse ? countOcrFairUseScans(ocrFairUseScope(workshop.id, accountWorkshopIds)) : Promise.resolve(null),
   ])
-  const ocr = ocrScans === null ? undefined : summarizeOcrFairUse(ocrScans)
+  const ocr = ocrScans === null ? undefined : summarizeOcrFairUse(ocrScans, ocrFairUseLimit)
 
   return (
     <AppShell pageTitle="Faturalandırma" wide workshopName={workshop.name}>
