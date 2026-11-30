@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { formatTrDateTime } from "@/lib/format-date"
-import { auditMetadataSummary, formatAuditFieldLabel, parseAuditMetadata } from "./audit-metadata"
+import { auditMetadataSummary, collectAuditMetadataRefs, formatAuditFieldLabel, parseAuditMetadata } from "./audit-metadata"
 
 test("before ve after nesnelerini alan bazında karşılaştırır", () => {
   const metadata = parseAuditMetadata(JSON.stringify({
@@ -148,4 +148,59 @@ test("cancellationsPruned: silinen ek şube girdisi tek satırda adet → kaldı
     }),
   )
   expect(parsed.details[0].value).toBe(`Ek şube hakkı: 2 adet → kaldırıldı (kapanış ${formatTrDateTime(effectiveAt)})`)
+})
+
+const NAMES = {
+  users: { "user-aaaa-1111": "Ayşe Yılmaz" },
+  workshops: { "ws-bbbb-22222": "Usta Oto" },
+}
+
+test("collectAuditMetadataRefs bilinen kimlik alanlarını toplar (iç içe ve dizi dahil, tekilleştirilmiş)", () => {
+  const refs = collectAuditMetadataRefs(
+    JSON.stringify({
+      requestedByUserId: "u1",
+      targetWorkshopId: "w1",
+      workshopIds: ["w1", "w2"],
+      deactivatedUserIds: ["u2", "u1"],
+      nested: { accountWorkshopId: "w3", actorUserId: "u3" },
+      unrelated: "u9",
+    }),
+  )
+  expect(refs.userIds.sort()).toEqual(["u1", "u2", "u3"])
+  expect(refs.workshopIds.sort()).toEqual(["w1", "w2", "w3"])
+})
+
+test("collectAuditMetadataRefs boş ve bozuk metadata'da boş döner", () => {
+  expect(collectAuditMetadataRefs(null)).toEqual({ userIds: [], workshopIds: [] })
+  expect(collectAuditMetadataRefs("{bozuk")).toEqual({ userIds: [], workshopIds: [] })
+})
+
+test("kimlikler adla çözülür: 'Ad (kısa kimlik)'; bilinmeyen kimlik ham kalır", () => {
+  const json = JSON.stringify({
+    requestedByUserId: "user-aaaa-1111",
+    targetWorkshopId: "ws-bbbb-22222",
+    workshopIds: ["ws-bbbb-22222", "ws-unknown"],
+    targetUserId: "user-unknown",
+  })
+  const byKey = Object.fromEntries(parseAuditMetadata(json, NAMES).details.map((d) => [d.key, d]))
+  expect(byKey.requestedByUserId.value).toBe("Ayşe Yılmaz (user-aaa)")
+  expect(byKey.targetWorkshopId.value).toBe("Usta Oto (ws-bbbb-)")
+  expect(byKey.workshopIds.value).toBe("Usta Oto (ws-bbbb-)\nws-unknown")
+  expect(byKey.targetUserId.value).toBe("user-unknown")
+})
+
+test("sözlük verilmezse kimlikler eskisi gibi ham görünür", () => {
+  const byKey = Object.fromEntries(
+    parseAuditMetadata(JSON.stringify({ requestedByUserId: "user-aaaa-1111", workshopIds: ["w1"] })).details.map((d) => [d.key, d]),
+  )
+  expect(byKey.requestedByUserId.value).toBe("user-aaaa-1111")
+  expect(byKey.workshopIds.value).toBe(JSON.stringify(["w1"], null, 2))
+})
+
+test("before/after içindeki kimlikler de çözülür", () => {
+  const m = parseAuditMetadata(
+    JSON.stringify({ before: { assignedToUserId: null }, after: { assignedToUserId: "user-aaaa-1111" } }),
+    NAMES,
+  )
+  expect(m.changes[0]).toMatchObject({ before: "—", after: "Ayşe Yılmaz (user-aaa)", changed: true })
 })
