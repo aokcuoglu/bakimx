@@ -1,5 +1,6 @@
 "use server"
 
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
 
 import { prisma } from "@/lib/db"
@@ -228,6 +229,7 @@ export async function convertQuoteToWorkOrderAction(formData: FormData) {
   }
 
   const order = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
     const intake = await tx.vehicleIntakeForm.create({
       data: {
         workshopId,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { PermissionError } from "@/lib/rbac"
 import { PlanFeatureLockedError } from "@/lib/plan"
+import { BranchClosedError } from "@/lib/branches/branch-open"
 
 /**
  * API route'larının ortak hata çevirisi (#183).
@@ -19,6 +20,9 @@ export function apiErrorResponse(err: unknown): NextResponse {
       { error: err.message, code: err.code, feature: err.feature },
       { status: 403 }
     )
+  }
+  if (err instanceof BranchClosedError) {
+    return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
   }
   return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
 }

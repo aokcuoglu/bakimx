@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { prisma } from "@/lib/db"
 import { getVisibleBakimxProduct } from "@/lib/parts/bakimx-catalog"
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
     // sipariş edilemesin ve fiyat kaydın kendisinden gelsin. Araç süzgeci yok —
     // sipariş bir araca değil atölyenin deposuna gider (`vehicleTypeId: null`
     // yalnız `universal` ürünleri açar, kapalı taraf).
-    const snapshots = []
+    const snapshots: ReturnType<typeof bakimxOrderItemSnapshot>[] = []
     for (const item of parsed.data.items) {
       const product = await getVisibleBakimxProduct(item.bakimxProductId, null, guard.workshopId)
       if (!product) {
@@ -73,14 +74,17 @@ export async function POST(request: Request) {
       snapshots.push(bakimxOrderItemSnapshot(product, item.quantity))
     }
 
-    const order = await prisma.bakimxOrder.create({
-      data: {
-        workshopId: guard.workshopId,
-        createdByUserId: guard.userId,
-        note: parsed.data.note || null,
-        items: { create: snapshots },
-      },
-      select: { id: true, status: true, createdAt: true },
+    const order = await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, guard.workshopId)
+      return tx.bakimxOrder.create({
+        data: {
+          workshopId: guard.workshopId,
+          createdByUserId: guard.userId,
+          note: parsed.data.note || null,
+          items: { create: snapshots },
+        },
+        select: { id: true, status: true, createdAt: true },
+      })
     })
 
     return NextResponse.json({ order }, { status: 201 })

@@ -1,5 +1,6 @@
 "use server"
 
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { addTimelineEvent } from "@/lib/intake/timeline"
@@ -1076,6 +1077,7 @@ export async function updateOrderStatusAction(orderId: string, status: string) {
   const closeLabor = statusClosesLaborSessions(status)
   const workshopId = user.workshopId
   const txResult = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
     const updated = await tx.serviceOrder.updateMany({
       where: { id: orderId, workshopId },
       data: { status },
@@ -1456,6 +1458,7 @@ export async function reopenDeliveredOrderAction(orderId: string, reason: string
   }
 
   await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, user.workshopId)
     await tx.serviceOrder.updateMany({
       where: { id: orderId, workshopId: user.workshopId, status: "delivered" },
       data: { status: "ready_for_delivery" },

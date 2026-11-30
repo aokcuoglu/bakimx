@@ -1,5 +1,6 @@
 "use server"
 
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
 
 import { prisma } from "@/lib/db"
@@ -56,7 +57,9 @@ export async function createAppointmentAction(formData: FormData) {
     return { error: "Randevu tarihi geçmiş olamaz" }
   }
 
-  const appointment = await prisma.appointment.create({
+  const appointment = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
+    return tx.appointment.create({
     data: {
       workshopId,
       customerId,
@@ -70,6 +73,7 @@ export async function createAppointmentAction(formData: FormData) {
       reminderStatus: reminderEnabled ? "pending" : "none",
       status: "scheduled",
     },
+    })
   })
 
   await AuditLogAction(workshopId, user.id, "Appointment", appointment.id, "appointment_created")
@@ -115,9 +119,12 @@ export async function updateAppointmentStatusAction(formData: FormData) {
   if (appointment.status === "converted") return { error: "Araç kabulüne çevrilmiş randevunun durumu değiştirilemez" }
   if (appointment.status === "cancelled") return { error: "İptal edilmiş randevunun durumu değiştirilemez" }
 
-  await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { status: parsed.data.status },
+  await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
+    await tx.appointment.update({
+      where: { id: appointmentId },
+      data: { status: parsed.data.status },
+    })
   })
 
   await AuditLogAction(workshopId, user.id, "Appointment", appointmentId, `appointment_status_${parsed.data.status}`)
@@ -151,6 +158,7 @@ export async function convertAppointmentToWorkOrderAction(formData: FormData) {
   }
 
   const order = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
     const intake = await tx.vehicleIntakeForm.create({
       data: {
         workshopId,

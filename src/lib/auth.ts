@@ -2,6 +2,7 @@ import { cache } from "react"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
+import { assertBranchOpen } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
@@ -211,7 +212,7 @@ export async function getCurrentUserWithWorkshop() {
     throw new Error("Workshop not found — hesabınızla ilişkili bir iş yeri bulunamadı")
   }
   // #1176: kapatma üyelikleri pasifler; bu, kapatma anında açık kalmış oturuma karşı ikinci savunma hattı.
-  if (workshop.closedAt) throw new Error("Bu şube kapatılmış.")
+  assertBranchOpen(workshop)
   return { user, workshop }
 }
 

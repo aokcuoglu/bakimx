@@ -1,5 +1,6 @@
 "use server"
 
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
@@ -291,7 +292,9 @@ export async function createAppointmentFromReminderAction(formData: FormData) {
     return { redirect: `/appointments/${existing.createdAppointmentId}`, error: "Bu hatırlatma için zaten randevu oluşturulmuş" }
   }
 
-  const appointment = await prisma.appointment.create({
+  const appointment = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, user.workshopId)
+    const created = await tx.appointment.create({
     data: {
       workshopId: user.workshopId,
       customerId: existing.customerId,
@@ -301,11 +304,13 @@ export async function createAppointmentFromReminderAction(formData: FormData) {
       appointmentAt: existing.dueDate || new Date(Date.now() + 86400000 * 7),
       status: "scheduled",
     },
-  })
+    })
 
-  await prisma.maintenanceReminder.update({
-    where: { id },
-    data: { createdAppointmentId: appointment.id },
+    await tx.maintenanceReminder.update({
+      where: { id },
+      data: { createdAppointmentId: created.id },
+    })
+    return created
   })
 
   await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "appointment_created", JSON.stringify({ appointmentId: appointment.id }))

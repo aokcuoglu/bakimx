@@ -64,6 +64,6 @@ test("kapatılmış şube hatırlatma ve paket uyarısı almaz, oturum açamaz (
     const body = lifecycle.slice(lifecycle.indexOf(`export async function ${fn}(`))
     expect(body.slice(0, body.indexOf("select:"))).toContain("closedAt: null")
   }
-  expect(read("src/lib/auth.ts")).toContain("if (workshop.closedAt)")
+  expect(read("src/lib/auth.ts")).toContain("assertBranchOpen(workshop)")
   expect(read("src/app/(app)/data.ts")).toContain("if (workshop?.closedAt)")
 })
