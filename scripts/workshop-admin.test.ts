@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { parseClearCancellationArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -150,5 +150,28 @@ describe("syncBranches kaynak sözleşmesi (#1126)", () => {
     expect(start).toBeGreaterThan(-1)
     expect(body).toContain("healLapsedBranchTx")
     expect(body).not.toContain("syncBranchPlanFromAccountTx")
+  })
+})
+
+describe("parseClearCancellationArgs (#1194)", () => {
+  test("anahtar yoksa kullanım hatası", () => {
+    const r = parseClearCancellationArgs(undefined, [])
+    expect(r.args).toBeNull()
+    expect(r.error).toContain("Kullanım: clear-cancellation")
+  })
+
+  test("geçersiz anahtar reddedilir", () => {
+    const r = parseClearCancellationArgs("eInvoice", [])
+    expect(r.args).toBeNull()
+    expect(r.error).toContain("Geçersiz iptal anahtarı")
+  })
+
+  test("--apply yoksa kuru çalıştırma, varsa uygula", () => {
+    expect(parseClearCancellationArgs("multiBranch", [])).toEqual({ args: { key: "multiBranch", apply: false }, error: null })
+    expect(parseClearCancellationArgs("vinLookup", ["--apply"])).toEqual({ args: { key: "vinLookup", apply: true }, error: null })
+  })
+
+  test("bilinmeyen bayrak reddedilir", () => {
+    expect(parseClearCancellationArgs("vinLookup", ["--force"]).error).toBe("Bilinmeyen seçenek: --force")
   })
 })

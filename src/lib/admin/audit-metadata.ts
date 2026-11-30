@@ -76,6 +76,102 @@ const FIELD_LABELS: Record<string, string> = {
   effectiveQuantity: "Kapanacak adet",
   currentPeriodEnd: "Dönem sonu",
   targetWorkshopId: "İşlem yapılan iş yeri",
+  // Kimlik alanları (#1194): ad çözümlenebiliyorsa "Ad (kısa kimlik)" gösterilir.
+  actorUserId: "İşlemi yapan kullanıcı",
+  adminUserId: "Yönetici",
+  createdByUserId: "Oluşturan kullanıcı",
+  updatedByUserId: "Güncelleyen kullanıcı",
+  assignedToUserId: "Atanan kullanıcı",
+  deactivatedUserIds: "Pasifleştirilen kullanıcılar",
+  reactivatedUserIds: "Yeniden etkinleştirilen kullanıcılar",
+  retainedUserIds: "Korunan kullanıcılar",
+  accountWorkshopId: "Hesap atölyesi",
+  branchId: "Şube",
+  scopeWorkshopIds: "Kapsamdaki iş yerleri",
+  referredByWorkshopId: "Öneren iş yeri",
+}
+
+/** Denetim metadata'sında kullanıcı kimliği taşıyan alanlar (yolun son parçası). */
+const USER_ID_KEYS = new Set([
+  "requestedByUserId",
+  "actorUserId",
+  "targetUserId",
+  "adminUserId",
+  "createdByUserId",
+  "updatedByUserId",
+  "assignedToUserId",
+  "deactivatedUserIds",
+  "reactivatedUserIds",
+  "retainedUserIds",
+])
+
+/** Denetim metadata'sında atölye kimliği taşıyan alanlar (yolun son parçası). */
+const WORKSHOP_ID_KEYS = new Set([
+  "workshopId",
+  "workshopIds",
+  "targetWorkshopId",
+  "accountWorkshopId",
+  "branchId",
+  "scopeWorkshopIds",
+  "referredByWorkshopId",
+])
+
+/** Kimlik → görünen ad sözlükleri; denetim sayfası sayfa başına iki toplu sorguyla doldurur. */
+export interface AuditNames {
+  users: Record<string, string>
+  workshops: Record<string, string>
+}
+
+export interface AuditMetadataRefs {
+  userIds: string[]
+  workshopIds: string[]
+}
+
+const lastSegment = (key: string) => key.slice(key.lastIndexOf(".") + 1)
+
+function idsOf(value: unknown): string[] {
+  if (typeof value === "string") return value ? [value] : []
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string" && v !== "")
+  return []
+}
+
+/**
+ * Bir denetim kaydının `metadataJson`'unda adı çözülecek kullanıcı/atölye
+ * kimlikleri (#1194). Bilinen alan adlarına bakılır; ayrıştırılamayan metin boş döner.
+ */
+export function collectAuditMetadataRefs(metadataJson: string | null): AuditMetadataRefs {
+  const users = new Set<string>()
+  const workshops = new Set<string>()
+  if (metadataJson) {
+    try {
+      const parsed: unknown = JSON.parse(metadataJson)
+      if (isRecord(parsed)) {
+        for (const [path, value] of flattenRecord(parsed)) {
+          const key = lastSegment(path)
+          if (USER_ID_KEYS.has(key)) idsOf(value).forEach((id) => users.add(id))
+          else if (WORKSHOP_ID_KEYS.has(key)) idsOf(value).forEach((id) => workshops.add(id))
+        }
+      }
+    } catch {
+      // Ayrıştırılamayan metadata zaten ham gösterilir; çözülecek kimlik yok.
+    }
+  }
+  return { userIds: [...users], workshopIds: [...workshops] }
+}
+
+/** "Ad (kısa kimlik)"; ad bilinmiyorsa ham kimlik. */
+function formatNamedId(id: string, names: Record<string, string> | undefined): string {
+  const name = names?.[id]
+  return name ? `${name} (${id.slice(0, 8)})` : id
+}
+
+function formatIdValue(value: unknown, key: string, names: AuditNames | undefined): string | null {
+  const segment = lastSegment(key)
+  const dictionary = USER_ID_KEYS.has(segment) ? names?.users : WORKSHOP_ID_KEYS.has(segment) ? names?.workshops : null
+  if (!dictionary) return null
+  const ids = idsOf(value)
+  if (ids.length === 0 || (Array.isArray(value) && ids.length !== value.length)) return null
+  return ids.map((id) => formatNamedId(id, dictionary)).join(Array.isArray(value) ? "\n" : "")
 }
 
 /** Abonelik durumu değerleri (`SubscriptionStatus`) — denetim ekranında ham değer yerine okunur ad. */
@@ -154,9 +250,12 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024)).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} MB`
 }
 
-export function formatAuditValue(value: unknown, key = ""): string {
+export function formatAuditValue(value: unknown, key = "", names?: AuditNames): string {
   if (value === null || value === undefined || value === "") return "—"
   if (typeof value === "boolean") return value ? "Evet" : "Hayır"
+
+  const named = formatIdValue(value, key, names)
+  if (named !== null) return named
 
   if (key.endsWith("acquisitionSource") && typeof value === "string") {
     return ACQUISITION_SOURCE_LABELS[value as keyof typeof ACQUISITION_SOURCE_LABELS] ?? value
@@ -221,7 +320,7 @@ function comparableValue(value: unknown) {
   return JSON.stringify(value) ?? String(value)
 }
 
-function buildChanges(before: unknown, after: unknown): AuditMetadataChange[] {
+function buildChanges(before: unknown, after: unknown, names?: AuditNames): AuditMetadataChange[] {
   const beforeEntries = isRecord(before) ? flattenRecord(before) : [["value", before] satisfies [string, unknown]]
   const afterEntries = isRecord(after) ? flattenRecord(after) : [["value", after] satisfies [string, unknown]]
   const beforeMap = new Map(beforeEntries)
@@ -234,8 +333,8 @@ function buildChanges(before: unknown, after: unknown): AuditMetadataChange[] {
     return {
       key,
       label: key === "value" ? "Değer" : formatAuditFieldLabel(key),
-      before: formatAuditValue(beforeValue, key),
-      after: formatAuditValue(afterValue, key),
+      before: formatAuditValue(beforeValue, key, names),
+      after: formatAuditValue(afterValue, key, names),
       changed: comparableValue(beforeValue) !== comparableValue(afterValue),
     }
   })
@@ -258,7 +357,7 @@ function pairedChangeKeys(metadata: JsonRecord) {
   return pairs
 }
 
-export function parseAuditMetadata(metadataJson: string | null): ParsedAuditMetadata {
+export function parseAuditMetadata(metadataJson: string | null, names?: AuditNames): ParsedAuditMetadata {
   if (!metadataJson) return { changes: [], details: [], raw: null }
 
   let parsed: unknown
@@ -282,7 +381,7 @@ export function parseAuditMetadata(metadataJson: string | null): ParsedAuditMeta
   if (Object.hasOwn(parsed, "before") || Object.hasOwn(parsed, "after")) {
     consumed.add("before")
     consumed.add("after")
-    changes.push(...buildChanges(parsed.before, parsed.after))
+    changes.push(...buildChanges(parsed.before, parsed.after, names))
   }
 
   for (const [field, pair] of pairedChangeKeys(parsed)) {
@@ -293,8 +392,8 @@ export function parseAuditMetadata(metadataJson: string | null): ParsedAuditMeta
     changes.push({
       key: field,
       label: formatAuditFieldLabel(field),
-      before: formatAuditValue(beforeValue, field),
-      after: formatAuditValue(afterValue, field),
+      before: formatAuditValue(beforeValue, field, names),
+      after: formatAuditValue(afterValue, field, names),
       changed: comparableValue(beforeValue) !== comparableValue(afterValue),
     })
   }
@@ -304,7 +403,7 @@ export function parseAuditMetadata(metadataJson: string | null): ParsedAuditMeta
     .map(([key, value]) => ({
       key,
       label: formatAuditFieldLabel(key),
-      value: formatAuditValue(value, key),
+      value: formatAuditValue(value, key, names),
     }))
 
   return { changes, details, raw: null }

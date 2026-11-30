@@ -7,6 +7,7 @@ import {
   trialExpiryWarningEmail,
   subscriptionExpiryWarningEmail,
   paymentReceiptEmail,
+  addonCancellationClearedEmail,
   passwordResetEmail,
   verifyEmailEmail,
 } from "./system-emails"
@@ -209,4 +210,20 @@ test("paymentReceiptEmail: ek özellik makbuzu ek özellik etiketlerini kullanı
   const pkg = paymentReceiptEmail(base)
   expect(pkg.html).toContain("Paket:")
   expect(pkg.html).toContain("Yeni dönem bitişi")
+})
+
+test("addonCancellationClearedEmail: kalemi, tarihi ve plan bağlantısını içerir; HTML kaçırılır (#1194)", () => {
+  const built = addonCancellationClearedEmail({
+    workshopName: "Usta <Oto>",
+    addonName: "Ek şube hakkı",
+    quantity: 2,
+    effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+  })
+  expect(built.subject).toBe("Ek özellik iptaliniz kaldırıldı")
+  expect(built.html).toContain("Ek şube hakkı (2 adet)")
+  expect(built.html).toContain("01.12.2026")
+  expect(built.html).toContain("/settings/plans")
+  expect(built.html).toContain("yenilenir")
+  expect(built.html).toContain("Usta &lt;Oto&gt;")
+  expect(built.html).not.toContain("Usta <Oto>")
 })
