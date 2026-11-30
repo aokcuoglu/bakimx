@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { yieldEscapeToBaseUIPopup } from "@/components/ui/base-ui-popup"
+import { keepOpenOnToastInteraction } from "@/components/ui/toast-layer"
 import { useOpenerFocus } from "@/hooks/use-opener-focus"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -55,14 +56,18 @@ function DialogContent({
   children,
   showCloseButton = true,
   onEscapeKeyDown,
+  onInteractOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  returnFocusFallback,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   overlayClassName?: string
+  /** Açan öğe kapanışta DOM'dan kalkmışsa odağın döneceği kalıcı öğe. */
+  returnFocusFallback?: () => HTMLElement | null
 }) {
-  const openerFocus = useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus)
+  const openerFocus = useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus, returnFocusFallback)
 
   return (
     <DialogPortal>
@@ -70,6 +75,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}
+        onInteractOutside={(event) => keepOpenOnToastInteraction(event, onInteractOutside)}
         onOpenAutoFocus={openerFocus.onOpenAutoFocus}
         onCloseAutoFocus={openerFocus.onCloseAutoFocus}
         className={cn(

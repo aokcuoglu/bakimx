@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
 
+import { alignToHashWhenReady } from "@/components/layout/hash-target-scroll"
+
 /**
  * Liste → detay geçişinde sayfayı en üste alır (#892).
  *
@@ -17,7 +19,8 @@ import { usePathname } from "next/navigation"
  *
  * Yalnız yol (`pathname`) değişince ve geçiş geri/ileri değilse çalışır:
  * - `?tab=`/filtre gibi arama parametresi geçişleri konumu korur,
- * - URL'de `#hash` varsa hedefe Next kaydırır, dokunulmaz,
+ * - URL'de `#hash` varsa üste alınmaz; hedef henüz DOM'da değilse (loading.tsx
+ *   önce commit olur, Next kaydırmayı o an tüketir) gelince bir kez hizalanır (#1195),
  * - tarayıcı geri'de Next listenin konumunu kendisi geri yükler.
  */
 export function ScrollToTopOnNavigate() {
@@ -40,8 +43,18 @@ export function ScrollToTopOnNavigate() {
       historyTraversal.current = false
       return
     }
-    // `#bölüm` bağlantısında hedefe Next kaydırır; üste almak onu bozar.
-    if (window.location.hash) return
+    // `#bölüm` bağlantısında üste almak hedefi bozar. Hedef yüklenme ekranı
+    // yüzünden henüz yoksa Next kaydırmayı tüketmiştir: gelince biz hizalarız.
+    const { hash } = window.location
+    if (hash) {
+      let id = hash.slice(1)
+      try {
+        id = decodeURIComponent(id)
+      } catch {
+        // Bozuk kaçış dizisi: ham değerle dene.
+      }
+      return alignToHashWhenReady(id)
+    }
     window.scrollTo({ top: 0, left: 0, behavior: "instant" })
   }, [pathname])
 
