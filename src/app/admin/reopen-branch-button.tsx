@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -29,11 +30,15 @@ type Props = {
   restorable: { memberships: number; users: number }
 }
 
+const NOTE =
+  "İş yeri sahibinin erişimi her durumda açılır. İptal edilen davetler geri gelmez; başka şubeye taşınan kullanıcılar yeni şubesinde kalır."
+
 export function ReopenBranchButton({ workshopId, name, slots, restorable }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
   const [pending, startTransition] = useTransition()
+  const hasRestorable = restorable.memberships + restorable.users > 0
   const form = useForm<ReopenBranchInput, unknown, ReopenBranchInput>({
     resolver: typedResolver(reopenBranchSchema),
     defaultValues: { workshopId, restoreAccess: true },
@@ -45,7 +50,6 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
       const res = await reopenBranch(values)
       if (!res.ok) {
         setError(res.error)
-        toast.error(res.error)
         return
       }
       toast.success("Şube yeniden açıldı")
@@ -58,6 +62,7 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (pending && !next) return
         setOpen(next)
         if (!next) {
           setError("")
@@ -81,6 +86,11 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
             </DialogHeader>
             <p className="rounded-md bg-muted p-3 text-sm">
               Şube hakkı: <strong>{slots.used} / {slots.limit}</strong>
+              {slots.canCreate && (
+                <>
+                  {" "}· yeniden açınca <strong>{slots.used + 1} / {slots.limit}</strong>
+                </>
+              )}
             </p>
             {!slots.canCreate && (
               <Alert variant="destructive">
@@ -92,33 +102,41 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
                 </AlertDescription>
               </Alert>
             )}
-            <FormField
-              control={form.control}
-              name="restoreAccess"
-              render={({ field }) => (
-                <FormItem className="flex min-h-11 flex-row items-start gap-2 space-y-0 md:min-h-0">
-                  <FormControl>
-                    <Checkbox checked={field.value} disabled={pending} onCheckedChange={(c) => field.onChange(c === true)} />
-                  </FormControl>
-                  <FormLabel className="font-normal">
-                    Kapatmada pasiflenen üyelik ve kullanıcıları geri aç ({restorable.memberships} üyelik,{" "}
-                    {restorable.users} kullanıcı)
-                  </FormLabel>
-                </FormItem>
-              )}
-            />
-            <p className="text-xs text-muted-foreground-strong">
-              İş yeri sahibinin erişimi her durumda açılır. İptal edilen davetler geri gelmez; başka şubeye
-              taşınan kullanıcılar yeni şubesinde kalır.
-            </p>
+            {hasRestorable ? (
+              <>
+                <FormField
+                  control={form.control}
+                  name="restoreAccess"
+                  render={({ field }) => (
+                    <FormItem className="flex min-h-11 flex-row items-start gap-2 space-y-0 md:min-h-0">
+                      <FormControl>
+                        <Checkbox checked={field.value} disabled={pending} onCheckedChange={(c) => field.onChange(c === true)} />
+                      </FormControl>
+                      <FormLabel className="font-normal">
+                        Kapatmada pasiflenen üyelik ve kullanıcıları geri aç ({restorable.memberships} üyelik,{" "}
+                        {restorable.users} kullanıcı)
+                      </FormLabel>
+                    </FormItem>
+                  )}
+                />
+                <p className="text-xs text-muted-foreground">{NOTE}</p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">Geri açılacak üyelik yok. {NOTE}</p>
+            )}
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={pending}>
+                  Vazgeç
+                </Button>
+              </DialogClose>
               <Button type="submit" variant="foreground" disabled={pending || !slots.canCreate}>
-                Yeniden aç
+                {pending ? "Açılıyor…" : "Yeniden aç"}
               </Button>
             </DialogFooter>
           </form>

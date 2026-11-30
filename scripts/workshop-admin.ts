@@ -6,6 +6,7 @@ import { diffAddons, workshopAddonsSchema, type AddonsDiff } from "../src/lib/va
 import { planAddonFanOut, resolveAddonTargets, type AddonTargetClient } from "../src/lib/admin/addon-targets"
 import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
+import { istanbulDayKey } from "../src/lib/istanbul-time"
 import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
 import {
   approveBranchInheritingPlanTx,
@@ -191,7 +192,7 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
-    const closed = w.closedAt ? `  [KAPALI ${w.closedAt.toISOString().slice(0, 10)}]` : ""
+    const closed = w.closedAt ? `  [KAPALI ${istanbulDayKey(w.closedAt)}]` : ""
     console.log(
       `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )

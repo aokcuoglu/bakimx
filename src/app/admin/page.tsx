@@ -29,7 +29,7 @@ export default async function AdminHomePage() {
     { icon: Sparkles, value: workshops.planRequests, label: "paket talebi", href: "/admin/workshops", tone: "text-primary" },
     { icon: Landmark, value: billing.orderRows.length, label: "bekleyen havale", href: "/admin/billing", tone: "text-primary" },
     { icon: Building2, value: workshops.total, label: "açık iş yeri", href: "/admin/workshops", tone: "text-muted-foreground" },
-    { icon: Building2, value: workshops.closed, label: "kapalı şube", href: "/admin/workshops", tone: "text-muted-foreground" },
+    { icon: Building2, value: workshops.closed, label: "kapalı şube", href: null, tone: "text-muted-foreground" },
     { icon: PhoneIncoming, value: newDemoCount, label: "yeni demo talebi", href: "/admin/leads", tone: "text-primary" },
     { icon: LifeBuoy, value: newSupportCount, label: "yeni destek talebi", href: "/admin/leads", tone: "text-primary" },
   ]
@@ -49,17 +49,26 @@ export default async function AdminHomePage() {
       </section>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {counters.map((c) => (
-          <Link
-            key={c.label}
-            href={c.href}
-            className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-sm transition-colors hover:bg-muted/60"
-          >
-            <c.icon className={`size-4 ${c.tone}`} />
-            <span className="font-semibold text-foreground">{c.value}</span>
-            <span className="text-muted-foreground">{c.label}</span>
-          </Link>
-        ))}
+        {counters.map((c) => {
+          const content = (
+            <>
+              <c.icon className={`size-4 ${c.tone}`} />
+              <span className="font-semibold text-foreground">{c.value}</span>
+              <span className="text-muted-foreground">{c.label}</span>
+            </>
+          )
+          const box = "flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-sm"
+          // Kapalı şube için süzgeçli liste yok (#1191): düz sayaç, bağlantı değil.
+          return c.href ? (
+            <Link key={c.label} href={c.href} className={`${box} transition-colors hover:bg-muted/60`}>
+              {content}
+            </Link>
+          ) : (
+            <div key={c.label} className={box}>
+              {content}
+            </div>
+          )
+        })}
       </div>
 
       <HealthBand />

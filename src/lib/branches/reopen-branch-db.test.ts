@@ -40,8 +40,10 @@ const db = {
     return []
   },
   workshop: {
-    findMany: async ({ where }: { where: { organizationId: string; kind: string } }) =>
-      workshops.filter((w) => w.organizationId === where.organizationId && w.kind === where.kind),
+    findMany: async ({ where }: { where: { organizationId: string; kind: string } }) => {
+      ops.push("read:workshop.findMany")
+      return workshops.filter((w) => w.organizationId === where.organizationId && w.kind === where.kind)
+    },
     findFirst: async ({ where }: { where: { id: string; kind: string; closedAt?: unknown } }) =>
       workshops.find(
         (w) => w.id === where.id && w.kind === where.kind && (where.closedAt === undefined || w.closedAt != null),
@@ -188,8 +190,18 @@ describe("reopenBranchTx", () => {
   test("önce hesap sonra şube kilitlenir, yazımlar kilitten sonra (#1127)", async () => {
     const res = await reopen()
     expect(res.ok).toBe(true)
-    expect(ops.slice(0, 2)).toEqual(["lock:account:acc", "lock:branches:b1"])
+    expect(ops.filter((op) => op.startsWith("lock:"))).toEqual(["lock:account:acc", "lock:branches:b1"])
     expect(ops.findIndex((op) => op.startsWith("write:"))).toBeGreaterThan(1)
+  })
+
+  test("hak sayımı (workshop.findMany) şube kilidinden SONRA okunur", async () => {
+    await reopen()
+    const lock = ops.indexOf("lock:branches:b1")
+    expect(lock).toBeGreaterThan(-1)
+    const reads = ops.map((op, i) => (op === "read:workshop.findMany" ? i : -1)).filter((i) => i >= 0)
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads.some((i) => i > lock)).toBe(true)
+    expect(Math.max(...reads)).toBeGreaterThan(lock)
   })
 
   test("başarı: closedAt temizlenir, hak kullanımı bir artar, denetim aynı işlemde yazılır", async () => {

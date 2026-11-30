@@ -24,7 +24,7 @@ export function WorkshopBranches({ rows }: { rows: WorkshopBranchRow[] }) {
       <p className="text-xs text-muted-foreground">
         {rows.length - closed} açık · {closed} kapalı
       </p>
-      <ul className="divide-y rounded-lg border">
+      <ul className="divide-y rounded-md border">
         {sorted.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
             <Link

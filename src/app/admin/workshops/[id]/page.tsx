@@ -301,11 +301,14 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               )}
             </p>
           </div>
-          {can(ctx, "impersonate") && !workshop.closedAt && (
-            <div className="shrink-0">
-              <ImpersonateButton workshopId={workshop.id} />
-            </div>
-          )}
+          {can(ctx, "impersonate") &&
+            (workshop.closedAt ? (
+              <p className="shrink-0 text-sm text-muted-foreground">Kapalı şubede oturum açılamaz</p>
+            ) : (
+              <div className="shrink-0">
+                <ImpersonateButton workshopId={workshop.id} />
+              </div>
+            ))}
         </div>
         {can(ctx, "manageWorkshops") && (
           <WorkshopActions

@@ -17,14 +17,20 @@ export async function reopenBranch(input: unknown): Promise<ReopenBranchResult> 
   const parsed = reopenBranchSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: "Geçersiz istek." }
 
-  const result = await prisma.$transaction((tx) =>
-    reopenBranchTx(tx, {
-      actorUserId: ctx.user.id,
-      branchId: parsed.data.workshopId,
-      restoreAccess: parsed.data.restoreAccess,
-      now: new Date(),
-    }),
-  )
+  let result: Awaited<ReturnType<typeof reopenBranchTx>>
+  try {
+    result = await prisma.$transaction((tx) =>
+      reopenBranchTx(tx, {
+        actorUserId: ctx.user.id,
+        branchId: parsed.data.workshopId,
+        restoreAccess: parsed.data.restoreAccess,
+        now: new Date(),
+      }),
+    )
+  } catch (error) {
+    console.error("[reopenBranch]", error)
+    return { ok: false, error: "Şube yeniden açılamadı. Lütfen tekrar deneyin." }
+  }
   if (!result.ok) return { ok: false, error: result.error }
 
   revalidatePath("/admin", "layout")
