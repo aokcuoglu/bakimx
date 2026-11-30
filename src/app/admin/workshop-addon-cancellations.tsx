@@ -66,7 +66,7 @@ function dialogDescription(row: AdminAddonCancellationRow, extended: boolean): s
     return `${row.name} için kapatılacak ücretli bir hak kalmadı. Listeden temizlemek yalnız bu kaydı siler; özellikler ve haklar değişmez.`
   }
   const subject = subjectOf(row)
-  const notice = " İşyeri sahibine bilgilendirme e-postası gönderilir."
+  const notice = " İş yeri sahibine bilgilendirme e-postası gönderilir."
   if (row.state === "due") {
     const outcome = extended
       ? `${subject} kapanmaz ve hesapta kalır.`
@@ -117,10 +117,12 @@ export function WorkshopAddonCancellations({
       if (row.state === "moot") {
         toast.success(`${row.name} kaydı listeden temizlendi`)
       } else if ("notified" in result && result.notified) {
-        toast.success("İptal kaldırıldı, işyeri sahibine e-posta gönderildi")
+        toast.success(`${row.name} için bekleyen iptal kaldırıldı, iş yeri sahibine e-posta gönderildi`)
       } else {
-        const why = "notifyReason" in result && result.notifyReason ? `: ${result.notifyReason}` : ""
-        toast.warning(`${row.name} için bekleyen iptal kaldırıldı ama işyeri sahibine e-posta gönderilemedi${why}`)
+        toast.warning(`${row.name} için bekleyen iptal kaldırıldı`, {
+          description: "notifyReason" in result ? result.notifyReason : undefined,
+          duration: 10000,
+        })
       }
     })
   }

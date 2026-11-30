@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SystemEmailLogEntry } from "@/lib/emails/send-system-email"
-import { notifyAddonCancellationCleared, type CancellationNoticeDb } from "./addon-cancellation-notice"
+import { CANCELLATION_NOTICE_REASONS, notifyAddonCancellationCleared, type CancellationNoticeDb } from "./addon-cancellation-notice"
 
 const row = { key: "vinLookup" as const, name: "Şaseden parça", effectiveQuantity: 1, effectiveAt: new Date("2026-12-01T00:00:00.000Z") }
 
@@ -54,4 +54,24 @@ test("gönderim hatası fırlatmaz, sonuç olarak döner", async () => {
   const d = deps(false)
   const r = await notifyAddonCancellationCleared(db("sahip@x.com", null), { accountWorkshopId: "w1", row }, d.deps)
   expect(r).toEqual({ notified: false, reason: "send_failed", error: "smtp down" })
+})
+
+test("ilk sahip seçimi belirleyici sıralar: üyelik, kullanıcı kaydı, üyelik kimliği", async () => {
+  let orderBy: unknown
+  const spy: CancellationNoticeDb = {
+    workshopMembership: {
+      findMany: async (args) => {
+        orderBy = args.orderBy
+        return [{ user: { email: "sahip@x.com" } }]
+      },
+    },
+    workshop: { findUnique: async () => ({ name: "Usta Oto", email: null }) },
+  }
+  await notifyAddonCancellationCleared(spy, { accountWorkshopId: "w1", row }, deps().deps)
+  expect(orderBy).toEqual([{ createdAt: "asc" }, { user: { createdAt: "asc" } }, { id: "asc" }])
+})
+
+test("bildirilemeyen nedenler tekrarsız ve 'sahibe ayrıca haber verin' içerir", () => {
+  expect(CANCELLATION_NOTICE_REASONS.no_recipient).toBe("İş yeri sahibinin kayıtlı e-posta adresi yok; sahibe ayrıca haber verin.")
+  expect(CANCELLATION_NOTICE_REASONS.send_failed).toBe("Bilgilendirme e-postası gönderilemedi; sahibe ayrıca haber verin.")
 })

@@ -8,7 +8,7 @@ export type CancellationNoticeDb = {
     findMany(args: {
       where: { workshopId: string; role: "owner"; isActive: true; user: { isActive: true; email: { not: null } } }
       select: { user: { select: { email: true } } }
-      orderBy: { createdAt: "asc" }
+      orderBy: [{ createdAt: "asc" }, { user: { createdAt: "asc" } }, { id: "asc" }]
       take: number
     }): Promise<{ user: { email: string | null } }[]>
   }
@@ -25,14 +25,14 @@ export type CancellationNoticeResult =
   | { notified: false; reason: "no_recipient" | "send_failed"; error?: string }
 
 export const CANCELLATION_NOTICE_REASONS: Record<"no_recipient" | "send_failed", string> = {
-  no_recipient: "İşyeri sahibinin e-posta adresi bulunamadı",
-  send_failed: "e-posta gönderilemedi",
+  no_recipient: "İş yeri sahibinin kayıtlı e-posta adresi yok; sahibe ayrıca haber verin.",
+  send_failed: "Bilgilendirme e-postası gönderilemedi; sahibe ayrıca haber verin.",
 }
 
 /**
  * Admin geçerli (planlı ya da vadesi geçmiş) bir dönem sonu iptalini kaldırınca
  * hesap atölyesinin sahibine bilgi e-postası gider (#1194). Alıcı: e-postası olan
- * ilk etkin sahip (en eski üyelik); yoksa atölyenin kendi e-postası; ikisi de
+ * ilk etkin sahip (en eski üyelik; eşitlikte kullanıcı kaydı, sonra üyelik kimliği); yoksa atölyenin kendi e-postası; ikisi de
  * yoksa gönderilmez. En-iyi-çaba: hata fırlatmaz, sonucu döner — işlem zaten
  * kaydedilmiştir.
  */
@@ -45,7 +45,7 @@ export async function notifyAddonCancellationCleared(
     db.workshopMembership.findMany({
       where: { workshopId: i.accountWorkshopId, role: "owner", isActive: true, user: { isActive: true, email: { not: null } } },
       select: { user: { select: { email: true } } },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { user: { createdAt: "asc" } }, { id: "asc" }],
       take: 1,
     }),
     db.workshop.findUnique({ where: { id: i.accountWorkshopId }, select: { name: true, email: true } }),

@@ -572,14 +572,19 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
     if (!(e instanceof DryRunRollback)) throw e
     result = e.result
   }
-  if (!result.ok) return fail(result.error)
+  if (!result.ok) {
+    const expiredHint = result.error.includes("Bekleyen bir ödeme")
+      ? "\n   Süresi dolmuş bir ek özellik siparişi de buna neden olabilir; admin panelindeki iptal kaldırma eylemi ya da faturalama cron'u onu serbest bırakır."
+      : ""
+    return fail(result.error + expiredHint)
+  }
   const { row, accountWorkshopId } = result
   console.log(
     `${args.apply ? "✅ İptal kaldırıldı" : "KURU ÇALIŞTIRMA"}: ${accountWorkshopId} · ${row.name} · ${ADMIN_ADDON_CANCELLATION_STATE_LABELS[row.state]} · kapanış ${row.effectiveAt.toISOString().slice(0, 10)}` +
       (row.key === "multiBranch" ? ` · ${row.effectiveQuantity} hak` : "")
   )
   if (!args.apply) console.log("Değişiklik yapılmadı. Uygulamak için --apply ekleyin.")
-  console.log("İşyeri sahibine bildirim gönderilmedi (CLI).")
+  console.log("İş yeri sahibine bildirim gönderilmedi (CLI).")
 }
 
 function fail(msg: string) {
