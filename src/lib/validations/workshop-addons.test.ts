@@ -80,8 +80,21 @@ describe("ocrExtraScansSchema (#1113)", () => {
     }
   })
 
-  test("form şeması tek alanı doğrular", () => {
-    expect(ocrExtraScansFormSchema.parse({ ocrExtraScans: "250" })).toEqual({ ocrExtraScans: 250 })
+  test("form şeması sayıyı ve sınırları doğrular", () => {
+    expect(ocrExtraScansFormSchema.parse({ ocrExtraScans: 250 })).toEqual({ ocrExtraScans: 250 })
+    expect(ocrExtraScansFormSchema.parse({ ocrExtraScans: 10_000 })).toEqual({ ocrExtraScans: 10_000 })
     expect(ocrExtraScansFormSchema.safeParse({ ocrExtraScans: 10_001 }).success).toBe(false)
+    expect(ocrExtraScansFormSchema.safeParse({ ocrExtraScans: -1 }).success).toBe(false)
+  })
+
+  test("form şeması: boşaltılmış kutu sessizce 0 olmaz, 'Bir sayı girin.' der", () => {
+    const message = (value: unknown) => {
+      const r = ocrExtraScansFormSchema.safeParse({ ocrExtraScans: value })
+      return r.success ? null : r.error.issues[0]?.message
+    }
+    expect(message(undefined)).toBe("Bir sayı girin.")
+    expect(message(Number.NaN)).toBe("Bir sayı girin.")
+    expect(message("")).toBe("Bir sayı girin.")
+    expect(ocrExtraScansFormSchema.safeParse({}).success).toBe(false)
   })
 })

@@ -74,7 +74,7 @@ export function ocrFairUseDescription(ocr: Pick<OcrFairUseSummary, "limit" | "ex
 
 /** Sayacın altındaki ek hak satırı (#1113); ek hak yoksa `null`. */
 export function ocrFairUseExtraLine(extra: number): string | null {
-  return extra > 0 ? `${formatNumber(extra)} ek hak dahil; ay sonunda sıfırlanır` : null
+  return extra > 0 ? `Sınıra ${formatNumber(extra)} ek tarama dahil; ayın 1’inde sıfırlanır` : null
 }
 
 /** Ruhsat OCR adil kullanım hücresi (#1051): yalnız özellik açık atölyede çizilir. */

@@ -50,10 +50,29 @@ export const ocrExtraScansSchema = z
       .max(MAX_OCR_EXTRA_SCANS, "Ek tarama hakkı en fazla 10.000 olabilir."),
   )
 
-/** Admin ek ruhsat okuma hakkı formunun değerleri (#1113). */
-export const ocrExtraScansFormSchema = z.object({ ocrExtraScans: ocrExtraScansSchema })
+/**
+ * Admin ek ruhsat okuma hakkı formu (#1113). Sayı kutusu boşaltılınca alan
+ * `undefined` taşır (dize değil); boş gönderim "Bir sayı girin." der, sessizce
+ * 0'a çevrilmez. Sunucu yine `ocrExtraScansSchema` ile doğrular.
+ */
+export const ocrExtraScansFormSchema = z.object({
+  ocrExtraScans: z
+    .number({ error: "Bir sayı girin." })
+    .int("Ek tarama hakkı tam sayı olmalıdır.")
+    .min(0, "Ek tarama hakkı negatif olamaz.")
+    .max(MAX_OCR_EXTRA_SCANS, "Ek tarama hakkı en fazla 10.000 olabilir.")
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) {
+        ctx.addIssue({ code: "custom", message: "Bir sayı girin." })
+        return z.NEVER
+      }
+      return value
+    }),
+})
 
-export type OcrExtraScansFormValues = z.infer<typeof ocrExtraScansFormSchema>
+export type OcrExtraScansFormInput = z.input<typeof ocrExtraScansFormSchema>
+export type OcrExtraScansFormValues = z.output<typeof ocrExtraScansFormSchema>
 
 /** Admin'in elle verdiği ek koltuk sayısı (`Workshop.extraSeats`); 0–500 tam sayı. */
 export const extraSeatsSchema = z

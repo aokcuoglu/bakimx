@@ -20,7 +20,7 @@ import { ImpersonateButton } from "@/app/admin/impersonate-button"
 import { BakimxDiscountForm } from "@/app/admin/bakimx-discount-form"
 import { WorkshopAddonsForm } from "@/app/admin/workshop-addons-form"
 import { WorkshopOcrAllowanceForm } from "@/app/admin/workshop-ocr-allowance-form"
-import { activeOcrExtraScans, countOcrFairUseScans, ocrFairUseWindow } from "@/lib/ocr/fair-use"
+import { activeOcrExtraScans, countOcrFairUseScans, effectiveOcrFairUseLimit, ocrFairUseWindow } from "@/lib/ocr/fair-use"
 import { formatNumber } from "@/lib/format"
 import { WorkshopUserActions } from "@/app/admin/workshop-user-actions"
 import { DeleteWorkshopButton } from "@/app/admin/delete-workshop-button"
@@ -167,6 +167,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
     : undefined
   // Ek ruhsat okuma hakkı da hesap atölyesinde (#1113); sayaç hesap geneli.
   const ocrExtraScans = accountRow ? activeOcrExtraScans(accountRow) : 0
+  const ocrFairUseLimit = accountRow ? effectiveOcrFairUseLimit(accountRow) : ADDON_OCR_FAIR_USE_LIMIT
   const ocrScansUsed = await countOcrFairUseScans(billingAccount.workshopIds)
   const ocrRenewsAt = ocrFairUseWindow().renewsAt
   const paidAddonFeatures = addonFeaturesFor(accountPaidAddons.filter(isAddonOrderKey))
@@ -400,7 +401,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             <>
               <Field
                 label="Bu ay kullanılan"
-                value={`${formatNumber(ocrScansUsed)} / ${formatNumber(ADDON_OCR_FAIR_USE_LIMIT + ocrExtraScans)} tarama`}
+                value={`${formatNumber(ocrScansUsed)} / ${formatNumber(ocrFairUseLimit)} tarama`}
               />
               <Field label="Ek ruhsat okuma hakkı (bu ay)" value={formatNumber(ocrExtraScans)} />
               <Field label="Sıfırlanma" value={formatTrLongDate(ocrRenewsAt)} />

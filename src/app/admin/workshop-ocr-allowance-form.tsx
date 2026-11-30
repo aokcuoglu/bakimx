@@ -20,10 +20,11 @@ import {
 import { setWorkshopOcrExtraScans } from "@/app/admin/actions"
 import { formatNumber } from "@/lib/format"
 import { formatTrLongDate } from "@/lib/format-date"
-import { typedResolver } from "@/lib/validations/resolver"
+import { zodResolver } from "@hookform/resolvers/zod"
 import {
   MAX_OCR_EXTRA_SCANS,
   ocrExtraScansFormSchema,
+  type OcrExtraScansFormInput,
   type OcrExtraScansFormValues,
 } from "@/lib/validations/workshop-addons"
 
@@ -62,8 +63,8 @@ export function WorkshopOcrAllowanceForm({
   const [isPending, startTransition] = useTransition()
   const [serverError, setServerError] = useState("")
 
-  const form = useForm<OcrExtraScansFormValues, unknown, OcrExtraScansFormValues>({
-    resolver: typedResolver(ocrExtraScansFormSchema),
+  const form = useForm<OcrExtraScansFormInput, unknown, OcrExtraScansFormValues>({
+    resolver: zodResolver(ocrExtraScansFormSchema),
     defaultValues: { ocrExtraScans: extraScans },
   })
 
@@ -80,9 +81,11 @@ export function WorkshopOcrAllowanceForm({
         <p className="text-sm">
           Ek ruhsat okuma hakkı (bu ay): <span className="font-medium">{formatNumber(extraScans)}</span>
         </p>
-        <p className="text-xs text-muted-foreground">Ek hak hesap atölyesinde tanımlanır; tüm şubeler için ortaktır.</p>
+        <p className="break-words text-xs text-muted-foreground">
+          Ek hak hesap atölyesinde{accountName ? ` (${accountName})` : ""} tanımlanır; tüm şubeler için ortaktır.
+        </p>
         <Button asChild variant="outline">
-          <Link href={`/admin/workshops/${accountId}`}>Hesap atölyesine git{accountName ? `: ${accountName}` : ""}</Link>
+          <Link href={`/admin/workshops/${accountId}`}>Hesap atölyesine git</Link>
         </Button>
       </div>
     )
@@ -120,6 +123,10 @@ export function WorkshopOcrAllowanceForm({
                 <FormControl>
                   <Input
                     {...field}
+                    value={field.value ?? ""}
+                    onChange={(event) =>
+                      field.onChange(event.target.value === "" ? undefined : event.target.valueAsNumber)
+                    }
                     type="number"
                     inputMode="numeric"
                     step="1"
@@ -129,7 +136,7 @@ export function WorkshopOcrAllowanceForm({
                     disabled={isPending}
                   />
                 </FormControl>
-                <FormDescription className="text-xs">
+                <FormDescription>
                   Adil kullanım sınırının ({formatNumber(baseLimit)}) üzerine eklenir; yalnız bu ay geçerlidir ve{" "}
                   {formatTrLongDate(renewsAt)} tarihinde kendiliğinden sıfırlanır. 0 = ek hak yok.
                 </FormDescription>

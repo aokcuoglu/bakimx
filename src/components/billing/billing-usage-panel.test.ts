@@ -46,7 +46,7 @@ describe("Ruhsat okuma hücresi ek hakkı gösterir (#1113)", () => {
     expect(text).toEndWith(" Bu ay için 500 ek tarama hakkı tanımlı.")
   })
 
-  test("alt satır ek hakkı ve ay sonu sıfırlanmayı söyler", () => {
-    expect(ocrFairUseExtraLine(2500)).toBe("2.500 ek hak dahil; ay sonunda sıfırlanır")
+  test("alt satır ek hakkı ve ayın 1'inde sıfırlanmayı söyler", () => {
+    expect(ocrFairUseExtraLine(2500)).toBe("Sınıra 2.500 ek tarama dahil; ayın 1’inde sıfırlanır")
   })
 })
