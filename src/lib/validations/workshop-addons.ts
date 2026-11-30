@@ -30,6 +30,50 @@ export const extraVinQuotaSchema = z
       .max(100_000, "Ek kota en fazla 100.000 olabilir."),
   )
 
+/** Ek ruhsat okuma hakkının üst sınırı (#1113, ürün kararı 2026-11-30). */
+export const MAX_OCR_EXTRA_SCANS = 10_000
+
+/**
+ * Admin'in verdiği ek ruhsat okuma hakkı (`Workshop.ocrExtraScans`, #1113).
+ * Mutlak değerdir: bu ay için adil kullanım sınırının ÜZERİNE eklenir; 0 = ek hak yok.
+ */
+export const ocrExtraScansSchema = z
+  .union([z.number(), z.string().trim().min(1, "Ek tarama hakkı boş bırakılamaz.")], {
+    error: "Ek tarama hakkı sayı olmalıdır.",
+  })
+  .transform((value) => Number(value))
+  .pipe(
+    z
+      .number({ error: "Ek tarama hakkı sayı olmalıdır." })
+      .int("Ek tarama hakkı tam sayı olmalıdır.")
+      .min(0, "Ek tarama hakkı negatif olamaz.")
+      .max(MAX_OCR_EXTRA_SCANS, "Ek tarama hakkı en fazla 10.000 olabilir."),
+  )
+
+/**
+ * Admin ek ruhsat okuma hakkı formu (#1113). Sayı kutusu boşaltılınca alan
+ * `undefined` taşır (dize değil); boş gönderim "Bir sayı girin." der, sessizce
+ * 0'a çevrilmez. Sunucu yine `ocrExtraScansSchema` ile doğrular.
+ */
+export const ocrExtraScansFormSchema = z.object({
+  ocrExtraScans: z
+    .number({ error: "Bir sayı girin." })
+    .int("Ek tarama hakkı tam sayı olmalıdır.")
+    .min(0, "Ek tarama hakkı negatif olamaz.")
+    .max(MAX_OCR_EXTRA_SCANS, "Ek tarama hakkı en fazla 10.000 olabilir.")
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) {
+        ctx.addIssue({ code: "custom", message: "Bir sayı girin." })
+        return z.NEVER
+      }
+      return value
+    }),
+})
+
+export type OcrExtraScansFormInput = z.input<typeof ocrExtraScansFormSchema>
+export type OcrExtraScansFormValues = z.output<typeof ocrExtraScansFormSchema>
+
 /** Admin'in elle verdiği ek koltuk sayısı (`Workshop.extraSeats`); 0–500 tam sayı. */
 export const extraSeatsSchema = z
   .number({ error: "Geçersiz ek koltuk sayısı." })

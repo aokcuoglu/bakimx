@@ -26,6 +26,7 @@ const ACTION_LABELS: Record<string, string> = {
   admin_branch_slots_set: "Ek şube hakkı ayarlandı",
   branch_plan_healed: "Şube paketi hesaptan eşitlendi",
   admin_extra_vin_quota_set: "Ek katalog kotası ayarlandı",
+  admin_ocr_extra_scans_set: "Ek ruhsat okuma hakkı ayarlandı",
   billing_order_confirmed: "Havale teyit edildi",
   billing_order_cancelled: "Sipariş iptal edildi",
   billing_addon_cancel_scheduled: "Ek özellik dönem sonunda iptale alındı",
