@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db"
 import { formatMinor, getPlanPriceMinor } from "@/lib/billing/pricing"
 import { getEffectiveSeatLimit, hasLifetimeLite, type PlanTier } from "@/lib/plan"
-import type { BillingCycle } from "@prisma/client"
+import { Prisma, type BillingCycle } from "@prisma/client"
 import type { AdminWorkshopRow } from "@/app/admin/admin-workshops"
 import type { AdminDemoRequestRow, AdminSupportRequestRow } from "@/app/admin/admin-requests"
 import type { AdminOrderRow, AdminSubRow, AdminTxnRow, AdminStuckTxnRow } from "@/app/admin/admin-billing"
@@ -13,6 +13,7 @@ import {
 import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
 import { istanbulMonthStart } from "@/lib/istanbul-time"
 import { formatTrDate } from "@/lib/format-date"
+import { summarizePendingAddonCancellations, type PendingCancellationSummary } from "@/lib/admin/pending-cancellation-summary"
 import { describeBillingOrder } from "@/lib/billing/addon-pricing"
 import { computeAddonMrrAfterCancellationsMinor, computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
 
@@ -259,6 +260,7 @@ export interface BillingData {
     addonMrrAfterCancellationsLabel: string | null
     monthLabel: string
     monthAddonLabel: string
+    pendingCancellations: PendingCancellationSummary
   }
 }
 
@@ -341,7 +343,7 @@ export async function getBillingData(): Promise<BillingData> {
     workshop: { select: { id: true, name: true, currentPeriodEnd: true } },
     paymentTransactions: { orderBy: { createdAt: "desc" as const }, take: TXN_HISTORY_TAKE },
   }
-  const [pendingOrders, recentOrdersRaw, stuckTxns, monthOrders, activeWorkshops] = await Promise.all([
+  const [pendingOrders, recentOrdersRaw, stuckTxns, monthOrders, activeWorkshops, cancellationAccounts] = await Promise.all([
     prisma.billingOrder.findMany({
       where: { status: "pending_payment", workshop: { kind: "customer" } },
       orderBy: { createdAt: "desc" },
@@ -381,8 +383,21 @@ export async function getBillingData(): Promise<BillingData> {
         addonCancellations: true,
       },
     }),
+    // #1194: bekleyen dönem sonu iptali olan hesaplar (liste yalnız hesap atölyesinde yaşar).
+    prisma.workshop.findMany({
+      where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
+      select: {
+        addonCancellations: true,
+        paidAddons: true,
+        addons: true,
+        extraBranchSlots: true,
+        paidBranchSlots: true,
+        currentPeriodEnd: true,
+      },
+    }),
   ])
 
+  const pendingCancellations = summarizePendingAddonCancellations(cancellationAccounts, new Date())
   const orderRows: AdminOrderRow[] = pendingOrders.map(toOrderRow)
   const recentOrders: AdminOrderRow[] = recentOrdersRaw.map(toOrderRow)
 
@@ -461,6 +476,7 @@ export async function getBillingData(): Promise<BillingData> {
         addonMrrAfterCancellationsMinor < addonMrrMinor ? formatMinor(addonMrrAfterCancellationsMinor) : null,
       monthLabel: formatMinor(monthSplit.totalMinor),
       monthAddonLabel: formatMinor(monthSplit.addonMinor),
+      pendingCancellations,
     },
   }
 }
