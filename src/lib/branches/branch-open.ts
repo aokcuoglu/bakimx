@@ -18,11 +18,14 @@ export function assertBranchOpen(workshop: { closedAt: Date | null }): void {
 /**
  * İşlem içi kapı (#1192): kapatma ile yarışan yazmaları engeller.
  *
- * `FOR KEY SHARE` bilinçli seçildi: yalnız `lockAccountThenBranchesTx`'in açık
- * `FOR UPDATE`'iyle çakışır, sıradan UPDATE ile çakışmaz; çocuk FK insert'inin
- * aldığı kilidin aynısıdır; yalnız KENDİ şube satırını kilitler, hesap satırını
- * asla — #1127 hesap→şube kilit sırası bozulmaz. READ COMMITTED'da eşzamanlı
- * kapatma bitene kadar bekler, sonra commit edilmiş `closedAt`'i yeniden okur.
+ * `FOR KEY SHARE` bilinçli seçildi: sıradan UPDATE ile çakışmaz; çocuk FK
+ * insert'inin aldığı kilidin aynısıdır; yalnız KENDİ şube satırını kilitler,
+ * hesap satırını asla — #1127 hesap→şube kilit sırası bozulmaz. Aynı `Workshop`
+ * satırındaki herhangi bir açık `FOR UPDATE`in (lockAccountThenBranchesTx; ekip,
+ * faturalama, davet, ödeme, şube oluşturma kilitleri) arkasında bekler; hepsi
+ * kısa ve yalnız DB işidir, yani yalnız-UPDATE yapan işlemler kısa bir bekleme
+ * kazanır. READ COMMITTED'da eşzamanlı kapatma bitene kadar bekler, sonra
+ * commit edilmiş `closedAt`'i yeniden okur.
  */
 export async function assertBranchOpenTx(
   tx: Prisma.TransactionClient,

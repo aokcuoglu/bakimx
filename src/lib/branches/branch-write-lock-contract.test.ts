@@ -40,9 +40,27 @@ test("kapalı şube yazma kilidi: işlem içinde ilk yazmadan ÖNCE assertBranch
   }
 })
 
-test("oturum kapısı assertBranchOpen kullanır; hesap kilidi FOR UPDATE kalır (#1192)", () => {
+test("oturum kapısı assertBranchOpen kullanır; hesap ve şube kilidi FOR UPDATE kalır (#1192)", () => {
   expect(read("src/lib/auth.ts")).toContain("assertBranchOpen(workshop)")
-  expect(read("src/lib/billing/account-lock.ts")).toContain("FOR UPDATE")
+  // Yorumlar atılır: kilit ifadesi yalnız gerçek SQL'de aranır.
+  const code = read("src/lib/billing/account-lock.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+  expect(code).toMatch(/WHERE id = \$\{accountId\} FOR UPDATE`/)
+  expect(code).toMatch(/ORDER BY id FOR UPDATE`/)
+  expect(code).not.toContain("NO KEY UPDATE")
+})
+
+test("yarış penceresinde BranchClosedError sunucu eylemi hatasına çevrilir (#1192)", () => {
+  const targets: [string, string][] = [
+    ["src/app/(app)/appointments/actions.ts", "export async function createAppointmentAction("],
+    ["src/app/(app)/appointments/actions.ts", "export async function updateAppointmentStatusAction("],
+    ["src/app/(app)/appointments/actions.ts", "export async function convertAppointmentToWorkOrderAction("],
+    ["src/app/(app)/reminders/actions.ts", "export async function createAppointmentFromReminderAction("],
+    ["src/app/(app)/orders/actions.ts", "export async function updateOrderStatusAction("],
+    ["src/app/(app)/orders/actions.ts", "export async function reopenDeliveredOrderAction("],
+  ]
+  for (const [path, marker] of targets) {
+    expect(body(path, marker), `${path} ${marker}`).toContain("instanceof BranchClosedError")
+  }
 })
 
 test("projeksiyon, webhook ve süpürme kapalı şubede bilerek çalışmaya devam eder (#1192)", () => {

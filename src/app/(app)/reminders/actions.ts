@@ -1,6 +1,6 @@
 "use server"
 
-import { assertBranchOpenTx } from "@/lib/branches/branch-open"
+import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
@@ -292,26 +292,32 @@ export async function createAppointmentFromReminderAction(formData: FormData) {
     return { redirect: `/appointments/${existing.createdAppointmentId}`, error: "Bu hatırlatma için zaten randevu oluşturulmuş" }
   }
 
-  const appointment = await prisma.$transaction(async (tx) => {
-    await assertBranchOpenTx(tx, user.workshopId)
-    const created = await tx.appointment.create({
-    data: {
-      workshopId: user.workshopId,
-      customerId: existing.customerId,
-      vehicleId: existing.vehicleId,
-      title: `Bakım: ${existing.title}`,
-      customerRequest: existing.customerNote || existing.title,
-      appointmentAt: existing.dueDate || new Date(Date.now() + 86400000 * 7),
-      status: "scheduled",
-    },
-    })
+  let appointment
+  try {
+    appointment = await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, user.workshopId)
+      const created = await tx.appointment.create({
+        data: {
+          workshopId: user.workshopId,
+          customerId: existing.customerId,
+          vehicleId: existing.vehicleId,
+          title: `Bakım: ${existing.title}`,
+          customerRequest: existing.customerNote || existing.title,
+          appointmentAt: existing.dueDate || new Date(Date.now() + 86400000 * 7),
+          status: "scheduled",
+        },
+      })
 
-    await tx.maintenanceReminder.update({
-      where: { id },
-      data: { createdAppointmentId: created.id },
+      await tx.maintenanceReminder.update({
+        where: { id },
+        data: { createdAppointmentId: created.id },
+      })
+      return created
     })
-    return created
-  })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "appointment_created", JSON.stringify({ appointmentId: appointment.id }))
 
