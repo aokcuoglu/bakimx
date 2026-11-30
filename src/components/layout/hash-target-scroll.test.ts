@@ -74,6 +74,61 @@ describe("alignToHashWhenReady (#1195)", () => {
     expect(h.log.disconnected).toBe(1)
   })
 
+  test("düğüm kare içinde değişirse yeni düğüme hizalar; hedef yoksa beklemeye devam eder", () => {
+    const aligned: string[] = []
+    let node: { name: string } | null = null
+    let mutate: () => void = () => {}
+    let frameCb: () => void = () => {}
+    let stopped = 0
+    alignToHashWhenReady("x", {
+      getTarget: () => (node ? { scrollIntoView: () => aligned.push(node!.name) } : null),
+      observe: (cb) => {
+        mutate = cb
+        return () => void stopped++
+      },
+      requestFrame: (cb) => {
+        frameCb = cb
+        return 1
+      },
+      cancelFrame: () => {},
+      setTimer: () => 1,
+      clearTimer: () => {},
+      onUserInput: () => () => {},
+    })
+    node = { name: "eski" }
+    mutate()
+    node = { name: "yeni" }
+    frameCb()
+    expect(aligned).toEqual(["yeni"])
+    expect(stopped).toBe(1)
+
+    // hedef kare içinde kayboldu: hizalama yok, izleme sürer
+    aligned.length = 0
+    stopped = 0
+    node = null
+    alignToHashWhenReady("y", {
+      getTarget: () => (node ? { scrollIntoView: () => aligned.push("y") } : null),
+      observe: (cb) => {
+        mutate = cb
+        return () => void stopped++
+      },
+      requestFrame: (cb) => {
+        frameCb = cb
+        return 1
+      },
+      cancelFrame: () => {},
+      setTimer: () => 1,
+      clearTimer: () => {},
+      onUserInput: () => () => {},
+    })
+    node = { name: "a" }
+    mutate()
+    node = null
+    frameCb()
+    expect(aligned).toHaveLength(0)
+    expect(stopped).toBe(0)
+  })
+
   test("kullanıcı girdisi beklemeyi keser", () => {
     const h = harness()
     alignToHashWhenReady("x", h.deps)

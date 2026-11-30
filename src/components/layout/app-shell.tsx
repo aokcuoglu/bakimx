@@ -43,7 +43,7 @@ import {
   Search,
   LockKeyhole,
 } from "lucide-react"
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -100,6 +100,11 @@ const MOBILE_CONTENT_HEADING_PATHS = new Set(["/orders/new"])
 
 // Menü sayfası olmadığı hâlde görünür başlığı yalnız bardaydı.
 const BAR_TITLE_ONLY_PATHS = new Set(["/cashbox/payments/new", "/customers/balances"])
+
+/** Mobilde sheet (ve içindeki açıcı) kalkınca odağın döneceği kalıcı öğe: üst bardaki menü düğmesi. */
+function headerMenuTrigger() {
+  return document.querySelector<HTMLElement>('[data-slot="sidebar-inset"] [data-sidebar="trigger"]')
+}
 
 /**
  * Kayıtlı sayfalarda başlığı `PageFrame` çizer; burası yalnız kayıtsız yollar
@@ -264,7 +269,11 @@ export function AppShellChrome({
           role={userIdentity?.role}
         />
         {workspace?.canCreateBranch && !isTechRole ? (
-          <CreateBranchWizard open={branchWizardOpen} onOpenChange={setBranchWizardOpen} />
+          <CreateBranchWizard
+            open={branchWizardOpen}
+            onOpenChange={setBranchWizardOpen}
+            returnFocusFallback={headerMenuTrigger}
+          />
         ) : null}
         {showDashboardTour ? <DashboardProductTour enabled /> : null}
       </SidebarProvider>
@@ -418,12 +427,14 @@ function AppSidebar({
   const { isMobile, state, setOpenMobile } = useSidebar()
 
   // Güvenlik ağı: sheet içindeki herhangi bir bağlantı rota değiştirdiğinde
-  // mobil sheet açık kalmasın (render sırasında önceki yol karşılaştırması).
-  const [lastPathname, setLastPathname] = useState(pathname)
-  if (lastPathname !== pathname) {
-    setLastPathname(pathname)
-    if (isMobile) setOpenMobile(false)
-  }
+  // mobil sheet açık kalmasın. Üst sağlayıcının durumu render sırasında
+  // değiştirilemez (React uyarısı) → efekt; ilk bağlanışta çalışmaz.
+  const lastPathname = useRef(pathname)
+  useEffect(() => {
+    if (lastPathname.current === pathname) return
+    lastPathname.current = pathname
+    setOpenMobile(false)
+  }, [pathname, setOpenMobile])
 
   const visibleGroups = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS).map((group) => ({
     ...group,

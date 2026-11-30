@@ -59,12 +59,15 @@ function DialogContent({
   onInteractOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  returnFocusFallback,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   overlayClassName?: string
+  /** Açan öğe kapanışta DOM'dan kalkmışsa odağın döneceği kalıcı öğe. */
+  returnFocusFallback?: () => HTMLElement | null
 }) {
-  const openerFocus = useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus)
+  const openerFocus = useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus, returnFocusFallback)
 
   return (
     <DialogPortal>

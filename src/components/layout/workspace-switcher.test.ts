@@ -13,8 +13,7 @@ describe("şube sihirbazı konumu (#1195)", () => {
 
   test("Yeni şube öğesi mobil sheet'i kapatır", () => {
     const source = read("./workspace-switcher.tsx")
-    const start = source.indexOf("onCreateBranch()")
-    expect(source.slice(start - 200, start)).toContain("setOpenMobile(false)")
+    expect(source).toMatch(/setOpenMobile\(false\)[\s\S]{0,120}onCreateBranch\(\)/)
   })
 
   test("sihirbaz AppShellChrome'da çizilir", () => {

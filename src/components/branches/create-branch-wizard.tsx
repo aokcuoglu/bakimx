@@ -97,9 +97,12 @@ const SETUP_LABELS: Record<SetupPreferenceId, string> = {
 export function CreateBranchWizard({
   open,
   onOpenChange,
+  returnFocusFallback,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Açıcı kapanışta DOM'dan kalkmışsa (mobil sheet) odağın döneceği öğe. */
+  returnFocusFallback?: () => HTMLElement | null
 }) {
   const [step, setStep] = useState(0)
   const [submitting, setSubmitting] = useState(false)
@@ -315,7 +318,7 @@ export function CreateBranchWizard({
         else onOpenChange(true)
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto sm:max-w-xl">
+      <DialogContent returnFocusFallback={returnFocusFallback} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto sm:max-w-xl">
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle>Yeni şube oluştur</DialogTitle>
           <DialogDescription>

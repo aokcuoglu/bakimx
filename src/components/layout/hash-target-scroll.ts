@@ -61,11 +61,13 @@ export function alignToHashWhenReady(id: string, deps: HashAlignDeps = browserDe
 
   disconnect = deps.observe(() => {
     if (stopped || frame !== null) return
-    const target = deps.getTarget(id)
-    if (!target) return
+    if (!deps.getTarget(id)) return
     // Yerleşim otursun diye bir kare bekle; `html` smooth olabilir → anlık.
+    // Düğüm kare içinde değişmiş olabilir (yeniden çizim) → yeniden sorgula.
     frame = deps.requestFrame(() => {
       frame = null
+      const target = deps.getTarget(id)
+      if (!target) return
       target.scrollIntoView({ block: "start", behavior: "instant" })
       stop()
     })
