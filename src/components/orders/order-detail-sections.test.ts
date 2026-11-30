@@ -44,15 +44,19 @@ test("birim testinden erişilen modüller surface.tsx'i içeri almaz (next/font 
 })
 
 /**
- * #911 — sekmeler kalktı; Fotoğraflar Kanıt bölümünün içinde ve bölüme
+ * #911 — sekmeler kalktı; fotoğraflar Kanıt bölümünün içinde ve bölüme
  * kaydırma üst barın + çip şeridinin altında durur (eski #838 hedefinin yerine).
+ * #1182 — aşama sekmeli fotoğraflar "Araç Görselleri", 3B şema "Hasar"; "Kabul kanıtları" kalktı.
  */
-test("Kanıt bölümü Fotoğraflar'ı taşır, kaydırma hedefi yapışkan barların altında durur", () => {
+test("Kanıt bölümü Araç Görselleri ve Hasar'ı taşır, kaydırma hedefi yapışkan barların altında durur", () => {
   const start = DETAIL.indexOf('id="kanit" data-section="kanit"')
   expect(start).toBeGreaterThan(0)
   const kanit = DETAIL.slice(start, DETAIL.indexOf("data-section=", start + 40))
-  expect(kanit).toContain('title="Fotoğraflar"')
   expect(kanit).toContain('title="Araç Görselleri"')
+  expect(kanit).toContain('<DetailPanel title="Hasar">')
+  expect(kanit.indexOf('title="Araç Görselleri"')).toBeLessThan(kanit.indexOf('<DetailPanel title="Hasar">'))
+  expect(kanit).not.toContain("Kabul kanıtları")
+  expect(kanit).not.toContain('title="Fotoğraflar"')
   expect(CSS).toMatch(/\.section \{[^}]*scroll-margin-top:calc\(var\(--app-sticky-top/)
 })
 
@@ -170,7 +174,7 @@ test("#911: her bölümün ilk bloğu adlı bölge; odak halkası yalnız klavye
   expect(CSS).toMatch(/\.section:focus-visible \{ outline:2px solid var\(--ring\)/)
 })
 
-test("#911/#1164: araç görselleri yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
+test("#911/#1164: hasar şeması yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
   expect(DETAIL).toContain('placeholderClassName="min-h-[770px]"')
 })
 
