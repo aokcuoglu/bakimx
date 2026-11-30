@@ -66,15 +66,16 @@ function dialogDescription(row: AdminAddonCancellationRow, extended: boolean): s
     return `${row.name} için kapatılacak ücretli bir hak kalmadı. Listeden temizlemek yalnız bu kaydı siler; özellikler ve haklar değişmez.`
   }
   const subject = subjectOf(row)
+  const notice = " İşyeri sahibine bilgilendirme e-postası gönderilir."
   if (row.state === "due") {
     const outcome = extended
       ? `${subject} kapanmaz ve hesapta kalır.`
       : `${subject} kapanmaz, hesapta kalır ve sonraki yenilemede tahsil edilir.`
-    return `İptalin vadesi ${formatTrDate(row.effectiveAt)} tarihinde geçti ama henüz uygulanmadı. Kaldırırsanız ${outcome}`
+    return `İptalin vadesi ${formatTrDate(row.effectiveAt)} tarihinde geçti ama henüz uygulanmadı. Kaldırırsanız ${outcome}${notice}`
   }
   return extended
-    ? `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak.`
-    : `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak; sonraki yenilemede tahsil edilir.`
+    ? `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak.${notice}`
+    : `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak; sonraki yenilemede tahsil edilir.${notice}`
 }
 
 function periodExtendedWarning(row: AdminAddonCancellationRow, currentPeriodEnd: Date | null): string {
@@ -113,9 +114,14 @@ export function WorkshopAddonCancellations({
         return
       }
       setOpenKey(null)
-      toast.success(
-        row.state === "moot" ? `${row.name} kaydı listeden temizlendi` : `${row.name} için bekleyen iptal kaldırıldı`,
-      )
+      if (row.state === "moot") {
+        toast.success(`${row.name} kaydı listeden temizlendi`)
+      } else if ("notified" in result && result.notified) {
+        toast.success("İptal kaldırıldı, işyeri sahibine e-posta gönderildi")
+      } else {
+        const why = "notifyReason" in result && result.notifyReason ? `: ${result.notifyReason}` : ""
+        toast.warning(`${row.name} için bekleyen iptal kaldırıldı ama işyeri sahibine e-posta gönderilemedi${why}`)
+      }
     })
   }
 
