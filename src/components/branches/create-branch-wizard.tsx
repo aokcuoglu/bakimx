@@ -96,6 +96,8 @@ type PendingCancelPreflight = {
   quantity: number
   effectiveAt: string
   resumable: boolean
+  /** Tarih geçti, cron henüz uygulamadı. */
+  applying: boolean
 }
 
 type SlotPreflight = {
@@ -119,8 +121,9 @@ const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available" | "
  */
 function cancelPendingNote(pending: PendingCancelPreflight | null): string {
   if (!pending) return "Bekleyen bir ek şube hakkı iptaliniz var. Ayrıntılar Ayarlar → Paketler’de."
+  if (pending.applying) return "Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin."
   if (pending.resumable) {
-    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; bu haklarla yeni şube açılamaz. Yeni şube için Ayarlar → Paketler’de “İptali geri al”ı kullanın.`
+    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; bu haklarla yeni şube açılamaz. Yeni şube için Ayarlar → Paketler’de “İptali geri al” düğmesine dokunun.`
   }
   return `Ek şube hakkı iptaliniz ${formatTrLongDate(pending.effectiveAt)} tarihinde uygulanacak. İptal edilen haklarla yeni şube açılamaz; o tarihe kadar yeni hak da alınamaz.`
 }
@@ -183,6 +186,8 @@ export function CreateBranchWizard({
   })
 
   const exhausted = slots !== null && !slots.canCreate
+  // Paketler yönlendirmesi yalnız orada "İptali geri al" kullanılabiliyorsa anlamlı (#1175).
+  const cancelResumable = slots?.pendingCancel?.resumable === true
   const city = useWatch({ control: form.control, name: "city" })
   const district = useWatch({ control: form.control, name: "district" })
 
@@ -221,20 +226,27 @@ export function CreateBranchWizard({
       const body = (await res.json().catch(() => ({}))) as {
         error?: string
         code?: string
+        resumable?: boolean
         workshop?: { name: string }
       }
       if (!res.ok) {
-        // Bekleyen ek şube iptali (#1175): satın alma reddedilir, yol Ayarlar → Paketler.
+        // Bekleyen ek şube iptali (#1175): satın alma reddedilir. Yalnız geri alınabilir
+        // iptalde Ayarlar → Paketler'e götürülür; orada "İptali geri al" vardır.
         if (body.code === "branch_slots_cancel_pending") {
-          toast.error(body.error || "Şube hakkınız doldu.", {
-            action: {
-              label: "Paketler’e git",
-              onClick: () => {
-                resetAndClose()
-                router.push(addonSectionHref())
+          const message = body.error || "Şube hakkınız doldu."
+          if (body.resumable === true) {
+            toast.error(message, {
+              action: {
+                label: "Paketler’e git",
+                onClick: () => {
+                  resetAndClose()
+                  router.push(addonSectionHref())
+                },
               },
-            },
-          })
+            })
+          } else {
+            toast.error(message)
+          }
           return
         }
         if (body.code === "branch_slots_exhausted") {
@@ -296,7 +308,7 @@ export function CreateBranchWizard({
             </Alert>
             <DialogFooter className="gap-2 border-t border-border pt-4">
               <Button type="button" variant="ghost" onClick={resetAndClose}>
-                Vazgeç
+                {slots.purchase === "cancelPending" && !cancelResumable ? "Kapat" : "Vazgeç"}
               </Button>
               {slots.purchase === "available" && (
                 <Button asChild variant="foreground">
@@ -305,7 +317,7 @@ export function CreateBranchWizard({
                   </Link>
                 </Button>
               )}
-              {slots.purchase === "cancelPending" && (
+              {slots.purchase === "cancelPending" && cancelResumable && (
                 <Button asChild variant="foreground">
                   <Link href={addonSectionHref()} onClick={resetAndClose}>
                     Paketler’e git

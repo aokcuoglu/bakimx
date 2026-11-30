@@ -129,14 +129,14 @@ export async function POST(request: Request) {
           })
           if (!slots.canCreate) {
             // Bekleyen iptal varsa hata satın almaya değil Ayarlar → Paketler'e yönlendirir (#1175).
+            // Şubede iptal yönetilemez: eski kod ve metin korunur.
+            const isAccountWorkshop = accountWorkshopId === source.id
             throw new BranchSlotsExhaustedError(
               slots.used,
               slots.limit,
-              pendingBranchSlotCancelNotice({
-                isAccountWorkshop: accountWorkshopId === source.id,
-                ...account,
-                now: new Date(),
-              }),
+              isAccountWorkshop
+                ? pendingBranchSlotCancelNotice({ isAccountWorkshop, ...account, now: new Date() })
+                : null,
             )
           }
 
@@ -224,7 +224,10 @@ export async function POST(request: Request) {
     )
   } catch (error) {
     if (error instanceof BranchSlotsExhaustedError) {
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+      return NextResponse.json(
+        { error: error.message, code: error.code, resumable: error.resumable },
+        { status: 409 },
+      )
     }
     return apiErrorResponse(error)
   }
@@ -257,7 +260,12 @@ export async function GET() {
       canCreate: usage.canCreate,
       purchase,
       pendingCancel: notice
-        ? { quantity: notice.quantity, effectiveAt: notice.effectiveAt.toISOString(), resumable: notice.resumable }
+        ? {
+            quantity: notice.quantity,
+            effectiveAt: notice.effectiveAt.toISOString(),
+            resumable: notice.resumable,
+            applying: notice.applying,
+          }
         : null,
     })
   } catch (error) {

@@ -11,7 +11,8 @@ test("şube oluşturma hesap satırını kilitler ve hakkı transaction içinde 
   expect(src).toContain("FOR UPDATE")
   expect(src).toContain("evaluateBranchSlots(")
   expect(src).toContain("BranchSlotsExhaustedError")
-  expect(src).toContain('code: error.code }, { status: 409 }')
+  expect(src).toContain("code: error.code, resumable: error.resumable }")
+  expect(src).toContain("{ status: 409 }")
   expect(src.indexOf("FOR UPDATE")).toBeLessThan(src.indexOf("evaluateBranchSlots("))
   // Slot kontrolünde kullanılan sayım kilitten SONRA okunur (kilit öncesi okuma yarış üretir).
   expect(src).toContain("tx.workshop.count(")
@@ -87,7 +88,13 @@ test("bekleyen ek şube iptalinde satın alma yerine Paketler'e yönlendirilir (
   expect(route).toContain("pendingCancel: usage.pendingCancel")
   // 409 yanıtı bekleyen iptali taşır (kod `branch_slots_cancel_pending`).
   expect(route).toContain("pendingBranchSlotCancelNotice(")
+  // Şubede iptal yönetilemez: bildirim yalnız hesap atölyesinde geçilir, şube eski kodu alır.
+  expect(route).toMatch(/isAccountWorkshop\s*\?\s*pendingBranchSlotCancelNotice\(/)
+  expect(route).toContain("applying: notice.applying")
   const wizard = read("src/components/branches/create-branch-wizard.tsx")
   expect(wizard).toContain("branch_slots_cancel_pending")
   expect(wizard).toContain("addonSectionHref(")
+  // Paketler yönlendirmesi yalnız geri alınabilir iptalde (düğme ve tost eylemi).
+  expect(wizard).toContain("body.resumable === true")
+  expect(wizard).toContain('slots.purchase === "cancelPending" && cancelResumable')
 })

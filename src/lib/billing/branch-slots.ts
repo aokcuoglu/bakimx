@@ -300,6 +300,11 @@ export type BranchSlotCancelNotice = {
   effectiveAt: Date
   /** Ayarlar → Paketler'de "İptali geri al" bugün kullanılabilir mi? */
   resumable: boolean
+  /**
+   * Tarih geçti ama cron girdiyi henüz uygulamadı (`effectiveAt <= now`). Kapı hakkı
+   * hâlâ düşer; kullanıcıya birkaç dakika sonra yeniden denemesi söylenir.
+   */
+  applying: boolean
 }
 
 /**
@@ -329,7 +334,8 @@ export function pendingBranchSlotCancelNotice(i: {
     hasPendingOrder: false,
     existing: i.addonCancellations,
   }).ok
-  return { quantity, effectiveAt: entry.effectiveAt, resumable }
+  const applying = entry.effectiveAt.getTime() <= i.now.getTime()
+  return { quantity, effectiveAt: entry.effectiveAt, resumable, applying }
 }
 
 /**
@@ -404,6 +410,7 @@ export function branchRowActions(i: {
 function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel: BranchSlotCancelNotice | null): string {
   const head = `Şube hakkınız doldu (${used}/${limit}).`
   if (!pendingCancel) return `${head} Yeni şube için ek şube hakkı gerekir.`
+  if (pendingCancel.applying) return `${head} Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.`
   if (pendingCancel.resumable) {
     return `${head} Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için Ayarlar → Paketler’de iptali geri alın.`
   }
@@ -413,10 +420,13 @@ function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel:
 /**
  * Şube hakkı dolduğunda 409 ile dönen hata. Bekleyen ek şube iptali varsa (#1175)
  * kod `branch_slots_cancel_pending` olur: istemci satın alma yerine Ayarlar →
- * Paketler'e yönlendirir, çünkü sunucu iptal beklerken yeni hak satmaz.
+ * Paketler'e yönlendirir, çünkü sunucu iptal beklerken yeni hak satmaz. Yönlendirme
+ * yalnız `resumable` iken anlamlıdır (orada "İptali geri al" vardır).
  */
 export class BranchSlotsExhaustedError extends Error {
   readonly code: "branch_slots_exhausted" | "branch_slots_cancel_pending"
+  /** Bekleyen iptal Ayarlar → Paketler'de bugün geri alınabilir mi? */
+  readonly resumable: boolean
   constructor(
     readonly used: number,
     readonly limit: number,
@@ -425,5 +435,6 @@ export class BranchSlotsExhaustedError extends Error {
     super(branchSlotsExhaustedMessage(used, limit, pendingCancel))
     this.name = "BranchSlotsExhaustedError"
     this.code = pendingCancel ? "branch_slots_cancel_pending" : "branch_slots_exhausted"
+    this.resumable = pendingCancel?.resumable ?? false
   }
 }
