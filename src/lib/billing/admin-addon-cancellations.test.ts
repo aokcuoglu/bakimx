@@ -166,6 +166,30 @@ describe("buildAdminAddonCancellationRows", () => {
     expect(rows[1].requestedAt).toEqual(inDays(-5))
   })
 
+  test("vinLookup paidAddons'ta ama partsCatalog addons'ta yoksa satır moot — kırpma da düşürür", () => {
+    // Satır durumu ile kırpma aynı ücretli anahtar kuralını (currentPaidAddonKeys) kullanmalı:
+    // "Dönem sonunda kapanacak" görünen satır ilgisiz bir kayıtla sessizce düşmemeli.
+    const addons = all.filter((f) => f !== "partsCatalog")
+    expect(addons).toContain("vinLookup")
+    const rows = buildAdminAddonCancellationRows({
+      ...input,
+      addons,
+      paidAddons: ["vinLookup"],
+      addonCancellations: raw([entry("vinLookup")]),
+    })
+    expect(rows[0].state).toBe("moot")
+    expect(rows[0].effectiveQuantity).toBe(0)
+
+    const pruned = pruneMootAddonCancellations({
+      entries: [entry("vinLookup")],
+      paidAddons: ["vinLookup"],
+      addons,
+      extraBranchSlots: 5,
+      paidBranchSlots: 2,
+    })
+    expect(pruned.dropped).toEqual([entry("vinLookup")])
+  })
+
   test("boş/bozuk sütun satır üretmez", () => {
     expect(buildAdminAddonCancellationRows({ ...input, addonCancellations: null })).toEqual([])
     expect(buildAdminAddonCancellationRows({ ...input, addonCancellations: { x: 1 } })).toEqual([])

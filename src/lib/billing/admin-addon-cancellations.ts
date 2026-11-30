@@ -1,6 +1,6 @@
 // Saf (veritabanı bağımsız): scripts/ de içe aktarabilsin diye yalnız göreli içe aktarım.
 import { addonName, parseAddonCancellations, type AddonCancellationEntry } from "./addon-cancellation"
-import type { AddonOrderKey } from "./addon-pricing"
+import { currentPaidAddonKeys, type AddonOrderKey } from "./addon-pricing"
 import { currentPaidBranchSlots } from "./branch-slots"
 
 /**
@@ -49,8 +49,11 @@ export type AddonCancellationPrune = BranchSlotPrune & {
 
 /**
  * Admin ek özellik değişikliği sonrası anlamsızlaşan girdiler (#1174). Hesap
- * lisansı girdisi, anahtar `paidAddons`'ta yoksa düşer (kapatılacak bir şey
- * kalmadı). Ek şube girdisi anahtardan değil ücretli hak sayısından okunur:
+ * lisansı girdisi, anahtar bugün ücretli değilse düşer (kapatılacak bir şey
+ * kalmadı). "Ücretli" = `currentPaidAddonKeys`: `paidAddons`'ta olup özellikleri
+ * `addons`'ta hâlâ açık — `vinLookup` için `vinLookup` + `partsCatalog` birlikte.
+ * Admin ekranındaki satır durumu (`buildAdminAddonCancellationRows`) aynı kuralı
+ * kullanır; ikisi ayrışırsa "kapanacak" görünen satır ilgisiz bir kayıtla sessizce düşer. Ek şube girdisi anahtardan değil ücretli hak sayısından okunur:
  * `multiBranch` özelliği kapalıysa ya da ücretli hak 0 ise düşer, adet ücretli
  * haktan büyükse kırpılır — `"multiBranch"` hiç `paidAddons`'ta olmasa bile.
  * Girdiler HESABIN değerleridir; çağıran admin yazımından SONRAKİ değerleri verir.
@@ -62,7 +65,8 @@ export function pruneMootAddonCancellations(i: {
   extraBranchSlots: number
   paidBranchSlots: number
 }): AddonCancellationPrune {
-  const licenseKept = i.entries.filter((e) => e.key === "multiBranch" || i.paidAddons.includes(e.key))
+  const paidKeys = new Set<string>(currentPaidAddonKeys({ paidAddons: i.paidAddons, addons: i.addons }))
+  const licenseKept = i.entries.filter((e) => e.key === "multiBranch" || paidKeys.has(e.key))
   const branch = pruneBranchSlotCancellation(
     licenseKept,
     currentPaidBranchSlots({ addons: i.addons, paidBranchSlots: i.paidBranchSlots, extraBranchSlots: i.extraBranchSlots }),
@@ -114,7 +118,8 @@ export function adminAddonCancellationName(key: string): string {
 /**
  * Admin atölye detayında listelenecek satırlar: hesabın `addonCancellations`'ındaki
  * HER girdi (süzülmez). Durum: anlamsızsa `moot`, vadesi geçmişse `due`, yoksa
- * `scheduled`.
+ * `scheduled`. Anlamsızlık kırpmayla (`pruneMootAddonCancellations`) aynı ücretli
+ * anahtar kuralından (`currentPaidAddonKeys`) okunur.
  */
 export function buildAdminAddonCancellationRows(i: {
   addonCancellations: unknown
@@ -131,11 +136,12 @@ export function buildAdminAddonCancellationRows(i: {
     paidBranchSlots: i.paidBranchSlots,
     extraBranchSlots: i.extraBranchSlots,
   })
+  const paidKeys = new Set<string>(currentPaidAddonKeys({ paidAddons: i.paidAddons, addons: i.addons }))
   return parseAddonCancellations(i.addonCancellations).map((entry) => {
     const effectiveQuantity =
       entry.key === "multiBranch"
         ? Math.min(entry.quantity, paidSlots)
-        : i.paidAddons.includes(entry.key)
+        : paidKeys.has(entry.key)
           ? entry.quantity
           : 0
     const state: AdminAddonCancellationState =

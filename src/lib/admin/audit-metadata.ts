@@ -5,6 +5,7 @@ import {
   adminAddonCancellationName,
 } from "@/lib/billing/admin-addon-cancellations"
 import { FEATURE_CATALOG } from "@/lib/feature-catalog"
+import { formatTrDateTime } from "@/lib/format-date"
 import { planLabel, type GatedFeature } from "@/lib/plan"
 
 type JsonRecord = Record<string, unknown>
@@ -61,6 +62,13 @@ const FIELD_LABELS: Record<string, string> = {
   effectiveAt: "Kapanış tarihi",
   requestedAt: "İstek tarihi",
   branchSlotCancellation: "Bekleyen ek şube iptali",
+  // Admin ek özellik yazımının kırptığı/düşürdüğü bekleyen iptaller (`admin_addons_set`, #1174).
+  cancellationsPruned: "Temizlenen bekleyen iptaller",
+  // `admin_addons_set` / `admin_branch_slots_set` yan alanları.
+  paidAddonsRemoved: "Ücretten çıkan ek özellikler",
+  paidBranchSlotsRemoved: "Kaldırılan ücretli ek şube hakkı",
+  used: "Kullanılan ek şube",
+  workshopIds: "Etkilenen iş yerleri",
   requestedByUserId: "İsteyen kullanıcı",
   state: "İptal durumu",
   due: "Vadesi geçmişti",
@@ -82,6 +90,46 @@ const BILLING_CYCLE_LABELS: Record<string, string> = { monthly: "Aylık", yearly
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+type QuantityChange = { before: number; after: number }
+
+function isQuantityChange(value: unknown): value is QuantityChange {
+  return isRecord(value) && typeof value.before === "number" && typeof value.after === "number"
+}
+
+/** Ek şube iptali adet değişimi: "3 → 1". */
+function formatQuantityChange(change: QuantityChange) {
+  return `${change.before} → ${change.after}`
+}
+
+/**
+ * `cancellationsPruned` (`admin_addons_set`, #1174): `{ dropped: AddonCancellationJson[],
+ * branchSlotCancellation?: { before, after } }`. Her girdi okunur adla ve adet
+ * değişimi ya da "kaldırıldı" ile, kapanış tarihi `@/lib/format-date` ile. Beklenen
+ * biçimde değilse `null` döner; çağıran ham JSON'a düşer.
+ */
+function formatCancellationsPruned(value: unknown): string | null {
+  if (!isRecord(value) || !Array.isArray(value.dropped)) return null
+  const branchSlot = isQuantityChange(value.branchSlotCancellation) ? value.branchSlotCancellation : null
+  const lines: string[] = []
+  let branchSlotShown = false
+  for (const item of value.dropped) {
+    if (!isRecord(item) || typeof item.key !== "string") return null
+    const name = adminAddonCancellationName(item.key)
+    const change = item.key === "multiBranch" && branchSlot ? `${branchSlot.before} adet → kaldırıldı` : "kaldırıldı"
+    if (item.key === "multiBranch" && branchSlot) branchSlotShown = true
+    const date = typeof item.effectiveAt === "string" ? ` (kapanış ${formatTrDateTime(item.effectiveAt)})` : ""
+    lines.push(`${name}: ${change}${date}`)
+  }
+  if (branchSlot && !branchSlotShown) {
+    lines.push(
+      `${adminAddonCancellationName("multiBranch")}: ${
+        branchSlot.after <= 0 ? `${branchSlot.before} adet → kaldırıldı` : `${formatQuantityChange(branchSlot)} adet`
+      }`,
+    )
+  }
+  return lines.length > 0 ? lines.join("\n") : "—"
 }
 
 function humanizeSegment(segment: string) {
@@ -134,6 +182,12 @@ export function formatAuditValue(value: unknown, key = ""): string {
   }
   if (/(?:^|\.)state$/.test(key) && typeof value === "string" && value in ADMIN_ADDON_CANCELLATION_STATE_LABELS) {
     return ADMIN_ADDON_CANCELLATION_STATE_LABELS[value as keyof typeof ADMIN_ADDON_CANCELLATION_STATE_LABELS]
+  }
+
+  if (/(?:^|\.)branchSlotCancellation$/.test(key) && isQuantityChange(value)) return formatQuantityChange(value)
+  if (/(?:^|\.)cancellationsPruned$/.test(key)) {
+    const pruned = formatCancellationsPruned(value)
+    if (pruned !== null) return pruned
   }
 
   if ((key.endsWith("At") || /(?:^|\.)currentPeriodEnd$/.test(key)) && typeof value === "string") {

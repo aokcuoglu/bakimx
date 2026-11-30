@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { formatTrDateTime } from "@/lib/format-date"
 import { auditMetadataSummary, formatAuditFieldLabel, parseAuditMetadata } from "./audit-metadata"
 
 test("before ve after nesnelerini alan bazında karşılaştırır", () => {
@@ -98,4 +99,53 @@ test("bekleyen iptal kaldırma kaydı okunur ad, durum ve tarihle görünür (#1
   expect(byKey.currentPeriodEnd.value).toContain("2027")
   expect(byKey.requestedByUserId.label).toBe("İsteyen kullanıcı")
   expect(byKey.targetWorkshopId.label).toBe("İşlem yapılan iş yeri")
+})
+
+test("ek şube iptali adet değişimi ham JSON yerine '3 → 1' görünür (#1174)", () => {
+  const parsed = parseAuditMetadata(
+    JSON.stringify({ before: 3, after: 1, paidBranchSlotsRemoved: 2, used: 1, branchSlotCancellation: { before: 3, after: 1 } }),
+  )
+  const byKey = Object.fromEntries(parsed.details.map((d) => [d.key, d]))
+  expect(byKey.branchSlotCancellation).toMatchObject({ label: "Bekleyen ek şube iptali", value: "3 → 1" })
+  expect(byKey.paidBranchSlotsRemoved.label).toBe("Kaldırılan ücretli ek şube hakkı")
+  expect(byKey.used.label).toBe("Kullanılan ek şube")
+})
+
+test("cancellationsPruned okunur ad, adet değişimi/kaldırıldı ve tarihle görünür (#1174)", () => {
+  const effectiveAt = "2026-12-31T21:00:00.000Z"
+  const parsed = parseAuditMetadata(
+    JSON.stringify({
+      before: ["vinLookup", "partsCatalog", "multiBranch"],
+      after: ["multiBranch"],
+      paidAddonsRemoved: ["vinLookup"],
+      workshopIds: ["w1", "w2"],
+      cancellationsPruned: {
+        dropped: [
+          { key: "vinLookup", quantity: 1, effectiveAt, requestedAt: effectiveAt, requestedByUserId: "u1" },
+        ],
+        branchSlotCancellation: { before: 3, after: 1 },
+      },
+    }),
+  )
+  const byKey = Object.fromEntries(parsed.details.map((d) => [d.key, d]))
+  expect(byKey.cancellationsPruned.label).toBe("Temizlenen bekleyen iptaller")
+  expect(byKey.cancellationsPruned.value).toBe(
+    `Şaseden parça: kaldırıldı (kapanış ${formatTrDateTime(effectiveAt)})\nEk şube hakkı: 3 → 1 adet`,
+  )
+  expect(byKey.cancellationsPruned.value).not.toContain("{")
+  expect(byKey.paidAddonsRemoved.label).toBe("Ücretten çıkan ek özellikler")
+  expect(byKey.workshopIds.label).toBe("Etkilenen iş yerleri")
+})
+
+test("cancellationsPruned: silinen ek şube girdisi tek satırda adet → kaldırıldı (#1174)", () => {
+  const effectiveAt = "2026-12-31T21:00:00.000Z"
+  const parsed = parseAuditMetadata(
+    JSON.stringify({
+      cancellationsPruned: {
+        dropped: [{ key: "multiBranch", quantity: 2, effectiveAt, requestedAt: effectiveAt, requestedByUserId: null }],
+        branchSlotCancellation: { before: 2, after: 0 },
+      },
+    }),
+  )
+  expect(parsed.details[0].value).toBe(`Ek şube hakkı: 2 adet → kaldırıldı (kapanış ${formatTrDateTime(effectiveAt)})`)
 })
