@@ -37,6 +37,10 @@ export type { PhaseMatrixPhoto }
  * Boş kutu o açı ve aşama için ekleme diyaloğunu açar; dolu kutu üçlü
  * karşılaştırmayı açar, oradaki kareye tıklayınca zoom lightbox aşamalar
  * arasında gezinir. En sondaki "Fotoğraf ekle" kutusu serbest eklemedir.
+ *
+ * `onAdd` yoksa (kapanmış kabul, #913) yalnız çekilmiş kareler görünür: boş
+ * kutu, "Zorunlu" ipucu ve `0/6` sayacı yarım iş gibi okunuyordu. Sayaç o
+ * aşamadaki dolu açı sayısını yazar; boş aşamada tek satır açıklama.
  */
 export function PhotoPhaseMatrix({
   photos,
@@ -49,16 +53,27 @@ export function PhotoPhaseMatrix({
   photos: PhaseMatrixPhoto[]
   canDelete?: boolean
   onDeleted?: () => void
-  onAdd?: (type: VehiclePhotoTypeKey, phase: PhotoPhaseKey) => void
+  /** Açan kutucuğu da verir: ekleme penceresi kapanınca odak oraya döner (#913). */
+  onAdd?: (type: VehiclePhotoTypeKey, phase: PhotoPhaseKey, opener: HTMLElement | null) => void
   /** Serbest ekleme (tür seçilir); aşama seçili sekmeden gelir. */
-  onAddOther?: (phase: PhotoPhaseKey) => void
+  onAddOther?: (phase: PhotoPhaseKey, opener: HTMLElement | null) => void
   /** İş emrinin bulunduğu aşama; seçici bununla açılır. */
   defaultPhase?: PhotoPhaseKey
 }) {
   const rows = React.useMemo(() => buildPhotoPhaseMatrix(photos), [photos])
-  const [phase, setPhase] = useState<PhotoPhaseKey>(defaultPhase)
+  const readOnly = !onAdd
+  const filledRows = (key: PhotoPhaseKey) => rows.filter((row) => cellOf(row, key).photos.length > 0)
+  // Salt okunurda boş aşamayla açılmasın: varsayılan aşama boşsa ilk dolu aşama.
+  const [phase, setPhase] = useState<PhotoPhaseKey>(() =>
+    readOnly && filledRows(defaultPhase).length === 0
+      ? (PHOTO_PHASE_ORDER.find((key) => filledRows(key).length > 0) ?? defaultPhase)
+      : defaultPhase
+  )
   const requiredRows = rows.filter((row) => row.required)
   const [compareRow, setCompareRow] = useState<PhaseMatrixRow | null>(null)
+  // Karşılaştırmayı açan kutucuk: oradan "Ekle" ile açılan pencere kapanınca
+  // odak bu kutucuğa döner (karşılaştırma penceresi o sırada kapanmış olur).
+  const compareOpenerRef = React.useRef<HTMLElement | null>(null)
   const [carouselOpen, setCarouselOpen] = useState(false)
   const [carouselIndex, setCarouselIndex] = useState(0)
   const [carouselPhotos, setCarouselPhotos] = useState<LightboxPhoto[]>([])
@@ -85,7 +100,7 @@ export function PhotoPhaseMatrix({
   return (
     <>
       <Tabs value={phase} onValueChange={(v) => setPhase(v as PhotoPhaseKey)} className="gap-3">
-        <TabsList className="w-full sm:w-fit" aria-label="Fotoğraf aşaması">
+        <TabsList size="control" className="w-full sm:w-fit" aria-label="Fotoğraf aşaması">
           {PHOTO_PHASE_ORDER.map((key) => {
             const filled = requiredRows.filter((row) => cellOf(row, key).photos.length > 0).length
             const extra = rows.filter((row) => !row.required && cellOf(row, key).photos.length > 0).length
@@ -93,58 +108,86 @@ export function PhotoPhaseMatrix({
               <TabsTrigger key={key} value={key} className="sm:px-3">
                 {PHOTO_PHASE_SHORT_LABELS[key]}
                 <span className="tabular-nums text-xs text-muted-foreground">
-                  {requiredRows.length ? `${filled}/${requiredRows.length}` : filled + extra}
+                  {!readOnly && requiredRows.length ? `${filled}/${requiredRows.length}` : filled + extra}
                 </span>
               </TabsTrigger>
             )
           })}
         </TabsList>
 
-        {PHOTO_PHASE_ORDER.map((key) => (
-          <TabsContent key={key} value={key}>
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
-              {rows.map((row) => {
-                const cell = cellOf(row, key)
-                const cover = cell.photos.find((p) => p.fileUrl) ?? cell.photos[0]
-                return (
-                  <li key={row.type} className="min-w-0 space-y-1">
-                    {cover ? (
-                      <FilledTile
-                        photo={cover}
-                        label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[key]}`}
-                        onOpen={() => setCompareRow(row)}
-                      />
-                    ) : (
-                      <EmptyTile
-                        label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[key]}`}
-                        disabled={!onAdd}
-                        onAdd={() => onAdd?.(row.type, key)}
-                      />
-                    )}
-                    <TileCaption
-                      label={row.label}
-                      hint={cell.photos.length > 1 ? `${cell.photos.length} fotoğraf` : !cover && row.required ? "Zorunlu" : null}
-                    />
-                  </li>
-                )
-              })}
-              {onAddOther ? (
-                <li className="min-w-0 space-y-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => onAddOther(key)}
-                    className={cn(TILE, "flex-col gap-1.5 border border-dashed border-foreground/20 text-muted-foreground hover:bg-muted hover:text-foreground")}
-                  >
-                    <Plus className="size-4" />
-                    <span className="text-xs font-medium">Fotoğraf ekle</span>
-                  </Button>
-                  <TileCaption label="Diğer" hint="Ruhsat, şase…" />
-                </li>
-              ) : null}
-            </ul>
-          </TabsContent>
-        ))}
+        {PHOTO_PHASE_ORDER.map((key) => {
+          const visibleRows = readOnly ? filledRows(key) : rows
+          const filledList = visibleRows.filter((row) => cellOf(row, key).photos.length > 0)
+          const emptyList = visibleRows.filter((row) => cellOf(row, key).photos.length === 0)
+          return (
+            <TabsContent key={key} value={key} className="@container">
+              {visibleRows.length === 0 ? (
+                <p className="text-[15px] leading-5 text-muted-foreground">Bu aşamada fotoğraf yok</p>
+              ) : (
+                <div className="space-y-3">
+                  {filledList.length > 0 && (
+                    <ul className="grid grid-cols-2 gap-3 @xl:grid-cols-4">
+                      {filledList.map((row) => {
+                        const cell = cellOf(row, key)
+                        const cover = cell.photos.find((p) => p.fileUrl) ?? cell.photos[0]
+                        return (
+                          <li key={row.type} className="min-w-0 space-y-1">
+                            <FilledTile
+                              photo={cover}
+                              label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[key]}`}
+                              onOpen={(opener) => {
+                                compareOpenerRef.current = opener
+                                setCompareRow(row)
+                              }}
+                            />
+                            <TileCaption
+                              label={row.label}
+                              hint={cell.photos.length > 1 ? `${cell.photos.length} fotoğraf` : null}
+                            />
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                  {/* Boş açılar kare değil kompakt "ekle" çipi (#967): çekilmemiş
+                      her açı bir fotoğraf karesi kadar yer tutup sayfayı uzatıyordu. */}
+                  {(emptyList.length > 0 || onAddOther) && (
+                    <div className="space-y-1.5">
+                      {emptyList.length > 0 && (
+                        <p className="text-xs text-muted-foreground">Eklenmemiş açılar · {emptyList.length}</p>
+                      )}
+                      <ul className="flex flex-wrap gap-2">
+                        {emptyList.map((row) => (
+                          <li key={row.type}>
+                            <EmptyChip
+                              label={row.label}
+                              required={row.required}
+                              ariaLabel={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[key]} fotoğrafı ekle${row.required ? " (zorunlu)" : ""}`}
+                              onAdd={(opener) => onAdd?.(row.type, key, opener)}
+                            />
+                          </li>
+                        ))}
+                        {onAddOther ? (
+                          <li>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={(event) => onAddOther(key, event.currentTarget)}
+                            >
+                              <Plus />
+                              Fotoğraf ekle
+                            </Button>
+                          </li>
+                        ) : null}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </TabsContent>
+          )
+        })}
       </Tabs>
 
       <PhaseCompareDialog
@@ -164,7 +207,7 @@ export function PhotoPhaseMatrix({
             ? (phase) => {
                 const type = compareRow.type
                 setCompareRow(null)
-                onAdd(type, phase)
+                onAdd(type, phase, compareOpenerRef.current)
               }
             : undefined
         }
@@ -181,8 +224,11 @@ export function PhotoPhaseMatrix({
   )
 }
 
-/** 4:3 kutucuk; telefonda iki, geniş ekranda üç sütun. */
-const TILE = "aspect-[4/3] h-auto w-full rounded-lg p-0"
+/**
+ * Telefonda kare ve iki sütun; kap genişleyince 4:3 ve dört sütun. Çerçevesiz,
+ * gri zeminli: `variant="secondary" size="tile"` (#889) — ölçü ve köşe düğmeden.
+ */
+const TILE = "aspect-square w-full @xl:aspect-[4/3]"
 
 const cellOf = (row: PhaseMatrixRow, phase: PhotoPhaseKey) => row.cells.find((c) => c.phase === phase)!
 
@@ -195,28 +241,42 @@ function TileCaption({ label, hint }: { label: string; hint: string | null }) {
   )
 }
 
-function EmptyTile({ label, disabled, onAdd }: { label: string; disabled?: boolean; onAdd: () => void }) {
+function EmptyChip({ label, required, ariaLabel, onAdd }: {
+  label: string
+  required: boolean
+  ariaLabel: string
+  onAdd: (opener: HTMLElement) => void
+}) {
   return (
     <Button
       type="button"
-      variant="ghost"
-      disabled={disabled}
-      onClick={onAdd}
-      aria-label={`${label} fotoğrafı ekle`}
-      className={cn(TILE, "border border-dashed border-foreground/20 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground")}
+      variant={required ? "tint" : "secondary"}
+      size="sm"
+      onClick={(event) => onAdd(event.currentTarget)}
+      aria-label={ariaLabel}
     >
-      <Camera className="size-5" />
+      <Camera />
+      {label}
     </Button>
   )
 }
 
-function FilledTile({ photo, label, onOpen }: { photo: PhaseMatrixPhoto; label: string; onOpen: () => void }) {
+function FilledTile({
+  photo,
+  label,
+  onOpen,
+}: {
+  photo: PhaseMatrixPhoto
+  label: string
+  onOpen: (opener: HTMLElement) => void
+}) {
   return (
     <Button
       type="button"
-      variant="ghost"
-      onClick={onOpen}
-      className={cn(TILE, "relative overflow-hidden border bg-muted hover:ring-2 hover:ring-ring")}
+      variant="secondary"
+      size="tile"
+      onClick={(event) => onOpen(event.currentTarget)}
+      className={cn(TILE, "relative hover:ring-2 hover:ring-ring")}
       aria-label={`${label} — aşamaları karşılaştır`}
     >
       {photo.fileUrl ? (
@@ -306,8 +366,9 @@ function PhaseCompareDialog({
                     ) : null}
                     <Button
                       type="button"
-                      variant="ghost"
-                      className="relative block h-auto w-full overflow-hidden rounded-md bg-muted p-0 aspect-square hover:ring-2 hover:ring-ring"
+                      variant="secondary"
+                      size="tile"
+                      className="relative w-full aspect-square hover:ring-2 hover:ring-ring"
                       onClick={() => onZoom(phase)}
                       aria-label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} — büyüt`}
                     >
@@ -315,18 +376,20 @@ function PhaseCompareDialog({
                     </Button>
                   </div>
                 ) : cover ? (
-                  <div className="flex aspect-square items-center justify-center rounded-md border border-dashed bg-muted/40">
+                  <div className="flex aspect-square items-center justify-center rounded-md bg-secondary">
                     <span className="text-xs text-muted-foreground">Dosya yok</span>
+                  </div>
+                ) : !onAdd ? (
+                  <div className="flex aspect-square items-center justify-center rounded-md bg-secondary">
+                    <span className="text-xs text-muted-foreground">Fotoğraf yok</span>
                   </div>
                 ) : (
                   <Button
                     type="button"
-                    variant="outline"
-                    disabled={!onAdd}
-                    onClick={() => onAdd?.(phase)}
-                    className={cn(
-                      "h-auto w-full aspect-square flex-col gap-0.5 border-dashed text-muted-foreground"
-                    )}
+                    variant="secondary"
+                    size="tile"
+                    onClick={() => onAdd(phase)}
+                    className="w-full aspect-square gap-0.5 text-muted-foreground hover:text-foreground hover:ring-2 hover:ring-ring"
                   >
                     <Plus className="size-3.5" />
                     <span className="text-xs">Ekle</span>

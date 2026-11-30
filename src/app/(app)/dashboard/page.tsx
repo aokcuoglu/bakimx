@@ -1,11 +1,14 @@
+import { formatTodayTr } from "@/lib/format-date"
 import { getAppData } from "@/app/(app)/data"
 import { AppShell } from "@/components/layout/app-shell"
 import Link from "next/link"
 import { prisma } from "@/lib/db"
 import { Button } from "@/components/ui/button"
 import styles from "@/components/dashboard/dashboard-layout.module.css"
-import { Plus } from "lucide-react"
 import { getPlanState, hasFeature } from "@/lib/plan"
+import { newIntakeHref } from "@/lib/intake/entry-links"
+
+const DASHBOARD_INTAKE_HREF = newIntakeHref({ back: "/dashboard" })
 
 import {
   getDashboardStats,
@@ -73,47 +76,28 @@ export default async function DashboardPage() {
     canReminders ? countOverdueReminders(user.workshopId) : Promise.resolve(null),
     canInventory ? getPartKPIs(user.workshopId) : Promise.resolve(null),
     canTeam ? getUnassignedOrderCount(user.workshopId) : Promise.resolve(null),
-    accessTier === "lite"
-      ? prisma.serviceOrder.findFirst({ where: { workshopId: user.workshopId }, select: { id: true } })
-      : Promise.resolve(null),
+    // "İlk işinize başlayın" kartı paketten bağımsız: henüz iş emri olmayan
+    // her atölye görür (#830).
+    prisma.serviceOrder.findFirst({ where: { workshopId: user.workshopId }, select: { id: true } }),
     canAnalytics ? getRecommendations(user.workshopId) : Promise.resolve(null),
   ])
-  const needsFirstOrder = accessTier === "lite" && !firstOrder
+  const needsFirstOrder = !firstOrder
 
   const greetingName = user.firstName || null
+  const today = formatTodayTr(new Date())
+  const subtitle = `${workshop?.name ?? "Genel Bakış"} · ${today}${greetingName ? ` · Hoş geldiniz, ${greetingName}` : ""}`
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Genel Bakış">
+    <AppShell workshopName={workshop?.name} subtitle={subtitle}>
       <div className={surface.root}>
-        <section data-tour="welcome-banner" className={surface.hero}>
-          <div className="min-w-0">
-            <h1 className={surface.heroTitle}>{workshop?.name || "Genel Bakış"}</h1>
-            <p className={surface.heroSub}>
-              Bugün ·{" "}
-              {new Date().toLocaleDateString("tr-TR", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              })}
-              {greetingName ? ` · Hoş geldiniz, ${greetingName}` : ""}
-            </p>
-          </div>
-          <Button variant="default" className={surface.heroCta} asChild>
-            <Link href="/orders/new" data-tour="welcome-cta">
-              <Plus className="size-4" />
-              Yeni Araç Kabul
-            </Link>
-          </Button>
-        </section>
-
         {needsFirstOrder && (
           <DashPanel title="İlk adım" data-tour="first-order">
             <div className={surface.cardBody}>
-              <h2 className="text-[22px] font-bold leading-7 tracking-[-0.025em]">Lite ile ilk işinize başlayın</h2>
-              <p className="mt-2 text-[17px] leading-6 text-muted-foreground">Kurulum tercihleriniz kaydedildi. İlk müşterinizi ve aracınızı kaydedin, ardından araç kabulünüzü açın. Araç kabul ekranında da müşteri ve araç ekleyebilirsiniz.</p>
+              <h2 className="text-[22px] font-bold leading-7 tracking-[-0.025em]">İlk işinize başlayın</h2>
+              <p className="mt-2 text-[17px] leading-6 text-muted-foreground">İlk müşterinizi ve aracınızı kaydedin, ardından araç kabulünüzü açın. Araç kabul ekranında da müşteri ve araç ekleyebilirsiniz.</p>
               <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                <Button asChild variant="outline" className="rounded-full"><Link href="/customers/new">İlk müşteriyi ekle</Link></Button>
-                <Button variant="default" asChild className="rounded-full"><Link href="/orders/new">İlk araç kabulünü oluştur</Link></Button>
+                <Button asChild variant="outline"><Link href="/customers/new">İlk müşteriyi ekle</Link></Button>
+                <Button variant="default" asChild><Link href={DASHBOARD_INTAKE_HREF}>İlk araç kabulünü oluştur</Link></Button>
               </div>
             </div>
           </DashPanel>

@@ -1,6 +1,9 @@
 /* eslint-disable react-hooks/incompatible-library */
 "use client"
 
+import { listThenSelect } from "@/lib/ui/list-then-select"
+import { toast } from "sonner"
+import { ownerSwitchMessage } from "@/lib/vehicles/owner-switch-message"
 import { useState, useActionState, useEffect, startTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -25,6 +28,7 @@ import { typedResolver } from "@/lib/validations/resolver"
 import { appointmentCreateFormSchema, type AppointmentCreateFormValues } from "@/lib/validations/appointment"
 import { CustomerSearchOrCreate } from "@/components/customers/customer-search-or-create"
 import { InlineCreateModal, type InlineCreateResult } from "@/components/intake/inline-create-modal"
+import type { VehicleCaptureEntitlements } from "@/lib/intake/entitlements"
 import {
   fetchCustomerVehicles,
   reconcileVehicleId,
@@ -40,7 +44,12 @@ type ActionState = {
   appointmentNo?: string
 }
 
-export function AppointmentCreateForm() {
+export function AppointmentCreateForm({
+  entitlements,
+}: {
+  /** Satır içi araç diyaloğunun ruhsat OCR / şase girişleri için (#828). */
+  entitlements: VehicleCaptureEntitlements
+}) {
   const router = useRouter()
   async function wrappedAction(_prev: ActionState | null, formData: FormData): Promise<ActionState | null> {
     return createAppointmentAction(formData) as unknown as Promise<ActionState | null>
@@ -124,14 +133,19 @@ export function AppointmentCreateForm() {
       brand: r.brand ?? "",
       model: r.model ?? "",
     }
-    if (r.customerId && r.customerId !== customer?.id) {
-      setCustomer({ id: r.customerId, label: r.customerName || "Seçili müşteri" })
-      form.setValue("customerId", r.customerId, { shouldValidate: true })
-      setVehicles([created])
-    } else {
-      setVehicles((prev) => withVehicle(prev, created))
-    }
-    form.setValue("vehicleId", created.id)
+    listThenSelect(
+      () => {
+        if (r.customerId && r.customerId !== customer?.id) {
+          setCustomer({ id: r.customerId, label: r.customerName || "Seçili müşteri" })
+          form.setValue("customerId", r.customerId, { shouldValidate: true })
+          setVehicles([created])
+          toast.info(ownerSwitchMessage(r.customerName))
+        } else {
+          setVehicles((prev) => withVehicle(prev, created))
+        }
+      },
+      () => form.setValue("vehicleId", created.id)
+    )
   }
 
   const vehiclePlaceholder = !customerId
@@ -180,7 +194,7 @@ export function AppointmentCreateForm() {
                 <FormItem>
                   <FormLabel htmlFor="appointmentCustomerSearch">Müşteri *</FormLabel>
                   {customer ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card p-3">
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card p-3">
                       <div className="flex min-w-0 items-center gap-2">
                         <User className="size-4 shrink-0 text-primary" />
                         <p className="truncate font-semibold text-foreground">{customer.label}</p>
@@ -236,9 +250,8 @@ export function AppointmentCreateForm() {
               <div className="flex justify-end">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="tint-ghost"
                   size="sm"
-                  className="text-primary"
                   onClick={() => setVehicleModalOpen(true)}
                 >
                   <Plus className="size-4" />
@@ -252,6 +265,7 @@ export function AppointmentCreateForm() {
                 onOpenChange={setVehicleModalOpen}
                 fixedCustomer={{ id: customer.id, label: customer.label }}
                 onCreated={onVehicleCreated}
+                entitlements={entitlements}
               />
             )}
           </CardContent>

@@ -1,58 +1,37 @@
 /**
  * Kabul sihirbazının "araç girişi" bölümünün saf akış mantığı (#309).
  *
- * Kullanıcı önce bir yöntem seçer (ruhsat görseli / camdan şase / plaka ile ara /
- * müşteri ile ara); sihirbazın kaç adımdan oluştuğu ve adım etiketleri bu seçime
- * göre değişir. Karar mantığı bileşenden ayrı tutuldu ki adım rayı ile gerçek akış
- * asla ayrışmasın ve testlenebilsin.
+ * Sihirbaz her zaman yakalama ekranıyla başlar: plaka/müşteri araması (odaklı
+ * akışta kamera açılışta hazır). Aramadan bir müşteri seçilince yakalama
+ * ekranı o müşterinin araçlarına döner. Ayrı bir yöntem seçim ekranı yoktur
+ * (#822); ruhsat okuma ve şase kamerası araç bilgileri ekranındadır. Karar
+ * mantığı bileşenden ayrı tutuldu ki adım rayı ile gerçek akış asla
+ * ayrışmasın ve testlenebilsin.
  */
 
 import { normalizePhone, normalizePlate } from "@/lib/format"
 import { parsePlateFromText } from "@/lib/ocr/plate"
+import { detectPlate } from "@/lib/plate/country"
 import { normalizeVin } from "@/lib/vin/types"
 
-export type EntryMethod = "registration" | "vin" | "plate" | "customer"
-export type EntryStep = "method" | "capture" | "vehicle" | "owner" | "confirm"
+export type EntryMethod = "plate" | "customer"
+export type EntryStep = "capture" | "vehicle" | "owner" | "confirm"
 
 export type EntryMethodOption = {
   value: EntryMethod
-  title: string
-  description: string
-  /** Yönteme özel yakalama adımının ray etiketi. */
+  /** Yakalama adımının ray etiketi. */
   captureLabel: string
 }
 
 export const ENTRY_METHODS: EntryMethodOption[] = [
-  {
-    value: "registration",
-    title: "Ruhsat görseli",
-    description: "Ruhsatı kamerayla çekin ya da dosyadan yükleyin; alanlar otomatik dolsun.",
-    captureLabel: "Ruhsat",
-  },
-  {
-    value: "vin",
-    title: "Camdan şase",
-    description: "Ön camdaki şase numarasını kamerayla okutun veya elle yazın.",
-    captureLabel: "Şase",
-  },
-  {
-    value: "plate",
-    title: "Plaka ile ara",
-    description: "Sistemde kayıtlı aracı plakasıyla bulun.",
-    captureLabel: "Plaka",
-  },
-  {
-    value: "customer",
-    title: "Müşteri ile ara",
-    description: "Kayıtlı müşteriyi bulun, araçlarından birini seçin.",
-    captureLabel: "Müşteri",
-  },
+  { value: "plate", captureLabel: "Plaka" },
+  { value: "customer", captureLabel: "Müşteri" },
 ]
 
 /**
- * URL'den gelen başlangıç yöntemi (`/orders/new?entry=plate`). Bilinmeyen ya da
- * boş değer `null` döner — sihirbaz o zaman her zamanki gibi yöntem seçimiyle
- * açılır.
+ * URL'den gelen başlangıç yöntemi (`/orders/new?entry=plate`) — verilirse akış
+ * odaklıdır (adım rayı yok). Bilinmeyen ya da boş değer `null` döner; sihirbaz
+ * o zaman tam kabukta plaka/müşteri aramasıyla açılır.
  */
 export function parseEntryMethod(raw: string | string[] | undefined): EntryMethod | null {
   const value = Array.isArray(raw) ? raw[0] : raw
@@ -66,20 +45,18 @@ export function entryMethodOption(method: EntryMethod): EntryMethodOption {
 }
 
 /**
- * Ray etiketleri. Yöntem seçilmeden önce yakalama adımı genel ("Araç") görünür;
- * seçildikten sonra yöntemin kendi etiketiyle anlamlanır.
+ * Ray etiketleri. Yakalama adımı yöntemin etiketini taşır ("Plaka" /
+ * "Müşteri").
  *
  * `knownVehicle` — kayıtlı bir araç zaten bulunduysa araç/sahip alanları
  * doldurulmaz, doğrudan onaya gidilir; ray da bu iki adımı göstermez.
  */
 export function entryStepLabels(
-  method: EntryMethod | null,
+  method: EntryMethod,
   opts: { knownVehicle?: boolean } = {}
 ): { id: EntryStep; label: string }[] {
-  const capture = method ? entryMethodOption(method).captureLabel : "Araç"
   const steps: { id: EntryStep; label: string }[] = [
-    { id: "method", label: "Yöntem" },
-    { id: "capture", label: capture },
+    { id: "capture", label: entryMethodOption(method).captureLabel },
   ]
   if (!opts.knownVehicle) {
     steps.push({ id: "vehicle", label: "Araç bilgileri" })
@@ -87,6 +64,24 @@ export function entryStepLabels(
   }
   steps.push({ id: "confirm", label: "Onay" })
   return steps
+}
+
+/**
+ * Müşteriden açılan kabulün başlangıç müşterisi (#822).
+ *
+ * `/orders/new?customerId=…` araçsız açıldıysa araç girişi o müşteri seçili
+ * başlar. Müşteri yalnız verilen listeden çözülür — sayfa onu atölyeye göre
+ * süzer, bu yüzden başka atölyenin ya da bilinmeyen bir id `null` döner (ve
+ * sihirbaz plaka aramasıyla açılır). Araç da verildiyse araç akışı (onay)
+ * geçerlidir; `consumed` ("Kaydet & Yeni" sonrası) sonraki aracın aynı müşteriyle
+ * başlamasını engeller.
+ */
+export function resolveInitialCustomer<C extends { id: string }>(
+  customers: readonly C[],
+  opts: { customerId?: string | null; vehicleId?: string | null; consumed?: boolean },
+): C | null {
+  if (opts.consumed || opts.vehicleId || !opts.customerId) return null
+  return customers.find((c) => c.id === opts.customerId) ?? null
 }
 
 /**
@@ -198,9 +193,13 @@ export function hasOwnerInput(o: OwnerFields): boolean {
  * araca aittir. Plaka sonradan değiştirilirse ikisi başka bir araca kalabilir:
  *
  * - `"match"`: fotoğraf yok ya da plaka aynı.
- * - `"typing"`: plaka farklı ama henüz tam bir TR plakası değil — uyarı yazarken
- *   titremesin diye gösterilmez, yine de kaydetme engellenir.
+ * - `"typing"`: plaka farklı ama henüz tam değil — uyarı yazarken titremesin diye
+ *   gösterilmez, yine de kaydetme engellenir.
  * - `"mismatch"`: plaka farklı ve tam — kullanıcı "aynı araç mı" diye seçmeli.
+ *
+ * "Tam" = geçerli bir TR plakası ya da tanınan bir yabancı plaka (#840). Yabancı
+ * plakanın ne zaman bittiğini bilemeyiz; tanınmasa yabancı araç bu ekranda
+ * "Plakayı eksiksiz girin" engelinden hiç çıkamıyordu.
  *
  * Plaka en sık okuma hatasını düzeltmek için değişir (aynı araç); bu yüzden
  * fotoğraf kendiliğinden silinmez, karar kullanıcıya bırakılır.
@@ -209,7 +208,17 @@ export function photoPlateStatus(photoPlate: string | null, currentPlate: string
   if (!photoPlate) return "match"
   const current = normalizePlate(currentPlate)
   if (current === photoPlate) return "match"
-  return parsePlateFromText(current) === current ? "mismatch" : "typing"
+  return parsePlateFromText(current) === current || isForeignPlate(current) ? "mismatch" : "typing"
+}
+
+/**
+ * Plaka tanınan bir yabancı plaka mı (D, NL, B, BG, UK — `detectPlate`, #818)?
+ * Tanınmayan plaka TR yedeğine düştüğü için yabancı sayılmaz. Araç fotoğrafı
+ * yalnız TR plakası okuyabildiğinden, yabancı plakada kare plaka okunmadan kabul
+ * edilir (`PlateScanner allowNoPlate`, #840).
+ */
+export function isForeignPlate(plate: string): boolean {
+  return plate.trim() !== "" && detectPlate(plate).country !== "TR"
 }
 
 /** Kartta gösterilen / sahip satırına yazılan ad. */
@@ -255,16 +264,34 @@ export function identityConflicts(
 /**
  * Bir adımdan geri dönüldüğünde nereye gidilir? Ray etiketleriyle aynı listeden
  * türetilir ki "Geri" ile rayda görünmeyen bir adıma düşmek mümkün olmasın.
+ * İlk adım (yakalama) kendisinde kalır.
  */
 export function previousEntryStep(
   current: EntryStep,
-  method: EntryMethod | null,
+  method: EntryMethod,
   opts: { knownVehicle?: boolean } = {}
 ): EntryStep {
   const steps = entryStepLabels(method, opts)
   const index = steps.findIndex((s) => s.id === current)
-  if (index <= 0) return "method"
+  if (index <= 0) return steps[0].id
   return steps[index - 1].id
+}
+
+/**
+ * "Geri"nin gideceği adım ve yöntem (#817, #822).
+ *
+ * Ara adımlar ray sırasıyla geri gider, yöntem korunur. Yakalama ekranından
+ * geri ise başlangıç yöntemine döner: aramadan seçilen müşterinin araç
+ * listesinden (`customer`) plaka/müşteri aramasına (`startMethod`). Başlangıç
+ * ekranındaysa olduğu yerde kalır — yöntem seçim ekranı yoktur.
+ */
+export function entryBackTarget(
+  current: EntryStep,
+  method: EntryMethod,
+  opts: { knownVehicle?: boolean; startMethod: EntryMethod }
+): { step: EntryStep; method: EntryMethod } {
+  if (current === "capture") return { step: "capture", method: opts.startMethod }
+  return { step: previousEntryStep(current, method, opts), method }
 }
 
 /**

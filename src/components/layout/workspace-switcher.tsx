@@ -1,9 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState, useTransition } from "react"
+import { useMemo, useState } from "react"
 import { Building2, Check, ChevronsUpDown, LockKeyhole, LogOut, Plus, UserCircle, UserRoundPlus } from "lucide-react"
-import { toast } from "sonner"
 import { CreateBranchWizard } from "@/components/branches/create-branch-wizard"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
+import { useBranchSwitch } from "@/hooks/use-branch-switch"
 import { cn } from "@/lib/utils"
 import type { MembershipWorkshopSummary } from "@/lib/membership"
 
@@ -54,7 +54,7 @@ export function WorkspaceSwitcher({
   const { isMobile, setOpenMobile } = useSidebar()
   const [open, setOpen] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
-  const [pending, startTransition] = useTransition()
+  const { busy: pending, switchTo: switchBranch } = useBranchSwitch()
 
   const current = useMemo(
     () => memberships.find((m) => m.id === currentWorkshopId) ?? memberships[0],
@@ -65,25 +65,13 @@ export function WorkspaceSwitcher({
   const canInviteMembers = current.role === "owner" || current.role === "manager"
 
   function switchTo(workshopId: string) {
-    if (workshopId === currentWorkshopId || pending) return
-    startTransition(async () => {
-      try {
-        const res = await fetch("/api/branches/switch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ workshopId }),
-        })
-        const body = (await res.json().catch(() => ({}))) as { error?: string }
-        if (!res.ok) {
-          toast.error(body.error || "Şube değiştirilemedi.")
-          return
-        }
+    if (workshopId === currentWorkshopId) return
+    switchBranch(workshopId, {
+      redirectTo: "/dashboard",
+      onSuccess: () => {
         setOpen(false)
         if (isMobile) setOpenMobile(false)
-        window.location.assign("/dashboard")
-      } catch {
-        toast.error("Şube değiştirilemedi.")
-      }
+      },
     })
   }
 
@@ -158,7 +146,7 @@ export function WorkspaceSwitcher({
                     <span className="flex size-6 items-center justify-center">
                       <LockKeyhole className="size-3.5" />
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5">Yeni şube · Premium</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5">Yeni şube · Ek özellik</span>
                   </Link>
                 </DropdownMenuItem>
               )}

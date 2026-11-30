@@ -15,6 +15,7 @@ import {
   Info,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -49,9 +50,7 @@ const METHODS = [
 ] as const
 
 function localDateTimeValue() {
-  const now = new Date()
-  const offset = now.getTimezoneOffset() * 60_000
-  return new Date(now.getTime() - offset).toISOString().slice(0, 16)
+  return istanbulDateTimeInputValue(new Date())
 }
 
 type Props = {
@@ -62,6 +61,8 @@ type Props = {
   grandTotal: number
   paidAmount: number
   remainingAmount: number
+  /** Pencere dışarıdan açılır; kapanınca odağın açan öğeye dönmesi için (#913). */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -76,6 +77,7 @@ export function CollectionQuickModal({
   grandTotal,
   paidAmount,
   remainingAmount,
+  onCloseAutoFocus,
 }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -132,7 +134,7 @@ export function CollectionQuickModal({
     formData.set("serviceOrderId", orderId)
     formData.set("amount", String(liraToKurus(values.amount)))
     formData.set("method", values.method)
-    formData.set("paymentDate", new Date(values.paymentDate).toISOString())
+    formData.set("paymentDate", values.paymentDate)
     formData.set("referenceNo", values.referenceNo || "")
     formData.set("note", values.note || "")
 
@@ -155,7 +157,7 @@ export function CollectionQuickModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>
             <span className="flex items-center gap-2">
@@ -181,13 +183,13 @@ export function CollectionQuickModal({
               name="amount"
               render={({ field }) => (
                 <FormItem>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between text-xs">
                     <FormLabel className="text-xs font-medium text-muted-foreground">Tutar (₺) *</FormLabel>
                     {remainingAmount > 0 && (
                       <Button
                         type="button"
                         variant="link"
-                        className="h-auto p-0 text-xs"
+                        size="inline"
                         onClick={() => field.onChange(kurusToLira(remainingAmount))}
                       >
                         Kalanı öde ({formatTRY(remainingAmount)})
@@ -203,7 +205,7 @@ export function CollectionQuickModal({
                       value={field.value ?? ""}
                       onChange={(e) => field.onChange(e.target.value)}
                       placeholder="0.00"
-                      className="mt-1.5 text-lg font-semibold"
+                      className="mt-1.5"
                       autoFocus
                     />
                   </FormControl>
@@ -285,7 +287,7 @@ export function CollectionQuickModal({
               )}
             />
 
-            <div className="rounded-lg border bg-muted/50 p-3 space-y-1.5">
+            <div className="rounded-md border bg-muted/50 p-3 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Genel Toplam</span>
                 <span className="font-medium text-foreground">{formatTRY(grandTotal)}</span>

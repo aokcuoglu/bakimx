@@ -2,12 +2,26 @@ import { Clock } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
+import { BranchCheckoutNotice } from "@/components/billing/branch-checkout-notice"
 import { PurchaseWizard } from "@/components/billing/purchase-wizard"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
-import { getPlanPackage } from "@/lib/plans-catalog"
-import { getPlanState, isPlanExpiredLock, isPlanTier, type PlanTier } from "@/lib/plan"
+import { findActiveMembership } from "@/lib/membership"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
+import { healBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
+import {
+  describeBillingOrder,
+  pendingOrderActivationSubject,
+  effectivePaidAddonKeys,
+  isAddonPeriodOpen,
+  isReleasableExpiredAddonOrder,
+  offerableFirstPurchaseAddonKeys,
+  trialOpenAddonKeys,
+} from "@/lib/billing/addon-pricing"
+import { getPlanState, isPlanExpiredLock, type PlanTier } from "@/lib/plan"
 import { Button } from "@/components/ui/button"
 import { PRIVATE_ROBOTS } from "@/lib/seo"
 import { getSeatUsage } from "@/lib/rbac"
@@ -25,26 +39,64 @@ export default async function CheckoutPage({
 }: {
   searchParams: Promise<{ tier?: string | string[]; cycle?: string | string[] }>
 }) {
-  const { workshop } = await getAppData()
+  const { user, workshop } = await getAppData()
   const sp = await searchParams
-  const explicitTier = isPlanTier(sp.tier) ? sp.tier : null
-  const tier = explicitTier ?? "pro"
-  const cycle = (sp.cycle === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly"
+  // Satışta tek paket var (#782): `?tier=` ne gelirse gelsin Servis Paketi
+  // satılır; eski bağlantılar (`?tier=premium`) kırılmaz.
+  const explicitCycle = sp.cycle === "yearly" || sp.cycle === "monthly" ? sp.cycle : null
+  const cycle = explicitCycle ?? "monthly"
   const ownedTier = workshop?.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
+  // Yenilemede tahsil edilecek satın alınmış ek özellikler yalnız hesap atölyesinde (#1049).
+  const billingAccount = workshop ? await resolveBillingAccount(workshop) : null
+  const paidAddonKeys =
+    workshop && billingAccount?.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : []
+  const paidBranchSlots =
+    workshop && billingAccount?.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0
+  // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik seçebilir.
+  // Yalnız oturumdaki hesap atölyesi; şubede boş.
+  const offerableAddonKeys =
+    workshop && billingAccount?.isAccountWorkshop
+      ? offerableFirstPurchaseAddonKeys({
+          isAccountWorkshop: true,
+          subscriptionStatus: workshop.subscriptionStatus,
+          currentPeriodEnd: workshop.currentPeriodEnd,
+          addons: workshop.addons,
+          paidAddons: workshop.paidAddons,
+          addonCancellations: workshop.addonCancellations,
+          now: new Date(),
+        })
+      : []
+  // #1121: aynı kural ek şube hakkı için; seçilen adedi sunucu yeniden doğrular.
+  const maxFirstPurchaseBranchSlots =
+    workshop && billingAccount?.isAccountWorkshop
+      ? evaluateFirstPurchaseBranchSlots({
+          isAccountWorkshop: true,
+          periodOpen: isAddonPeriodOpen(workshop, new Date()),
+          extraBranchSlots: workshop.extraBranchSlots,
+          requested: 0,
+        }).max
+      : 0
+  const trialAddonKeys = workshop ? trialOpenAddonKeys(offerableAddonKeys, getPlanState(workshop)) : []
   const seatUsage = workshop ? await getSeatUsage(workshop.id) : null
-  // Açık bir paketle gelindiyse (yükseltme VEYA aynı paketi yenileme) doğrudan
-  // fatura adımına atla. Aynı paketin yenilenmesi kasıtlı olarak mümkündür
-  // (bkz. deriveBillingOrderType → "renewal"); adım 0'da yine seçili görünür.
-  const skipPackageStep = explicitTier !== null
+  // Dönem verildiyse (kilit yüzeyi, e-posta, yenileme bağlantısı) doğrudan fatura
+  // adımına atla. Aynı paketin yenilenmesi kasıtlı olarak mümkündür
+  // (bkz. deriveBillingOrderType → "renewal").
+  const skipPackageStep = explicitCycle !== null
 
   // createBillingOrder da aynı kuralı sunucu tarafında zorunlu kılar; bu yalnızca
   // sihirbazın 3 adımını doldurup sonda reddedilmek yerine erken ve net bir mesaj verir.
-  const pendingOrder = workshop
-    ? await prisma.billingOrder.findFirst({
+  const pendingOrders = workshop
+    ? await prisma.billingOrder.findMany({
         where: { workshopId: workshop.id, status: "pending_payment" },
         orderBy: { createdAt: "desc" },
+        include: { paymentTransactions: { select: { status: true } } },
       })
-    : null
+    : []
+  // Dönemi bitmiş ek özellik siparişi paket yenilemeyi kilitlemez; createBillingOrder iptal eder (#829).
+  const pendingOrder =
+    pendingOrders.find(
+      (o) => !isReleasableExpiredAddonOrder(o, workshop?.currentPeriodEnd ?? null, o.paymentTransactions, new Date()),
+    ) ?? null
 
   // Planı bitmiş (paywall'a takılmış) workshop'lar /settings/billing'e YÖNLENDİRİLEMEZ:
   // /settings/billing (app) grubunda olduğu için layout onları anında çıkışa atar ve
@@ -52,8 +104,53 @@ export default async function CheckoutPage({
   // siparişi bu sayfada, satın alma sihirbazının yerine gösteriyoruz.
   const planLocked = workshop ? isPlanExpiredLock(getPlanState(workshop).lockReason) : false
 
+  // Paket hesaba aittir (#1050): şubeden satın alma yerine ana şubeye yönlendir.
+  // Bu sayfa (app) dışında olduğu için kilitli şube /checkout'a geldiğinde döngü oluşmaz.
+  // Dönemi bitmiş şubede hesap aktifse (#1096) bu ekran bekleyen sipariş ekranından önce gelir.
+  let branchNotice: React.ReactNode = null
+  if (workshop && billingAccount && !billingAccount.isAccountWorkshop) {
+    const [accountWorkshop, accountMembership] = await Promise.all([
+      prisma.workshop.findUnique({
+        where: { id: billingAccount.accountWorkshopId },
+        select: {
+          name: true,
+          planTier: true,
+          subscriptionStatus: true,
+          approvalStatus: true,
+          trialEndsAt: true,
+          currentPeriodEnd: true,
+          liteFreeGrantedAt: true,
+        },
+      }),
+      findActiveMembership(user.id, billingAccount.accountWorkshopId),
+    ])
+    const branchLapsed = isBranchLapsedUnderActiveAccount({
+      isAccountWorkshop: false,
+      branch: workshop,
+      account: accountWorkshop,
+    })
+    branchNotice = (
+      <main className="min-h-[100dvh] bg-background">
+        <BranchCheckoutNotice
+          accountName={accountWorkshop?.name ?? null}
+          accountWorkshopId={billingAccount.accountWorkshopId}
+          canSwitch={Boolean(accountMembership)}
+          branchLapsed={branchLapsed}
+          branchName={workshop.name}
+        />
+      </main>
+    )
+    if (branchLapsed) {
+      // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108); taklit asla yazmaz.
+      if (!user.impersonatorAdminId && (await healBranchLapse(workshop.id, { actorUserId: user.id, source: "checkout" }))) {
+        redirect("/dashboard")
+      }
+      return branchNotice
+    }
+  }
+
   if (pendingOrder && planLocked) {
-    const pkg = getPlanPackage(pendingOrder.planTier)
+    const described = describeBillingOrder(pendingOrder)
     const isCard = pendingOrder.method === "card"
     return (
       <main className="min-h-[100dvh] bg-background flex items-center justify-center p-6">
@@ -65,7 +162,7 @@ export default async function CheckoutPage({
                 {isCard ? "Kart ödemenizi tamamlayın" : "Bekleyen bir ödemeniz var"}
               </h1>
               <p className="text-muted-foreground mt-1">
-                {pkg?.name} ({pendingOrder.billingCycle === "monthly" ? "Aylık" : "Yıllık"}) ·{" "}
+                {described.title} ({described.cycleLabel}) ·{" "}
                 {formatMinor(pendingOrder.amountMinor)}
               </p>
               {isCard ? (
@@ -77,7 +174,7 @@ export default async function CheckoutPage({
                 <p className="text-muted-foreground mt-2">
                   Havale açıklamasına{" "}
                   <span className="font-semibold text-foreground">{pendingOrder.reference}</span>{" "}
-                  yazıp ödemenizi yaptıysanız, teyit edilince paketiniz aktifleşecek. Onay beklerken
+                  yazıp ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay beklerken
                   yeni bir talep oluşturamazsınız.
                 </p>
               )}
@@ -101,11 +198,12 @@ export default async function CheckoutPage({
     redirect("/settings/billing?pendingBlocked=1")
   }
 
+  if (branchNotice) return branchNotice
+
   return (
     <main className="min-h-[100dvh] bg-background">
       <PurchaseWizard
         mode="inapp"
-        initialTier={tier}
         initialCycle={cycle}
         initialStep={skipPackageStep ? 1 : 0}
         ownedTier={ownedTier}
@@ -114,6 +212,11 @@ export default async function CheckoutPage({
         seatUsage={seatUsage ?? undefined}
         extraSeats={workshop?.extraSeats ?? 0}
         referralDiscountBps={workshop ? getReferralDiscountBps(workshop) : 0}
+        paidAddonKeys={paidAddonKeys}
+        paidBranchSlots={paidBranchSlots}
+        offerableAddonKeys={offerableAddonKeys}
+        trialOpenAddonKeys={trialAddonKeys}
+        maxBranchSlots={maxFirstPurchaseBranchSlots}
       />
     </main>
   )

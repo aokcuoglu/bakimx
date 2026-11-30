@@ -2,13 +2,14 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { PlateBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { StatCard } from "@/components/shared/stat-card"
 import { formatTRY } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { PurchaseDetailDialog } from "@/components/purchases/purchase-detail-dialog"
 import { EmptyState } from "@/components/shared/empty-state"
 import { Eye, PackageSearch } from "lucide-react"
+import { formatTrDate } from "@/lib/format-date"
 
 export type PurchaseRow = {
   id: string
@@ -38,7 +39,7 @@ function formatDate(iso: string | null): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime())
     ? "—"
-    : d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" })
+    : formatTrDate(d)
 }
 
 /**
@@ -93,7 +94,7 @@ export function PurchasesList({ rows, kpis }: { rows: PurchaseRow[]; kpis: Kpis 
                   </td>
                   <td className="px-4 py-2">
                     <Link href={`/vehicles/${r.vehicle.id}`}>
-                      <PlateBadge plate={r.vehicle.plate} size="sm" />
+                      <Plate plate={r.vehicle.plate} size="sm" />
                     </Link>
                   </td>
                   <td className="px-4 py-2 min-w-[12rem]">
@@ -128,15 +129,16 @@ export function PurchasesList({ rows, kpis }: { rows: PurchaseRow[]; kpis: Kpis 
           <Button
             type="button"
             variant="outline"
+            size="row"
             key={r.id}
             onClick={() => setSelected(r)}
-            className="h-auto w-full justify-start whitespace-normal p-3.5 text-left"
+            className="w-full"
           >
             <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono text-sm font-bold text-foreground">{r.workOrderNo}</span>
-                  <PlateBadge plate={r.vehicle.plate} size="sm" />
+                  <Plate plate={r.vehicle.plate} size="sm" />
                 </div>
                 <p className="mt-1.5 text-sm font-semibold text-foreground truncate">{r.name}</p>
                 <p className="text-xs text-muted-foreground truncate">

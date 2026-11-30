@@ -16,7 +16,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **DB seed:** `bun run db:seed` — seed demo data (demo@bakimx.com / demo123456)
 - **DB studio:** `bun run db:studio` — Prisma Studio on port 5555
 - **DB migrate:** `bun run db:migrate` — create migration (use `prisma migrate deploy` for production)
-- **Dev login (QA):** `GET /api/auth/dev-login?email=<seed-user>&redirect=<path>` — opens a session without typing a password (default `admin@bakimx.com`, redirect `/dashboard`). Only responds when `NODE_ENV=development` AND the request host is localhost; 404 everywhere else. Use it for browser QA in isolated worktrees instead of hand-rolling a temporary login route.
+- **Dev login (QA):** `GET /api/auth/dev-login?email=<seed-user>&redirect=<path>` — opens a session without typing a password (default `admin@bakimx.com`, redirect `/dashboard`). E-mail-less technicians: `?username=<name>&code=<workshop login code>&redirect=/technician` (resolved like the real login: login code + username). Only responds when `NODE_ENV=development` AND the request host is localhost; 404 everywhere else. Use it for browser QA in isolated worktrees instead of hand-rolling a temporary login route.
 - **Test:** `bun test` (unit) / `bun run test:e2e` (Playwright). Unit tests are `*.test.ts`, end-to-end tests **must** end in `*.e2e.ts` — the two runners share the `*.spec.ts` pattern and `bun test` dies on a Playwright file (`playwright.config.ts:7-10`, PR #306).
 - **Git hooks:** `postinstall` registers `core.hooksPath=.githooks`. `post-merge`/`post-checkout` re-run `prisma generate` whenever `prisma/schema.prisma` changed in the pulled/checked-out range — otherwise the generated client stays stale and Prisma throws `Unknown argument` for fields that DO exist in the schema. Restart the dev server after it fires (Turbopack does not hot-reload `node_modules`).
 
@@ -30,11 +30,21 @@ This version has breaking changes — APIs, conventions, and file structure may 
 ## Tech Stack
 - Next.js 16 App Router + TypeScript + Tailwind CSS v4 + shadcn/ui (radix-nova style)
 - **Dynamic route `params` and `searchParams` are Promises** — type them as `Promise<...>` and `await` them. Reading `params.code` directly yields `undefined` and throws at runtime while typecheck and lint stay green; that shipped the `/w/[code]` login page broken to production (PR #336, fixed pattern in `src/app/w/[code]/page.tsx:9-17`)
+- **Tarih/saat biçimleme yalnız `@/lib/format-date` ile** (`formatTrDate`, `formatTrTime`,
+  `formatTrDateTime` …; hepsi `Europe/Istanbul`). Çıplak `toLocaleDateString("tr-TR")` çıktıyı
+  sürecin saat diliminde üretir; prod UTC'de koşarsa 09:00 randevu 06:00 görünür (#861).
+  Kullanıcının girdiği tarih+saat (`datetime-local`, `date` + `time`) `new Date("…T09:00")` ile
+  değil, `parseIstanbulLocalDateTime` (`@/lib/istanbul-time`) ile ayrıştırılır; giriş kutusunu
+  `istanbulDateTimeInputValue` doldurur. Kapı: `src/lib/format-date-coverage.test.ts`.
+  Sunucudaki gün/ay sınırları ("bugün", "bu ay", günlük grafik kovaları) da `@/lib/istanbul-time`
+  ile kurulur (`istanbulDayBounds`, `istanbulDayStart`, `istanbulMonthStart`, `istanbulDayKey`);
+  `setHours(0, 0, 0, 0)` ya da `new Date(y, m, d)` sürecin gece yarısını verir, UTC prod'da
+  TR 00:00–03:00 kayıtları önceki güne düşer (#874). Kapı: `src/lib/istanbul-bounds-coverage.test.ts`.
 - **Primitive hattı Radix'tir; geçiş KAPANDI** (`components.json` → `"style":
   "radix-nova"`, BAK-152…BAK-156). Radix'e taşınanlar (`radix-ui` paketi,
   `asChild`): çekirdek (Button, Badge, Label, Separator — BAK-152), overlay
   (Dialog, AlertDialog, Sheet, Popover, Tooltip, DropdownMenu — BAK-153), form
-  (Select, Checkbox, Switch, Toggle, ToggleGroup, Tabs, Accordion, Form,
+  (Select, Checkbox, Switch, Toggle, ToggleGroup, Tabs, Accordion, Collapsible, Form,
   InputGroup — BAK-154), Item ailesi (BAK-155).
   `@base-ui/react` **bilinçli olarak** İKİ yüzeyde kalır — Radix'te dengi yok
   (`radix-ui@1.6.7` içinde combobox/autocomplete girdisi yoktur, upstream
@@ -118,6 +128,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **`<Link>` as button:** use `<Button asChild><Link href={...}>…</Link></Button>` — the link is the
   child and carries the children (NOT `<Link><Button>…</Button></Link>`)
 - **Variants over custom CSS:** use `variant`, `size`, `color` props instead of custom className strings
+- **Button size/shape/type only via `size` / `variant`** (#889): no `h-*`, `size-*`, `rounded-*`, `text-xs…`, `py-*`, `font-*` or neutral `bg-*` on `Button` / `InputGroupButton` — inline link `size="inline"`, list row / option card / dropzone `size="row"`, image tile `size="tile"`, field-looking picker trigger `variant="field"`, selected state = switch `variant`, single/multi choice = `ToggleGroup` (`variant="outline"` = primary-tinted selection, `variant="segment"` = iOS rail + white card; option cards `size="row"`), no `data-[state=on]:` recolouring or size classes on toggles. Gate: `src/components/ui/control-call-sites.test.ts`.
+- **Aç/kapa bölüm:** `<Collapsible>` + `<CollapsibleTrigger asChild><Button …>` + `<CollapsibleContent>`; elle `aria-expanded` / `<details>` yok; kapalıyken DOM'da kalması gereken alanlar (form) `keepMounted` (gate: `src/components/ui/collapsible.test.ts`)
 - **No hardcoded colors:** use theme tokens (`primary`, `destructive`, `muted`, `border`, `ring`) — avoid `blue-600`, `rose-50`, `green-50` etc.
 - **Semantic colors have three roles — pick the right token:**
   - fill / bar / dot / tinted bg → `bg-success`, `bg-warning/10`, `border-destructive/20` (vivid tone; warning must stay amber)
@@ -148,6 +160,17 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `text-<token>/<opacity>` gate; both live in `src/lib/theme-tokens.test.ts`.
 - **Toast:** ephemeral success/error → `toast.success()` / `toast.error()` (sonner). Persistent alerts → `<Alert>` component
 - **Tooltip:** wrap with `<TooltipProvider>` (in root layout), use `<Tooltip>` for hover hints (not native `title=` attribute)
+- **Menü sayfalarının başlığı `PageFrame`'den gelir (#823).** Breadcrumb,
+  başlık ve standart düğmeler `src/lib/navigation/page-headers.ts` kaydından
+  çizilir (yükleme ekranı dahil). Kayıtlı bir sayfa kendi `h1`/hero'sunu,
+  `pageTitle`/`pageActions`'ını vermez; yalnız `subtitle` verir. Yeni menü
+  sayfası = kayda bir satır. Kapı: `src/lib/ui-contract.test.ts`. Alt sayfalar
+  (`/customers/[id]`, `/vehicles/new` …) `SUB_PAGE_HEADERS`'a kaydolur ve
+  `recordTitle` verir; telefonda breadcrumb yerine `PageTrail`'in `‹ <üst>`
+  geri bağlantısı çıkar, içerikte ayrıca geri bağlantısı/breadcrumb çizilmez (#855).
+  Ayarlar sayfalarının yol satırı (#856) AppShell'in Ayarlar dalında ve
+  `settings/loading.tsx`te `SettingsTrail` ile bir kez çizilir (`settings-nav`
+  kaydından türer); ayar sayfaları `PageTrail`/`Breadcrumb` içe aktarmaz.
 
 ## Form Rules
 - **All forms use react-hook-form + zod + shadcn Form component** (NOT useState)

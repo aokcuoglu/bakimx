@@ -1,27 +1,52 @@
 import { AppShell } from "@/components/layout/app-shell"
 import { BillingPlanManager } from "@/components/billing/billing-plan-manager"
+import { BranchManagedNotice } from "@/components/billing/branch-managed-notice"
 import { PendingPaymentNotice } from "@/components/billing/pending-payment-notice"
 import { getAccountBillingContext } from "@/lib/billing/account-context"
 import { getHavaleInstructions } from "@/lib/billing/provider"
-import { isLiteRegistrationOpen } from "@/lib/lite-campaign"
+import { resolveAddonRowViews } from "@/lib/billing/addon-row-state"
+import { resolveAddonLanding } from "@/lib/billing/addon-landing"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
 
 export const metadata = { title: "Paketler" }
 
-export default async function SettingsPlansPage() {
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase } = await getAccountBillingContext()
+export default async function SettingsPlansPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ addon?: string | string[] }>
+}) {
+  const { addon } = await searchParams
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, maxFirstPurchaseBranchSlots, branchSlots, addonCancel } =
+    await getAccountBillingContext()
+
+  const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
+  // `?addon=<anahtar>` kilitli yüzeylerden gelir; yalnız gerçekten satın alınabilirse pencere açılır.
+  const requested = Array.isArray(addon) ? addon[0] : addon
+  const { initialAddon, notice } = resolveAddonLanding({
+    requested,
+    views: addonViews,
+    canPurchase,
+    hasPendingOrder: !!pendingOrder,
+    branchCancelPending: addonCancel.branchSlots.pending,
+  })
 
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
       <div className="space-y-7">
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} accountSwitch={accountSwitch} />}
         {pendingOrder && <PendingPaymentNotice canPurchase={canPurchase} order={{
           planTier: pendingOrder.planTier,
           billingCycle: pendingOrder.billingCycle,
           amountMinor: pendingOrder.amountMinor,
           method: pendingOrder.method,
           reference: pendingOrder.reference,
+          type: pendingOrder.type,
+          addonLines: pendingOrder.addonLines,
         }} />}
         <BillingPlanManager
+          addonViews={addonViews}
+          initialAddon={initialAddon}
+          addonNotice={notice ?? undefined}
           ownedTier={ownedTier}
           currentPlanName={planName}
           currentCycle={workshop.billingCycle}
@@ -36,8 +61,7 @@ export default async function SettingsPlansPage() {
           pendingPlanTier={pendingOrder?.planTier}
           pendingCycle={pendingOrder?.billingCycle}
           canPurchase={canPurchase}
-          liteRegistrationOpen={isLiteRegistrationOpen()}
-          liteFreeGranted={!!workshop.liteFreeGrantedAt}
+          isAccountWorkshop={isAccountWorkshop}
           defaultInvoiceTitle={workshop.invoiceTitle || workshop.name}
           defaultTaxNumber={workshop.taxNumber || ""}
           defaultTaxOffice={workshop.taxOffice || ""}
@@ -45,6 +69,13 @@ export default async function SettingsPlansPage() {
           extraSeats={Math.max(0, workshop.extraSeats)}
           havale={getHavaleInstructions()}
           referralDiscountBps={getReferralDiscountBps(workshop)}
+          paidAddonKeys={paidAddonKeys}
+          paidBranchSlots={paidBranchSlots}
+          offerableAddonKeys={offerableAddonKeys}
+          trialOpenAddonKeys={trialOpenAddonKeys}
+          maxBranchSlots={maxFirstPurchaseBranchSlots}
+          branchSlots={branchSlots}
+          addonCancel={addonCancel}
         />
       </div>
     </AppShell>

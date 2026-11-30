@@ -77,11 +77,11 @@ export function WorkshopTeamsPanel({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Ara"
-            className="h-8 pl-8 font-medium tracking-[-0.07px]"
+            className="pl-8"
           />
         </div>
         {canManage ? (
-          <Button ref={createButtonRef} type="button" variant="foreground" size="toolbar" onClick={() => setOpen(true)}>
+          <Button ref={createButtonRef} type="button" variant="foreground" onClick={() => setOpen(true)}>
             <Plus className="size-4" />
             Yeni ekip
           </Button>
@@ -122,7 +122,7 @@ export function WorkshopTeamsPanel({
             {canManage ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon" className="col-start-2 row-start-1 size-7 sm:col-auto sm:row-auto" aria-label="Ekip işlemleri">
+                  <Button type="button" variant="ghost" size="icon-sm" className="col-start-2 row-start-1 sm:col-auto sm:row-auto" aria-label="Ekip işlemleri">
                     <MoreHorizontal className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -171,7 +171,7 @@ export function WorkshopTeamsPanel({
                 }
               }}
             >
-              <DialogHeader className="px-4 py-3 pr-10">
+              <DialogHeader className="px-4 py-3 pr-14">
                 <DialogTitle className="text-sm font-medium">Yeni ekip</DialogTitle>
               </DialogHeader>
               <div className="grid gap-4 px-4 pt-4 pb-6 sm:grid-cols-2">
@@ -179,10 +179,10 @@ export function WorkshopTeamsPanel({
                   <FormItem className="min-w-0 gap-1">
                     <FormLabel className="text-xs font-medium text-muted-foreground">Ekip adı</FormLabel>
                     <div className="flex min-w-0 items-center gap-2">
-                      <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-warning-strong">
+                      <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-warning-strong">
                         <Settings2 className="size-4" />
                       </span>
-                      <FormControl><Input {...field} className="h-8" placeholder="Ekip adını girin" maxLength={40} /></FormControl>
+                      <FormControl><Input {...field} placeholder="Ekip adını girin" maxLength={40} /></FormControl>
                     </div>
                     <FormMessage />
                   </FormItem>
@@ -190,7 +190,7 @@ export function WorkshopTeamsPanel({
                 <FormField control={form.control} name="description" render={({ field }) => (
                   <FormItem className="min-w-0 gap-1">
                     <FormLabel className="text-xs font-medium text-muted-foreground">Ekip açıklaması</FormLabel>
-                    <FormControl><Input {...field} className="h-8" placeholder="Ekip açıklamasını girin" maxLength={160} /></FormControl>
+                    <FormControl><Input {...field} placeholder="Ekip açıklamasını girin" maxLength={160} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />

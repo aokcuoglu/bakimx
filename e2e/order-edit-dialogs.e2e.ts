@@ -6,9 +6,9 @@ for (const width of [390, 1440]) {
   test(`order summary editors open in dialogs at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`/api/auth/dev-login?redirect=/orders/${orderId}`)
-    await page.locator('[data-slot="card-title"]').filter({ hasText: "İş Emri Bilgileri" })
-      .waitFor({ timeout: 10_000 }).catch(() => {})
-    test.skip(await page.locator('[data-slot="card-title"]').filter({ hasText: "İş Emri Bilgileri" }).count() === 0,
+    const orderInfo = page.getByRole("region", { name: "Araç Kabul Bilgileri" })
+    await orderInfo.waitFor({ timeout: 10_000 }).catch(() => {})
+    test.skip(await orderInfo.count() === 0,
       "The reference order is not present in this database")
 
     await page.getByRole("button", { name: "Fatura bilgilerini düzenle" }).click()
@@ -17,13 +17,30 @@ for (const width of [390, 1440]) {
     await invoice.getByRole("button", { name: "İptal" }).click()
     await expect(invoice).toBeHidden()
 
-    const orderInfo = page.locator('[data-slot="card"]').filter({ has: page.locator('[data-slot="card-title"]', { hasText: "İş Emri Bilgileri" }) })
-    await expect(orderInfo.getByRole("combobox", { name: "Durum" })).toBeVisible()
+    // #912 — durum yalnız başlıktan değişir; kartta Durum seçici yok.
+    await expect(orderInfo.getByRole("combobox", { name: "Durum" })).toHaveCount(0)
     await expect(orderInfo.getByRole("combobox", { name: "Servise geliş nedeni" })).toBeVisible()
-    await orderInfo.getByRole("combobox", { name: "Durum" }).click()
-    await expect(page.getByRole("listbox")).toBeVisible()
-    await page.keyboard.press("Escape")
-    await expect(page.getByRole("dialog", { name: "Durumu düzenle" })).toHaveCount(0)
+
+    // Başlıktaki İptal onay ister; "Vazgeç" hiçbir istek göndermez. Geliş nedeni
+    // seçicisi yalnız kilitsiz emirde çizilir (yukarıda görünür olduğu doğrulandı)
+    // ve kilitsiz HER durumda ⋯ menüsü İptal'i sunar (başlık haritası durum
+    // makinesinin hedefleriyle birebir, header-actions.test.ts) — dal yok.
+    let statusPosts = 0
+    await page.route("**/api/orders/*/status", async (route) => {
+      statusPosts += 1
+      await route.abort()
+    })
+    await page.getByRole("button", { name: "Diğer işlemler" }).click()
+    const cancel = page.getByRole("menuitem", { name: "İptal", exact: true })
+    await expect(cancel).toBeVisible()
+    await cancel.click()
+    const confirm = page.getByRole("alertdialog", { name: "Araç kabulü iptal edilsin mi?" })
+    await expect(confirm).toBeVisible()
+    await expect(confirm.getByRole("button", { name: "İptal Et" })).toBeVisible()
+    await confirm.getByRole("button", { name: "Vazgeç" }).click()
+    await expect(confirm).toBeHidden()
+    expect(statusPosts).toBe(0)
+    await page.unroute("**/api/orders/*/status")
 
     await page.getByRole("button", { name: "Şikayet ve notları düzenle" }).click()
     const intake = page.getByRole("dialog", { name: "Şikayet ve notları düzenle" })
@@ -65,17 +82,16 @@ test("item edits stay local until the dialog is saved", async ({ page }) => {
     savedBody = route.request().postData() ?? ""
     await route.fulfill({ status: 200, contentType: "application/json", body: '{"success":true}' })
   })
-  await page.goto(`/api/auth/dev-login?redirect=/orders/${itemOrderId}`)
-  await page.getByRole("tab", { name: /Parça & İşçilik/ }).click()
+  await page.goto(`/api/auth/dev-login?redirect=/orders/${itemOrderId}?tab=parca`)
   const edit = page.getByRole("button", { name: "Kalemi düzenle" }).first()
   await edit.waitFor({ timeout: 10_000 }).catch(() => {})
   test.skip(await edit.count() === 0, "An editable order item is required")
 
-  await page.getByRole("button", { name: "Parça ekle" }).click()
+  await page.getByRole("button", { name: "Parça ekle" }).first().click()
   await expect(page.getByRole("dialog", { name: "Parça ekle" })).toBeVisible()
   await page.keyboard.press("Escape")
 
-  await page.getByRole("button", { name: "İşçilik ekle" }).click()
+  await page.getByRole("button", { name: "İşçilik ekle" }).first().click()
   const labor = page.getByRole("dialog", { name: "İşçilik ekle" })
   const labels = ["İşçilik", "Miktar", "KDV", "Birim Fiyat"]
   const tops = await Promise.all(labels.map(async (label) => (await labor.getByText(label, { exact: true }).first().boundingBox())!.y))

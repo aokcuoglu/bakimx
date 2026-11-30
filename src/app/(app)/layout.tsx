@@ -4,8 +4,11 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { getCurrentUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
-import { GATED_FEATURES, getPlanState, hasFeature, isPlanExpiredLock } from "@/lib/plan"
+import { getEnabledFeatures, getPlanState, isPlanExpiredLock } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { branchHealRedirectTarget, branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
+import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { LOGOUT_REASON_PARAM, SESSION_INVALID_REASON } from "@/lib/session-recovery"
@@ -54,7 +57,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       liteFreeGrantedAt: true,
       currentPeriodEnd: true,
       requestedPlanTier: true,
+      addons: true,
       kind: true,
+      organizationId: true,
       onboardingProfile: true,
     },
   })
@@ -77,8 +82,28 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // düşer (bkz. lib/auth-login.ts + api/auth/login/route.ts).
   // İSTİSNA — impersonation: bu yönlendirme KURUCUNUN oturumunu kapatırdı, o yüzden
   // kilitli tenant'ı incelerken aşağıdaki salt-okunur mod korunur.
+  // İSTİSNA — şube (#1096): şubenin kendi dönemi bitmiş ama hesap (ana şube)
+  // erişimdeyse çıkış yapmak çıkmaz yaratır (şubeden satın alma yok); doğrudan
+  // /checkout'taki şube bilgilendirmesine gidilir (oturum açık kalır, /checkout
+  // (app) dışındadır, döngü oluşmaz). Teknisyen rolleri /checkout'a giremez
+  // (middleware geri atar); onlar şubeye özel bildirimle çıkışa gider.
   if (isPlanExpiredLock(plan.lockReason) && !impersonation) {
-    redirect(`/login?expired=${plan.lockReason}`)
+    const lapse = await getBranchLapse(workshop.id)
+    // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108); sayfa ile layout
+    // paralel render olduğundan devam etmeden rol ana sayfasına yönlendirilir.
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      (await healBranchLapse(workshop.id, { actorUserId: user.id, source: "app_layout" }))
+    ) {
+      redirect(branchHealRedirectTarget({ isTechnicianRole }))
+    }
+    redirect(
+      branchLapseRedirectTarget({
+        lapsed: lapse.lapsedUnderActiveAccount,
+        isTechnicianRole,
+        lockReason: plan.lockReason,
+      }),
+    )
   }
 
   const cookieStore = await cookies()
@@ -87,7 +112,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Kapısı olan menü satırları için (BAK-60: BakımX Siparişleri). Kapı SUNUCUDA
   // çözülür; istemciye yalnız "açık olanlar" listesi iner, kapının nasıl
   // hesaplandığı değil.
-  const enabledFeatures = GATED_FEATURES.filter((feature) => hasFeature(plan.accessTier, feature))
+  // Paket + atölye bazında açılmış ek özellikler (#827).
+  const enabledFeatures = getEnabledFeatures(workshop)
 
   const membershipRows = await listUserMemberships(user.id)
   const workspaceMemberships =
@@ -167,8 +193,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? "Bu iş yerinin deneme süresi doldu — plan kilidi nedeniyle salt-okunur."
       : "Bu iş yerinin aboneliği sona erdi — plan kilidi nedeniyle salt-okunur."
 
+  // Şubede paket yönetimi yok (#1097): yakın bitiş bandı yalnız bilgi verir.
+  const showExpiryBanner =
+    !readOnlyLocked && !plan.isTrialing && plan.subscriptionDaysLeft != null && plan.subscriptionDaysLeft <= 7
+  const onBranch =
+    showExpiryBanner && !isTechnicianRole
+      ? !(await resolveBillingAccount(workshop)).isAccountWorkshop
+      : false
+
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    // `data-impersonating`: taklit bandı (40px, yapışkan) kabuğun yapışkan
+    // ofsetine girer — üst bar, çipler ve ray bandın altında kalmaz (#913).
+    <div className="min-h-screen bg-background flex flex-col" data-impersonating={impersonation ? "" : undefined}>
       {/* Bu belgeyi render eden build'in imzası — açık sekme eskidiğinde
           engellemeyen "yenile" bildirimi için (bkz. version-update-notice.tsx). */}
       <VersionUpdateNotice loadedSignature={getBuildSignature()} />
@@ -178,18 +214,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {readOnlyMessage}
         </div>
       )}
+      {/* lg+ yapışkan. Taklitte bandın (40px) altına yapışır ve onun altında
+          katmanlanır; üst bar ikisinin altında (`--app-imp-h` + `--app-banner-h`, #913). */}
       {!readOnlyLocked && plan.isTrialing && plan.trialDaysLeft != null && (
-        <div className="flex h-8 items-center justify-center bg-primary px-4 text-center text-sm font-medium leading-5 tracking-[-0.07px] text-primary-foreground lg:sticky lg:top-0 lg:z-50">
+        <div className={`flex h-8 items-center justify-center bg-primary px-4 text-center text-sm font-medium leading-5 tracking-[-0.07px] text-primary-foreground lg:sticky ${impersonation ? "lg:top-10 lg:z-40" : "lg:top-0 lg:z-50"}`}>
           Deneme sürenizin bitmesine{" "}
           <span className="font-semibold">{plan.trialDaysLeft} iş günü</span> kaldı.{" "}
           {!isTechnicianRole && <Link href="/settings/plans" className="font-semibold underline underline-offset-2">Paketleri incele</Link>}
         </div>
       )}
-      {!readOnlyLocked && !plan.isTrialing && plan.subscriptionDaysLeft != null && plan.subscriptionDaysLeft <= 7 && (
+      {showExpiryBanner && (
         <div className={`bg-warning/10 text-warning-strong text-xs sm:text-sm px-4 py-2 text-center ${isTechnicianRole ? "" : "lg:hidden"}`}>
           Aboneliğinizin bitmesine{" "}
-          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{" "}
-          {!isTechnicianRole && <Link href="/settings/billing" className="font-semibold underline underline-offset-2">Paketi yönet</Link>}
+          <span className="font-semibold">{plan.subscriptionDaysLeft} gün</span> kaldı.{onBranch ? " Yenileme ana şubeden yapılır." : ""}{" "}
+          {!isTechnicianRole && <Link href="/settings/billing" className="font-semibold underline underline-offset-2">{onBranch ? "Paket bilgisi" : "Paketi yönet"}</Link>}
         </div>
       )}
       <div className="flex-1">
@@ -206,6 +244,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             email: user.email,
             username: user.username,
             role: user.role,
+            teamPermissions: user.teamPermissions,
           }}
         >
           {children}

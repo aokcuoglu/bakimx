@@ -1,30 +1,26 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useState, useRef, useEffect, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { DashOrderStatus, surface } from "@/components/dashboard/surface"
+import { DetailPanel, DetailPill, OrderPaymentPill, detail } from "@/components/orders/order-detail-surface"
 import { orderListReturnHref } from "@/lib/orders/list-state"
+import { isUnassignedListHref } from "@/lib/orders/unassigned-in-service"
 import { DetailHeader, type DetailHeaderAction } from "@/components/orders/detail-header"
 import { OrderRecordRail } from "@/components/orders/order-record-rail"
 import {
-  Car,
-  User,
-  Phone,
-  Mail,
-  ClipboardList,
   Camera,
-  AlertTriangle,
   Share2,
   CheckCircle2,
   Pencil,
@@ -43,58 +39,54 @@ import {
   PackageCheck,
   XCircle,
   RotateCcw,
+  Undo2,
   Plus,
-  Wallet,
-  History,
-  ArrowRight,
-  Calculator,
-  TriangleAlert,
-  Images,
   X,
-  Wrench,
   HardHat,
-  LockKeyhole,
+  ChevronRight,
+  UserPlus,
+  ArrowLeft,
 } from "lucide-react"
 import {
   PHOTO_TYPES,
   PHOTO_PHASES,
   VEHICLE_PHOTO_TYPES,
+  PAYMENT_STATUS,
+  type PaymentStatusKey,
   type PhotoPhaseKey,
 } from "@/lib/constants"
-import { formatDate } from "@/lib/utils-client"
 import { formatTRY } from "@/lib/format"
 import { kurusToLira, bpsToPercent, liraToKurus, percentToBps } from "@/lib/money"
 import { STANDARD_TAX_BPS } from "@/lib/orders/line-vat"
-import { isOrderLocked, isCollectionLockedForOrder } from "@/lib/status-transitions"
+import { isOrderLocked } from "@/lib/status-transitions"
 import { findUnpricedItems } from "@/lib/orders/pricing-guard"
 import { findUndecidedPartsRequests } from "@/lib/orders/parts-request-guard"
 import { canOpenTechnicianView, technicianOrderPath } from "@/lib/technician/cross-links"
-import type { OrderStatus, PaymentStatus } from "@prisma/client"
+import type { OrderStatus } from "@prisma/client"
 import { DamageCapture } from "@/components/intake/damage-capture"
 import { PhotoGalleryGrid } from "@/components/intake/photo-gallery-grid"
 import { PhotoPhaseMatrix } from "@/components/intake/photo-phase-matrix"
 import { partitionIntakePhotos, photoPhaseForStatus } from "@/lib/photos/phase-matrix"
 import { generateWhatsAppShareText, getWhatsAppSendUrl } from "@/lib/share/whatsapp"
 import { calculatePhotoCompletion } from "@/lib/intake/completeness"
-import { IntakeEvidenceSummary } from "@/components/intake/intake-evidence-summary"
-import { FuelGauge, FuelLevelPicker } from "@/components/intake/fuel-gauge"
-import { formatFuelLevel } from "@/lib/fuel-level"
+import { FuelLevelPicker } from "@/components/intake/fuel-gauge"
 import { OrderActivityLog } from "@/components/orders/order-activity-log"
 import { useOrderSync } from "@/hooks/use-order-sync"
 import type { OrderActivityEntry } from "@/lib/orders/activity"
 import {
   NEXT_STATUSES,
   PartsLaborCard,
-  PricingSummaryCard,
+  OrderPaymentCard,
+  OrderPricingDialog,
   PaymentHistoryCard,
   type OrderDetailData,
   type PricingMetaDraft,
-  type Totals,
 } from "@/components/orders/order-management-panel"
 import { OrderInfoCard } from "@/components/orders/order-info-card"
 import { reopenDeliveredOrderAction } from "@/app/(app)/orders/actions"
 import {
   AlertDialog,
+  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -111,8 +103,28 @@ import { InlineFeatureUpsell } from "@/components/billing/inline-feature-upsell"
 import type { GatedFeature, PlanTier } from "@/lib/plan"
 import { compressImagesForUpload } from "@/lib/image/compress-image"
 import { cn } from "@/lib/utils"
+import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
+import { DeferUntilVisible } from "@/components/shared/defer-until-visible"
+import { OrderActionBar, OrderQuickRow } from "@/components/orders/order-action-bar"
+import { OrderMobileSummary, OrderStatusCard } from "@/components/orders/order-status-summary"
+import { useOrderSectionScroll } from "@/components/orders/use-order-section-scroll"
+import { useReturnFocus } from "@/hooks/use-return-focus"
+import { orderNextStep } from "@/lib/orders/next-step"
+import { orderChecklist, type OrderChecklistAction } from "@/lib/orders/order-checklist"
+import { OrderChecklist } from "@/components/orders/order-checklist"
+import { orderTotalsChain, totalsChainText } from "@/lib/orders/totals-chain"
+import { urlWithout, type OrderSectionId } from "@/lib/orders/detail-sections"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
+import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
+import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
+import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
 
-// Header aksiyon ikonları (eski orders ekranıyla aynı görünüm).
+// Header aksiyon ikonları (eski orders ekranıyla aynı görünüm). Hedef duruma göre;
+// geri dönüş geçişi ileri geçişin ikonunu almasın diye `ORDER_BACK_ACTION_ICONS`
+// (kaynak durum → hedef) önce bakılır: Teslime Hazır → İşlemde "Başla"nın ▶'i değil.
+const ORDER_BACK_ACTION_ICONS: Record<string, Record<string, DetailHeaderAction["icon"]>> = {
+  ready_for_delivery: { in_progress: Undo2 },
+}
 const ORDER_ACTION_ICONS: Record<string, DetailHeaderAction["icon"]> = {
   waiting_approval: Send,
   approved: CheckCircle2,
@@ -123,34 +135,6 @@ const ORDER_ACTION_ICONS: Record<string, DetailHeaderAction["icon"]> = {
   cancelled: XCircle,
   draft: RotateCcw,
 }
-
-// Detay içeriği sekmelere bölünür (uzun tek-scroll yerine). Aktif sekme
-// istemcide durur. Adres `?tab=` ile güncellenir ama `router.replace` ile
-// değil: o çağrı sayfayı (Prisma + aktivite) her sekmede yeniden üretiyordu.
-type TabKey = "ozet" | "parca" | "tahsilat" | "kanit" | "teknisyen" | "gecmis"
-
-function parseOrderTab(value: string | null): TabKey {
-  if (
-    value === "ozet" ||
-    value === "parca" ||
-    value === "tahsilat" ||
-    value === "kanit" ||
-    value === "teknisyen" ||
-    value === "gecmis"
-  ) {
-    return value
-  }
-  return "ozet"
-}
-
-const TABS: { key: TabKey; label: string; icon: React.ComponentType<{ className?: string }>; feature?: GatedFeature }[] = [
-  { key: "ozet", label: "Özet", icon: Info },
-  { key: "parca", label: "Parça & İşçilik", icon: Package },
-  { key: "tahsilat", label: "Tahsilat", icon: Wallet, feature: "cashbox" },
-  { key: "kanit", label: "Kanıt", icon: Camera },
-  { key: "teknisyen", label: "Teknisyen", icon: Wrench, feature: "team" },
-  { key: "gecmis", label: "Geçmiş", icon: History },
-]
 
 // Yüklenmeyi bekleyen seçim. `previewUrl` bir blob URL'idir; kare listeden
 // çıktığında (kaldırıldı / yüklendi / dialog kapandı) revoke edilir.
@@ -209,18 +193,24 @@ function HandoverPerson({
   name,
   phone,
   emptyText,
+  closedText,
   onAdd,
 }: {
   label: string
   name: string | null
   phone: string | null
   emptyText: string
-  /** Verilmezse (yetki yok / emir kilitli) yalnız bilgi görünür. */
-  onAdd?: () => void
+  /** Teslimden sonra boş alanın anlamı geçmiş zamanla yazılır (#913); verilmezse `emptyText`. */
+  closedText?: string
+  /**
+   * Verilmezse (yetki yok / emir kilitli) yalnız bilgi görünür. Düğmeyi alır:
+   * düzenleme penceresi kapanınca odak oraya döner (#913).
+   */
+  onAdd?: (opener: HTMLElement) => void
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">{label}</p>
+      <p className={detail.fieldLabel}>{label}</p>
       {name ? (
         <>
           <p className="text-sm text-foreground break-words">{name}</p>
@@ -232,9 +222,9 @@ function HandoverPerson({
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{emptyText}</p>
+          <p className="text-sm text-muted-foreground">{closedText ?? emptyText}</p>
           {onAdd && (
-            <Button variant="link" size="sm" onClick={onAdd} className="px-0">
+            <Button variant="link" size="sm" onClick={(event) => onAdd(event.currentTarget)} className="px-0">
               <Plus className="size-3.5" /> Bilgi ekle
             </Button>
           )}
@@ -254,6 +244,8 @@ export function WorkOrderDetail({
   laborCatalog,
   canReopen = false,
   canEditInfo = false,
+  canPurchase = false,
+  suppliers = [],
   enabledFeatures,
   currentTier,
 }: {
@@ -274,34 +266,34 @@ export function WorkOrderDetail({
   // (`order.edit`). Karar SUNUCUDA verilir (`updateIntakeDetailsAction` →
   // `requireWritableWorkshop("order.edit")`); burada yalnız görünürlük.
   canEditInfo?: boolean
+  // #1070 — dış alım parça ekleme (`procurement` planda açık + `parts.purchase`).
+  // Karar SUNUCUDA verilir; asıl kapı `addPurchaseItemAction`ta.
+  canPurchase?: boolean
+  // Dış alım formunun tedarikçi önerileri; yalnız `canPurchase` iken yüklenir.
+  suppliers?: SupplierInfo[]
   enabledFeatures: readonly GatedFeature[]
   currentTier: PlanTier
 }) {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  // İlk değer sunucu ve istemci hidrasyonunda aynı olsun diye URL'den okunur
-  // (derin bağlantı `?tab=kanit`). Sonraki geçişler state'tedir; Next
-  // `useSearchParams` güncellenmez, sayfa da yeniden istenmez.
-  const [activeTab, setActiveTab] = useState<TabKey>(() => parseOrderTab(searchParams.get("tab")))
 
   useOrderSync(order.id)
 
-  function handleTabChange(key: string) {
-    const next = parseOrderTab(key)
-    setActiveTab(next)
-    if (typeof window === "undefined") return
-    const url = new URL(window.location.href)
-    url.searchParams.set("tab", next)
-    // Liste "Düzenle" ile gelen ?edit=1 sekme değişince düşer; sunucuya gidilmez.
-    url.searchParams.delete("edit")
-    const nextUrl = `${url.pathname}${url.search}`
-    window.history.replaceState(window.history.state, "", nextUrl)
-  }
+  // #911 — tek sayfa: bölümler hep DOM'da, atlamalar doğrudan bölüme kaydırır
+  // (#838'in bekleyen kaydırması sekme paneli içindi). Eski `?tab=` bağlantısı
+  // açılışta ilgili bölüme kaydırır. Adres `#bölüm` olur ve `?edit=1` düşer;
+  // `router.replace` değil `history.replaceState`, sunucuya gidilmez.
+  const pageRef = useRef<HTMLDivElement>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+  const scrollToOrderSection = useOrderSectionScroll(pageRef, railRef)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
   const orderLocked = isOrderLocked(order.status as OrderStatus)
+  // Kabulün açıldığı liste (filtreleri korunur) ve o liste "usta bekliyor"
+  // listesi mi (#866): öyleyse üstte usta atama notu gösterilir.
+  const listHref = orderListReturnHref(returnTo)
+  const fromUnassignedList = isUnassignedListHref(listHref)
   const canCashbox = enabledFeatures.includes("cashbox")
   const canTeam = enabledFeatures.includes("team")
   const canUseInventory = enabledFeatures.includes("partsInventory")
@@ -313,7 +305,7 @@ export function WorkOrderDetail({
   const [metaDraft, setMetaDraft] = useState<PricingMetaDraft>({
     technicianName: order.technicianName || "",
     estimatedDeliveryAt: order.estimatedDeliveryAt
-      ? new Date(order.estimatedDeliveryAt).toISOString().slice(0, 16)
+      ? istanbulDateTimeInputValue(new Date(order.estimatedDeliveryAt))
       : "",
     discountAmount: order.discountAmount != null ? String(kurusToLira(order.discountAmount)) : "",
     taxRate: order.taxRate != null ? String(bpsToPercent(order.taxRate)) : "",
@@ -326,7 +318,7 @@ export function WorkOrderDetail({
       setMetaDraft({
         technicianName: order.technicianName || "",
         estimatedDeliveryAt: order.estimatedDeliveryAt
-          ? new Date(order.estimatedDeliveryAt).toISOString().slice(0, 16)
+          ? istanbulDateTimeInputValue(new Date(order.estimatedDeliveryAt))
           : "",
         discountAmount: order.discountAmount != null ? String(kurusToLira(order.discountAmount)) : "",
         taxRate: order.taxRate != null ? String(bpsToPercent(order.taxRate)) : "",
@@ -340,6 +332,19 @@ export function WorkOrderDetail({
   // ?edit=1 ile gelindiğinde kart daha ilk render'da açık olsun (önce okuma
   // görünümü çizip sonra düzenlemeye atlama titremesi olmasın).
   const openInfoEditor = editInitially && !orderLocked && canEditInfo
+
+  // #913 — tetikleyicisiz pencereler (hızlı işlemler, Şikayet düzenleme, başlığın
+  // ⋯ menüsünden açılan İptal onayı ve Yeniden Aç) kapanınca odak açan düğmeye
+  // döner; Radix yalnız kendi Dialog.Trigger'ına döndürüyor, odak BODY'ye düşüyordu. Kalem düğmesi pencere açıkken çizilmez (kapanınca yeniden
+  // bağlanır), bu yüzden ref olarak hatırlanır; `?edit=1` ile açık gelen pencere de
+  // oraya döner. Hızlı işlem sayfayı bölüme kaydırdığı için odak dönerken sayfa
+  // geri kaymaz (`preventScroll`): sonuç kaydırılan bölümde görünür kalır.
+  const editInfoButtonRef = useRef<HTMLButtonElement>(null)
+  const isMobile = useIsMobile()
+  const { remember: rememberFocus, onCloseAutoFocus: returnFocusOnClose } = useReturnFocus({
+    preventScroll: true,
+    initial: openInfoEditor ? editInfoButtonRef : null,
+  })
 
   // BAK-102 — düzenleme aksiyonları (başlıktaki "Düzenle" ve boş getiren/teslim
   // alacak bloğundaki "Bilgi ekle") yalnız yetkili ve kilitli olmayan emirde.
@@ -368,6 +373,18 @@ export function WorkOrderDetail({
     }
   }
   const [editingInfo, setEditingInfo] = useState(openInfoEditor)
+  // Liste "Düzenle"nin ?edit=1'i yalnız ilk açılış içindir: pencere kapanınca
+  // (Kaydet, İptal, Esc) adresten düşer, yeniden yükleme tekrar açmaz. Sorgu
+  // değiştiği için `router.replace` (scroll: false): replaceState yalnız tarayıcı
+  // adresini değiştirir, sonraki `router.refresh()` sayfayı en üste atıyordu.
+  // `?tab=` varken açılışta bölüm kancası adresi zaten değiştiriyor; iki
+  // `router.replace` yarışmasın (sonuncusu kazanır), bu tur atlanır.
+  useEffect(() => {
+    if (editingInfo) return
+    if (new URLSearchParams(window.location.search).has("tab")) return
+    const next = urlWithout(window.location.href, ["edit"])
+    if (next) router.replace(next, { scroll: false })
+  }, [editingInfo, router])
   const [savingInfo, setSavingInfo] = useState(false)
   const [editComplaint, setEditComplaint] = useState(openInfoEditor ? order.intake.customerComplaint : "")
   const [editNote, setEditNote] = useState(openInfoEditor ? order.intake.internalNote ?? "" : "")
@@ -384,7 +401,6 @@ export function WorkOrderDetail({
   const [editPickPhone, setEditPickPhone] = useState(openInfoEditor ? order.intake.pickedUpByPhone ?? "" : "")
 
   // Photos
-  const photosRef = useRef<HTMLDivElement>(null)
   const [addingPhoto, setAddingPhoto] = useState(false)
   const [photoType, setPhotoType] = useState("")
   const [photoPhase, setPhotoPhase] = useState("intake")
@@ -396,9 +412,6 @@ export function WorkOrderDetail({
   // blob URL'i her kare için tutulur ve listeden çıkınca serbest bırakılır.
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([])
   const [uploadedCount, setUploadedCount] = useState(0)
-  const pendingPhotoScrollRef = useRef(false)
-  const pendingPricingScrollRef = useRef(false)
-  const pricingRef = useRef<HTMLDivElement>(null)
   // Mobilde `capture` girdisi galeri seçicisini baypas edip doğrudan kamerayı
   // açtığı için çoklu seçim ayrı bir girdide (capture'sız, `multiple`) duruyor.
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -416,36 +429,7 @@ export function WorkOrderDetail({
   const [deliveryOtpCode, setDeliveryOtpCode] = useState("")
   const [deliverySentCode, setDeliverySentCode] = useState<string | null>(null)
 
-  // Kanıt sekmesi aktif olunca (panel mount olduktan sonra) foto bölümüne kaydır.
-  // Base UI Tabs pasif paneli unmount ettiği için scroll senkron yapılamaz; ref
-  // ile bekleyen istek işaretlenir (state değil → cascading render/lint yok).
-  useEffect(() => {
-    if (activeTab === "kanit" && pendingPhotoScrollRef.current) {
-      pendingPhotoScrollRef.current = false
-      photosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-    }
-  }, [activeTab])
-
-  // Fiyatlandırma artık Özet sekmesinde. Parça sekmesindeki mobil toplam çubuğu
-  // önce sekmeyi açar; panel mount edildikten sonra karta kaydırma tamamlanır.
-  useEffect(() => {
-    if (activeTab === "ozet" && pendingPricingScrollRef.current) {
-      pendingPricingScrollRef.current = false
-      pricingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-    }
-  }, [activeTab])
-
-  function focusPricingSummary() {
-    if (activeTab === "ozet") {
-      pricingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      return
-    }
-
-    pendingPricingScrollRef.current = true
-    handleTabChange("ozet")
-  }
-
-  async function changeStatus(newStatus: string) {
+  async function changeStatus(newStatus: string): Promise<boolean> {
     setLoading(true)
     setError("")
     try {
@@ -455,13 +439,41 @@ export function WorkOrderDetail({
         body: JSON.stringify({ status: newStatus }),
       })
       const data = await res.json()
-      if (data.success) router.refresh()
-      else setError(data.error || "Durum güncellenemedi")
+      if (data.success) {
+        router.refresh()
+        return true
+      }
+      setError(data.error || "Durum güncellenemedi")
+      return false
     } catch {
       setError("Bir hata oluştu")
+      return false
     } finally {
       setLoading(false)
     }
+  }
+
+  // İptal terminal ve kilitleyici: kalemler, fiyat, fotoğraf ve usta ataması
+  // kapanır. Başlıktaki İptal her durumda önce onay ister (#912 — eskiden yalnız
+  // bilgi kartındaki Durum Select'i soruyordu, başlık iki durumda tek dokunuşla
+  // yazıyordu). POST yalnız onaylanınca gider; hata pencerenin içinde görünür.
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
+
+  function requestCancel() {
+    setError("")
+    setConfirmCancelOpen(true)
+  }
+
+  async function handleConfirmCancel() {
+    if (await changeStatus("cancelled")) setConfirmCancelOpen(false)
+  }
+
+  // İstek sürerken kapanmaz. Vazgeç / Esc ile kapanınca pencerede gösterilen
+  // iptal hatası sayfanın üstünde asılı kalmasın.
+  function handleCancelDialogOpenChange(open: boolean) {
+    if (loading) return
+    setConfirmCancelOpen(open)
+    if (!open) setError("")
   }
 
   async function saveMeta() {
@@ -504,7 +516,7 @@ export function WorkOrderDetail({
       formData.set("technicianName", order.technicianName ?? "")
       formData.set(
         "estimatedDeliveryAt",
-        order.estimatedDeliveryAt ? new Date(order.estimatedDeliveryAt).toISOString().slice(0, 16) : ""
+        order.estimatedDeliveryAt ? istanbulDateTimeInputValue(new Date(order.estimatedDeliveryAt)) : ""
       )
       formData.set("discountAmount", String(order.discountAmount ?? 0))
       formData.set("taxRate", String(STANDARD_TAX_BPS))
@@ -523,7 +535,9 @@ export function WorkOrderDetail({
     }
   }
 
-  function startEditInfo() {
+  function startEditInfo(opener?: HTMLElement) {
+    // "Bilgi ekle" kaydedilince (ad girildi) DOM'dan kalkar: yedek kalem düğmesi.
+    rememberFocus(opener ?? editInfoButtonRef, editInfoButtonRef)
     setEditComplaint(order.intake.customerComplaint)
     setEditNote(order.intake.internalNote ?? "")
     setEditMileage(order.intake.mileageAtIntake != null ? String(order.intake.mileageAtIntake) : "")
@@ -763,16 +777,50 @@ export function WorkOrderDetail({
   // OTP akışını tetikler (müşteri onaylı teslim); verify hem intake hem order'ı
   // delivered yapar.
   const nextActions = NEXT_STATUSES[order.status] || []
-  const headerActions: DetailHeaderAction[] = nextActions.map((a) => ({
-    key: a.key,
-    label: a.key === "delivered" ? "Teslim Et (OTP)" : a.label,
-    onClick: a.key === "delivered" ? handleRequestDeliveryOtp : () => changeStatus(a.key),
-    tone: a.key === "cancelled" ? "danger" : a.primary ? "primary" : "secondary",
-    icon: ORDER_ACTION_ICONS[a.key],
-    disabled:
+  // Telefon özet kartı ve raydaki Durum kartı: başlıktaki birincil aksiyon + engelleri.
+  const nextStep = orderNextStep({
+    status: order.status,
+    actions: nextActions,
+    unpricedNames: unpricedItems.map((item) => item.name),
+    undecidedNames: undecidedRequests.map((request) => request.partName),
+  })
+  // Pasif birincil düğmenin nedeni ekran okuyucuya (#913); görünür ayrıntı Durum kartında.
+  const blockedReason = nextStep?.blockers.map((issue) => `${issue.text}. ${issue.hint}`).join(" ")
+  const headerActions: DetailHeaderAction[] = nextActions.map((a) => {
+    const disabled =
       (a.key === "delivered" && deliveryBlocked) ||
-      (a.key === "ready_for_delivery" && partsDecisionBlocked),
-  }))
+      (a.key === "ready_for_delivery" && partsDecisionBlocked)
+    return {
+      key: a.key,
+      label: a.key === "delivered" ? "Teslim Et (OTP)" : a.label,
+      onClick:
+        a.key === "delivered"
+          ? handleRequestDeliveryOtp
+          : a.key === "cancelled"
+            ? requestCancel
+            : () => void changeStatus(a.key),
+      tone: a.key === "cancelled" ? "danger" : a.primary ? "primary" : "secondary",
+      icon: ORDER_BACK_ACTION_ICONS[order.status]?.[a.key] ?? ORDER_ACTION_ICONS[a.key],
+      disabled,
+      disabledReason: disabled && a.primary ? blockedReason : undefined,
+    }
+  })
+  // #183 → #913 — teslim edilmiş kabulü yeniden açma başlığın ⋯ menüsünde (durum
+  // makinesinin geçişi değil, gerekçeli ayrı action; `NEXT_STATUSES`e girmez).
+  // Teslim edilmiş kabulde birincil aksiyon yok, ikincil ton menüye iner.
+  if (canReopen && order.status === "delivered") {
+    headerActions.push({
+      key: "reopen",
+      label: "Yeniden Aç",
+      onClick: () => setReopenOpen(true),
+      tone: "secondary",
+      icon: RotateCcw,
+    })
+  }
+  // Kapanış anı: son "durum → teslim edildi / iptal" kaydı (geçmiş yeniden eskiye sıralı).
+  const closedAt = orderLocked
+    ? activity.find((entry) => entry.action === `order_status_changed_to_${order.status}`)?.at
+    : undefined
 
   const { vehicle: vehiclePhotos, damage: damagePhotos } = partitionIntakePhotos(intake.photos)
   const takenPhotoTypes = new Set(vehiclePhotos.map((p) => p.type))
@@ -783,26 +831,18 @@ export function WorkOrderDetail({
   const approvalStatus = intake.approvals.length > 0
     ? intake.approvals[0].status === "verified" ? "verified" as const : "pending" as const
     : "none" as const
-  const publicLinkStatus = intake.shareLinks.length > 0
-    ? intake.shareLinks[0].isActive ? "active" as const : "expired" as const
-    : "none" as const
 
   const shareLinkFull = shareToken
     ? (typeof window !== "undefined" ? `${window.location.origin}/s/${shareToken}` : `/s/${shareToken}`)
     : null
 
-  // Eksik/istenen foto akışı: Kanıt sekmesine geç (paneli mount et), tipini
-  // seç ve dialog'u aç; scroll useEffect ile panel render olunca yapılır.
-  function focusPhoto(typeKey?: string, phase?: PhotoPhaseKey) {
+  // Eksik/istenen foto akışı: tipini seç, diyaloğu aç ve Kanıt bölümüne kaydır
+  // (diyalog kapanınca kullanıcı fotoğrafları orada görür).
+  function focusPhoto(typeKey?: string, phase?: PhotoPhaseKey, opener?: HTMLElement | null) {
     // Lite'ta eksik-fotoğraf kısayolları diyaloğu açamaz; kullanıcıyı ortak
-    // yükseltme kartının bulunduğu Fotoğraflar bölümüne taşır.
+    // yükseltme kartının bulunduğu Kanıt bölümüne taşır.
     if (!canUsePhotoChecklist) {
-      if (activeTab === "kanit") {
-        photosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      } else {
-        pendingPhotoScrollRef.current = true
-        handleTabChange("kanit")
-      }
+      scrollToOrderSection("kanit")
       return
     }
 
@@ -811,26 +851,263 @@ export function WorkOrderDetail({
     // İkisi de biliniyorsa hücre bağlamıdır (matris karesi / karşılaştır "+")
     // → tür ve aşama diyaloğda kilitli gelir.
     setPhotoContextLocked(Boolean(typeKey && phase))
+    // Odak açan kutucukta kalır (bölüme taşınmaz), pencere kapanınca oraya döner (#913).
+    // Kutucuk açıkça verilir: Safari fare tıklamasında düğmeye odak vermez.
+    rememberFocus(opener ?? undefined)
     setAddingPhoto(true)
-    if (activeTab === "kanit") {
-      // Panel zaten mount; doğrudan kaydır.
-      photosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-    } else {
-      // Sekmeye geç; scroll panel mount olunca useEffect'te yapılır.
-      pendingPhotoScrollRef.current = true
-      handleTabChange("kanit")
+    scrollToOrderSection("kanit", { focus: false })
+  }
+
+  // Hızlı butonlar (#881): pencere hemen açılır, sayfa arkada ilgili bölüme
+  // kayar; pencere kapanınca kullanıcı sonucu o bölümde görür.
+  // Kilit sunucuda, tahsilat action'ının kapısıyla aynı girdiden hesaplanır (page.tsx).
+  const collectionsLocked = order.collectionsLocked
+  const quickActions = orderQuickActions({ orderLocked, canCashbox, collectionsLocked })
+  // Telefon özet kartının para satırı (#912): Ödeme kartının kısa hâli, ona bağlanır.
+  const mobileMoney = order.totals.hasAnyPrice
+    ? {
+        grandTotal: order.totals.grandTotal,
+        remaining: canCashbox ? order.remainingAmount : null,
+        chainText: totalsChainText(orderTotalsChain(order.totals, order.taxRate)),
+      }
+    : null
+  const [partsAddType, setPartsAddType] = useState<PartsAddType | null>(null)
+  const purchaseContext: PurchaseAddContext | null = canPurchase
+    ? { suppliers, technicians: technicians ?? [], defaultTechnicianId: order.assignedTechnicianId }
+    : null
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false)
+
+  // "Eksikler" (#1146): emirde ne kaldı. Satır kuralları saf modülde; burada
+  // yalnız girdiler toplanır ve eylemler mevcut akışlara bağlanır.
+  const checklist = orderChecklist({
+    status: order.status,
+    canTeam,
+    assigned: Boolean(order.assignedTechnicianId),
+    complaint: order.intake.customerComplaint,
+    canUsePhotoChecklist,
+    missingRequiredPhotos: missingRequired.map(([, type]) => type.label),
+    itemCount: order.items.length,
+    unpricedNames: unpricedItems.map((item) => item.name),
+    partsRequestCount: order.partsRequests.length,
+    undecidedNames: undecidedRequests.map((request) => request.partName),
+    approval: approvalStatus,
+    remaining: canCashbox && order.totals.hasAnyPrice ? order.remainingAmount : null,
+  })
+
+  // Ödeme kartındaki "Tahsilat al" ve hızlı işlem aynı pencereyi açar; kart
+  // zaten ekranda olduğu için buradan kaydırılmaz, adrese dokunulmaz.
+  function openCollection(opener: HTMLElement) {
+    rememberFocus(opener)
+    setCollectionModalOpen(true)
+  }
+
+  function handleChecklistAction(action: OrderChecklistAction, opener: HTMLElement) {
+    switch (action) {
+      case "complaint":
+        if (canOpenInfoEditor) startEditInfo(opener)
+        else scrollToOrderSection("ozet")
+        return
+      case "photo":
+        focusPhoto(missingRequired[0]?.[0], undefined, opener)
+        return
+      case "addItem":
+        handleQuickAction("parca", opener)
+        return
+      case "items":
+        scrollToOrderSection("kalemler")
+        return
+      case "approval":
+        scrollToOrderSection("kanit")
+        return
+      case "collect":
+        if (quickActions.includes("tahsilat")) openCollection(opener)
+        else scrollToOrderSection("odeme")
+        return
+      case "assign":
+        // Usta satırı atama bileşenini kendisi çizer (assignSlot); buraya gelmez.
+        return
     }
   }
 
+  function handleQuickAction(action: OrderQuickAction, opener: HTMLElement) {
+    if (action === "foto") {
+      // Lite: focusPhoto yükseltme alanına götürür. Diğerlerinde "Fotoğraf
+      // ekle" kutusuyla aynı serbest akış: tür seçilebilir, aşama duruma göre.
+      if (!canUsePhotoChecklist) {
+        focusPhoto()
+        return
+      }
+      rememberFocus(opener)
+      setPhotoType("")
+      setPhotoPhase(photoPhaseForStatus(order.status))
+      setPhotoContextLocked(false)
+      setAddingPhoto(true)
+      scrollToOrderSection("kanit", { focus: false })
+      return
+    }
+    if (action === "tahsilat") {
+      scrollToOrderSection("odeme", { focus: false })
+      openCollection(opener)
+      return
+    }
+    rememberFocus(opener)
+    scrollToOrderSection("kalemler", { focus: false })
+    setPartsAddType(action)
+  }
+
+  // #966 — raydaki kartlar iki yuvada durur: dar düzende ana kolonda bölümün içinde
+  // (`detail.inline`), iki kolonda rayda; kapsayıcı sorgusuyla biri `display:none`.
+  // Böylece DOM ve klavye sırası görsel sırayla aynı kalır. Durumlu pencereler
+  // (İndirim ve KDV) tek kopya: `OrderPricingDialog`.
+  // Ödeme kartı (#912): sayfada paranın tek yeri.
+  const pricingCard = (
+    <OrderPaymentCard
+      totals={order.totals}
+      taxRateBps={order.taxRate}
+      paymentStatus={order.paymentStatus}
+      paidAmount={order.paidAmount}
+      remainingAmount={order.remainingAmount}
+      locked={isOrderLocked(order.status as OrderStatus)}
+      setEditingMeta={setMetaEditorOpen}
+      showCashbox={canCashbox}
+      onCollect={canCashbox && !collectionsLocked ? openCollection : undefined}
+    />
+  )
+  const recordCard = (
+    <OrderRecordRail order={order} customerName={customerName} />
+  )
+  // Panelin kendisi bilinçli olarak aksiyonsuz (bkz. technician-progress-panel).
+  // İşaretleme teknisyen panelinde yapıldığı için geçiş linki panelin
+  // dışında, raydaki bağlam kartında durur (BAK-23, #897; #911).
+  const technicianCard = canTeam ? (
+    <section aria-label="Teknisyen" className={cn(surface.card, detail.context)}>
+      <span aria-hidden className={cn(surface.tile, surface["tone-info"])}>
+        <HardHat />
+      </span>
+      <div className={detail.contextMain}>
+        <p className={detail.itemTitle}>{order.assignedTechnicianName || "Henüz usta atanmadı"}</p>
+        <p className={detail.itemSub}>
+          {order.assignedTechnicianName || orderLocked ? "" : "Atama yapıldığında kontrol listesi otomatik oluşur. "}
+          Kontrol listesi ve işçilik teknisyen panelinde işaretlenir; burada salt okunur görünür.
+        </p>
+      </div>
+      {canOpenTechnicianView(order.assignedTechnicianId) && (
+        <Button variant="outline" asChild className={detail.contextAction}>
+          <Link href={technicianOrderPath(order.id)}>
+            Teknisyen Panelinde Aç
+            <ChevronRight />
+          </Link>
+        </Button>
+      )}
+    </section>
+  ) : null
+  // Müşteri Çıktısı & Paylaşım
+  const shareCard = (
+    <DetailPanel title="Müşteri Çıktısı">
+      <div className={cn(surface.cardBody, "space-y-3")}>
+        {!shareToken ? (
+          <>
+            <p className="text-xs text-muted-foreground">Müşteriyle paylaşabileceğiniz salt-görüntü bir özet linki oluşturun.</p>
+            <Button variant="foreground" onClick={handleGenerateShareLink} disabled={loading} className="w-full">
+              <Share2 className="size-4 mr-2" /> Müşteri Çıktı Linki Oluştur
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 text-xs">
+              {intake.shareLinks[0]?.isActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
+              <span className={intake.shareLinks[0]?.isActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
+                {intake.shareLinks[0]?.isActive ? "Link aktif" : "Link devre dışı"}
+              </span>
+            </div>
+            <Button variant="outline" className="w-full justify-start" asChild>
+              <Link href={`/s/${shareToken}`} target="_blank" rel="noopener noreferrer">
+                <FileText className="size-4 text-muted-foreground" /> Müşteri Çıktısını Aç
+              </Link>
+            </Button>
+            <Button variant="outline" className="w-full justify-start" asChild>
+              <Link href={`/s/${shareToken}/pdf`} target="_blank" rel="noopener noreferrer">
+                <Printer className="size-4 text-muted-foreground" /> Yazdır / PDF
+              </Link>
+            </Button>
+            <Button
+              variant="whatsapp"
+              type="button"
+              size="lg"
+              className="w-full justify-start"
+              onClick={() => {
+                if (!shareLinkFull) return
+                const text = generateWhatsAppShareText({ publicLink: shareLinkFull, totalAmount: order.totals.hasAnyPrice ? order.totals.grandTotal : null })
+                window.open(getWhatsAppSendUrl(order.customer.phone, text), "_blank")
+              }}
+            >
+              <Share2 className="size-4" /> WhatsApp ile Paylaş
+            </Button>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="compact"
+                onClick={async () => {
+                  const linkId = intake.shareLinks[0]?.id
+                  if (!linkId) return
+                  try {
+                    await fetch(`/api/intakes/${intake.id}/share-visibility`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ linkId, isActive: !intake.shareLinks[0].isActive }),
+                    })
+                    router.refresh()
+                  } catch {}
+                }}
+                className="flex-1"
+              >
+                {intake.shareLinks[0]?.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="compact"
+                onClick={async () => { if (shareLinkFull) { try { await navigator.clipboard.writeText(shareLinkFull) } catch {} } }}
+                className="flex-1"
+              >
+                <LinkIcon className="size-3.5" /> Kopyala
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </DetailPanel>
+  )
+  function cardSlot(section: OrderSectionId, card: ReactNode, inline: boolean) {
+    return (
+      <div data-section={section} tabIndex={-1} className={cn(detail.section, inline && detail.inline)}>
+        {card}
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div ref={pageRef} className={cn(surface.root, detail.page, "pb-24 lg:pb-6")}>
+      {/* #913 — başlık → hızlı işlemler → (uyarı / teslim kodu) → özet + çipler →
+          yerleşim arası tek 24px adım. `surface.root`un kendi aralığı (36/44px)
+          yalnız bu tek çocuğa düşer; başka modülden ezilmez (eşit özgüllük). */}
+      <div className={detail.flow}>
       <DetailHeader
         plate={order.vehicle.plate}
-        vehicleLabel={`${order.vehicle.brand} ${order.vehicle.model}${order.vehicle.modelYear ? ` (${order.vehicle.modelYear})` : ""}`}
-        customerLabel={customerName}
+        title={`${order.vehicle.brand} ${order.vehicle.model}`}
+        subline={`${customerName}${order.vehicle.modelYear ? ` · ${order.vehicle.modelYear}` : ""}`}
+        backHref={orderListReturnHref(returnTo)}
+        pills={
+          <>
+            <DashOrderStatus status={order.status} />
+            {canCashbox && <OrderPaymentPill status={order.paymentStatus} />}
+          </>
+        }
         meta={
           /* Atanan usta bir *durum* değil, işin kime ait olduğu bilgisi —
-             bu yüzden müşteri satırının yanında, rozetlerle yarışmadan durur. */
+             bu yüzden müşteri satırının yanında, hapla yarışmadan durur.
+             Usta henüz yoksa atamak beklenen adımdır: belirgin düğme (#866). */
           canTeam ? (
             <TechnicianAssign
               orderId={order.id}
@@ -838,14 +1115,17 @@ export function WorkOrderDetail({
               assignedTechnicianName={order.assignedTechnicianName}
               technicians={technicians ?? []}
               locked={orderLocked}
-              variant="meta"
+              variant={!orderLocked && !order.assignedTechnicianId ? "cta" : "meta"}
             />
           ) : undefined
         }
         actions={headerActions}
         loading={loading}
-        onBack={() => router.push(orderListReturnHref(returnTo))}
+        rememberOpener={rememberFocus}
       />
+
+      {/* İki kolonda başlığın altında, kaydırınca yapışkan (#1154); tek kolonda yapışkan işlem şeridinde (#1143). */}
+      <OrderQuickRow rootRef={pageRef} actions={quickActions} onAction={handleQuickAction} />
 
       {error && (
         <Alert variant="destructive">
@@ -854,54 +1134,48 @@ export function WorkOrderDetail({
         </Alert>
       )}
 
-      {/* Teslim adımında fiyatsız kalem varsa: başlıktaki teslim butonu pasif,
-          gerekçe ve çıkış yolu burada. Yalnız teslim adımında gösterilir —
-          önceki adımlarda fiyat henüz beklenen bir eksik değil. */}
-      {unpricedItems.length > 0 && order.status === "ready_for_delivery" && (
-        <Alert variant="warning">
-          <TriangleAlert />
-          <AlertTitle>{unpricedItems.length} kalemin fiyatı girilmemiş.</AlertTitle>
-          <AlertDescription>
-            <p className="truncate">
-              {unpricedItems.slice(0, 2).map((i) => i.name).join(", ")}
-              {unpricedItems.length > 2 && `, +${unpricedItems.length - 2}`}
-            </p>
-            <p className="text-xs">Teslim için tüm kalemlere fiyat girin (0 TL girilebilir).</p>
-            <Button variant="outline" onClick={() => handleTabChange("parca")} className="mt-1">
-              Parça sekmesinde tamamla
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {/* Karar bekleyen parça talebi: fiyat uyarısından farklı olarak teslim
-          adımından ÖNCE de gösterilir — "Teslime Hazır"ı da kapatan engel budur,
-          kullanıcı o düğmeyi pasif bulmadan önce nedenini görsün. */}
-      {partsDecisionBlocked && !orderLocked && (
-        <Alert variant="warning">
-          <TriangleAlert />
-          <AlertTitle>{undecidedRequests.length} parça talebi karar bekliyor.</AlertTitle>
-          <AlertDescription>
-            <p className="truncate">
-              {undecidedRequests.slice(0, 2).map((r) => r.partName).join(", ")}
-              {undecidedRequests.length > 2 && `, +${undecidedRequests.length - 2}`}
-            </p>
-            <p className="text-xs">
-              Her talebi ya kaleme ekleyin ya da iptal edin; karar verilmeden araç kabulü teslime
-              hazırlanamaz ve teslim edilemez.
-            </p>
-            <Button variant="outline" onClick={() => handleTabChange("parca")} className="mt-1">
-              Parça sekmesinde karar ver
-            </Button>
-          </AlertDescription>
-        </Alert>
+      {/* "Usta bekliyor" listesinden gelindi (#866): beklenen adım usta atamak.
+          Atanınca not yeşile döner ve sıradaki kabul için listeye tek tık
+          (atanan kabul o listeden çıktığı için sıradaki en üsttedir). */}
+      {fromUnassignedList && canTeam && !orderLocked && (
+        order.assignedTechnicianId ? (
+          <Alert variant="success">
+            <CheckCircle2 />
+            <AlertTitle>Usta atandı: {order.assignedTechnicianName}</AlertTitle>
+            <AlertDescription>
+              <p>Sıradaki ustasız kabul için listeye dönün.</p>
+              <Button variant="outline" asChild className="mt-1">
+                <Link href={listHref}>
+                  <ArrowLeft />
+                  Listeye dön
+                </Link>
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <Alert variant="info">
+            <UserPlus />
+            <AlertTitle>Bu kabule henüz usta atanmadı.</AlertTitle>
+            <AlertDescription>
+              <p>Ustayı seçince kabul &quot;usta bekliyor&quot; listesinden çıkar.</p>
+              <TechnicianAssign
+                orderId={order.id}
+                assignedTechnicianId={order.assignedTechnicianId}
+                assignedTechnicianName={order.assignedTechnicianName}
+                technicians={technicians ?? []}
+                variant="cta"
+                className="mt-1"
+              />
+            </AlertDescription>
+          </Alert>
+        )
       )}
 
       {deliveryOtpMode && order.status === "ready_for_delivery" && (
-        <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+        <div className={cn(detail.shell, "space-y-3 p-4")}>
           <p className="text-sm font-medium flex items-center gap-2"><KeyRound className="size-4" /> SMS Teslim Onayı</p>
           {order.paymentStatus !== "paid" && (
-            <p className="text-xs text-warning-strong">Uyarı: Bu araç kabulünde ödeme tamamlanmadı ({order.paymentStatus}).</p>
+            <p className="text-xs text-warning-strong">Uyarı: Bu araç kabulünde ödeme tamamlanmadı ({PAYMENT_STATUS[order.paymentStatus as PaymentStatusKey]?.label ?? order.paymentStatus}).</p>
           )}
           <p className="text-xs text-muted-foreground">Müşterinin telefonuna SMS ile gönderilen kodu girin. Kod 10 dakika geçerlidir.</p>
           {deliverySentCode && (
@@ -912,7 +1186,8 @@ export function WorkOrderDetail({
             onChange={(e) => setDeliveryOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
             placeholder="6 haneli teslim kodu"
             inputMode="numeric"
-            className="text-center text-xl tracking-widest"
+            size="lg"
+            className="text-center tracking-widest"
           />
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button variant="foreground" onClick={handleVerifyDeliveryOtp} disabled={loading || deliveryOtpCode.length < 6} size="lg" className="sm:flex-1">
@@ -924,146 +1199,53 @@ export function WorkOrderDetail({
         </div>
       )}
 
-      {/* Masaüstünde tutarlar sol kayıt listesinde. Şerit yalnız dar ekranda,
-          sekmelerin üstünde kalır. */}
-      <div className="lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
-      <OrderRecordRail order={order} customerName={customerName} showCashbox={canCashbox} />
-      <div className="min-w-0 space-y-5">
-      {order.totals.hasAnyPrice && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm lg:hidden">
-          {/* İndirim/KDV varken Genel Toplam kalem tutarlarına EŞİT DEĞİLDİR:
-              yalnız sonuç gösterilince (ör. ₺400'lük tek kalem → ₺240) rakam
-              hatalı sanılıyordu (BAK-55). Zincir hep görünür: ara toplam →
-              indirim → KDV → genel toplam. Fark yoksa şerit eskisi gibi sade. */}
-          {order.totals.discountAmount > 0 || order.totals.taxAmount > 0 ? (
-            <>
-              <span className="text-muted-foreground">Ara Toplam: <span className="font-semibold text-foreground">{formatTRY(order.totals.subtotal)}</span></span>
-              {order.totals.discountAmount > 0 && (
-                <span className="text-muted-foreground">İndirim: <span className="font-semibold text-foreground">−{formatTRY(order.totals.discountAmount)}</span></span>
-              )}
-              {order.totals.taxAmount > 0 && (
-                <span className="text-muted-foreground">KDV{order.taxRate ? ` (%${bpsToPercent(order.taxRate)})` : ""}: <span className="font-semibold text-foreground">{formatTRY(order.totals.taxAmount)}</span></span>
-              )}
-            </>
-          ) : null}
-          <span className="text-muted-foreground">Genel Toplam: <span className="font-semibold text-foreground">{formatTRY(order.totals.grandTotal)}</span></span>
-          {canCashbox && (
-            <>
-              <span className="text-muted-foreground">Ödenen: <span className="font-semibold text-success-strong">{formatTRY(order.paidAmount)}</span></span>
-              <span className="text-muted-foreground">Kalan: <span className={`font-semibold ${order.remainingAmount > 0 ? "text-destructive-strong" : "text-success-strong"}`}>{formatTRY(order.remainingAmount)}</span></span>
-            </>
-          )}
-        </div>
+      {/* #911 — tek sayfa + yan ray. Telefon özet kartı başlığın altında (para
+          raydaki Ödeme Özeti kartında, #912; şikâyet yalnız Özet bölümünde, #1143);
+          hızlı işlemler + bölüm çipleri tek yapışkan şeritte (#1143, iki kolonda gizli).
+          Bloklar `data-section` taşır; tek kolonda ray kartları `order` ile
+          ilgili bölümün içine girer (order-detail.module.css). */}
+      <OrderMobileSummary
+        money={mobileMoney}
+        nextStep={nextStep}
+        status={order.status}
+        closedAt={closedAt}
+        canReopen={canReopen}
+        onNavigate={scrollToOrderSection}
+      />
+
+      <OrderActionBar
+        rootRef={pageRef}
+        actions={quickActions}
+        onAction={handleQuickAction}
+        onNavigate={scrollToOrderSection}
+      />
+
+      {checklist && (
+        <OrderChecklist
+          items={checklist}
+          onAction={handleChecklistAction}
+          assignSlot={
+            canTeam ? (
+              <TechnicianAssign
+                orderId={order.id}
+                assignedTechnicianId={order.assignedTechnicianId}
+                assignedTechnicianName={order.assignedTechnicianName}
+                technicians={technicians ?? []}
+                locked={orderLocked}
+              />
+            ) : undefined
+          }
+        />
       )}
 
-      <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList variant="line" className="flex w-full flex-nowrap gap-1 sm:gap-2 border-b border-border pb-0 -mb-px overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {TABS.map((t) => {
-            const Icon = t.icon
-            const locked = Boolean(t.feature && !enabledFeatures.includes(t.feature))
-            return (
-              <TabsTrigger key={t.key} value={t.key} className="shrink-0">
-                <Icon className="size-3.5" />
-                <span>{t.label}</span>
-                {locked && <LockKeyhole className="size-3" aria-label="Profesyonel paket özelliği" />}
-              </TabsTrigger>
-            )
-          })}
-        </TabsList>
-
-        {/* ÖZET */}
-        <TabsContent value="ozet" className="space-y-5">
-          {canReopen && order.status === "delivered" && (
-            <Card>
-              <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">Araç kabulü teslim edildi</p>
-                  <p className="text-xs text-muted-foreground">
-                    Araç geri geldiyse araç kabulünü yeniden açabilirsiniz. Tahsilat ve müşteri
-                    onayı kayıtları korunur.
-                  </p>
-                </div>
-                <Button variant="outline" size="sm" onClick={() => setReopenOpen(true)}>
-                  Yeniden Aç
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-          {/* Müşteri & Araç */}
-          {(canUsePhotoChecklist || canUseDamageMap) && <Card className="lg:hidden">
-            <CardHeader className="pb-3"><CardTitle className="text-base">Müşteri & Araç</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <User className="size-3" /> Müşteri
-                  </div>
-                  <p className="text-sm font-semibold text-foreground">{customerName}</p>
-                  {order.customer.type === "corporate" && order.customer.contactName ? (
-                    <p className="text-xs text-muted-foreground">Yetkili: {order.customer.contactName}</p>
-                  ) : null}
-                  <a href={`tel:${order.customer.phone}`} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary">
-                    <Phone className="size-3.5" />
-                    {order.customer.phone}
-                  </a>
-                  {order.customer.email && (
-                    <a href={`mailto:${order.customer.email}`} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary">
-                      <Mail className="size-3.5" />
-                      {order.customer.email}
-                    </a>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      <Car className="size-3" /> Araç
-                    </div>
-                    <Link
-                      href={`/vehicles/${order.vehicle.id}`}
-                      className="text-xs text-primary hover:text-primary font-medium inline-flex items-center gap-1 shrink-0 touch-manipulation"
-                    >
-                      Araç Detayı
-                      <ArrowRight className="size-3" />
-                    </Link>
-                  </div>
-                  <p className="text-sm font-semibold text-foreground">
-                    {order.vehicle.plate} · {order.vehicle.brand} {order.vehicle.model}
-                    {order.vehicle.modelYear ? ` (${order.vehicle.modelYear})` : ""}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    {order.intake.mileageAtIntake != null && <span>Giriş KM: {order.intake.mileageAtIntake.toLocaleString("tr-TR")}</span>}
-                    {order.intake.fuelLevelAtIntake != null && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <FuelGauge value={order.intake.fuelLevelAtIntake} size="sm" showLabel={false} />
-                        Yakıt: {formatFuelLevel(order.intake.fuelLevelAtIntake)}
-                      </span>
-                    )}
-                    {order.vehicle.mileage != null && <span>Kayıtlı: {order.vehicle.mileage.toLocaleString("tr-TR")} km</span>}
-                    {order.vehicle.vin && <span className="font-mono">Şase: {order.vehicle.vin}</span>}
-                  </div>
-                </div>
-              </div>
-              <div className="pt-3 border-t flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>Kabul: {formatDate(order.intake.createdAt)}</span>
-                {order.intake.approvedAt && <span>Onay: {formatDate(order.intake.approvedAt)}</span>}
-              </div>
-            </CardContent>
-          </Card>}
-
-          {/* İş Emri Bilgileri */}
-          <OrderInfoCard
-            order={order}
-            technicians={technicians}
-            onRequestDelivery={handleRequestDeliveryOtp}
-            deliveryBlocked={deliveryBlocked}
-            partsDecisionBlocked={partsDecisionBlocked}
-          />
-
-          {/* Şikayet & Notlar (düzenlenebilir) */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2"><ClipboardList className="size-4" /> Şikayet & Notlar</span>
+      <div className={detail.layout}>
+        <div className={detail.main}>
+          {/* ÖZET — Şikayet & Notlar (düzenlenebilir) */}
+          <div id="ozet" data-section="ozet" role="region" aria-label="Özet" tabIndex={-1} className={detail.section}>
+            <DetailPanel
+              title="Şikayet & Notlar"
+              aside={
+                <>
                 {!editingInfo && canOpenInfoEditor && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1072,7 +1254,8 @@ export function WorkOrderDetail({
                         variant="ghost"
                         size="icon"
                         aria-label="Şikayet ve notları düzenle"
-                        onClick={startEditInfo}
+                        ref={editInfoButtonRef}
+                        onClick={() => startEditInfo()}
                       >
                         <Pencil className="size-3.5" />
                       </Button>
@@ -1080,543 +1263,472 @@ export function WorkOrderDetail({
                     <TooltipContent>Şikayet ve notları düzenle</TooltipContent>
                   </Tooltip>
                 )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-3">
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Müşteri Şikayeti</p>
-                    <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
-                  </div>
-                  {order.intake.internalNote && (
-                    <div className="pt-3 border-t">
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Teknisyen İç Notu</p>
-                      <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.internalNote}</p>
-                      <p className="mt-1 text-[11px] text-muted-foreground italic">Bu not müşteri çıktısında gösterilmez</p>
-                    </div>
-                  )}
-                  {/* BAK-102 — blok BOŞKEN DE görünür. Alan opsiyonel ama gizli
-                      olduğu sürece servis kullanıcısı var olduğunu fark etmiyor;
-                      teslim anında tek dokunuşla doldurulabilsin diye boş durum
-                      da yazılıyor. */}
-                  <div className="pt-3 border-t grid gap-3 sm:grid-cols-2">
-                    <HandoverPerson
-                      label="Aracı Getiren"
-                      name={order.intake.droppedOffByName}
-                      phone={order.intake.droppedOffByPhone}
-                      emptyText="Belirtilmedi — aracı müşterinin kendisi getirdi"
-                      onAdd={canOpenInfoEditor ? startEditInfo : undefined}
-                    />
-                    <HandoverPerson
-                      label="Aracı Teslim Alacak"
-                      name={order.intake.pickedUpByName}
-                      phone={order.intake.pickedUpByPhone}
-                      emptyText="Belirtilmedi — aracı müşterinin kendisi teslim alacak"
-                      onAdd={canOpenInfoEditor ? startEditInfo : undefined}
-                    />
-                  </div>
-                </div>
-            </CardContent>
-          </Card>
-
-          <Dialog open={editingInfo} onOpenChange={(open) => { if (!savingInfo) setEditingInfo(open) }}>
-            <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden sm:max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Şikayet ve notları düzenle</DialogTitle>
-                <DialogDescription>Araç kabulü kabul bilgilerini güncelleyin.</DialogDescription>
-              </DialogHeader>
-              <div className="min-h-0 space-y-4 overflow-y-auto py-4 text-sm">
-                {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-complaint">Müşteri Şikayeti</Label>
-                    <Textarea id="edit-complaint" value={editComplaint} onChange={(e) => setEditComplaint(e.target.value)} placeholder="Müşterinin bildirdiği arıza/şikayet..." className="min-h-[80px]" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-note">Teknisyen İç Notu</Label>
-                    <Textarea id="edit-note" value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="Servis içi notlar (opsiyonel)..." className="min-h-[60px]" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-mileage">Kilometre (kabul anı)</Label>
-                    <Input id="edit-mileage" type="number" inputMode="numeric" min="0" value={editMileage} onChange={(e) => setEditMileage(e.target.value)} placeholder="Örn. 125000" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Yakıt seviyesi (kabul anı)</Label>
-                    <FuelLevelPicker value={editFuelLevel} onChange={setEditFuelLevel} />
-                  </div>
-                  <div className="space-y-3 rounded-lg border border-border p-3">
-                    <p className="text-sm font-medium text-foreground">Aracı getiren kişi</p>
-                    <p className="text-xs text-muted-foreground">Aracı müşterinin kendisi getirdiyse boş bırakın.</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="edit-drop-name">Ad Soyad</Label>
-                        <Input id="edit-drop-name" value={editDropName} onChange={(e) => setEditDropName(e.target.value)} placeholder="Örn. Ahmet Yılmaz" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="edit-drop-phone">Telefon</Label>
-                        <Input id="edit-drop-phone" type="tel" inputMode="tel" value={editDropPhone} onChange={(e) => setEditDropPhone(e.target.value)} placeholder="Örn. 0532 000 0000" />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="space-y-3 rounded-lg border border-border p-3">
-                    <p className="text-sm font-medium text-foreground">Aracı teslim alacak kişi</p>
-                    <p className="text-xs text-muted-foreground">Aracı müşterinin kendisi teslim alacaksa boş bırakın.</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="edit-pick-name">Ad Soyad</Label>
-                        <Input id="edit-pick-name" value={editPickName} onChange={(e) => setEditPickName(e.target.value)} placeholder="Örn. Ayşe Demir" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="edit-pick-phone">Telefon</Label>
-                        <Input id="edit-pick-phone" type="tel" inputMode="tel" value={editPickPhone} onChange={(e) => setEditPickPhone(e.target.value)} placeholder="Örn. 0532 000 0000" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              <DialogFooter className="shrink-0">
-                <Button variant="outline" onClick={() => setEditingInfo(false)} disabled={savingInfo}>İptal</Button>
-                <Button variant="foreground" onClick={handleSaveInfo} disabled={savingInfo || !editComplaint.trim()}>
-                  {savingInfo ? <Loader2 className="size-4 animate-spin" /> : "Kaydet"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Kabul kanıtları */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Kabul kanıtları</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <IntakeEvidenceSummary
-                photoCompletion={photoCompletion}
-                damageCount={damagePhotos.length}
-                approvalStatus={approvalStatus}
-                publicLinkStatus={publicLinkStatus}
-                onMissingPhotoClick={(key) => focusPhoto(key)}
-              />
-            </CardContent>
-          </Card>
-
-          <div ref={pricingRef} className="scroll-mt-20">
-            <PricingSummaryCard
-              totals={order.totals}
-              paymentStatus={order.paymentStatus}
-              paidAmount={order.paidAmount}
-              remainingAmount={order.remainingAmount}
-              locked={isOrderLocked(order.status as OrderStatus)}
-              editingMeta={editingMeta}
-              setEditingMeta={setMetaEditorOpen}
-              metaDraft={metaDraft}
-              setMetaDraft={setMetaDraft}
-              saveMeta={saveMeta}
-              loading={loading}
-              error={error}
-              showCashbox={canCashbox}
-            />
-          </div>
-
-          {/* Müşteri Çıktısı & Paylaşım */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2"><Share2 className="size-4 text-muted-foreground" /> Müşteri Çıktısı</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {!shareToken ? (
-                <>
-                  <p className="text-xs text-muted-foreground">Müşteriyle paylaşabileceğiniz salt-görüntü bir özet linki oluşturun.</p>
-                  <Button variant="foreground" onClick={handleGenerateShareLink} disabled={loading} className="w-full">
-                    <Share2 className="size-4 mr-2" /> Müşteri Çıktı Linki Oluştur
-                  </Button>
                 </>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2 text-xs">
-                    {intake.shareLinks[0]?.isActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
-                    <span className={intake.shareLinks[0]?.isActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
-                      {intake.shareLinks[0]?.isActive ? "Link aktif" : "Link devre dışı"}
-                    </span>
-                  </div>
-                  <Button variant="outline" className="w-full justify-start" asChild>
-                    <Link href={`/s/${shareToken}`} target="_blank" rel="noopener noreferrer">
-                      <FileText className="size-4 text-muted-foreground" /> Müşteri Çıktısını Aç
-                    </Link>
-                  </Button>
-                  <Button variant="outline" className="w-full justify-start" asChild>
-                    <Link href={`/s/${shareToken}/pdf`} target="_blank" rel="noopener noreferrer">
-                      <Printer className="size-4 text-muted-foreground" /> Yazdır / PDF
-                    </Link>
-                  </Button>
-                  <Button
-                    variant="whatsapp"
-                    type="button"
-                    size="lg"
-                    className="w-full justify-start"
-                    onClick={() => {
-                      if (!shareLinkFull) return
-                      const text = generateWhatsAppShareText({ publicLink: shareLinkFull, totalAmount: order.totals.hasAnyPrice ? order.totals.grandTotal : null })
-                      window.open(getWhatsAppSendUrl(order.customer.phone, text), "_blank")
-                    }}
-                  >
-                    <Share2 className="size-4" /> WhatsApp ile Paylaş
-                  </Button>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="compact"
-                      onClick={async () => {
-                        const linkId = intake.shareLinks[0]?.id
-                        if (!linkId) return
-                        try {
-                          await fetch(`/api/intakes/${intake.id}/share-visibility`, {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ linkId, isActive: !intake.shareLinks[0].isActive }),
-                          })
-                          router.refresh()
-                        } catch {}
-                      }}
-                      className="flex-1"
-                    >
-                      {intake.shareLinks[0]?.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="compact"
-                      onClick={async () => { if (shareLinkFull) { try { await navigator.clipboard.writeText(shareLinkFull) } catch {} } }}
-                      className="flex-1"
-                    >
-                      <LinkIcon className="size-3.5" /> Kopyala
-                    </Button>
-                  </div>
-                </>
-              )}
-
-              {order.status === "ready_for_delivery" && !deliveryOtpMode && (
-                <div className="pt-3 border-t">
-                  <Button onClick={handleRequestDeliveryOtp} disabled={loading} variant="outline" className="w-full">
-                    <KeyRound className="size-4 mr-2" /> SMS Teslim Kodu Gönder
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* PARÇA & İŞÇİLİK */}
-        <TabsContent value="parca" className="space-y-5">
-          {!canUseInventory && (
-            <InlineFeatureUpsell feature="partsInventory" currentTier={currentTier} />
-          )}
-          <PartsRequestPanel
-            requests={order.partsRequests}
-            locked={isOrderLocked(order.status as OrderStatus)}
-            onError={(msg) => toast.error(msg)}
-          />
-
-          {/* Kalem hataları sayfa-üstü banner yerine TOAST: grid satırları uzun
-              listede ekranın çok altında kalıyor, banner viewport dışında kalıp
-              görülmüyordu — kullanıcı yalnız değerin geri sarıldığını görüyordu.
-              Başarıda satırdaki "✓ Kaydedildi" işaretiyle simetrik. */}
-          <PartsLaborCard orderId={order.id} status={order.status} items={order.items} vehicle={order.vehicle} onError={(msg) => toast.error(msg)} onLoading={setLoading} loading={loading} laborCatalog={laborCatalog} taxRateBps={order.taxRate} onApplyStandardTax={orderLocked ? undefined : applyStandardTaxRate} />
-
-          {/* Mobil yapışkan toplam: kalem eklerken genel toplam hep görünür;
-              dokununca Fiyatlandırma kartına kaydırır. Alt navigasyonun (fixed,
-              <lg) üzerine oturur. */}
-          <MobileTotalsBar
-            totals={order.totals}
-            itemCount={order.items.length}
-            onJump={focusPricingSummary}
-          />
-        </TabsContent>
-
-        {/* TAHSİLAT */}
-        <TabsContent value="tahsilat" className="space-y-5">
-          {!canCashbox ? (
-            <InlineFeatureUpsell feature="cashbox" currentTier={currentTier} />
-          ) : (
-          <>
-          {/* Kompakt ödeme özeti */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2"><Wallet className="size-4" /> Ödeme Özeti</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              {order.totals.hasAnyPrice ? (
-                <>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Genel Toplam</span>
-                    <span className="font-semibold">{formatTRY(order.totals.grandTotal)}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Ödenen</span>
-                    <span className="font-semibold text-success-strong">{formatTRY(order.paidAmount)}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-t pt-2">
-                    <span className="text-muted-foreground">Kalan</span>
-                    <span className={`font-semibold ${order.remainingAmount > 0 ? "text-destructive-strong" : "text-success-strong"}`}>{formatTRY(order.remainingAmount)}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="text-muted-foreground text-center py-2">Henüz tutar girilmedi</p>
-              )}
-            </CardContent>
-          </Card>
-
-          <PaymentHistoryCard
-            orderId={order.id}
-            collectionsLocked={order.status === "cancelled" || isCollectionLockedForOrder(order.status as OrderStatus, order.paymentStatus as PaymentStatus)}
-            totals={order.totals}
-            paidAmount={order.paidAmount}
-            remainingAmount={order.remainingAmount}
-            collections={order.collectionHistory}
-            customerId={order.customer.id}
-            customerName={customerName}
-          />
-          </>
-          )}
-        </TabsContent>
-
-        {/* KANIT (Foto & Hasar) */}
-        <TabsContent value="kanit" className="space-y-5">
-          {/* Fotoğraflar */}
-          <div ref={photosRef} className="scroll-mt-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2"><Camera className="size-4 text-muted-foreground" /> Fotoğraflar</span>
-                {canUsePhotoChecklist && (
-                  <span className={cn(
-                    "flex items-center gap-1 text-sm font-medium tabular-nums",
-                    missingRequired.length ? "text-warning-strong" : "text-success-strong",
-                  )}>
-                    {missingRequired.length === 0 && <CheckCircle2 className="size-4" />}
-                    {photoCompletion.requiredCompleted}/{photoCompletion.required} zorunlu
-                  </span>
+              }
+            >
+              <div className={detail.block}>
+                <p className={detail.fieldLabel}>Müşteri şikayeti</p>
+                {/* Şikâyetin tek yeri (#1143): boşsa boş paragraf değil açıklama. */}
+                {order.intake.customerComplaint.trim() ? (
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Şikayet girilmedi</p>
                 )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {/* Aşama seçici + açı kutucukları — hasar detayı alt kartta, burada yok */}
-              {canUsePhotoChecklist ? (
-                <PhotoPhaseMatrix
-                  photos={vehiclePhotos}
-                  defaultPhase={photoPhaseForStatus(order.status)}
-                  canDelete={!orderLocked}
-                  onDeleted={() => router.refresh()}
-                  onAdd={orderLocked ? undefined : (type, phase) => focusPhoto(type, phase)}
-                  onAddOther={orderLocked ? undefined : (phase) => {
-                    setPhotoType("")
-                    setPhotoPhase(phase)
-                    setPhotoContextLocked(false)
-                    setAddingPhoto(true)
-                  }}
+              </div>
+              {order.intake.internalNote && (
+                <div className={detail.block}>
+                  <p className={detail.fieldLabel}>Teknisyen iç notu</p>
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.internalNote}</p>
+                  <p className="mt-1 text-xs text-muted-foreground italic">Bu not müşteri çıktısında gösterilmez</p>
+                </div>
+              )}
+              {/* BAK-102 — blok BOŞKEN DE görünür. Alan opsiyonel ama gizli
+                  olduğu sürece servis kullanıcısı var olduğunu fark etmiyor;
+                  teslim anında tek dokunuşla doldurulabilsin diye boş durum
+                  da yazılıyor. */}
+              <div className={cn(detail.block, "grid gap-4 sm:grid-cols-2")}>
+                <HandoverPerson
+                  label="Aracı Getiren"
+                  name={order.intake.droppedOffByName}
+                  phone={order.intake.droppedOffByPhone}
+                  emptyText="Belirtilmedi — aracı müşterinin kendisi getirdi"
+                  onAdd={canOpenInfoEditor ? startEditInfo : undefined}
                 />
-              ) : vehiclePhotos.length > 0 ? (
-                <PhotoGalleryGrid photos={vehiclePhotos} canDelete={!orderLocked} onDeleted={() => router.refresh()} />
-              ) : (
-                <p className="text-sm text-muted-foreground text-center py-3">Henüz araç fotoğrafı eklenmedi</p>
-              )}
+                <HandoverPerson
+                  label="Aracı Teslim Alacak"
+                  name={order.intake.pickedUpByName}
+                  phone={order.intake.pickedUpByPhone}
+                  emptyText="Belirtilmedi — aracı müşterinin kendisi teslim alacak"
+                  closedText={order.status === "delivered" ? "Belirtilmedi — aracı müşterinin kendisi teslim aldı" : undefined}
+                  onAdd={canOpenInfoEditor ? startEditInfo : undefined}
+                />
+              </div>
+            </DetailPanel>
 
-              {!canUsePhotoChecklist && (
-                <InlineFeatureUpsell feature="photoChecklist" currentTier={currentTier} />
-              )}
-
-              {/* Ekleme diyaloğu: boş kutucuk (tür + aşama kilitli) ya da "Fotoğraf ekle" kutusu açar */}
-              {!orderLocked && canUsePhotoChecklist && (<>
-              <Dialog
-                open={addingPhoto}
-                onOpenChange={(o) => {
-                  if (!o && loading) return // yükleme sürerken kapanmasın
-                  setAddingPhoto(o)
-                  if (!o) {
-                    setPhotoType("")
-                    setPhotoPhase("intake")
-                    setPhotoContextLocked(false)
-                    setPhotoNote("")
-                    resetPhotoDraft()
-                  }
-                }}
+            <Dialog open={editingInfo} onOpenChange={(open) => { if (!savingInfo) setEditingInfo(open) }}>
+              <DialogContent
+                className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden sm:max-w-2xl"
+                onCloseAutoFocus={returnFocusOnClose}
               >
-                <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
-                  <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2"><Camera className="size-4 text-primary" /> Fotoğraf Ekle</DialogTitle>
-                  </DialogHeader>
-                  <div className="space-y-3">
-                {canUsePhotoChecklist && <div className="space-y-1.5">
-                  <Label>Fotoğraf Türü</Label>
-                  <Select value={photoType} onValueChange={(v) => setPhotoType(v)} disabled={photoContextLocked}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Seçiniz..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="">Seçiniz...</SelectItem>
-                      {Object.entries(VEHICLE_PHOTO_TYPES).map(([key, val]) => (
-                        <SelectItem key={key} value={key}>{val.label} {val.required ? "(Zorunlu)" : "(Opsiyonel)"}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Hasar detayı görselleri alttaki Hasar bölümünden eklenir.
-                  </p>
-                </div>}
-                {canUsePhotoChecklist && <div className="space-y-1.5">
-                  <Label>Aşama</Label>
-                  <Select value={photoPhase} onValueChange={(v) => setPhotoPhase(v)} disabled={photoContextLocked}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Aşama seçin" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(PHOTO_PHASES) as PhotoPhaseKey[]).map((key) => (
-                        <SelectItem key={key} value={key}>{PHOTO_PHASES[key].label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>}
-                <div className="space-y-1.5">
-                  <Label>Fotoğraf Çek / Yükle</Label>
-                  {/* İki ayrı girdi: `capture` bulunan girdi mobilde galeri
-                      seçicisini baypas edip kamerayı açtığı için çoklu seçim
-                      ayrı, capture'sız girdide duruyor. İkisi de aynı listeye ekler. */}
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => { addPickedPhotos(e.target.files); e.target.value = "" }}
-                  />
-                  <input
-                    ref={galleryInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => { addPickedPhotos(e.target.files); e.target.value = "" }}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button type="button" variant="outline" disabled={loading} onClick={() => cameraInputRef.current?.click()}>
-                      <Camera className="size-4 mr-1.5" /> Kamera
-                    </Button>
-                    <Button type="button" variant="outline" disabled={loading} onClick={() => galleryInputRef.current?.click()}>
-                      <Images className="size-4 mr-1.5" /> Galeriden seç
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Galeriden tek seferde birden fazla fotoğraf seçebilirsiniz (en fazla {MAX_BATCH_PHOTOS}).
-                  </p>
-                  {pendingPhotos.length > 0 && (
-                    <div className="mt-2 space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {pendingPhotos.length} fotoğraf seçildi
-                        {loading && uploadedCount > 0 ? ` — ${uploadedCount}/${pendingPhotos.length} yüklendi` : ""}
-                      </p>
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        {pendingPhotos.map((p, i) => (
-                          <div key={p.key} className="relative aspect-square overflow-hidden rounded-lg border bg-muted">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={p.previewUrl} alt={`Seçilen fotoğraf ${i + 1}`} className="size-full object-cover" />
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="secondary"
-                              aria-label={`Fotoğraf ${i + 1} — seçimden çıkar`}
-                              disabled={loading}
-                              onClick={() => removePendingPhoto(p.key)}
-                              className="absolute top-1 right-1 rounded-full"
-                            >
-                              <X className="size-3.5" />
-                            </Button>
-                          </div>
-                        ))}
+                <DialogHeader>
+                  <DialogTitle>Şikayet ve notları düzenle</DialogTitle>
+                  <DialogDescription>Araç kabulü kabul bilgilerini güncelleyin.</DialogDescription>
+                </DialogHeader>
+                <div className="min-h-0 space-y-4 overflow-y-auto py-4 text-sm">
+                  {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-complaint">Müşteri Şikayeti</Label>
+                      <Textarea id="edit-complaint" value={editComplaint} onChange={(e) => setEditComplaint(e.target.value)} placeholder="Müşterinin bildirdiği arıza/şikayet..." className="min-h-20" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-note">Teknisyen İç Notu</Label>
+                      <Textarea id="edit-note" value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="Servis içi notlar (opsiyonel)..." className="min-h-15" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-mileage">Kilometre (kabul anı)</Label>
+                      <Input id="edit-mileage" type="number" inputMode="numeric" min="0" value={editMileage} onChange={(e) => setEditMileage(e.target.value)} placeholder="Örn. 125000" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Yakıt seviyesi (kabul anı)</Label>
+                      <FuelLevelPicker value={editFuelLevel} onChange={setEditFuelLevel} />
+                    </div>
+                    <div className="space-y-3 rounded-md border border-border p-3">
+                      <p className="text-sm font-medium text-foreground">Aracı getiren kişi</p>
+                      <p className="text-xs text-muted-foreground">Aracı müşterinin kendisi getirdiyse boş bırakın.</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit-drop-name">Ad Soyad</Label>
+                          <Input id="edit-drop-name" value={editDropName} onChange={(e) => setEditDropName(e.target.value)} placeholder="Örn. Ahmet Yılmaz" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit-drop-phone">Telefon</Label>
+                          <Input id="edit-drop-phone" type="tel" inputMode="tel" value={editDropPhone} onChange={(e) => setEditDropPhone(e.target.value)} placeholder="Örn. 0532 000 0000" />
+                        </div>
                       </div>
                     </div>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Not</Label>
-                  <Input value={photoNote} onChange={(e) => setPhotoNote(e.target.value)} placeholder="Fotoğraf açıklaması..." />
-                  {pendingPhotos.length > 1 && (
-                    <p className="text-xs text-muted-foreground">Tür, aşama ve not seçilen tüm fotoğraflara uygulanır.</p>
-                  )}
-                </div>
-                <Button variant="foreground" onClick={handleAddPhoto} disabled={loading || !photoType} size="lg" className="w-full">
-                  {loading ? <Loader2 className="size-4 mr-1 animate-spin" /> : <Upload className="size-4 mr-1" />}
-                  {loading && pendingPhotos.length > 0
-                    ? `Yükleniyor ${Math.min(uploadedCount + 1, pendingPhotos.length)}/${pendingPhotos.length}`
-                    : pendingPhotos.length > 1
-                      ? `${pendingPhotos.length} Fotoğrafı Yükle ve Kaydet`
-                      : pendingPhotos.length === 1
-                        ? "Fotoğraf Yükle ve Kaydet"
-                        : "Fotoğraf Kaydı Ekle"}
-                </Button>
+                    <div className="space-y-3 rounded-md border border-border p-3">
+                      <p className="text-sm font-medium text-foreground">Aracı teslim alacak kişi</p>
+                      <p className="text-xs text-muted-foreground">Aracı müşterinin kendisi teslim alacaksa boş bırakın.</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit-pick-name">Ad Soyad</Label>
+                          <Input id="edit-pick-name" value={editPickName} onChange={(e) => setEditPickName(e.target.value)} placeholder="Örn. Ayşe Demir" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit-pick-phone">Telefon</Label>
+                          <Input id="edit-pick-phone" type="tel" inputMode="tel" value={editPickPhone} onChange={(e) => setEditPickPhone(e.target.value)} placeholder="Örn. 0532 000 0000" />
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </DialogContent>
-              </Dialog>
-              </>)}
-            </CardContent>
-          </Card>
+                <DialogFooter className="shrink-0">
+                  <Button variant="outline" onClick={() => setEditingInfo(false)} disabled={savingInfo}>İptal</Button>
+                  <Button variant="foreground" onClick={handleSaveInfo} disabled={savingInfo || !editComplaint.trim()}>
+                    {savingInfo ? <Loader2 className="size-4 animate-spin" /> : "Kaydet"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
 
-          {/* Hasar */}
-          {canUseDamageMap ? <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="size-4 text-muted-foreground" /> Hasar</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <DamageCapture reloadKey={JSON.stringify([intake.damageMarks,intake.photos])} intakeFormId={intake.id} vehicle={intake.vehicle} readOnly={orderLocked} modalMetadata />
 
-              {damagePhotos.length > 0 && (
-                <div className="pt-3 border-t">
-                  <p className="mb-2 text-sm font-medium">Hasar fotoğrafları <span className="font-normal text-muted-foreground">· {damagePhotos.length}</span></p>
-                  <PhotoGalleryGrid photos={damagePhotos} canDelete={!orderLocked} onDeleted={() => router.refresh()} />
+          {cardSlot("ozet", recordCard, true)}
+
+          {/* Kabul bilgileri (telefonda Özet bölümünde) */}
+          <div data-section="ozet" tabIndex={-1} className={detail.section}>
+            <OrderInfoCard order={order} />
+          </div>
+
+          {/* KALEMLER — parça talepleri + parça & işçilik */}
+          <div id="kalemler" data-section="kalemler" role="region" aria-label="Kalemler" tabIndex={-1} className={cn(detail.section, "space-y-5")}>
+            {!canUseInventory && (
+              <InlineFeatureUpsell feature="partsInventory" currentTier={currentTier} />
+            )}
+            <PartsRequestPanel
+              requests={order.partsRequests}
+              locked={isOrderLocked(order.status as OrderStatus)}
+              onError={(msg) => toast.error(msg)}
+            />
+
+            {/* Kalem hataları sayfa-üstü banner yerine TOAST: grid satırları uzun
+                listede ekranın çok altında kalıyor, banner viewport dışında kalıp
+                görülmüyordu — kullanıcı yalnız değerin geri sarıldığını görüyordu.
+                Başarıda satırdaki "✓ Kaydedildi" işaretiyle simetrik. */}
+            <PartsLaborCard orderId={order.id} status={order.status} items={order.items} vehicle={order.vehicle} onError={(msg) => toast.error(msg)} onLoading={setLoading} loading={loading} laborCatalog={laborCatalog} taxRateBps={order.taxRate} onApplyStandardTax={orderLocked ? undefined : applyStandardTaxRate} addingType={partsAddType} onAddingTypeChange={setPartsAddType} purchase={purchaseContext} rememberAddOpener={rememberFocus} onAddDialogCloseAutoFocus={returnFocusOnClose} addSurface={isMobile ? "sheet" : "dialog"} totals={order.totals} onNavigateToPayment={() => scrollToOrderSection("odeme")} />
+          </div>
+
+          {/* KANIT — araç görselleri (Kabul / Onarım / Teslim) ve hasar (#1182) */}
+          <div id="kanit" data-section="kanit" role="region" aria-label="Kanıt" tabIndex={-1} className={cn(detail.section, detail.stack)}>
+            {/* Araç Görselleri — aşama sekmeli (Kabul / Onarım / Teslim) fotoğraflar */}
+            <DetailPanel
+              title="Araç Görselleri"
+              aside={
+                canUsePhotoChecklist &&
+                (orderLocked ? (
+                  // Kapanmış kabulde eksik açı yarım iş değil, kayıttır: nötr sayı (#913).
+                  <DetailPill tone="neutral">{vehiclePhotos.length} fotoğraf</DetailPill>
+                ) : (
+                  <DetailPill tone={missingRequired.length ? "warning" : "success"}>
+                    {missingRequired.length === 0 && <CheckCircle2 className="size-3.5" />}
+                    {photoCompletion.requiredCompleted}/{photoCompletion.required} zorunlu
+                  </DetailPill>
+                ))
+              }
+            >
+              <div className={cn(detail.block, "space-y-3")}>
+                {/* Aşama seçici + açı kutucukları — hasar detayı alt kartta, burada yok */}
+                {canUsePhotoChecklist ? (
+                  <PhotoPhaseMatrix
+                    photos={vehiclePhotos}
+                    defaultPhase={photoPhaseForStatus(order.status)}
+                    canDelete={!orderLocked}
+                    onDeleted={() => router.refresh()}
+                    onAdd={orderLocked ? undefined : (type, phase, opener) => focusPhoto(type, phase, opener)}
+                    onAddOther={orderLocked ? undefined : (phase, opener) => {
+                      rememberFocus(opener ?? undefined)
+                      setPhotoType("")
+                      setPhotoPhase(phase)
+                      setPhotoContextLocked(false)
+                      setAddingPhoto(true)
+                    }}
+                  />
+                ) : vehiclePhotos.length > 0 ? (
+                  <PhotoGalleryGrid photos={vehiclePhotos} canDelete={!orderLocked} onDeleted={() => router.refresh()} />
+                ) : (
+                  <p className="text-[15px] leading-5 text-muted-foreground">Henüz araç fotoğrafı eklenmedi</p>
+                )}
+
+                {/* Ekleme diyaloğu: boş kutucuk (tür + aşama kilitli) ya da "Fotoğraf ekle" kutusu açar */}
+                {!orderLocked && canUsePhotoChecklist && (<>
+                <Dialog
+                  open={addingPhoto}
+                  onOpenChange={(o) => {
+                    if (!o && loading) return // yükleme sürerken kapanmasın
+                    setAddingPhoto(o)
+                    if (!o) {
+                      setPhotoType("")
+                      setPhotoPhase("intake")
+                      setPhotoContextLocked(false)
+                      setPhotoNote("")
+                      resetPhotoDraft()
+                    }
+                  }}
+                >
+                  <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto" onCloseAutoFocus={returnFocusOnClose}>
+                    <DialogHeader>
+                      <DialogTitle className="flex items-center gap-2"><Camera className="size-4 text-primary" /> Fotoğraf Ekle</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-3">
+                  {canUsePhotoChecklist && <div className="space-y-1.5">
+                    <Label>Fotoğraf Türü</Label>
+                    <Select value={photoType} onValueChange={(v) => setPhotoType(v)} disabled={photoContextLocked}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Seçiniz..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">Seçiniz...</SelectItem>
+                        {Object.entries(VEHICLE_PHOTO_TYPES).map(([key, val]) => (
+                          <SelectItem key={key} value={key}>{val.label} {val.required ? "(Zorunlu)" : "(Opsiyonel)"}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Hasar detayı görselleri alttaki Hasar bölümünden eklenir.
+                    </p>
+                  </div>}
+                  {canUsePhotoChecklist && <div className="space-y-1.5">
+                    <Label>Aşama</Label>
+                    <Select value={photoPhase} onValueChange={(v) => setPhotoPhase(v)} disabled={photoContextLocked}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Aşama seçin" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(PHOTO_PHASES) as PhotoPhaseKey[]).map((key) => (
+                          <SelectItem key={key} value={key}>{PHOTO_PHASES[key].label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>}
+                  <div className="space-y-1.5">
+                    <Label>Fotoğraf Çek / Yükle</Label>
+                    {/* İki ayrı girdi: `capture` bulunan girdi mobilde galeri
+                        seçicisini baypas edip kamerayı açtığı için çoklu seçim
+                        ayrı, capture'sız girdide duruyor. İkisi de aynı listeye ekler. */}
+                    <input
+                      ref={cameraInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => { addPickedPhotos(e.target.files); e.target.value = "" }}
+                    />
+                    <input
+                      ref={galleryInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => { addPickedPhotos(e.target.files); e.target.value = "" }}
+                    />
+                    <PhotoSourceButtons
+                      disabled={loading}
+                      onCamera={() => cameraInputRef.current?.click()}
+                      onFiles={() => galleryInputRef.current?.click()}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Galeriden ya da dosyadan tek seferde birden fazla fotoğraf seçebilirsiniz (en fazla {MAX_BATCH_PHOTOS}).
+                    </p>
+                    {pendingPhotos.length > 0 && (
+                      <div className="mt-2 space-y-2">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          {pendingPhotos.length} fotoğraf seçildi
+                          {loading && uploadedCount > 0 ? ` — ${uploadedCount}/${pendingPhotos.length} yüklendi` : ""}
+                        </p>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {pendingPhotos.map((p, i) => (
+                            <div key={p.key} className="relative aspect-square overflow-hidden rounded-md bg-muted">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={p.previewUrl} alt={`Seçilen fotoğraf ${i + 1}`} className="size-full object-cover" />
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="secondary"
+                                aria-label={`Fotoğraf ${i + 1} — seçimden çıkar`}
+                                disabled={loading}
+                                onClick={() => removePendingPhoto(p.key)}
+                                className={cn("absolute top-1 right-1", detail.tap)}
+                              >
+                                <X className="size-3.5" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Not</Label>
+                    <Input value={photoNote} onChange={(e) => setPhotoNote(e.target.value)} placeholder="Fotoğraf açıklaması..." />
+                    {pendingPhotos.length > 1 && (
+                      <p className="text-xs text-muted-foreground">Tür, aşama ve not seçilen tüm fotoğraflara uygulanır.</p>
+                    )}
+                  </div>
+                  <Button variant="foreground" onClick={handleAddPhoto} disabled={loading || !photoType} size="lg" className="w-full">
+                    {loading ? <Loader2 className="size-4 mr-1 animate-spin" /> : <Upload className="size-4 mr-1" />}
+                    {loading && pendingPhotos.length > 0
+                      ? `Yükleniyor ${Math.min(uploadedCount + 1, pendingPhotos.length)}/${pendingPhotos.length}`
+                      : pendingPhotos.length > 1
+                        ? `${pendingPhotos.length} Fotoğrafı Yükle ve Kaydet`
+                        : pendingPhotos.length === 1
+                          ? "Fotoğraf Yükle ve Kaydet"
+                          : "Fotoğraf Kaydı Ekle"}
+                  </Button>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+                </>)}
+              </div>
+              {!canUsePhotoChecklist && (
+                <div className={detail.block}>
+                  <InlineFeatureUpsell feature="photoChecklist" currentTier={currentTier} />
                 </div>
               )}
-            </CardContent>
-          </Card> : <InlineFeatureUpsell feature="damageMap" currentTier={currentTier} />}
-        </TabsContent>
+            </DetailPanel>
 
-        {/* TEKNİSYEN — teknisyen panelindeki ilerleme, salt okunur */}
-        <TabsContent value="teknisyen" className="space-y-4">
-          {!canTeam ? (
-            <InlineFeatureUpsell feature="team" currentTier={currentTier} />
-          ) : (
-          <>
-          {/* Panelin kendisi bilinçli olarak aksiyonsuz (bkz. technician-progress-panel).
-              İşaretleme teknisyen panelinde yapıldığı için geçiş linki panelin
-              dışında, sekmenin başında durur (BAK-23). */}
-          {canOpenTechnicianView(order.assignedTechnicianId) && (
-            <div className="flex justify-end">
-              <Button variant="outline" size="sm" asChild>
-                <Link href={technicianOrderPath(order.id)}>
-                  <HardHat />
-                  Teknisyen Panelinde Aç
-                </Link>
-              </Button>
-            </div>
-          )}
-          <TechnicianProgressPanel
-            checklistItems={order.checklistItems}
-            laborSessions={order.laborSessions}
-            internalNotes={order.internalNotes}
-            technicianName={order.assignedTechnicianName}
+            {/* Hasar — 3B araç / açılım şeması ve hasar kayıtları (#1164) */}
+            {canUseDamageMap ? (
+              <DetailPanel title="Hasar">
+                <div className={detail.block}>
+                  {/* 3B görüntüleyici ve hasar kayıtları ağır: görünür alana yaklaşınca bağlanır (#911). */}
+                  {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #1164, tek sütun büyük görüntüleyici:
+                      390px'te ~770px, 1440px'te ~770px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
+                  <DeferUntilVisible label="Hasar şeması yükleniyor" placeholderClassName="min-h-[770px]">
+                    <DamageCapture reloadKey={JSON.stringify([intake.damageMarks,intake.photos])} intakeFormId={intake.id} vehicle={intake.vehicle} readOnly={orderLocked} modalMetadata />
+                  </DeferUntilVisible>
+                </div>
+
+                {damagePhotos.length > 0 && (
+                  <div className={detail.block}>
+                    <p className={detail.fieldLabel}>Hasar fotoğrafları · {damagePhotos.length}</p>
+                    <PhotoGalleryGrid photos={damagePhotos} canDelete={!orderLocked} onDeleted={() => router.refresh()} />
+                  </div>
+                )}
+              </DetailPanel>
+            ) : (
+              <InlineFeatureUpsell feature="damageMap" currentTier={currentTier} />
+            )}
+          </div>
+
+          {/* ÖDEMELER — tahsilat geçmişi (toplamlar raydaki Ödeme kartında, #912) */}
+          {cardSlot("odeme", pricingCard, true)}
+
+          <div id="odeme" data-section="odeme" role="region" aria-label="Ödeme" tabIndex={-1} className={cn(detail.section, detail.stack)}>
+            {!canCashbox ? (
+              <DetailPanel title="Ödemeler" bare>
+                <InlineFeatureUpsell feature="cashbox" currentTier={currentTier} />
+              </DetailPanel>
+            ) : (
+              <>
+              <PaymentHistoryCard
+                orderId={order.id}
+                collectionsLocked={collectionsLocked}
+                grandTotal={order.totals.grandTotal}
+                hasAnyPrice={order.totals.hasAnyPrice}
+                paidAmount={order.paidAmount}
+                remainingAmount={order.remainingAmount}
+                collections={order.collectionHistory}
+                customerId={order.customer.id}
+                customerName={customerName}
+                collectionModalOpen={collectionModalOpen}
+                onCollectionModalOpenChange={setCollectionModalOpen}
+                onCollectionModalCloseAutoFocus={returnFocusOnClose}
+              />
+              </>
+            )}
+          </div>
+
+          {cardSlot("odeme", shareCard, true)}
+
+          {technicianCard && cardSlot("teknisyen", technicianCard, true)}
+
+          {/* TEKNİSYEN — teknisyen panelindeki ilerleme, salt okunur */}
+          <div id="teknisyen" data-section="teknisyen" role="region" aria-label="Teknisyen" tabIndex={-1} className={detail.section}>
+            {!canTeam ? (
+              <DetailPanel title="Teknisyen" bare>
+                <InlineFeatureUpsell feature="team" currentTier={currentTier} />
+              </DetailPanel>
+            ) : (
+              <TechnicianProgressPanel
+                checklistItems={order.checklistItems}
+                laborSessions={order.laborSessions}
+                internalNotes={order.internalNotes}
+                closed={orderLocked}
+              />
+            )}
+          </div>
+
+          {/* GEÇMİŞ */}
+          <div id="gecmis" data-section="gecmis" role="region" aria-label="Geçmiş" tabIndex={-1} className={detail.section}>
+            {/* İşlem Geçmişi (personel-içi; public paylaşıma dahil değildir) */}
+            <OrderActivityLog entries={activity} />
+          </div>
+        </div>
+
+        {/* RAY — iki kolonda yapışkan; tek kolonda kartlar bölümlerin içine girer. */}
+        <div ref={railRef} className={detail.rail}>
+          <OrderStatusCard
+            status={order.status}
+            nextStep={nextStep}
+            closedAt={closedAt}
+            canReopen={canReopen}
+            onNavigate={scrollToOrderSection}
           />
-          </>
-          )}
-        </TabsContent>
 
-        {/* GEÇMİŞ */}
-        <TabsContent value="gecmis">
-          {/* İşlem Geçmişi (personel-içi; public paylaşıma dahil değildir) */}
-          <OrderActivityLog entries={activity} />
-        </TabsContent>
-      </Tabs>
+          {cardSlot("odeme", pricingCard, false)}
+          {cardSlot("ozet", recordCard, false)}
+          {technicianCard && cardSlot("teknisyen", technicianCard, false)}
+          {cardSlot("odeme", shareCard, false)}
+        </div>
       </div>
       </div>
+
+      <OrderPricingDialog
+        totals={order.totals}
+        editingMeta={editingMeta}
+        setEditingMeta={setMetaEditorOpen}
+        metaDraft={metaDraft}
+        setMetaDraft={setMetaDraft}
+        saveMeta={saveMeta}
+        loading={loading}
+        error={error}
+      />
+
+      <AlertDialog open={confirmCancelOpen} onOpenChange={handleCancelDialogOpenChange}>
+        <AlertDialogContent onCloseAutoFocus={returnFocusOnClose}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Araç kabulü iptal edilsin mi?</AlertDialogTitle>
+            {/* Tek açıklama (aria-describedby tek kimliğe bağlanır), iki paragraf. */}
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p>
+                  Kalemler, fiyatlar, fotoğraflar ve usta ataması kilitlenir; araç kabulü
+                  daha sonra başlıktaki &quot;Yeniden Aktif Et&quot; ile yeniden açılabilir.
+                </p>
+                {/* İptal tahsilata dokunmaz (updateOrderStatusAction); iade akışı yok,
+                    Kasa'da yalnız tahsilat kaydı gerekçeyle iptal edilebilir. */}
+                {canCashbox && order.paidAmount > 0 && (
+                  <p>
+                    {`Tahsil edilen ${formatTRY(order.paidAmount)} kayıtlı kalır; tahsilat kayıtları`}{" "}
+                    silinmez. Para geri verilecekse ilgili tahsilatı Kasa&apos;dan ayrıca iptal edin.
+                  </p>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={loading}>Vazgeç</AlertDialogCancel>
+            {/* Pencere istek sürerken açık kalır; yalnız başarıda kapanır. */}
+            <AlertDialogAction
+              variant="destructive"
+              disabled={loading}
+              onClick={(event) => {
+                event.preventDefault()
+                void handleConfirmCancel()
+              }}
+            >
+              {loading ? "İptal ediliyor…" : "İptal Et"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={reopenOpen} onOpenChange={(o) => { if (!reopening) setReopenOpen(o) }}>
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnFocusOnClose}>
           <AlertDialogHeader>
             <AlertDialogTitle>Araç kabulü yeniden açılsın mı?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1631,7 +1743,7 @@ export function WorkOrderDetail({
               value={reopenReason}
               onChange={(e) => setReopenReason(e.target.value)}
               placeholder="Örn. Müşteri aynı arızayla geri geldi"
-              className="min-h-[70px]"
+              className="min-h-18"
             />
           </div>
           <AlertDialogFooter>
@@ -1643,49 +1755,5 @@ export function WorkOrderDetail({
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  )
-}
-
-// Mobil (<md) yapışkan Genel Toplam barı. Parça sekmesi içeriğinin SON çocuğu
-// olarak sticky durur: içerik uzunken alt navigasyonun üstünde yüzer, sekme
-// sonuna gelince doğal akış yerine oturur — içeriği hiçbir zaman örtmez.
-function MobileTotalsBar({
-  totals,
-  itemCount,
-  onJump,
-}: {
-  totals: Totals
-  itemCount: number
-  onJump: () => void
-}) {
-  if (!totals.hasAnyPrice) return null
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={onJump}
-      aria-label="Fiyatlandırma özetine git"
-      className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 h-auto w-full justify-between rounded-xl bg-background/95 px-4 py-3 text-left whitespace-normal shadow-lg backdrop-blur md:hidden"
-    >
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
-        <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Calculator className="size-4" />
-          Genel Toplam
-          <span className="text-xs text-muted-foreground">· {itemCount} kalem</span>
-        </span>
-        {/* Kalem toplamı ile genel toplam farklıysa farkın nedeni burada yazar
-            (BAK-55) — mobilde fiyatlandırma kartı ekranın çok altında kalıyor. */}
-        {(totals.discountAmount > 0 || totals.taxAmount > 0) && (
-          <span className="truncate text-[11px] text-muted-foreground">
-            {[
-              `Ara toplam ${formatTRY(totals.subtotal)}`,
-              totals.discountAmount > 0 ? `indirim −${formatTRY(totals.discountAmount)}` : null,
-              totals.taxAmount > 0 ? `KDV ${formatTRY(totals.taxAmount)}` : null,
-            ].filter(Boolean).join(" · ")}
-          </span>
-        )}
-      </span>
-      <span className="text-base font-bold tabular-nums text-foreground">{formatTRY(totals.grandTotal)}</span>
-    </Button>
   )
 }

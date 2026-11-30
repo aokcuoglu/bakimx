@@ -27,6 +27,7 @@ import type { CatalogBrandOption } from "@/app/admin/catalog/data"
 import type { CatalogImportHistoryRow } from "@/app/admin/catalog/import/data"
 import { cancelBakimxCatalogImportAction } from "@/app/admin/catalog/import/actions"
 import type { ImportActionError, ImportApplyResult, ImportPreviewResult, ImportPreviewRow } from "@/lib/catalog/bakimx-import-service"
+import { formatTrDateTime } from "@/lib/format-date"
 
 /**
  * İçe aktarma sihirbazı: **dosya seç → ön izle → uygula.**
@@ -175,8 +176,8 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" asChild>
-              <Link href="/admin/catalog">
+            <Button size="icon-sm" variant="ghost" asChild>
+              <Link href="/admin/catalog" aria-label="Kataloğa dön">
                 <ArrowLeft className="size-3.5" />
               </Link>
             </Button>
@@ -248,7 +249,7 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+          <div className="flex items-center justify-between rounded-md border px-3 py-2">
             <div>
               <p className="text-sm font-medium text-foreground">Fiyatlar KDV dahil</p>
               <p className="text-xs text-muted-foreground">
@@ -268,7 +269,7 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-muted-foreground">Ürün dosyası</p>
             <div
-              className="rounded-xl border border-dashed border-border bg-muted/20 p-4 transition-colors hover:border-primary/50 hover:bg-muted/40"
+              className="rounded-md border border-dashed border-border bg-muted/20 p-4 transition-colors hover:border-primary/50 hover:bg-muted/40"
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault()
@@ -280,13 +281,15 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
                 ref={fileInputRef}
                 type="file"
                 accept=".csv,.json,text/csv,text/plain,application/json"
-                className="sr-only"
+                // Görünmez: "Dosya seçin" düğmesi ve sürükle-bırak tetikler.
+                // `sr-only` Input'un `w-full`'üyle ezilip sayfayı yana taşırıyordu.
+                className="hidden"
                 disabled={pending}
                 onChange={(event) => onPickFile(event.target.files?.[0] ?? null)}
               />
               {file ? (
                 <div className="flex items-center gap-3">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary-strong">
                     <FileJson2 className="size-5" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -296,8 +299,7 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="size-8"
+                    size="icon-sm"
                     disabled={pending}
                     aria-label="Seçilen dosyayı kaldır"
                     onClick={() => {
@@ -313,8 +315,8 @@ export function CatalogImportWizard({ brands, history }: { brands: CatalogBrandO
                   <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary-strong">
                     <Upload className="size-5" />
                   </div>
-                  <div>
-                    <Button type="button" variant="link" className="h-auto p-0" disabled={pending} onClick={() => fileInputRef.current?.click()}>
+                  <div className="text-sm">
+                    <Button type="button" variant="link" size="inline" disabled={pending} onClick={() => fileInputRef.current?.click()}>
                       Dosya seçin
                     </Button>
                     <span className="text-sm text-muted-foreground"> veya buraya sürükleyin</span>
@@ -439,7 +441,7 @@ function PreviewPanel({
         )}
 
         <Tabs defaultValue={counts.error > 0 ? "errors" : "creates"}>
-          <TabsList variant="line" className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
+          <TabsList variant="line" size="control" className="grid w-full grid-cols-2 sm:grid-cols-4">
             <TabsTrigger value="creates">Yeni ({counts.created})</TabsTrigger>
             <TabsTrigger value="updates">Güncellenecek ({counts.updated})</TabsTrigger>
             <TabsTrigger value="skips">Atlanan ({counts.skipped})</TabsTrigger>
@@ -625,7 +627,7 @@ function ImportHistory({ rows }: { rows: CatalogImportHistoryRow[] }) {
                 <TableCell className="text-right tabular-nums">{row.skippedCount}</TableCell>
                 <TableCell className="text-right tabular-nums">{row.errorCount}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  {new Date(row.appliedAt ?? row.createdAt).toLocaleString("tr-TR")}
+                  {formatTrDateTime(row.appliedAt ?? row.createdAt)}
                 </TableCell>
               </TableRow>
             ))}

@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/db"
+import { formatTrDate, formatTrTime } from "@/lib/format-date"
 import { notifyAppointmentReminder, notifyMaintenanceReminder } from "@/lib/communications/triggers"
+import { appointmentDayWord } from "@/lib/communications/reminder-day"
+import { ageReminderStatuses } from "@/lib/reminders/aging"
+import { reminderDaysUntil } from "@/lib/reminders/dates"
 import { formatReminderType } from "@/lib/reminders/format"
 import { getPlanState, hasWorkshopFeature, type GatedFeature } from "@/lib/plan"
 
@@ -21,6 +25,7 @@ async function eligibleWorkshopIds(feature: GatedFeature, workshopId?: string): 
       trialEndsAt: true,
       liteFreeGrantedAt: true,
       currentPeriodEnd: true,
+      addons: true,
     },
   })
   return workshops
@@ -30,10 +35,14 @@ async function eligibleWorkshopIds(feature: GatedFeature, workshopId?: string): 
 
 export async function processAppointmentReminders(workshopId?: string): Promise<SchedulerResult> {
   const result: SchedulerResult = { processed: 0, sent: 0, failed: 0, errors: [] }
+  const now = new Date()
+
+  // Kayıtlı durum yalnız oluşturma/düzenlemede hesaplanıyordu (#932); gönderimden
+  // önce yaşlandır ki aşağıdaki `status === "overdue"` dalı güncel kaydı görsün.
+  await ageReminderStatuses(workshopId, now)
+
   const workshopIds = await eligibleWorkshopIds("automatedReminders", workshopId)
   if (workshopIds.length === 0) return result
-
-  const now = new Date()
   const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000)
 
   const appointments = await prisma.appointment.findMany({
@@ -79,11 +88,8 @@ export async function processAppointmentReminders(workshopId?: string): Promise<
       if (hoursBefore === 1 && hoursSinceLastReminder < 0.5) continue
     }
 
-    const appointmentDate = appointment.appointmentAt.toLocaleDateString("tr-TR")
-    const appointmentTime = appointment.appointmentAt.toLocaleTimeString("tr-TR", {
-      hour: "2-digit",
-      minute: "2-digit",
-    })
+    const appointmentDate = formatTrDate(appointment.appointmentAt)
+    const appointmentTime = formatTrTime(appointment.appointmentAt)
 
     try {
       await notifyAppointmentReminder(
@@ -93,6 +99,7 @@ export async function processAppointmentReminders(workshopId?: string): Promise<
         appointmentDate,
         appointmentTime,
         hoursBefore,
+        appointmentDayWord(appointment.appointmentAt, now),
         appointment.id,
       )
 
@@ -170,7 +177,7 @@ export async function processMaintenanceReminders(workshopId?: string): Promise<
     let shouldSend = false
 
     if (reminder.dueDate) {
-      const daysUntil = Math.ceil((reminder.dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+      const daysUntil = reminderDaysUntil(reminder.dueDate, now)
       const reminderDaysBefore = reminder.reminderDaysBefore ?? 7
 
       if (daysUntil <= reminderDaysBefore || daysUntil <= 0) {
@@ -194,7 +201,7 @@ export async function processMaintenanceReminders(workshopId?: string): Promise<
     if (!shouldSend) continue
 
     const dueDateStr = reminder.dueDate
-      ? reminder.dueDate.toLocaleDateString("tr-TR")
+      ? formatTrDate(reminder.dueDate)
       : null
 
     try {

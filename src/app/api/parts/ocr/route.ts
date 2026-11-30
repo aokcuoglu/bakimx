@@ -2,12 +2,13 @@ import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { assertWritableOr403 } from "@/lib/plan-guard"
 import { getOcrProvider } from "@/lib/ocr/provider"
+import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
-import { hasWorkshopFeature } from "@/lib/plan"
+import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 
 // Part-box dedup'ı ruhsat dedup'ından ayrı tutmak için imageHash'e namespace öneki koyulur:
 // aynı görsel iki akışa da yüklenirse cache'ler karışmaz (part-box JSON'u ruhsat JSON'una benzemez).
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     if (locked) return locked
     if (!hasWorkshopFeature(workshop, "partsInventory")) {
       return NextResponse.json(
-        { error: "Parça kutusu okuma Profesyonel pakette kullanılabilir.", code: "feature_locked" },
+        { error: featureLockedMessage("partsInventory"), code: "feature_locked" },
         { status: 403 },
       )
     }
@@ -62,6 +63,8 @@ export async function POST(request: Request) {
           ocrProvider: provider.name,
           extractedJson: cachedLog.extractedJson,
           imageHash,
+          scanType: "part_box",
+          cacheHit: true,
           userId: user.id,
         },
       })
@@ -97,6 +100,7 @@ export async function POST(request: Request) {
         ocrProvider: provider.name,
         extractedJson,
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "part_box",
         userId: user.id,
       },
     })
@@ -121,6 +125,8 @@ export async function POST(request: Request) {
       provider: provider.name,
     })
   } catch (err) {
+    const unavailable = ocrProviderErrorResponse(err, "parts")
+    if (unavailable) return unavailable
     const message = err instanceof Error ? err.message : "Bir hata oluştu"
     console.error("[PART OCR ERROR]", err)
     return NextResponse.json({ error: message }, { status: 500 })

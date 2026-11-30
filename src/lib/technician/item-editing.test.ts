@@ -41,3 +41,32 @@ test("teknisyen bölümü ofis düzenleyicisini paylaşır, kopyasını yazmaz",
   expect(source).toContain('from "@/components/orders/parts-labor-grid"')
   expect(source).toContain("<PartsLaborGrid")
 })
+
+test("iş ekranı ekleme yüzeyini ve araç çubuğunu seçer; ofis varsayılanı değişmez", () => {
+  const section = readFileSync("src/components/technician/technician-parts-labor-section.tsx", "utf8")
+  expect(section).toContain("hideAddToolbar")
+  expect(section).toContain('addSurface={isMobile ? "sheet" : "dialog"}')
+
+  const grid = readFileSync("src/components/orders/parts-labor-grid.tsx", "utf8")
+  // Ofis çağrı yerleri hiçbir şey vermez: varsayılan merkez pencere kalır.
+  expect(grid).toContain('addSurface = "dialog"')
+  expect(grid).toContain("hideAddToolbar = false")
+})
+
+test("dış parça / dış işçilik iş ekranında telefonda alt sayfa, lg'de diyalog (#1061)", () => {
+  // Parça/işçilik eklemeyle aynı sözleşme: yüzeyi çağıran seçer, formlar varsayılan
+  // olarak diyalogdur (ofis `purchase-detail-dialog` bir diyaloğun içinden açar).
+  const sheets = readFileSync("src/components/technician/work-screen/work-sheets.tsx", "utf8")
+  expect(sheets).toContain('const surface = isMobile ? "sheet" : "dialog"')
+  expect(sheets.match(/surface=\{surface\}/g)?.length).toBe(2)
+
+  for (const path of [
+    "src/components/technician/purchase-form-sheet.tsx",
+    "src/components/technician/external-labor-sheet.tsx",
+  ]) {
+    const form = readFileSync(path, "utf8")
+    expect(form).toContain('surface = "dialog"')
+    expect(form).toContain("<FormSurface")
+    expect(form).not.toContain('from "@/components/ui/dialog"')
+  }
+})

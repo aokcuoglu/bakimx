@@ -10,6 +10,7 @@ import {
 import {
   Autocomplete,
   AutocompleteInput,
+  AutocompleteInputGroup,
   AutocompleteContent,
   AutocompleteList,
   AutocompleteItem,
@@ -17,15 +18,16 @@ import {
 } from "@/components/ui/autocomplete"
 import { Info, PackageSearch, Search, XIcon, Plus, PencilLine, TriangleAlert, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { useBottomSheetKeyboard } from "@/components/shared/bottom-sheet"
+import type { InputSize } from "@/components/ui/input"
 import { VehicleFitToggle } from "@/components/parts/vehicle-fit-toggle"
 import { formatTRY } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import type { ArticleSearchResult } from "@/lib/tecdoc/catalog"
 import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
 import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bakimx-client"
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
+import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -39,6 +41,9 @@ import {
   type PartSuggestion,
   type StockPartLite,
 } from "@/lib/parts/suggestions"
+
+/** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
+export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
 
 /**
  * "Parça adı" alanı: serbest metin + üç kaynakta canlı arama — araç kataloğa
@@ -60,7 +65,7 @@ export function PartSearchInput({
   categoryId,
   disabled,
   placeholder,
-  inputClassName,
+  size = "default",
   plain,
   onNameChange,
   onSelectArticle,
@@ -80,6 +85,7 @@ export function PartSearchInput({
   onSelectStockPart,
   onSelectBakimxProduct,
   onSelectGetirbakimProduct,
+  askGetirbakimSource = false,
 }: {
   value: string
   /** Seçili parçanın numarası — input içinde öndeki mono çip olarak gösterilir. */
@@ -91,9 +97,15 @@ export function PartSearchInput({
   categoryId?: number | null
   disabled?: boolean
   placeholder?: string
-  /** Composer gibi yüzeyler giriş alanını çevresinden daha belirgin yapabilir. */
-  inputClassName?: string
-  /** Composer'da gruplu arama yüzeyi yerine doğrudan shadcn Input kullanır. */
+  /**
+   * Input ölçeği (docs/ui-control-sizing.md). Varsayılan: telefonda 44px, md+
+   * 36px. Yoğun tablo satırı `compact` seçer; görünüm `className` ile ezilmez.
+   */
+  size?: InputSize
+  /**
+   * Composer düğmeleri: 🔍 ve X odağı alanda tutar (popup kapanmaz), X yalnız
+   * alan doluyken görünür, seçili parça çipi gösterilmez.
+   */
   plain?: boolean
   /** Yazarken çağrılır — YALNIZ yerel güncelleme (kaydetmez); katalog modunda arama sorgusu. */
   onNameChange: (name: string) => void
@@ -108,8 +120,18 @@ export function PartSearchInput({
    * kalemi yazamayan çağıran (ör. parça talebi) ürün de göstermemeli.
    */
   onSelectBakimxProduct?: (p: BakimxProductSummary) => void
-  /** GetirBakım ürünü seçildi. Verilmezse satırlar tıklanamaz. */
-  onSelectGetirbakimProduct?: (p: GetirbakimProduct) => void
+  /**
+   * GetirBakım ürünü seçildi. Verilmezse satırlar tıklanamaz. `stockPart`: aynı
+   * parça numaralı atölye stok kartı (birleşik satır, #1149) ya da null.
+   */
+  onSelectGetirbakimProduct?: (p: GetirbakimProduct, stockPart: StockPartLite | null) => void
+  /**
+   * Stokta olmayan (`UNAVAILABLE`) GetirBakım satırları da seçilebilsin (#1149):
+   * atölyenin kendi stoğunda olabilir. Varsayılan KAPALI — satırı doğrudan
+   * GetirBakım kalemi olarak yazan çağıranlar (composer, parça formu) bunu
+   * vermez; kaynak sorusunu soran yalnız `PartAddForm`.
+   */
+  askGetirbakimSource?: boolean
   /** Serbest-metin adı kalıcılaştır (yalnız katalogsuz modda blur'da; katalogda seçim kalıcılaştırır). */
   onCommit?: () => void
   /** Parça seçimini (ad/SKU/marka/kategori) temizler; showClear ile gösterilir. */
@@ -139,6 +161,12 @@ export function PartSearchInput({
   // bare (liste satırı) kullanımında showCreate geçilmez → hiç render edilmez.
   // (Düz fonksiyon olarak çağrılır — JSX component tag'i DEĞİL — render sırasında
   // component tanımlamaktan kaçınmak için; react-hooks/static-components.)
+  // #1099 — alt sayfada (telefon) liste yukarı DÖNMEZ: klavye açılınca girdinin
+  // altı kısa kalıyor ve Floating UI listeyi başlıkla girdi arasındaki dar şeride
+  // çeviriyordu. Altta kalır, yüksekliği klavyenin üstüne kadar kalan alanla
+  // (`--available-height`) sınırlanır.
+  const inBottomSheet = useBottomSheetKeyboard() !== null
+
   function renderCreateActions(text: string) {
     const t = text.trim()
     if (!showCreate || !t) return null
@@ -149,7 +177,7 @@ export function PartSearchInput({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 justify-start gap-2 font-normal"
+            className="justify-start gap-2"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onCreate(t)}
           >
@@ -162,7 +190,7 @@ export function PartSearchInput({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 justify-start gap-2 font-normal text-muted-foreground"
+            className="justify-start gap-2 text-muted-foreground"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onCreateEdit(t)}
           >
@@ -196,10 +224,13 @@ export function PartSearchInput({
         )}
       </InputGroupAddon>
     ) : null
-  // Seçili parça numarası — input içinde öndeki mono çip.
+  // Seçili parça numarası — input içinde öndeki mono çip. Eklenti varsayılanda
+  // `shrink-0`; uzun numara girdiyi sıfıra ezip sondaki düğmeleri kutudan
+  // taşırmasın diye çip grubun en çok %40'ı kadar yer alır, sığmazsa küçülür ve
+  // `…` ile biter (tam numara `title`'da, #887).
   const skuChip = sku ? (
-    <InputGroupAddon align="inline-start" className="pr-1">
-      <span className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] leading-none text-muted-foreground">{sku}</span>
+    <InputGroupAddon align="inline-start" className="min-w-0 max-w-2/5 shrink pr-1">
+      <span title={sku} className="min-w-0 truncate rounded bg-muted px-1 py-0.5 font-mono text-[11px] leading-none text-muted-foreground">{sku}</span>
     </InputGroupAddon>
   ) : null
   const [query, setQuery] = useState(value)
@@ -306,7 +337,12 @@ export function PartSearchInput({
   // GetirBakım: vitrin arama kutusu gibi (#755) — daha geniş grup, araca
   // uyanlar önce ve rozetli (sıralama buildPartSuggestions'ta), uymayanlar da
   // listede kalır.
-  const { products: getirbakimResults } = useGetirbakimSearch({
+  const {
+    products: getirbakimResults,
+    locked: getirbakimLocked,
+    searching: getirbakimSearching,
+    unavailable: getirbakimUnavailable,
+  } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
@@ -317,43 +353,46 @@ export function PartSearchInput({
   // Varsayılan kapalı — her parça aranabilir kalır. Araç kataloğa bağlı
   // değilken süzgeç anlamsız; gizli bir süzgeç listeyi boşaltmasın.
   const [onlyFits, setOnlyFits] = useState(false)
-  const allSuggestions = buildPartSuggestions(results, bakimxResults, stockResults, getirbakimResults)
+  const allSuggestions = buildPartSuggestions(
+    results,
+    bakimxResults,
+    stockResults,
+    getirbakimResults,
+    askGetirbakimSource,
+  )
   const fittingCount = allSuggestions.filter(suggestionMatchesVehicle).length
   const fitFilterActive = onlyFits && vehicleTypeId != null
   const suggestions = fitFilterActive ? allSuggestions.filter(suggestionMatchesVehicle) : allSuggestions
   const showFitToggle =
     vehicleTypeId != null && (onlyFits || (fittingCount > 0 && fittingCount < allSuggestions.length))
 
-  const plainActions = (inputValue: string) => (
-    <div className="absolute inset-y-0 right-1 flex items-center gap-1">
-      {onSearchClick && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={searchTitle ?? "Ara"}
-          title={searchTitle}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onSearchClick}
-          disabled={searchDisabled}
-        >
-          <Search />
-        </Button>
-      )}
-      {canClear && inputValue && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Temizle"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onClear}
-        >
-          <XIcon />
-        </Button>
-      )}
-    </div>
-  )
+  const plainActions = (inputValue: string) =>
+    onSearchClick || (canClear && inputValue) ? (
+      <InputGroupAddon align="inline-end">
+        {onSearchClick && (
+          <InputGroupButton
+            size="icon-xs"
+            aria-label={searchTitle ?? "Ara"}
+            title={searchTitle}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onSearchClick}
+            disabled={searchDisabled}
+          >
+            <Search />
+          </InputGroupButton>
+        )}
+        {canClear && inputValue && (
+          <InputGroupButton
+            size="icon-xs"
+            aria-label="Temizle"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onClear}
+          >
+            <XIcon />
+          </InputGroupButton>
+        )}
+      </InputGroupAddon>
+    ) : null
 
   // Araç kataloğa bağlı değil VE ne BakımX ne stok araması var → arama yapacak
   // bir şey kalmaz, düz metin girişi + (composer'da) create aksiyonları.
@@ -365,8 +404,8 @@ export function PartSearchInput({
   if (vehicleTypeId == null && !onSelectStockPart && !onSelectBakimxProduct && !onSelectGetirbakimProduct) {
     if (plain) {
       return (
-        <div className="relative">
-          <Input
+        <InputGroup size={size}>
+          <InputGroupInput
             value={value}
             onChange={(e) => onNameChange(e.target.value)}
             onBlur={showCreate ? undefined : onCommit}
@@ -379,14 +418,13 @@ export function PartSearchInput({
             placeholder={placeholder}
             disabled={disabled}
             title={value || undefined}
-            className={cn("h-7 rounded-lg pr-16 text-sm", inputClassName)}
           />
           {plainActions(value)}
-        </div>
+        </InputGroup>
       )
     }
     const inputGroup = (
-      <InputGroup>
+      <InputGroup size={size}>
         {skuChip}
         <InputGroupInput
           value={value}
@@ -407,7 +445,6 @@ export function PartSearchInput({
           placeholder={placeholder}
           disabled={disabled}
           title={value || undefined}
-          className={cn("text-sm", inputClassName)}
         />
         {trailing}
       </InputGroup>
@@ -435,7 +472,7 @@ export function PartSearchInput({
       }}
     >
       {plain ? (
-        <div className="relative">
+        <AutocompleteInputGroup size={size}>
           <AutocompleteInput
             onKeyDown={(e) => {
               if (e.key === "Enter" && suggestions.length === 0 && query.trim()) {
@@ -443,12 +480,12 @@ export function PartSearchInput({
                 onCommit?.()
               }
             }}
-            render={<Input placeholder={placeholder} disabled={disabled} title={value || undefined} className={cn("h-7 rounded-lg pr-16 text-sm", inputClassName)} />}
+            render={<InputGroupInput placeholder={placeholder} disabled={disabled} title={value || undefined} />}
           />
           {plainActions(query)}
-        </div>
+        </AutocompleteInputGroup>
       ) : (
-      <InputGroup>
+      <AutocompleteInputGroup size={size}>
         {skuChip}
         <AutocompleteInput
           onKeyDown={(e) => {
@@ -460,16 +497,20 @@ export function PartSearchInput({
             }
           }}
           render={
-            <InputGroupInput placeholder={placeholder} disabled={disabled} title={value || undefined} className={cn("text-sm", inputClassName)} />
+            <InputGroupInput placeholder={placeholder} disabled={disabled} title={value || undefined} />
           }
         />
         {trailing}
-      </InputGroup>
+      </AutocompleteInputGroup>
       )}
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
-        <AutocompleteContent>
+        <AutocompleteContent
+          collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}
+          // Alt sayfada yer dar: liste esner, "Oluştur" eylemleri altta kırpılmadan kalır.
+          className={inBottomSheet ? "flex flex-col" : undefined}
+        >
           {showFitToggle && (
             <VehicleFitToggle
               pressed={onlyFits}
@@ -496,18 +537,20 @@ export function PartSearchInput({
               </InputGroupButton>
             )}
           </AutocompleteEmpty>
-          <AutocompleteList>
+          <AutocompleteList className={inBottomSheet ? "min-h-0 flex-1" : undefined}>
             {(s: PartSuggestion) => (s.kind === "getirbakim" ? (
               <AutocompleteItem
                 key={suggestionKey(s)}
                 value={s}
-                disabled={!onSelectGetirbakimProduct || !isGetirbakimSelectable(s.product)}
+                disabled={!onSelectGetirbakimProduct || !(askGetirbakimSource || isGetirbakimSelectable(s.product))}
                 onClick={() => {
-                  if (isGetirbakimSelectable(s.product)) onSelectGetirbakimProduct?.(s.product)
+                  if (askGetirbakimSource || isGetirbakimSelectable(s.product)) {
+                    onSelectGetirbakimProduct?.(s.product, s.stockPart)
+                  }
                 }}
                 className="block p-0 data-disabled:opacity-70"
               >
-                <GetirbakimProductRow product={s.product} />
+                <GetirbakimProductRow product={s.product} ownStock={s.stockPart} />
               </AutocompleteItem>
             ) : s.kind === "bakimx" ? (
               // BAK-35 — BakımX kataloğu: araca bağlı değil ama satılabilirliği ve
@@ -626,6 +669,9 @@ export function PartSearchInput({
               </AutocompleteItem>
             ) })())}
           </AutocompleteList>
+          {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
+            <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
           {renderCreateActions(query)}
         </AutocompleteContent>
       )}

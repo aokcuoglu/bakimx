@@ -143,7 +143,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                     <Textarea
                       {...field}
                       rows={10}
-                      className="font-mono text-xs"
+                      className="font-mono"
                       placeholder="Araç kabul PDF şablonunu buraya yazın..."
                     />
                   </FormControl>
@@ -151,7 +151,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                 </FormItem>
               )}
             />
-            <div className="p-3 rounded-lg bg-muted text-xs text-muted-foreground space-y-1">
+            <div className="p-3 rounded-md bg-muted text-xs text-muted-foreground space-y-1">
               <p className="font-medium text-foreground">Kullanılabilir değişkenler:</p>
               <p>{"{{workOrderNo}}, {{workshopName}}, {{customerName}}, {{vehiclePlate}}, {{vehicleBrand}}, {{vehicleModel}}, {{date}}, {{customerComplaint}}, {{totalAmount}}"}</p>
               <p>{"{{#each items}}...{{/each}} — kalemler listesi"}</p>
@@ -186,7 +186,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                     <Textarea
                       {...field}
                       rows={10}
-                      className="font-mono text-xs"
+                      className="font-mono"
                       placeholder="Servis pasaportu PDF şablonunu buraya yazın..."
                     />
                   </FormControl>
@@ -194,7 +194,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                 </FormItem>
               )}
             />
-            <div className="p-3 rounded-lg bg-muted text-xs text-muted-foreground space-y-1">
+            <div className="p-3 rounded-md bg-muted text-xs text-muted-foreground space-y-1">
               <p className="font-medium text-foreground">Kullanılabilir değişkenler:</p>
               <p>{"{{workshopName}}, {{customerName}}, {{vehiclePlate}}, {{vehicleBrand}}, {{vehicleModel}}, {{lastMileage}}, {{lastServiceDate}}"}</p>
               <p>{"{{#each orders}}...{{/each}} — servis geçmişi listesi"}</p>
@@ -229,7 +229,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                     <Textarea
                       {...field}
                       rows={10}
-                      className="font-mono text-xs"
+                      className="font-mono"
                       placeholder="Tahsilat makbuzu PDF şablonunu buraya yazın..."
                     />
                   </FormControl>
@@ -237,7 +237,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
                 </FormItem>
               )}
             />
-            <div className="p-3 rounded-lg bg-muted text-xs text-muted-foreground space-y-1">
+            <div className="p-3 rounded-md bg-muted text-xs text-muted-foreground space-y-1">
               <p className="font-medium text-foreground">Kullanılabilir değişkenler:</p>
               <p>{"{{receiptNo}}, {{workshopName}}, {{customerName}}, {{date}}, {{amount}}, {{paymentMethod}}, {{workOrderNo}}, {{workshopPhone}}"}</p>
             </div>

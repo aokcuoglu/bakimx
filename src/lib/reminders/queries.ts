@@ -76,7 +76,6 @@ export async function getRemindersList(workshopId: string, filters?: {
   status?: string
   type?: string
   search?: string
-  dateFilter?: string
 }): Promise<ReminderRow[]> {
   const where: Record<string, unknown> = { workshopId }
 
@@ -86,33 +85,6 @@ export async function getRemindersList(workshopId: string, filters?: {
   if (filters?.type) {
     where.type = filters.type
   }
-  if (filters?.dateFilter) {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    switch (filters.dateFilter) {
-      case "today": {
-        const tomorrow = new Date(today.getTime() + 86400000)
-        where.dueDate = { gte: today, lt: tomorrow }
-        break
-      }
-      case "week": {
-        const weekEnd = new Date(today.getTime() + 7 * 86400000)
-        where.dueDate = { gte: today, lt: weekEnd }
-        break
-      }
-      case "month": {
-        const monthEnd = new Date(today.getTime() + 30 * 86400000)
-        where.dueDate = { gte: today, lt: monthEnd }
-        break
-      }
-      case "overdue": {
-        where.dueDate = { lt: today }
-        where.status = { notIn: ["completed", "cancelled"] }
-        break
-      }
-    }
-  }
-
   if (filters?.search) {
     const q = filters.search
     where.OR = [

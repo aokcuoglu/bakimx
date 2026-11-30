@@ -3,64 +3,28 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const source = readFileSync(join(import.meta.dir, "technician-dashboard.tsx"), "utf8")
+const quickActions = readFileSync(join(import.meta.dir, "technician-quick-actions.tsx"), "utf8")
 
-describe("teknisyen paneli KPI filtreleri", () => {
-  test("dört KPI kartını klavye erişilebilir seçim kontrolü olarak sunar", () => {
-    expect(source).toContain('type="button"')
-    expect(source).toContain('aria-pressed={activeFilter === card.filter}')
-    expect(source).toContain('onClick={() => handleFilterChange(card.filter)}')
+describe("teknisyen kiosk ana ekranı", () => {
+  test("dört bölüm başlığını ve boş durumu içerir", () => {
+    for (const title of ["İşlerim", "Atölyedeki diğer işler", "Taslak", "Bugün biten"]) {
+      expect(source).toContain(title)
+    }
+    expect(source).toContain("Sana atanmış iş yok")
   })
 
-  test("filtreyi URL'de tutar ve teknisyen seçimini değiştirdiğinde korur", () => {
-    expect(source).toContain('const DASHBOARD_FILTER_PARAM = "filter"')
-    expect(source).toContain('new URLSearchParams(searchParams.toString())')
-    expect(source).toContain('params.set(TECHNICIAN_PARAM, value)')
+  test("hızlı işlemler Button asChild + size=\"xl\" ve doğru hedefler", () => {
+    expect(quickActions).toContain("asChild")
+    expect(quickActions).toContain('size="xl"')
+    expect(quickActions).toContain("TECHNICIAN_INTAKE_HREF")
+    expect(quickActions).toContain("/technician/parts")
   })
 
-  test("seçilen KPI için tek ilgili listeyi ve boş durumu gösterir", () => {
-    expect(source).toContain('const visibleSections = activeFilter === "all"')
-    expect(source).toContain('Bugün teslim edilecek iş bulunmuyor')
-    expect(source).toContain('{visibleSections.map((section) => {')
+  test("büyük hızlı tuşlar yalnız lg altında (masaüstünde sayfa başlığında)", () => {
+    expect(quickActions).toContain("lg:hidden")
   })
 
-  test("\"Bana Atanan\" kart değil anahtardır; varsayılan kapsam atölyenin tamamıdır", () => {
-    expect(source).not.toContain('filter: "assigned"')
-    expect(source).not.toContain('Bana Atanan İşler')
-    expect(source).toContain('const ONLY_MINE_PARAM = "mine"')
-    expect(source).toContain('Bana atananlar')
-    expect(source).toContain('onCheckedChange={handleOnlyMineChange}')
-  })
-
-  test("varsayılan listeler KPI kartlarıyla aynı durum tanımını kullanır", () => {
-    expect(source).toContain('const activeOrders = orders.filter((o) => o.status === "in_progress")')
-    expect(source).toContain('const waitingOrders = orders.filter((o) => ["approved", "waiting_parts"].includes(o.status))')
-    expect(source).toContain('const draftOrders = orders.filter((o) => ["draft", "waiting_approval"].includes(o.status))')
-  })
-
-  test("Taslak İşler varsayılan olarak kapalı gelir ve kartların altı çizilmez", () => {
-    expect(source).toContain('title: "Taslak İşler", orders: draftOrders, empty: "Taslak iş bulunmuyor", collapsible: true')
-    expect(source).toContain('<Accordion key={section.title} type="single" collapsible>')
-    expect(source).not.toMatch(/<Accordion[^>]*defaultValue/)
-    expect(source).toContain('[&_a]:no-underline')
-  })
-
-  test("iş listelerinde adet, tıklanabilirlik ve aktif iş vurgusu gösterir", () => {
-    expect(source).toContain('const count = section.total !== undefined ? section.total : section.orders.length')
-    expect(source).toContain('({count})')
-    expect(source).toContain('h-auto min-w-0 cursor-pointer')
-    expect(source).toContain('cursor-pointer bg-card/80 shadow-xs transition-all hover:bg-muted/60 hover:bg-primary/10 hover:ring-2 hover:ring-primary/20')
-  })
-
-  test("son tamamlananları iki günlük veriyle onarlı sayfalara böler", () => {
-    expect(source).toContain('useDashboardPage(recentCompletedOrders, 10)')
-    expect(source).toContain('title: "Son Tamamlananlar"')
-  })
-
-  test("iş kartı yalnız durum, plaka, araç ve müşteriyi gösterir", () => {
-    expect(source).toContain('<DashPlate plate={order.plate} country size="lg" />')
-    expect(source).toContain('<ItemDescription className="flex items-center gap-2">')
-    expect(source).not.toContain('order.workOrderNo}')
-    expect(source).not.toContain('Kontrol listesi')
-    expect(source).not.toContain('Tamamlandı: {formatDate(order.completedAt)}')
+  test("iş kartı teknisyen iş ekranına gider", () => {
+    expect(source).toContain("/technician/orders/")
   })
 })

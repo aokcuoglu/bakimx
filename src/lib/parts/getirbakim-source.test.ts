@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test"
+import { getirbakimSourceOptions, shouldOpenSupplierPricesAfterAdd } from "./getirbakim-source"
+import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
+import type { StockPartLite } from "@/lib/parts/suggestions"
+
+const product = (availability: GetirbakimProduct["availability"], stockQty = 0): GetirbakimProduct => ({
+  contractVersion: "1.3", sourceProductId: "g1", id: "g1", partNo: "GDB1330", manufacturerPartNumber: null,
+  name: "Fren Balatası", brandName: "TRW", categoryName: null, oemNumbers: [], references: [],
+  exactFitment: { requestedVehicleTypeId: null, status: "NOT_REQUESTED", matchedVehicleTypeIds: [] },
+  fitmentLevel: "unknown", imageUrl: null, listPriceKurus: 1, b2bPriceKurus: 1, discountBps: 0, vatRateBps: 2000,
+  currency: "TRY", stockQty, availability, lastSyncedAt: null,
+})
+
+const card = (stockQty: number): StockPartLite => ({
+  id: "s1", name: "Balata", sku: "GDB1330", oemNo: null, brand: "TRW", stockQty, unit: "adet", salePrice: null,
+})
+
+const base = { stockLookupPending: false, canStock: true, canPurchase: true, hasOrder: true }
+const by = (options: ReturnType<typeof getirbakimSourceOptions>) => Object.fromEntries(options.map((o) => [o.choice, o]))
+
+describe("getirbakimSourceOptions", () => {
+  test("stok kartı + adet: kendi stoğum açık, not adedi söyler", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("IN_STOCK", 5), stockPart: card(3) }))
+    expect(o.own_stock).toMatchObject({ enabled: true, note: "Stokta 3 adet" })
+    expect(o.order).toMatchObject({ title: "GetirBakım'dan sipariş et", enabled: true, note: null })
+    expect(o.other_supplier).toMatchObject({ enabled: true })
+  })
+
+  test("stok kartında adet yok: kendi stoğum pasif", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("IN_STOCK"), stockPart: card(0) }))
+    expect(o.own_stock).toMatchObject({ enabled: false, note: "Stok kartında adet yok" })
+  })
+
+  test("stok kartı yok: stok düşülmeden eklenir (açık)", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("IN_STOCK"), stockPart: null }))
+    expect(o.own_stock).toMatchObject({ enabled: true, note: "Stok kartı yok — stok düşülmeden eklenir" })
+  })
+
+  test("kart araması sürerken kendi stoğum pasif", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("IN_STOCK"), stockPart: null, stockLookupPending: true }))
+    expect(o.own_stock.enabled).toBe(false)
+  })
+
+  test("UNAVAILABLE: sipariş pasif + not; diğerleri açık", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("UNAVAILABLE"), stockPart: card(2) }))
+    expect(o.order).toMatchObject({ enabled: false, note: "GetirBakım'da şu anda tedarik edilemiyor" })
+    expect(o.own_stock.enabled).toBe(true)
+    expect(o.other_supplier.enabled).toBe(true)
+  })
+
+  test("SUPPLYABLE stok 0: sipariş açık", () => {
+    const o = by(getirbakimSourceOptions({ ...base, product: product("SUPPLYABLE", 0), stockPart: null }))
+    expect(o.order.enabled).toBe(true)
+  })
+
+  test("teklif (iş emri yok): sipariş yerine 'GetirBakım ürünü olarak ekle'", () => {
+    const o = by(getirbakimSourceOptions({ ...base, hasOrder: false, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null }))
+    expect(o.order.title).toBe("GetirBakım ürünü olarak ekle")
+    expect(o.other_supplier).toBeUndefined()
+  })
+
+  test("yalnız dış alım yetkisi: tek seçenek", () => {
+    const options = getirbakimSourceOptions({ ...base, canStock: false, product: product("IN_STOCK", 1), stockPart: null })
+    expect(options.map((o) => o.choice)).toEqual(["other_supplier"])
+  })
+
+  test("stok kartı araması hata verdi: 'kart yok' sayılmaz, seçenek kapanır", () => {
+    const o = by(getirbakimSourceOptions({ ...base, stockLookupFailed: true, product: product("IN_STOCK", 1), stockPart: null }))
+    expect(o.own_stock).toMatchObject({ enabled: false, note: "Stok kartı kontrol edilemedi" })
+    expect(o.order.enabled).toBe(true)
+  })
+
+  test("sipariş yetkisi yok (iş emri var): 'GetirBakım ürünü olarak ekle'", () => {
+    const o = by(getirbakimSourceOptions({ ...base, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null }))
+    expect(o.order.title).toBe("GetirBakım ürünü olarak ekle")
+  })
+
+  test("dış alım yetkisi yoksa 'Başka tedarikçiden aldım' sunulmaz", () => {
+    const options = getirbakimSourceOptions({ ...base, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null })
+    expect(options.map((o) => o.choice)).toEqual(["own_stock", "order"])
+  })
+})
+
+describe("shouldOpenSupplierPricesAfterAdd", () => {
+  test("yalnız sipariş yolunda, iş emrinde ve yetkiliyken açılır", () => {
+    expect(shouldOpenSupplierPricesAfterAdd({ choice: "order", hasOrder: true, canProcure: true })).toBe(true)
+    expect(shouldOpenSupplierPricesAfterAdd({ choice: "order", hasOrder: false, canProcure: true })).toBe(false)
+    expect(shouldOpenSupplierPricesAfterAdd({ choice: "order", hasOrder: true, canProcure: false })).toBe(false)
+    expect(shouldOpenSupplierPricesAfterAdd({ choice: "own_stock", hasOrder: true, canProcure: true })).toBe(false)
+    expect(shouldOpenSupplierPricesAfterAdd({ choice: "other_supplier", hasOrder: true, canProcure: true })).toBe(false)
+  })
+})

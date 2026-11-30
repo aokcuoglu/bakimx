@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { AppointmentList } from "@/components/appointments/appointment-list"
 import { formatAppointmentNo } from "@/lib/work-order-number"
-import { cn } from "@/lib/utils"
+import { appointmentTodayBounds, resolveAppointmentDateWindow } from "@/lib/appointments/date-filter"
 
 export const metadata = { title: "Randevular" }
 
@@ -27,14 +27,9 @@ export default async function AppointmentsPage({
   const activeDate = date || "today"
   const activeStatus = status
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const dayAfter = new Date(tomorrow)
-  dayAfter.setDate(dayAfter.getDate() + 1)
-  const weekEnd = new Date(today)
-  weekEnd.setDate(weekEnd.getDate() + 7)
+  // Gün sınırları Türkiye takvimine göre (#874).
+  const now = new Date()
+  const { today, tomorrow } = appointmentTodayBounds(now)
 
   const where: Record<string, unknown> = { workshopId: user.workshopId }
 
@@ -42,12 +37,9 @@ export default async function AppointmentsPage({
     where.status = activeStatus
   }
 
-  if (activeDate === "today") {
-    where.appointmentAt = { gte: today, lt: tomorrow }
-  } else if (activeDate === "tomorrow") {
-    where.appointmentAt = { gte: tomorrow, lt: dayAfter }
-  } else if (activeDate === "week") {
-    where.appointmentAt = { gte: today, lt: weekEnd }
+  const dateWindow = resolveAppointmentDateWindow(activeDate, now)
+  if (dateWindow) {
+    where.appointmentAt = dateWindow
   }
 
   if (q) {
@@ -107,31 +99,8 @@ export default async function AppointmentsPage({
   ]
 
   return (
-    <AppShell
-      workshopName={workshop?.name}
-      pageTitle="Randevular"
-      pageActions={
-        <Button variant="foreground" size="icon" asChild aria-label="Yeni randevu">
-          <Link href="/appointments/new">
-            <Plus className="size-5" />
-          </Link>
-        </Button>
-      }
-    >
+    <AppShell workshopName={workshop?.name}>
       <div className="space-y-5 sm:space-y-6">
-
-
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted-foreground mt-0.5">Servis randevularını planlayın ve yönetin</p>
-          </div>
-          <Button variant="foreground" size="default" className="hidden sm:inline-flex" asChild>
-            <Link href="/appointments/new">
-              <Plus className="size-4" />
-              Yeni Randevu
-            </Link>
-          </Button>
-        </div>
 
         <form action="/appointments" method="get" className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
@@ -165,12 +134,9 @@ export default async function AppointmentsPage({
             return (
               <Button
                 key={tab.key}
-                variant={isActive ? "secondary" : "ghost"}
+                variant={isActive ? "tint" : "ghost"}
                 size="compact"
-                className={cn(
-                  "whitespace-nowrap",
-                  isActive ? "bg-primary/10 text-primary-strong" : "text-muted-foreground"
-                )}
+                className="whitespace-nowrap"
                 asChild
               >
                 <Link href={href} aria-current={isActive ? "page" : undefined}>

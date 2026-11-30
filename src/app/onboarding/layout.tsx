@@ -4,10 +4,13 @@ import { redirect } from "next/navigation"
 import { BrandLogo } from "@/components/shared/brand-logo"
 import { RegisterForm } from "@/components/auth/register-form"
 import { getCurrentUser } from "@/lib/auth"
+import { branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
+import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { prisma } from "@/lib/db"
 import { FIRST_ONBOARDING_PATH } from "@/lib/onboarding-steps"
 import { getPlanState, isPlanExpiredLock } from "@/lib/plan"
 import { LOGOUT_REASON_PARAM, SESSION_INVALID_REASON } from "@/lib/session-recovery"
+import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { isOnboardingPending } from "@/lib/validations/onboarding"
 
 export const metadata: Metadata = {
@@ -41,7 +44,25 @@ export default async function OnboardingLayout({ children }: { children: React.R
 
   // Preserve the app's plan and temporary-password gates before exposing setup.
   const plan = getPlanState(workshop)
-  if (isPlanExpiredLock(plan.lockReason)) redirect(`/login?expired=${plan.lockReason}`)
+  // Dönemi biten şube, hesap aktifken çıkışa atılmaz (#1109, bkz. (app)/layout.tsx #1096):
+  // /checkout şube bilgilendirmesine gider. Taklit buraya zaten giremez (yukarıda dashboard'a döner).
+  if (isPlanExpiredLock(plan.lockReason)) {
+    const lapse = await getBranchLapse(user.workshopId)
+    // Hesap aktifken kaymış şube kendiliğinden onarılır (#1108).
+    if (
+      lapse.lapsedUnderActiveAccount &&
+      (await healBranchLapse(user.workshopId, { actorUserId: user.id, source: "onboarding_layout" }))
+    ) {
+      redirect("/dashboard")
+    }
+    redirect(
+      branchLapseRedirectTarget({
+        lapsed: lapse.lapsedUnderActiveAccount,
+        isTechnicianRole: isTechnicianRestrictedRole(user.role),
+        lockReason: plan.lockReason,
+      }),
+    )
+  }
   if (!plan.hasAccess || user.mustChangePassword) redirect("/dashboard")
 
   return (

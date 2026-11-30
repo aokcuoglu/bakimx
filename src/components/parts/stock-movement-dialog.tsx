@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { createStockMovementAction } from "@/app/(app)/parts/actions"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Loader2, Package } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 export function StockMovementDialog({
   partId,
@@ -74,12 +75,14 @@ export function StockMovementDialog({
           </p>
 
           {error && (
-            <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive-strong text-xs">{error}</div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
           <div className="space-y-2">
             <Label className="text-xs">Hareket Tipi</Label>
-            <ToggleGroup type="single" value={type} onValueChange={(v) => { if (v) { setType(v as "in" | "out" | "adjustment"); setError("") } }} variant="outline" className="w-full">
+            <ToggleGroup type="single" value={type} onValueChange={(v) => { if (v) { setType(v as "in" | "out" | "adjustment"); setError("") } }} variant="outline" size="control" aria-label="Hareket tipi" className="w-full">
               <ToggleGroupItem value="in" className="flex-1">Giriş</ToggleGroupItem>
               <ToggleGroupItem value="out" className="flex-1">Çıkış</ToggleGroupItem>
               <ToggleGroupItem value="adjustment" className="flex-1">Düzeltme</ToggleGroupItem>

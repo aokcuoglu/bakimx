@@ -17,7 +17,12 @@ import {
  * /settings/billing üzerinde bu diyalogla bilgilendirir. Kart ödeme formu
  * sayfadaki bekleyen ödeme şeridinden açılır.
  */
-export function PendingOrderAlert({ reference, method }: { reference: string; method?: string | null }) {
+export function PendingOrderAlert({ reference, method, activationSubject = "paketiniz" }: {
+  reference: string
+  method?: string | null
+  /** `pendingOrderActivationSubject` çıktısı — ek özellik içeren siparişte "paketiniz ve ek özellikleriniz". */
+  activationSubject?: string
+}) {
   const router = useRouter()
   const isCard = method === "card"
 
@@ -41,7 +46,7 @@ export function PendingOrderAlert({ reference, method }: { reference: string; me
             ) : (
               <>
                 Havale açıklamasına <span className="font-semibold text-foreground">{reference}</span> yazıp
-                ödemenizi yaptıysanız, teyit edilince paketiniz aktifleşecek. Onay beklerken yeni bir talep
+                ödemenizi yaptıysanız, teyit edilince {activationSubject} aktifleşecek. Onay beklerken yeni bir talep
                 oluşturamazsınız.
               </>
             )}

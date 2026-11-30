@@ -2,8 +2,10 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { formatTurkishPlate } from "@/components/shared/plate-badge"
+import { formatTrShortDate, formatTrTime } from "@/lib/format-date"
 import { APPOINTMENT_STATUS, ORDER_STATUS, type AppointmentStatusKey, type OrderStatusKey } from "@/lib/constants"
+import { orderStatusPillTone } from "@/lib/orders/status-pill"
+import { kpiNumeralFont } from "./kpi-font"
 import styles from "./surface.module.css"
 
 /**
@@ -114,32 +116,6 @@ export function DashRow({
   )
 }
 
-/**
- * Çerçeveli TR plaka rozeti. `country` başına yazısız mavi bant ekler,
- * `size="lg"` büyük, `size="sm"` tablo satırına uygun küçük plaka çizer.
- * Varsayılan `md`, bant kapalı.
- */
-export function DashPlate({
-  plate,
-  country = false,
-  size = "md",
-}: {
-  plate: string
-  country?: boolean
-  size?: "sm" | "md" | "lg"
-}) {
-  return (
-    <span
-      className={styles.plate}
-      data-country={country || undefined}
-      data-size={size === "md" ? undefined : size}
-    >
-      {country && <span className={styles.plateCountry} aria-hidden="true" />}
-      {formatTurkishPlate(plate)}
-    </span>
-  )
-}
-
 export function DashPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={cn(styles.pill, toneClass[tone])}>{children}</span>
 }
@@ -160,20 +136,9 @@ export function DashTile({
   )
 }
 
-const ORDER_TONE: Record<OrderStatusKey, Tone> = {
-  draft: "neutral",
-  waiting_approval: "warning",
-  approved: "info",
-  in_progress: "info",
-  waiting_parts: "warning",
-  ready_for_delivery: "success",
-  delivered: "success",
-  cancelled: "destructive",
-}
-
 export function DashOrderStatus({ status }: { status: string }) {
   const key = status as OrderStatusKey
-  return <DashPill tone={ORDER_TONE[key] ?? "neutral"}>{ORDER_STATUS[key]?.label ?? status}</DashPill>
+  return <DashPill tone={orderStatusPillTone(status)}>{ORDER_STATUS[key]?.label ?? status}</DashPill>
 }
 
 const APPOINTMENT_TONE: Record<AppointmentStatusKey, Tone> = {
@@ -200,12 +165,12 @@ export function initials(name: string): string {
 
 export function formatTime(iso: string | null): string {
   if (!iso) return ""
-  return new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  return formatTrTime(iso)
 }
 
 export function formatShortDate(iso: string | null): string {
   if (!iso) return ""
-  return new Date(iso).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })
+  return formatTrShortDate(iso)
 }
 
 const accentClass: Record<Tone, string> = {
@@ -274,7 +239,7 @@ export function DashStatGrid({
   size?: "default" | "compact"
 }) {
   return (
-    <div className={styles.stats} aria-label={label}>
+    <div className={cn(styles.stats, size !== "compact" && kpiNumeralFont.variable)} aria-label={label}>
       <div className={styles.statGrid} data-count={count} data-size={size === "compact" ? "compact" : undefined}>{children}</div>
     </div>
   )

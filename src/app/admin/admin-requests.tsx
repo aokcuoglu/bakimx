@@ -16,8 +16,10 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { salesLeadDisplayName } from "@/lib/sales/crm"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import {
   Select,
   SelectContent,
@@ -32,6 +34,7 @@ import {
   updateDemoRequestStatus,
   updateSupportRequestStatus,
 } from "@/app/admin/actions"
+import { formatTrShortDate, formatTrTime } from "@/lib/format-date"
 
 export interface AdminDemoRequestRow {
   id: string
@@ -102,17 +105,9 @@ const DEMO_STATUS_DOT: Record<string, string> = {
 
 const SUPPORT_STATUS_BADGE: Record<string, string> = {
   new: "bg-warning/15 text-warning-strong ring-1 ring-warning/20",
-  in_progress: "bg-primary/15 text-primary",
+  in_progress: "bg-primary/15 text-primary-strong",
   resolved: "bg-success/15 text-success-strong",
   archived: "bg-muted text-muted-foreground",
-}
-
-function Badge({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium", className)}>
-      {children}
-    </span>
-  )
 }
 
 /* ────────────────────────────── Demo Talepleri ────────────────────────────── */
@@ -153,8 +148,8 @@ function DemoRequestRow({ r, canManage }: { r: AdminDemoRequestRow; canManage: b
 
   const isNew = r.status === "new"
   const created = new Date(r.createdAt)
-  const dateStr = created.toLocaleDateString("tr-TR", { day: "numeric", month: "short" })
-  const timeStr = created.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const dateStr = formatTrShortDate(created)
+  const timeStr = formatTrTime(created)
 
   return (
     <div
@@ -163,14 +158,14 @@ function DemoRequestRow({ r, canManage }: { r: AdminDemoRequestRow; canManage: b
         isNew ? "border-primary/30 shadow-sm" : "border-border/60"
       )}
     >
-      {isNew && <div className="absolute inset-y-0 left-0 w-1 rounded-l-xl bg-primary" />}
+      {isNew && <div className="absolute inset-y-0 left-0 w-1 rounded-l-md bg-primary" />}
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
           <div className="flex items-center gap-2.5 flex-wrap">
             <span className={cn("text-base", isNew ? "font-bold" : "font-semibold")}>{r.name}</span>
-            <Badge className={DEMO_STATUS_BADGE[r.status] ?? "bg-muted"}>
-              <span className={cn("mr-1 size-1.5 rounded-full", DEMO_STATUS_DOT[r.status])} />
+            <Badge variant="secondary" className={DEMO_STATUS_BADGE[r.status] ?? "bg-muted text-muted-foreground"}>
+              <span className={cn("size-1.5 shrink-0 rounded-full", DEMO_STATUS_DOT[r.status])} />
               {DEMO_STATUSES.find((s) => s.value === r.status)?.label ?? r.status}
             </Badge>
           </div>
@@ -218,11 +213,10 @@ function DemoRequestRow({ r, canManage }: { r: AdminDemoRequestRow; canManage: b
                   key={s.value}
                   type="button"
                   variant={r.status === s.value ? "secondary" : "outline"}
-                  size="sm"
+                  size="xs"
                   disabled={pending}
                   aria-pressed={r.status === s.value}
                   onClick={() => run(s.value)}
-                  className="h-7 text-xs"
                 >
                   {s.label}
                 </Button>
@@ -331,7 +325,6 @@ function SupportRequestRow({
   canManage: boolean
   options: SupportRequestOptions
 }) {
-  const [expanded, setExpanded] = useState(false)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState("")
   const [note, setNote] = useState(r.internalNote ?? "")
@@ -352,30 +345,19 @@ function SupportRequestRow({
 
   const isNew = r.status === "new"
   const created = new Date(r.createdAt)
-  const dateStr = created.toLocaleDateString("tr-TR", { day: "numeric", month: "short" })
-  const timeStr = created.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const dateStr = formatTrShortDate(created)
+  const timeStr = formatTrTime(created)
 
   const workshopOptions = [{ value: UNASSIGNED, label: "Bağlı değil" }, ...options.workshops]
   const adminOptions = [{ value: UNASSIGNED, label: "Atanmadı" }, ...options.admins]
 
   return (
-    <div
-      className={cn(
-        "rounded-xl border bg-card transition-all",
-        isNew ? "border-warning/30" : "border-border/60"
-      )}
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        aria-expanded={expanded}
-        className="h-auto w-full items-start justify-start gap-3 whitespace-normal rounded-xl p-4 text-left transition-colors hover:bg-muted/30"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
+    <AccordionItem value={r.id} className={cn(isNew && "ring-warning/30")}>
+      <AccordionTrigger className="gap-3">
+        <span className="block min-w-0 flex-1 space-y-1">
+          <span className="flex items-center gap-2 flex-wrap">
             <span className={cn("text-sm", isNew ? "font-bold" : "font-semibold")}>{r.name}</span>
-            <Badge className={SUPPORT_STATUS_BADGE[r.status] ?? "bg-muted"}>
+            <Badge variant="secondary" className={SUPPORT_STATUS_BADGE[r.status] ?? "bg-muted text-muted-foreground"}>
               {SUPPORT_STATUSES.find((s) => s.value === r.status)?.label ?? r.status}
             </Badge>
             {r.assignedToLabel && (
@@ -383,24 +365,25 @@ function SupportRequestRow({
                 → {r.assignedToLabel}
               </span>
             )}
-          </div>
-          <p className="text-sm text-muted-foreground">
+          </span>
+          <span className="block text-sm text-muted-foreground">
             {r.subject || r.businessName}
-          </p>
-          {!expanded && (
-            <p className="text-xs text-muted-foreground line-clamp-1">{r.message}</p>
-          )}
-        </div>
+          </span>
+          {/* Kapalıyken mesajın ilk satırı önizlenir; açılınca tamamı içerikte. */}
+          <span className="line-clamp-1 text-xs text-muted-foreground group-aria-expanded/accordion-trigger:hidden">
+            {r.message}
+          </span>
+        </span>
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0 pt-0.5">
+        <span className="flex items-center gap-2 text-xs text-muted-foreground shrink-0 pt-0.5">
           <CalendarDays className="size-3.5" />
           <span>{dateStr}</span>
           <span className="text-muted-foreground-strong">{timeStr}</span>
-        </div>
-      </Button>
+        </span>
+      </AccordionTrigger>
 
-      {expanded && (
-        <div className="border-t px-4 pb-4 pt-3 space-y-4">
+      <AccordionContent>
+        <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 text-sm">
               <div className="flex items-center gap-2 text-muted-foreground">
@@ -501,8 +484,8 @@ function SupportRequestRow({
 
           {error && <p className="text-sm text-destructive-strong">{error}</p>}
         </div>
-      )}
-    </div>
+      </AccordionContent>
+    </AccordionItem>
   )
 }
 
@@ -528,10 +511,10 @@ export function AdminSupportRequests({
   }
 
   return (
-    <div className="space-y-3">
+    <Accordion type="multiple" variant="card">
       {requests.map((r) => (
         <SupportRequestRow key={r.id} r={r} canManage={canManage} options={options} />
       ))}
-    </div>
+    </Accordion>
   )
 }

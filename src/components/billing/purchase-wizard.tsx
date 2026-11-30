@@ -13,6 +13,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Form } from "@/components/ui/form"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { BillingCycleToggle } from "./billing-cycle-toggle"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { typedResolver } from "@/lib/validations/resolver"
@@ -22,13 +23,16 @@ import {
   type CheckoutInAppValues,
   type CheckoutPublicValues,
 } from "@/lib/validations/billing"
-import { PLAN_PACKAGES } from "@/lib/plans-catalog"
-import { getPlanPriceMinor, formatMinor, isComplimentaryPlan } from "@/lib/billing/pricing"
+import { ADDON_CATALOG, SERVICE_PACKAGE } from "@/lib/plans-catalog"
+import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
 import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
+import { OrderSummaryLines, renewalAddonLines } from "@/components/billing/order-summary-lines"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
+import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { ACQUISITION_SOURCE_OPTIONS } from "@/lib/acquisition-sources"
@@ -50,7 +54,6 @@ const DAY_LABELS = [
 
 export function PurchaseWizard({
   mode,
-  initialTier = "pro",
   initialCycle = "monthly",
   initialStep = 0,
   ownedTier = null,
@@ -60,9 +63,13 @@ export function PurchaseWizard({
   seatUsage,
   extraSeats = 0,
   referralDiscountBps = 0,
+  paidAddonKeys = [],
+  paidBranchSlots = 0,
+  offerableAddonKeys = [],
+  trialOpenAddonKeys = [],
+  maxBranchSlots = 0,
 }: {
   mode: Mode
-  initialTier?: PlanTier
   initialCycle?: Cycle
   initialStep?: number
   /** Workshop's currently active tier (inapp only) — can't be re-purchased. */
@@ -73,22 +80,39 @@ export function PurchaseWizard({
   seatUsage?: { activeUsers: number; pendingInvites: number; used: number }
   extraSeats?: number
   referralDiscountBps?: number
+  /** Hesapta satın alınmış ek özellikler; yenilemede pakete eklenir (#1049). */
+  paidAddonKeys?: readonly string[]
+  paidBranchSlots?: number
+  /** Paketle aynı ödemede seçtirilecek ek özellikler (#1053); sunucuda hesaplanır. */
+  offerableAddonKeys?: readonly AddonOrderKey[]
+  /** Sunulanlardan denemede şu an açık olanlar (ipucu). */
+  trialOpenAddonKeys?: readonly AddonOrderKey[]
+  /** İlk satın almada eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
+  maxBranchSlots?: number
 }) {
   const isPublic = mode === "public"
   const STEPS = isPublic
     ? ["Paket", "Hesap & Fatura", "Özet"]
     : ["Paket", "Fatura Bilgisi", "Özet"]
   const [step, setStep] = useState(initialStep)
-  const [tier, setTier] = useState<PlanTier>(initialTier)
+  // Satışta tek paket var (#782); sihirbaz yalnız dönemi seçtirir.
+  const pkg = SERVICE_PACKAGE
+  const tier = pkg.tier
   const [cycle, setCycle] = useState<Cycle>(initialCycle)
   const [method, setMethod] = useState<PayMethod>("card")
+  // #1053: hiçbiri önceden seçili değil; seçilenler paket tutarına canlı eklenir.
+  const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
+  // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
+  const [selectedBranchSlots, setSelectedBranchSlots] = useState(0)
+  const orderAddonKeys = [...paidAddonKeys, ...selectedAddons]
+  const orderBranchSlots = paidBranchSlots + selectedBranchSlots
+  const hasAddonLines = !isPublic && renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots).length > 0
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [done, setDone] = useState<{
     reference: string
     amountMinor: number
     method: PayMethod
-    complimentary: boolean
   } | null>(null)
   const submitRef = useRef(false)
 
@@ -96,7 +120,7 @@ export function PurchaseWizard({
   const form = useForm<CheckoutPublicValues | CheckoutInAppValues>({
     resolver: typedResolver(schema as never) as never,
     defaultValues: {
-      tier: initialTier,
+      tier,
       cycle: initialCycle,
       invoiceTitle: defaultInvoiceTitle,
       acquisitionSource: "unknown",
@@ -126,7 +150,6 @@ export function PurchaseWizard({
   })
   const { register, trigger, getValues, formState } = form
   const reduce = useReducedMotion()
-  const complimentary = isComplimentaryPlan(tier, cycle)
   const targetSeatLimit = getSeatLimit(tier, extraSeats)
   const excessSeatCount = Math.max(0, (seatUsage?.used ?? 0) - targetSeatLimit)
 
@@ -145,7 +168,7 @@ export function PurchaseWizard({
     setError("")
     setLoading(true)
     try {
-      const effectiveMethod: PayMethod = complimentary ? "havale" : method
+      const effectiveMethod: PayMethod = method
       const values = getValues() as Record<string, unknown>
       values.tier = tier
       values.cycle = cycle
@@ -159,7 +182,7 @@ export function PurchaseWizard({
         const data = await res.json()
         if (data.success) {
           trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: effectiveMethod })
-          setDone({ reference: data.reference, amountMinor: data.amountMinor, method: effectiveMethod, complimentary: Boolean(data.complimentary) })
+          setDone({ reference: data.reference, amountMinor: data.amountMinor, method: effectiveMethod })
         } else setError(data.error || "Satın alma başarısız")
       } else {
         const res = await createBillingOrder({
@@ -169,10 +192,12 @@ export function PurchaseWizard({
           invoiceTitle: String(values.invoiceTitle ?? ""),
           taxNumber: String(values.taxNumber ?? ""),
           taxOffice: String(values.taxOffice ?? ""),
+          addons: selectedAddons,
+          branchSlots: selectedBranchSlots,
         })
         if (res.ok) {
           trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: res.method })
-          setDone({ reference: res.reference, amountMinor: res.amountMinor, method: res.method, complimentary: res.complimentary })
+          setDone({ reference: res.reference, amountMinor: res.amountMinor, method: res.method })
         }
         else setError(res.error)
       }
@@ -192,22 +217,20 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} />
+      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={orderAddonKeys} paidBranchSlots={orderBranchSlots} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
         <div className="mx-auto w-full max-w-md md:my-auto">
           {done ? (
-            done.complimentary ? (
-              <ComplimentaryDonePanel mode={mode} />
-            ) : done.method === "card" ? (
+            done.method === "card" ? (
               <CardPaymentPanel
                 reference={done.reference}
                 amountMinor={done.amountMinor}
-                planLabel={planLabelFor(tier, cycle)}
+                planLabel={planLabelFor(tier, cycle, hasAddonLines)}
               />
             ) : (
-              <DonePanel mode={mode} done={done} havale={havale} />
+              <DonePanel mode={mode} done={done} havale={havale} withAddons={hasAddonLines} />
             )
           ) : (
             <>
@@ -250,78 +273,74 @@ export function PurchaseWizard({
                   {/* Step 0: plan + cycle */}
                   {step === 0 && (
                     <div className="space-y-4">
-                      <h2 className="text-lg font-bold text-foreground">Paket seçin</h2>
-                      <div className="inline-flex w-full gap-1 rounded-lg border bg-muted/40 p-1">
-                        {(["monthly", "yearly"] as const).map((c) => (
-                          <Button
-                            key={c}
-                            type="button"
-                            onClick={() => setCycle(c)}
-                            variant={cycle === c ? "secondary" : "ghost"}
-                            className={cn(
-                              "flex-1",
-                              cycle === c
-                                ? "bg-card text-foreground shadow-sm"
-                                : "text-muted-foreground hover:text-foreground",
+                      <h2 className="text-lg font-bold text-foreground">Dönem seçin</h2>
+                      <BillingCycleToggle fullWidth value={cycle} onChange={setCycle} yearlyHint="2 ay bedava" />
+                      <section aria-label={pkg.name} className="flex items-start justify-between gap-3 rounded-xl border border-primary bg-primary/5 p-4">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-foreground">{pkg.name}</p>
+                            {ownedTier === tier && (
+                              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary-strong">
+                                Mevcut paketiniz — Yenile
+                              </span>
                             )}
-                          >
-                            {c === "monthly" ? "Aylık" : "Yıllık (2 ay bedava)"}
-                          </Button>
-                        ))}
-                      </div>
-                      <div className="grid gap-3">
-                        {PLAN_PACKAGES.map((pkg) => {
-                          const isOwned = ownedTier === pkg.tier
-                          const selected = tier === pkg.tier
-                          const minor = isPublic ? getPlanPriceMinor(pkg.tier, cycle) : getDiscountedPlanPriceMinor(pkg.tier, cycle, referralDiscountBps)
-                          return (
-                            <Button
-                              key={pkg.tier}
-                              type="button"
-                              onClick={() => setTier(pkg.tier)}
-                              aria-pressed={selected}
-                              variant="outline"
-                              className={cn(
-                                "relative h-auto min-h-16 w-full justify-between rounded-xl p-4 text-left whitespace-normal",
-                                selected
-                                  ? "border-primary bg-primary/5 ring-1 ring-primary/40"
-                                  : "border-border hover:bg-muted/60 hover:bg-muted/30",
-                              )}
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <p className="font-semibold text-foreground">{pkg.name}</p>
-                                  {isOwned ? (
-                                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-strong">
-                                      Mevcut paketiniz — Yenile
-                                    </span>
-                                  ) : pkg.popular ? (
-                                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-strong">
-                                      Popüler
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
-                                  {pkg.tagline} · {pkg.seats} kullanıcı
-                                </p>
-                              </div>
-                              <div className="ml-3 shrink-0 text-right">
-                                {!isPublic && referralDiscountBps > 0 && pkg.tier !== "lite" ? (
-                                  <s className="block text-xs text-muted-foreground">{formatMinor(getPlanPriceMinor(pkg.tier, cycle))}</s>
-                                ) : pkg.listMonthlyLabel && (
-                                  <s className="block text-xs text-muted-foreground">
-                                    {cycle === "monthly" ? pkg.listMonthlyLabel : pkg.listYearlyLabel}
-                                  </s>
-                                )}
-                                <p className="font-bold text-foreground">{formatMinor(minor)}</p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {pkg.tier === "lite" ? "Açılışa özel · sınırlı süre" : !isPublic && referralDiscountBps > 0 ? "İlk yıl %10 indirim · KDV dahil" : cycle === "monthly" ? "/ay · KDV dahil" : "/yıl · KDV dahil"}
-                                </p>
-                              </div>
-                            </Button>
-                          )
-                        })}
-                      </div>
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {pkg.tagline} · {pkg.seats} kullanıcı
+                          </p>
+                        </div>
+                        <div className="ml-3 shrink-0 text-right">
+                          {!isPublic && referralDiscountBps > 0 && (
+                            <s className="block text-xs text-muted-foreground">{formatMinor(getPlanPriceMinor(tier, cycle))}</s>
+                          )}
+                          <p className="font-bold text-foreground">{formatMinor(isPublic ? getPlanPriceMinor(tier, cycle) : getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps))}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {!isPublic && referralDiscountBps > 0 ? "İlk yıl %10 indirim · KDV dahil" : cycle === "monthly" ? "/ay · KDV dahil" : "/yıl · KDV dahil"}
+                          </p>
+                        </div>
+                      </section>
+                      {!isPublic && (offerableAddonKeys.length > 0 || maxBranchSlots > 0) && (
+                        <section aria-labelledby="purchase-addons-heading" className="space-y-2">
+                          <div>
+                            <h3 id="purchase-addons-heading" className="text-sm font-semibold text-foreground">
+                              {ADDON_SELECT_HEADING}
+                            </h3>
+                            <p id="purchase-addons-description" className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                              {ADDON_SELECT_DESCRIPTION}
+                            </p>
+                          </div>
+                          <AddonSelect
+                            aria-labelledby="purchase-addons-heading"
+                            aria-describedby="purchase-addons-description"
+                            keys={offerableAddonKeys}
+                            value={selectedAddons}
+                            onChange={setSelectedAddons}
+                            cycle={cycle}
+                            trialOpenKeys={trialOpenAddonKeys}
+                          />
+                          <BranchSlotSelect
+                            value={selectedBranchSlots}
+                            max={maxBranchSlots}
+                            onChange={setSelectedBranchSlots}
+                            cycle={cycle}
+                          />
+                        </section>
+                      )}
+                      {!isPublic && (
+                        <OrderSummaryLines
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
+                          cycle={cycle}
+                          packageLabel={pkg.name}
+                          packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
+                          totalLabel="Ödenecek (KDV dahil)"
+                          className="rounded-xl border bg-card p-4"
+                        />
+                      )}
+                      {(isPublic || (offerableAddonKeys.length === 0 && maxBranchSlots === 0)) && (
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Ek özellikler pakete dahil değildir. {ADDON_CATALOG.filter((addon) => addon.purchasable).map((addon) => addon.name).join(" ve ")}, Ayarlar → Paketler’den satın alınır; diğerleri için bizimle iletişime geçin.
+                        </p>
+                      )}
                       {!isPublic && excessSeatCount > 0 && seatUsage && (
                         <Alert variant="warning">
                           <AlertTriangle />
@@ -424,17 +443,15 @@ export function PurchaseWizard({
                               return (
                                 <ToggleGroup
                                   type="multiple"
+                                  variant="outline"
+                                  size="control"
                                   value={selectedDays}
                                   onValueChange={(vals) => field.onChange(vals.join(","))}
+                                  aria-label="Çalışma günleri"
                                   className="flex-wrap"
                                 >
                                   {DAY_LABELS.map((day) => (
-                                    <ToggleGroupItem
-                                      key={day.value}
-                                      value={day.value}
-                                      variant="outline"
-                                      className="rounded-lg px-3 py-1.5 text-sm font-medium data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary-strong hover:bg-muted/60"
-                                    >
+                                    <ToggleGroupItem key={day.value} value={day.value}>
                                       {day.short}
                                     </ToggleGroupItem>
                                   ))}
@@ -499,45 +516,48 @@ export function PurchaseWizard({
                   {step === 2 && (
                     <div className="space-y-4">
                       <h2 className="text-lg font-bold text-foreground">Özet</h2>
+                      {!isPublic && (
+                        <OrderSummaryLines
+                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
+                          cycle={cycle}
+                          packageLabel={pkg.name}
+                          packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
+                          totalLabel="Kredi öncesi tutar"
+                          className="rounded-xl border bg-card p-4"
+                        />
+                      )}
 
                       {/* Ödeme yöntemi seçimi — kart görünümlü iki seçenek */}
-                      {!complimentary && <div>
+                      <div>
                         <Label className="text-xs">Ödeme yöntemi</Label>
-                        <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                        <ToggleGroup
+                          type="single"
+                          variant="outline"
+                          size="control"
+                          value={method}
+                          onValueChange={(value) => { if (value) setMethod(value as PayMethod) }}
+                          aria-label="Ödeme yöntemi"
+                          className="mt-1.5 grid w-full gap-2 sm:grid-cols-2"
+                        >
                           {(
                             [
                               { value: "card", label: "Kredi/Banka Kartı", icon: CreditCard },
                               { value: "havale", label: "Havale/EFT", icon: Landmark },
                             ] as const
                           ).map((opt) => {
-                            const selected = method === opt.value
                             const Icon = opt.icon
                             return (
-                              <Button
-                                key={opt.value}
-                                type="button"
-                                onClick={() => setMethod(opt.value)}
-                                aria-pressed={selected}
-                                variant="outline"
-                                className={cn(
-                                  "h-auto min-h-7 justify-start gap-2 rounded-xl p-3 text-left whitespace-normal",
-                                  selected
-                                    ? "border-primary bg-primary/5 ring-1 ring-primary/40 text-foreground"
-                                    : "border-border text-muted-foreground hover:bg-muted/60 hover:bg-muted/30",
-                                )}
-                              >
+                              <ToggleGroupItem key={opt.value} value={opt.value} className="justify-start gap-2">
                                 <Icon className="size-4 shrink-0 text-primary" />
                                 {opt.label}
-                              </Button>
+                              </ToggleGroupItem>
                             )
                           })}
-                        </div>
-                      </div>}
+                        </ToggleGroup>
+                      </div>
 
                       <p className="text-sm text-muted-foreground">
-                        {complimentary
-                          ? "Lite paketiniz açılışa özel kampanya kapsamında ücretsiz etkinleştirilecek. Kart veya havale bilgisi gerekmiyor."
-                          : method === "card"
+                        {method === "card"
                           ? isPublic
                             ? "Onayladığınızda 3D Secure ödeme adımına geçersiniz. Ödeme onaylanınca paketiniz hemen aktifleşir."
                             : "Onayladığınızda 3D Secure ödeme adımına geçersiniz. Ödeme onaylanınca paketiniz hemen güncellenir."
@@ -574,8 +594,6 @@ export function PurchaseWizard({
                             <>
                               <BrandSpinner size={20} /> Gönderiliyor…
                             </>
-                          ) : complimentary ? (
-                            "Ücretsiz etkinleştir"
                           ) : method === "card" ? (
                             "Ödemeye geç"
                           ) : (
@@ -596,33 +614,16 @@ export function PurchaseWizard({
   )
 }
 
-function ComplimentaryDonePanel({ mode }: { mode: Mode }) {
-  return (
-    <div className="space-y-4 text-center">
-      <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary/10">
-        <CheckCircle2 className="size-7 text-primary" />
-      </div>
-      <div>
-        <h2 className="text-lg font-bold text-foreground">Lite paketiniz etkin</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Açılışa özel kampanya uygulandı; ödeme yapmanız gerekmiyor.
-        </p>
-      </div>
-      <Link href={mode === "public" ? "/login" : "/settings/plans"} className="inline-block text-sm text-primary hover:underline">
-        {mode === "public" ? "Giriş sayfasına git" : "Paket sayfasına dön"}
-      </Link>
-    </div>
-  )
-}
-
 function DonePanel({
   mode,
   done,
   havale,
+  withAddons = false,
 }: {
   mode: Mode
   done: { reference: string; amountMinor: number }
   havale: HavaleInfo
+  withAddons?: boolean
 }) {
   return (
     <div className="space-y-4 text-center">
@@ -634,7 +635,9 @@ function DonePanel({
         <p className="mt-1 text-sm text-muted-foreground">
           {mode === "public"
             ? "Hesabınız oluşturuldu, hemen giriş yapabilirsiniz. Ödemeniz teyit edilince paketiniz aktifleşir."
-            : "Havale teyidinden sonra paketiniz aktifleşecek."}
+            : withAddons
+              ? "Havale teyidinden sonra paketiniz ve ek özellikleriniz aktifleşecek."
+              : "Havale teyidinden sonra paketiniz aktifleşecek."}
         </p>
       </div>
       <div className="space-y-1.5 rounded-lg border bg-muted/40 p-4 text-left text-sm">
@@ -687,10 +690,11 @@ function Field({ label, error, children, className }: { label: string; error?: s
   )
 }
 
-function planLabelFor(tier: PlanTier, cycle: Cycle): string {
+function planLabelFor(tier: PlanTier, cycle: Cycle, withAddons = false): string {
   const pkg = getPlanPackage(tier)
   const cycleLabel = cycle === "yearly" ? "Yıllık" : "Aylık"
-  return pkg ? `${pkg.name} · ${cycleLabel}` : cycleLabel
+  if (!pkg) return cycleLabel
+  return withAddons ? `${pkg.name} + ek özellikler · ${cycleLabel}` : `${pkg.name} · ${cycleLabel}`
 }
 
 function fieldError(

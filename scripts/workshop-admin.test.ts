@@ -1,5 +1,6 @@
 import { test, expect, describe } from "bun:test"
-import { parsePaidPeriodFlags, resolvePaidPeriod } from "./workshop-admin"
+import { readFileSync } from "node:fs"
+import { parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -78,5 +79,76 @@ describe("resolvePaidPeriod", () => {
   test("negatif gün geçmişte bir dönem sonu üretir (kilit testi)", () => {
     const r = resolvePaidPeriod(NOW, { endsInDays: -1 })
     expect(r!.currentPeriodEnd.getTime()).toBeLessThan(NOW.getTime())
+  })
+})
+
+describe("parseSetAddonsArgs", () => {
+  test("--apply yoksa kuru çalıştırma (apply=false)", () => {
+    expect(parseSetAddonsArgs("vinLookup", []).args).toEqual({ addons: ["vinLookup"], apply: false })
+  })
+
+  test("--apply yazımı açar; liste tekilleştirilir ve katalog sırasına girer", () => {
+    const r = parseSetAddonsArgs("eInvoice,vinLookup,eInvoice", ["--apply"])
+    expect(r.args).toEqual({ addons: ["vinLookup", "eInvoice"], apply: true })
+  })
+
+  test("none tüm ek özellikleri kapatır", () => {
+    expect(parseSetAddonsArgs("none", ["--apply"]).args).toEqual({ addons: [], apply: true })
+  })
+
+  test("bilinmeyen özellik, bilinmeyen bayrak ve eksik liste reddedilir", () => {
+    expect(parseSetAddonsArgs("foo", []).args).toBeNull()
+    expect(parseSetAddonsArgs("vinLookup", ["--yes"]).error).toContain("--yes")
+    expect(parseSetAddonsArgs(undefined, []).args).toBeNull()
+  })
+})
+
+describe("planAddonsChange", () => {
+  test("eklenen ve kaldırılanı ayırır", () => {
+    const p = planAddonsChange(["vinLookup", "ocrIntake"], ["ocrIntake", "eInvoice"])
+    expect(p.added).toEqual(["eInvoice"])
+    expect(p.removed).toEqual(["vinLookup"])
+    expect(p.noop).toBe(false)
+  })
+
+  test("aynı küme (sıra/bilinmeyen değer fark etmez) = noop", () => {
+    expect(planAddonsChange(["eInvoice", "vinLookup", "legacy"], ["vinLookup", "eInvoice"]).noop).toBe(true)
+  })
+})
+
+describe("parseSyncBranchesArgs", () => {
+  test("hesap: varsayılan kuru çalıştırma", () => {
+    expect(parseSyncBranchesArgs("w1", [])).toEqual({ args: { target: "w1", apply: false }, error: null })
+  })
+  test("hesap + --apply", () => {
+    expect(parseSyncBranchesArgs("w1", ["--apply"]).args).toEqual({ target: "w1", apply: true })
+  })
+  test("--all salt-okunur taramadır", () => {
+    expect(parseSyncBranchesArgs(undefined, ["--all"]).args).toEqual({ all: true })
+  })
+  test("--all --apply reddedilir", () => {
+    const r = parseSyncBranchesArgs(undefined, ["--all", "--apply"])
+    expect(r.args).toBeNull()
+    expect(r.error).toContain("Toplu yazım yok")
+  })
+  test("--all hesapla birlikte reddedilir", () => {
+    expect(parseSyncBranchesArgs("w1", ["--all"]).args).toBeNull()
+  })
+  test("bilinmeyen bayrak ve boş çağrı reddedilir", () => {
+    expect(parseSyncBranchesArgs("w1", ["--force"]).error).toContain("Bilinmeyen seçenek")
+    expect(parseSyncBranchesArgs(undefined, []).error).toContain("Kullanım")
+  })
+})
+
+describe("syncBranches kaynak sözleşmesi (#1126)", () => {
+  const source = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+  const start = source.indexOf("async function syncBranches(")
+  const end = source.indexOf("\nasync function ", start + 1)
+  const body = source.slice(start, end)
+
+  test("onarım healLapsedBranchTx ile yapılır, toplu eşitleme yardımcısı çağrılmaz", () => {
+    expect(start).toBeGreaterThan(-1)
+    expect(body).toContain("healLapsedBranchTx")
+    expect(body).not.toContain("syncBranchPlanFromAccountTx")
   })
 })

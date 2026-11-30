@@ -55,6 +55,14 @@ export function getirbakimLineItemFields(product: GetirbakimProduct): Getirbakim
   }
 }
 
+/**
+ * Ürün GetirBakım KALEMİ olarak eklenebilir/sipariş edilebilir mi? `UNAVAILABLE`
+ * ürün olamaz. Bu, ürünün ARANIP SEÇİLEBİLİRLİĞİ değildir (#1149): `PartAddForm`
+ * stokta olmayan ürünü de seçtirir (atölyenin kendi stoğunda olabilir) ve
+ * "GetirBakım'dan sipariş et" yolunu bu fonksiyonla kapatır. Sunucu reddi
+ * (`addOrderItemAction`) kapalı-başarısız kalır: istemci atlansa da UNAVAILABLE
+ * ürün GetirBakım kalemi olarak yazılmaz.
+ */
 export function isGetirbakimSelectable(product: GetirbakimProduct): boolean {
   return product.availability !== "UNAVAILABLE"
 }

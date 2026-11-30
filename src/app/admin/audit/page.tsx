@@ -8,6 +8,7 @@ import { FilterSelect } from "@/components/shared/filter-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auditActionLabel } from "@/lib/admin/activity-labels"
 import { AuditLogDetailDialog } from "./audit-log-detail-dialog"
+import { formatTrDate } from "@/lib/format-date"
 
 export const metadata = { title: "Denetim Kayıtları · Yönetim" }
 
@@ -21,8 +22,17 @@ const ACTION_LABELS: Record<string, string> = {
   admin_workshop_rejected: "İş yeri reddedildi",
   admin_plan_activated: "Plan etkinleştirildi",
   admin_extra_seats_set: "Ek koltuk ayarlandı",
+  admin_addons_set: "Ek özellikler güncellendi",
+  admin_branch_slots_set: "Ek şube hakkı ayarlandı",
+  admin_addon_cancellation_cleared: "Bekleyen ek özellik iptali kaldırıldı",
+  branch_plan_healed: "Şube paketi hesaptan eşitlendi",
+  admin_extra_vin_quota_set: "Ek katalog kotası ayarlandı",
+  admin_ocr_extra_scans_set: "Ek ruhsat okuma hakkı ayarlandı",
   billing_order_confirmed: "Havale teyit edildi",
   billing_order_cancelled: "Sipariş iptal edildi",
+  billing_addon_cancel_scheduled: "Ek özellik dönem sonunda iptale alındı",
+  billing_addon_cancel_reverted: "Ek özellik iptali geri alındı",
+  billing_addon_cancellation_applied: "Ek özellik dönem sonunda kapandı",
   admin_support_request_status: "Destek talebi durumu değişti",
   admin_support_request_linked: "Destek talebi iş yerine bağlandı",
   admin_support_request_assigned: "Destek talebi atandı",
@@ -125,7 +135,7 @@ export default async function AdminAuditPage({
             <h2 className="text-sm font-semibold text-foreground">Denetim işlemleri</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">Platformdaki yönetici işlemleri sayfalanır ve filtrelenir.</p>
           </div>
-          <form method="get" className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
+          <form method="get" className="flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-3 py-2">
             <Filter className="size-4 text-muted-foreground" aria-hidden="true" />
             <label>
               <span className="sr-only">İş yeri</span>
@@ -133,7 +143,7 @@ export default async function AdminAuditPage({
                 name="workshopId"
                 defaultValue={sp.workshopId ?? ""}
                 placeholder="Tüm iş yerleri"
-                className="h-8 w-44 bg-background"
+                size="sm" className="w-44"
                 autoSubmit
                 options={[{ value: "", label: "Tüm iş yerleri" }, ...workshops.map((w) => ({ value: w.id, label: w.name }))]}
               />
@@ -144,7 +154,7 @@ export default async function AdminAuditPage({
                 name="action"
                 defaultValue={sp.action ?? ""}
                 placeholder="Tüm işlemler"
-                className="h-8 w-44 bg-background"
+                size="sm" className="w-44"
                 autoSubmit
                 options={[{ value: "", label: "Tüm işlemler" }, ...knownActions.map((action) => ({ value: action, label: displayActionLabel(action) }))]}
               />
@@ -155,7 +165,7 @@ export default async function AdminAuditPage({
         {logs.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">Bu filtreyle eşleşen işlem yok.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-hidden rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -191,7 +201,7 @@ export default async function AdminAuditPage({
                       {log.actorUser ? (log.actorUser.email ?? log.actorUser.username ?? "—") : "sistem"}
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground">
-                      {log.createdAt.toLocaleDateString("tr-TR")}
+                      {formatTrDate(log.createdAt)}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -4,10 +4,21 @@ import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
-import { hasLifetimeLite } from "@/lib/lite-campaign"
-import { computeTrialEnd, type PlanTier } from "@/lib/plan"
+import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
+import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
+import { manualPlanActivationSchema } from "@/lib/validations/plan-activation"
+import { ADDON_OCR_FAIR_USE_LIMIT, computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
+import {
+  branchSlotsSchema,
+  clearAddonCancellationSchema,
+  extraSeatsSchema,
+  extraVinQuotaSchema,
+  ocrExtraScansSchema,
+  workshopAddonsSchema,
+} from "@/lib/validations/workshop-addons"
 import { activateBillingOrder } from "@/lib/billing/activate"
 import { activateVerifiedWorkshop } from "@/lib/billing/verify-activation"
+import { verifiedRegistrationTrialData } from "@/lib/billing/registration-trial"
 import type { DemoRequestStatus, SupportRequestStatus, UserRole } from "@prisma/client"
 import { workshopApprovedEmail, workshopRejectedEmail } from "@/lib/emails/system-emails"
 import { sendSystemEmail } from "@/lib/emails/send-system-email"
@@ -21,6 +32,25 @@ import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
+import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
+import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
+import { clampPaidBranchSlots, currentPaidBranchSlots } from "@/lib/billing/branch-slots"
+import {
+  ADDON_CANCEL_ERRORS,
+  parseAddonCancellations,
+  serializeAddonCancellations,
+} from "@/lib/billing/addon-cancellation"
+import { addonCancellationsColumn } from "@/lib/billing/apply-addon-cancellations"
+import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
+import {
+  buildAdminAddonCancellationRows,
+  pruneBranchSlotCancellation,
+} from "@/lib/billing/admin-addon-cancellations"
+import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
+import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
+import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
 
 type Result = { ok: true } | { ok: false; error: string }
 
@@ -81,9 +111,6 @@ async function sendOwnerDecisionEmail(
   }
 }
 
-const TIERS: PlanTier[] = ["starter", "pro", "premium"]
-const STATUSES = ["trialing", "active", "past_due", "canceled"] as const
-type SubStatus = (typeof STATUSES)[number]
 
 const DEMO_STATUSES: DemoRequestStatus[] = ["new", "contacted", "qualified", "converted", "archived"]
 const SUPPORT_STATUSES: SupportRequestStatus[] = ["new", "in_progress", "resolved", "archived"]
@@ -99,15 +126,32 @@ export async function approveWorkshop(workshopId: string): Promise<Result> {
 
   const now = new Date()
   const currentPlan = await prisma.workshop.findUnique({ where: { id: workshopId } })
-  const lifetimeLite = currentPlan ? hasLifetimeLite(currentPlan) : false
-  const ws = await prisma.workshop.update({
-    where: { id: workshopId },
-    data: {
-      approvalStatus: "approved",
-      subscriptionStatus: lifetimeLite ? "active" : "trialing",
-      trialStartedAt: lifetimeLite ? null : now,
-      trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
-    },
+  // #782: hiç doğrulanmamış (pending) kayıt, eski Lite hakkı işaretli olsa bile
+  // Servis Paketi denemesiyle açılır; askıdan geri alınan etkin eski Lite
+  // atölyesi ise süresiz hakkını korur.
+  const pendingRegistration = currentPlan?.approvalStatus === "pending"
+  const lifetimeLite = currentPlan && !pendingRegistration ? hasLifetimeLite(currentPlan) : false
+  const ws = await prisma.$transaction(async (tx) => {
+    // #1050: şube onayı yalnız approvalStatus'u değiştirir; paket hesaptan devralınır.
+    const accountId = await lockAccountOfWorkshopTx(tx, workshopId)
+    if (accountId !== workshopId) {
+      await approveBranchInheritingPlanTx(tx, workshopId, accountId)
+      return tx.workshop.findUniqueOrThrow({ where: { id: workshopId } })
+    }
+    const updated = await tx.workshop.update({
+      where: { id: workshopId },
+      data: pendingRegistration
+        ? verifiedRegistrationTrialData(now)
+        : {
+            approvalStatus: "approved",
+            subscriptionStatus: lifetimeLite ? "active" : "trialing",
+            trialStartedAt: lifetimeLite ? null : now,
+            trialEndsAt: lifetimeLite ? null : computeTrialEnd(now),
+          },
+    })
+    // #1050: hesap atölyesinin dönemi şubelere yazılır.
+    await syncBranchPlanIfAccountTx(tx, workshopId)
+    return updated
   })
   await AuditLogAction(workshopId, ctx.user.id, "Workshop", workshopId, "admin_workshop_approved")
   if (!lifetimeLite) await sendOwnerDecisionEmail(workshopId, ws.name, ws.email, "approved")
@@ -130,18 +174,24 @@ export async function rejectWorkshop(workshopId: string): Promise<Result> {
   return { ok: true }
 }
 
-/** Activate a paid plan (fulfils any pending upgrade request). */
+/** Activate a paid plan (fulfils any pending upgrade request). Elle
+ *  etkinleştirme yalnız satıştaki pakete yapılır (#830); eski `starter` /
+ *  `premium` satırı buradan yeniden verilemez, ek özellikler `addons`'la açılır. */
 export async function activateWorkshopPlan(
   workshopId: string,
   tier: string,
-  status: string = "active"
+  input: unknown,
 ): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
-  if (!TIERS.includes(tier as PlanTier)) return { ok: false, error: "Geçersiz paket." }
-  if (!STATUSES.includes(status as SubStatus)) return { ok: false, error: "Geçersiz durum." }
+  if (!isSalePlanTier(tier)) return { ok: false, error: "Geçersiz paket." }
+  const parsed = manualPlanActivationSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz dönem." }
 
-  const current = await prisma.workshop.findUnique({ where: { id: workshopId }, select: { currentPeriodEnd: true, subscriptionStatus: true } })
+  const current = await prisma.workshop.findUnique({
+    where: { id: workshopId },
+    select: { currentPeriodEnd: true, subscriptionStatus: true, planTier: true, liteFreeGrantedAt: true },
+  })
   if (!current) return { ok: false, error: "İş yeri bulunamadı." }
   // A confirmed paid period is a commercial commitment: changing or downgrading
   // it midway must go through the renewal/billing flow, not this manual tool.
@@ -149,23 +199,47 @@ export async function activateWorkshopPlan(
     return { ok: false, error: "Aktif ücretli abonelik dönem ortasında değiştirilemez. Yenileme/faturalandırma akışını kullanın." }
   }
 
-  await prisma.workshop.update({
-    where: { id: workshopId },
-    data: {
-      planTier: tier as PlanTier,
-      subscriptionStatus: status as SubStatus,
-      approvalStatus: "approved",
-      requestedPlanTier: null,
-      planRequestedAt: null,
-    },
+  // Dönem ya da açık "süresiz" seçimi yazılır (#1040); sessiz süresiz erişim yok.
+  const period = resolveManualActivationPeriod(parsed.data, new Date())
+
+  const blockedBy = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findUnique({ where: { id: workshopId }, select: { organizationId: true } })
+    const rows = self?.organizationId
+      ? await tx.workshop.findMany({
+          where: { organizationId: self.organizationId, kind: "customer" },
+          select: { id: true, createdAt: true },
+        })
+      : []
+    // #1050: paket ve dönem hesap atölyesine aittir; şubeler devralır.
+    const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : workshopId
+    if (accountId !== workshopId) {
+      const account = await tx.workshop.findUnique({ where: { id: accountId }, select: { name: true } })
+      return account?.name ?? "ana şube"
+    }
+    await lockAccountThenBranchesTx(tx, workshopId)
+    await tx.workshop.update({
+      where: { id: workshopId },
+      data: {
+        planTier: tier,
+        subscriptionStatus: "active",
+        billingCycle: period.billingCycle,
+        currentPeriodEnd: period.currentPeriodEnd,
+        approvalStatus: "approved",
+        requestedPlanTier: null,
+        planRequestedAt: null,
+      },
+    })
+    await syncBranchPlanIfAccountTx(tx, workshopId)
+    return null
   })
+  if (blockedBy) return { ok: false, error: `Paket hesap atölyesinden etkinleştirilir: ${blockedBy}` }
   await AuditLogAction(
     workshopId,
     ctx.user.id,
     "Workshop",
     workshopId,
     "admin_plan_activated",
-    JSON.stringify({ tier, status })
+    JSON.stringify(planActivationAuditMetadata(current, tier, "active", period))
   )
   revalidatePath("/admin", "layout")
   return { ok: true }
@@ -216,20 +290,303 @@ export async function deleteEmptyWorkshop(workshopId: string, confirmationName: 
 export async function setWorkshopExtraSeats(workshopId: string, extraSeats: number): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
-  if (!Number.isInteger(extraSeats) || extraSeats < 0 || extraSeats > 500) {
-    return { ok: false, error: "Geçersiz ek koltuk sayısı." }
-  }
+  const parsedSeats = extraSeatsSchema.safeParse(extraSeats)
+  if (!parsedSeats.success) return { ok: false, error: "Geçersiz ek koltuk sayısı." }
 
-  await prisma.workshop.update({ where: { id: workshopId }, data: { extraSeats } })
+  // Yalnız koltuk yazılır; paket/durum bu action'da değişmez (#939).
+  await prisma.workshop.update({ where: { id: workshopId }, data: { extraSeats: parsedSeats.data } })
   await AuditLogAction(
     workshopId,
     ctx.user.id,
     "Workshop",
     workshopId,
     "admin_extra_seats_set",
-    JSON.stringify({ extraSeats })
+    JSON.stringify({ extraSeats: parsedSeats.data })
   )
   revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Hesabın ek şube hakkını (`Workshop.extraBranchSlots`) ayarla (#1050). Yalnız hesap
+ * atölyesi satırına yazılır; şube hedeflenirse hesap atölyesine çözülür. Kullanımın
+ * altına inmek serbesttir (mevcut şubeler çalışır, yalnız yeni şube engellenir);
+ * ücretli kısım yeni limite indirilir.
+ */
+export async function setWorkshopBranchSlots(workshopId: string, slots: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = branchSlotsSchema.safeParse(slots)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz şube hakkı." }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return null
+    const rows = self.organizationId
+      ? await tx.workshop.findMany({
+          where: { organizationId: self.organizationId, kind: "customer" },
+          select: { id: true, createdAt: true },
+        })
+      : []
+    const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
+    await lockAccountThenBranchesTx(tx, accountId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountId },
+      select: { extraBranchSlots: true, paidBranchSlots: true, addons: true, addonCancellations: true },
+    })
+    if (!account) return null
+    const paidBranchSlots = clampPaidBranchSlots(account.paidBranchSlots, parsed.data)
+    // #1174: bekleyen ek şube iptali yeni ücretli hakkı aşamaz; hak 0'a indiyse girdi silinir.
+    const prune = pruneBranchSlotCancellation(
+      parseAddonCancellations(account.addonCancellations),
+      currentPaidBranchSlots({ addons: account.addons, paidBranchSlots, extraBranchSlots: parsed.data }),
+    )
+    if (account.extraBranchSlots === parsed.data && paidBranchSlots === account.paidBranchSlots && !prune.changed) {
+      return { accountId }
+    }
+    await tx.workshop.update({
+      where: { id: accountId },
+      data: {
+        extraBranchSlots: parsed.data,
+        paidBranchSlots,
+        ...(prune.changed ? { addonCancellations: addonCancellationsColumn(prune.kept) } : {}),
+      },
+    })
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountId,
+        action: "admin_branch_slots_set",
+        metadataJson: JSON.stringify({
+          before: account.extraBranchSlots,
+          after: parsed.data,
+          paidBranchSlotsRemoved: account.paidBranchSlots - paidBranchSlots,
+          used: Math.max(0, rows.length - 1),
+          ...(prune.branchSlot ? { branchSlotCancellation: prune.branchSlot } : {}),
+        }),
+      },
+    })
+    return { accountId }
+  })
+  if (!result) return { ok: false, error: "İş yeri bulunamadı." }
+  revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Atölyenin ek özelliklerini (add-on) tek tek aç/kapa (#827). Tam liste gönderilir;
+ * gelmeyen anahtar kapanır. Paket (`planTier`) ve self-serve yenileme bu alana
+ * dokunmaz — `Workshop.addons`'ın yazım yolları bu eylem ve CLI'dır
+ * (`scripts/workshop-admin.ts`).
+ *
+ * Ek özellikler hesap başınadır (#829): değişiklik organizasyonun tüm müşteri
+ * şubelerine yayılır; her şube için ayrı denetim kaydı, updateMany ile aynı
+ * transaction'da yazılır. Hiçbir hedef değişmiyorsa no-op; aynı listeyi yeniden
+ * kaydetmek ayrışmış şubeleri onarır.
+ */
+export async function setWorkshopAddons(workshopId: string, addons: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = workshopAddonsSchema.safeParse(addons)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek özellik." }
+
+  // Kilit + okuma + yazım tek interaktif transaction'da (aktivasyonla aynı kilit sırası).
+  const result = await prisma.$transaction((tx) =>
+    applyAdminAddonsTx(tx, { workshopId, next: parsed.data, actorUserId: ctx.user.id }),
+  )
+  if (result.status === "not_found") return { ok: false, error: "İş yeri bulunamadı." }
+  if (result.status === "noop") return { ok: true }
+  const { workshopIds } = result.plan
+  for (const id of workshopIds) revalidatePath(`/admin/workshops/${id}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Atölyenin aylık ek katalog kotasını (`Workshop.extraVinQuota`) ayarla (#827).
+ * Taban kotanın üzerine eklenir; bağımsız ek kota satışı açılana kadar tek
+ * yazım yolu budur.
+ */
+export async function setWorkshopExtraVinQuota(workshopId: string, extraVinQuota: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = extraVinQuotaSchema.safeParse(extraVinQuota)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek kota." }
+
+  const workshop = await prisma.workshop.findFirst({
+    where: { id: workshopId, kind: "customer" },
+    select: { extraVinQuota: true },
+  })
+  if (!workshop) return { ok: false, error: "İş yeri bulunamadı." }
+  if (workshop.extraVinQuota === parsed.data) return { ok: true }
+
+  await prisma.workshop.update({ where: { id: workshopId }, data: { extraVinQuota: parsed.data } })
+  await AuditLogAction(
+    workshopId,
+    ctx.user.id,
+    "Workshop",
+    workshopId,
+    "admin_extra_vin_quota_set",
+    JSON.stringify({ before: workshop.extraVinQuota, after: parsed.data }),
+  )
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Hesabın bu ayki ek ruhsat okuma hakkını (`Workshop.ocrExtraScans`, #1113) ayarla.
+ * Değer MUTLAKTIR (eklenmez): içinde bulunulan İstanbul ayı için adil kullanım
+ * sınırının üzerine eklenen miktar; 0 = ek hak yok (ay da silinir). Yalnız hesap
+ * atölyesi satırına yazılır; şube hedeflenirse hesap atölyesine çözülür. Hak ay
+ * dönünce okuma anında düşer (cron yok).
+ */
+export async function setWorkshopOcrExtraScans(workshopId: string, extraScans: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = ocrExtraScansSchema.safeParse(extraScans)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek tarama hakkı." }
+
+  const now = new Date()
+  const monthStart = istanbulMonthStart(now)
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return null
+    const { accountWorkshopId } = await resolveBillingAccount(self, tx)
+    await lockAccountThenBranchesTx(tx, accountWorkshopId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountWorkshopId },
+      select: { ocrExtraScans: true, ocrExtraScansMonth: true },
+    })
+    if (!account) return null
+    const before = activeOcrExtraScans(account, now)
+    const after = parsed.data
+    if (before === after) return { accountWorkshopId }
+    await tx.workshop.update({
+      where: { id: accountWorkshopId },
+      data: { ocrExtraScans: after, ocrExtraScansMonth: after > 0 ? monthStart : null },
+    })
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountWorkshopId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountWorkshopId,
+        action: "admin_ocr_extra_scans_set",
+        metadataJson: JSON.stringify({
+          before,
+          after,
+          month: istanbulDayKey(monthStart).slice(0, 7),
+          baseLimit: ADDON_OCR_FAIR_USE_LIMIT,
+          effectiveLimit: ADDON_OCR_FAIR_USE_LIMIT + after,
+          targetWorkshopId: workshopId,
+        }),
+      },
+    })
+    return { accountWorkshopId }
+  })
+  if (!result) return { ok: false, error: "İş yeri bulunamadı." }
+  revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Hesabın bekleyen bir dönem sonu iptalini (`Workshop.addonCancellations`) kaldır
+ * (#1174). Şube hedeflenirse hesap atölyesine çözülür; liste yalnız hesap
+ * satırında yaşar. Vadesi geçmiş ya da dönemi uzamış girdi de kaldırılabilir —
+ * o zaman özellik/hak yeni dönemde bedelsiz açık kalır; arayüz bunu açıkça uyarır,
+ * denetim kaydı `due`/`periodExtended` ile taşır. Bekleyen bir ödeme varken
+ * kaldırılamaz: sipariş, iptali bilerek fiyatlanmıştır.
+ */
+export async function clearWorkshopAddonCancellation(workshopId: string, input: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = clearAddonCancellationSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek özellik." }
+  const key = parsed.data
+
+  const now = new Date()
+  // Süresi dolmuş ek özellik siparişi bekleyen ödeme sayılmasın (tenant action'larıyla aynı, #1052).
+  // Kapsam aşağıdaki bekleyen sipariş sayımıyla aynıdır: hesabın tüm atölyeleri.
+  const head = await prisma.workshop.findFirst({
+    where: { id: workshopId, kind: "customer" },
+    select: { id: true, organizationId: true },
+  })
+  if (!head) return { ok: false, error: "İş yeri bulunamadı." }
+  await releaseExpiredAddonOrders({ workshopId: { in: (await resolveBillingAccount(head)).workshopIds } }, now)
+
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return { ok: false as const, error: "İş yeri bulunamadı." }
+    const { accountWorkshopId, workshopIds } = await resolveBillingAccount(self, tx)
+    await lockAccountThenBranchesTx(tx, accountWorkshopId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountWorkshopId },
+      select: {
+        addonCancellations: true,
+        currentPeriodEnd: true,
+        paidAddons: true,
+        addons: true,
+        extraBranchSlots: true,
+        paidBranchSlots: true,
+      },
+    })
+    if (!account) return { ok: false as const, error: "İş yeri bulunamadı." }
+    const entries = parseAddonCancellations(account.addonCancellations)
+    const entry = entries.find((e) => e.key === key)
+    if (!entry) return { ok: false as const, error: ADDON_CANCEL_ERRORS.not_cancelled }
+    const pendingOrders = await tx.billingOrder.count({
+      where: { workshopId: { in: workshopIds }, status: "pending_payment" },
+    })
+    if (pendingOrders > 0) {
+      return { ok: false as const, error: "Bekleyen bir ödeme varken iptal kaldırılamaz; önce siparişi sonuçlandırın." }
+    }
+    const row = buildAdminAddonCancellationRows({
+      addonCancellations: account.addonCancellations,
+      paidAddons: account.paidAddons,
+      addons: account.addons,
+      extraBranchSlots: account.extraBranchSlots,
+      paidBranchSlots: account.paidBranchSlots,
+      currentPeriodEnd: account.currentPeriodEnd,
+      now,
+    }).find((r) => r.key === key)
+    await tx.workshop.update({
+      where: { id: accountWorkshopId },
+      data: { addonCancellations: addonCancellationsColumn(entries.filter((e) => e !== entry)) },
+    })
+    // `AuditLogAction` transaction dışında yazar; yazım ile kayıt atomik kalsın.
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountWorkshopId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountWorkshopId,
+        action: "admin_addon_cancellation_cleared",
+        metadataJson: JSON.stringify({
+          ...serializeAddonCancellations([entry])[0],
+          state: row?.state ?? null,
+          effectiveQuantity: row?.effectiveQuantity ?? null,
+          due: entry.effectiveAt.getTime() <= now.getTime(),
+          periodExtended: row?.periodExtended ?? false,
+          currentPeriodEnd: account.currentPeriodEnd?.toISOString() ?? null,
+          targetWorkshopId: workshopId,
+        }),
+      },
+    })
+    return { ok: true as const, accountWorkshopId }
+  })
+  if (!result.ok) return result
+  revalidatePath(`/admin/workshops/${result.accountWorkshopId}`, "page")
+  if (result.accountWorkshopId !== workshopId) revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }
 

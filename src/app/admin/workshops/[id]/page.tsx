@@ -1,9 +1,14 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { IndefiniteAccessBadge } from "@/app/admin/indefinite-access-badge"
+import { isIndefiniteAccess } from "@/lib/admin/manual-plan-activation"
 import { ArrowLeft, ChevronLeft, ChevronRight, Handshake } from "lucide-react"
 import { can, getAdminContext } from "@/lib/admin"
 import { prisma } from "@/lib/db"
-import { getEffectiveSeatLimit, getPlanState } from "@/lib/plan"
+import { addonFeaturesFor, describeBillingOrder, isAddonOrderKey } from "@/lib/billing/addon-pricing"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { ADDON_OCR_FAIR_USE_LIMIT, ADDON_VIN_LOOKUP_QUOTA, getEffectiveSeatLimit, getPlanState, hasLifetimeLite, normalizeAddons, planLabel } from "@/lib/plan"
+import { FEATURE_CATALOG } from "@/lib/feature-catalog"
 import { formatMinor } from "@/lib/billing/pricing"
 import { cn } from "@/lib/utils"
 import { ROLE_LABELS } from "@/lib/roles"
@@ -13,6 +18,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WorkshopActions } from "@/app/admin/workshop-actions"
 import { ImpersonateButton } from "@/app/admin/impersonate-button"
 import { BakimxDiscountForm } from "@/app/admin/bakimx-discount-form"
+import { WorkshopAddonsForm } from "@/app/admin/workshop-addons-form"
+import { WorkshopOcrAllowanceForm } from "@/app/admin/workshop-ocr-allowance-form"
+import { WorkshopAddonCancellations } from "@/app/admin/workshop-addon-cancellations"
+import { buildAdminAddonCancellationRows } from "@/lib/billing/admin-addon-cancellations"
+import { activeOcrExtraScans, countOcrFairUseScans, effectiveOcrFairUseLimit, ocrFairUseWindow } from "@/lib/ocr/fair-use"
+import { formatNumber } from "@/lib/format"
 import { WorkshopUserActions } from "@/app/admin/workshop-user-actions"
 import { DeleteWorkshopButton } from "@/app/admin/delete-workshop-button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -29,12 +40,12 @@ import {
   type WorkshopDetailSearchParams,
   WORKSHOP_ORDER_PAGE_SIZE,
 } from "@/lib/admin/workshop-detail-query"
+import { formatTrDate, formatTrLongDate } from "@/lib/format-date"
 
 export const metadata = { title: "İş Yeri Detayı · Yönetim" }
 
 export const dynamic = "force-dynamic"
 
-const TIER_LABELS: Record<string, string> = { lite: "Lite", starter: "Başlangıç", pro: "Profesyonel", premium: "Premium" }
 const CYCLE_LABELS: Record<string, string> = { monthly: "Aylık", yearly: "Yıllık" }
 const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_payment: "Ödeme bekliyor",
@@ -126,6 +137,79 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   const plan = getPlanState(workshop)
   const activeUsers = workshop.users.filter((u) => u.isActive).length
   const seatLimit = getEffectiveSeatLimit(workshop)
+  const enabledAddons = normalizeAddons(workshop.addons)
+  // Satın alınmış ek özellikler hesap atölyesinde tutulur (#1049); şube sayfası da onu gösterir.
+  const billingAccount = await resolveBillingAccount(workshop)
+  const accountPaidAddons = billingAccount.isAccountWorkshop
+    ? workshop.paidAddons
+    : ((await prisma.workshop.findUnique({ where: { id: billingAccount.accountWorkshopId }, select: { paidAddons: true } }))?.paidAddons ?? [])
+  // Ek şube hakkı hesap atölyesinde tutulur (#1050); şube sayfası salt okunur gösterir.
+  const accountRow = billingAccount.isAccountWorkshop
+    ? workshop
+    : await prisma.workshop.findUnique({
+        where: { id: billingAccount.accountWorkshopId },
+        select: {
+          id: true,
+          name: true,
+          extraBranchSlots: true,
+          paidBranchSlots: true,
+          ocrExtraScans: true,
+          ocrExtraScansMonth: true,
+          addons: true,
+          paidAddons: true,
+          addonCancellations: true,
+          currentPeriodEnd: true,
+        },
+      })
+  const branchSlotsView = accountRow
+    ? {
+        extra: accountRow.extraBranchSlots,
+        paid: accountRow.paidBranchSlots,
+        used: Math.max(0, billingAccount.workshopIds.length - 1),
+        isAccount: billingAccount.isAccountWorkshop,
+        accountId: billingAccount.accountWorkshopId,
+        accountName: billingAccount.isAccountWorkshop ? null : accountRow.name,
+      }
+    : undefined
+  // Ek ruhsat okuma hakkı da hesap atölyesinde (#1113); sayaç hesap geneli.
+  const ocrExtraScans = accountRow ? activeOcrExtraScans(accountRow) : 0
+  const ocrFairUseLimit = accountRow ? effectiveOcrFairUseLimit(accountRow) : ADDON_OCR_FAIR_USE_LIMIT
+  const ocrScansUsed = await countOcrFairUseScans(billingAccount.workshopIds)
+  const ocrRenewsAt = ocrFairUseWindow().renewsAt
+  // Bekleyen dönem sonu iptalleri hesap satırında yaşar (#1174); şube sayfası salt okunur gösterir.
+  const addonCancellationRows = accountRow
+    ? buildAdminAddonCancellationRows({
+        addonCancellations: accountRow.addonCancellations,
+        paidAddons: accountRow.paidAddons,
+        addons: accountRow.addons,
+        extraBranchSlots: accountRow.extraBranchSlots,
+        paidBranchSlots: accountRow.paidBranchSlots,
+        currentPeriodEnd: accountRow.currentPeriodEnd,
+      })
+    : []
+  const requesterIds = [
+    ...new Set(addonCancellationRows.flatMap((r) => (r.requestedByUserId ? [r.requestedByUserId] : []))),
+  ]
+  const requesters =
+    requesterIds.length > 0
+      ? await prisma.user.findMany({
+          where: {
+            id: { in: requesterIds },
+            OR: [
+              { workshopId: { in: billingAccount.workshopIds } },
+              { memberships: { some: { workshopId: { in: billingAccount.workshopIds } } } },
+            ],
+          },
+          select: { id: true, firstName: true, lastName: true, email: true, username: true },
+        })
+      : []
+  const requesterLabels = Object.fromEntries(
+    requesters.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || u.username || "—"]),
+  )
+  const paidAddonFeatures = addonFeaturesFor(accountPaidAddons.filter(isAddonOrderKey))
+  // Erişim profili ek özelliklerin hepsini zaten açıyorsa admin'e nedenini söyle (#827).
+  const allUnlockedReason =
+    plan.accessTier === "premium" ? (plan.isTrialing ? ("trial" as const) : ("premium" as const)) : undefined
   const ownerEmail = workshop.users.find((u) => u.role === "owner")?.email ?? workshop.users[0]?.email ?? null
   const acquisitionAdvisorName = workshop.acquisitionAdvisor
     ? salesAdvisorDisplayName(workshop.acquisitionAdvisor.user)
@@ -165,8 +249,9 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[workshop.subscriptionStatus] ?? "bg-muted")}>
                 {SUB_LABELS[workshop.subscriptionStatus] ?? workshop.subscriptionStatus}
               </Badge>
+              {isIndefiniteAccess({ ...workshop, lifetimeLite: hasLifetimeLite(workshop) }) && <IndefiniteAccessBadge />}
               <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
-                {TIER_LABELS[workshop.planTier] ?? workshop.planTier}
+                {planLabel(workshop.planTier)}
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
@@ -213,10 +298,13 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               approvalStatus: workshop.approvalStatus,
               requestedPlanTier: workshop.requestedPlanTier,
               extraSeats: workshop.extraSeats,
+              includedSeats: seatLimit - workshop.extraSeats,
+              lifetimeLite: hasLifetimeLite(workshop),
               planTier: workshop.planTier,
               subscriptionStatus: workshop.subscriptionStatus,
               currentPeriodEnd: workshop.currentPeriodEnd?.toISOString() ?? null,
               activeUsers,
+              branchSlots: branchSlotsView,
             }}
           />
         )}
@@ -225,16 +313,28 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
 
       <div className="grid gap-4 md:grid-cols-2">
         <Section title="Abonelik & Fatura">
-          <Field label="Paket" value={TIER_LABELS[workshop.planTier] ?? workshop.planTier} />
+          <Field label="Paket" value={planLabel(workshop.planTier)} />
           <Field label="Döngü" value={workshop.billingCycle ? CYCLE_LABELS[workshop.billingCycle] : null} />
           <Field
             label="Dönem bitişi"
-            value={workshop.currentPeriodEnd ? workshop.currentPeriodEnd.toLocaleDateString("tr-TR") : null}
+            value={
+              isIndefiniteAccess({ ...workshop, lifetimeLite: hasLifetimeLite(workshop) })
+                ? "Süresiz"
+                : workshop.currentPeriodEnd
+                  ? formatTrDate(workshop.currentPeriodEnd)
+                  : null
+            }
           />
           <Field
             label="Talep edilen paket"
-            value={workshop.requestedPlanTier ? TIER_LABELS[workshop.requestedPlanTier] : null}
+            value={workshop.requestedPlanTier ? planLabel(workshop.requestedPlanTier) : null}
           />
+          {branchSlotsView && (
+            <Field
+              label="Şube hakkı"
+              value={`${branchSlotsView.used} / ${branchSlotsView.extra} (${branchSlotsView.paid} ücretli · ${Math.max(0, branchSlotsView.extra - branchSlotsView.paid)} tanımlı (ücretsiz))`}
+            />
+          )}
           <Field label="Fatura ünvanı" value={workshop.invoiceTitle} />
           <Field label="VKN" value={workshop.taxNumber} />
         </Section>
@@ -250,8 +350,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">Temsilci</p>
               <Badge
-                variant="outline"
-                className={acquisitionAdvisorName ? "bg-primary/10 text-primary-strong" : "bg-muted text-muted-foreground"}
+                variant={acquisitionAdvisorName ? "primary-tint" : "secondary"}
               >
                 {acquisitionAdvisorName ?? "Atanmadı"}
               </Badge>
@@ -289,12 +388,77 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                 <TableRow key={u.id}>
                   <TableCell className={cn("max-w-48 truncate font-medium", !u.isActive && "text-muted-foreground line-through")}>{u.email ?? u.username ?? "—"}</TableCell>
                   <TableCell><Badge variant="outline" className="bg-muted text-muted-foreground">{ROLE_LABELS[u.role]}</Badge></TableCell>
-                  <TableCell><Badge variant="outline" className={u.isActive ? "bg-success/10 text-success-strong" : "bg-destructive/10 text-destructive-strong"}>{u.isActive ? "Aktif" : "Pasif"}</Badge></TableCell>
+                  <TableCell><Badge variant={u.isActive ? "success-tint" : "destructive-tint"}>{u.isActive ? "Aktif" : "Pasif"}</Badge></TableCell>
                   <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} user={{ id: u.id, email: u.email, isActive: u.isActive, role: u.role }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>
           </div>
+        </Section>
+
+        <Section title="Ek Özellikler & Katalog Kotası">
+          {can(ctx, "manageWorkshops") ? (
+            <WorkshopAddonsForm
+              key={`${enabledAddons.join(",")}-${workshop.extraVinQuota}-${paidAddonFeatures.join(",")}`}
+              workshopId={workshop.id}
+              addons={enabledAddons}
+              paidAddonFeatures={paidAddonFeatures}
+              extraVinQuota={workshop.extraVinQuota}
+              addonBaseQuota={ADDON_VIN_LOOKUP_QUOTA}
+              allUnlockedReason={allUnlockedReason}
+              paidBranchSlots={branchSlotsView?.paid ?? 0}
+              branchCount={workshop.organizationId ? await prisma.workshop.count({ where: { organizationId: workshop.organizationId, kind: "customer" } }) : 1}
+            />
+          ) : (
+            <>
+              <Field
+                label="Ek özellikler"
+                value={enabledAddons.length > 0 ? enabledAddons.map((addon) => FEATURE_CATALOG[addon].name).join(", ") : "Yok"}
+              />
+              <Field label="Ek katalog kotası" value={`${workshop.extraVinQuota.toLocaleString("tr-TR")} sorgu/ay`} />
+            </>
+          )}
+        </Section>
+
+        {addonCancellationRows.length > 0 && (
+          <Section title="Bekleyen Dönem Sonu İptalleri">
+            <WorkshopAddonCancellations
+              key={addonCancellationRows.map((r) => `${r.key}-${r.requestedQuantity}-${r.state}`).join(",")}
+              workshopId={workshop.id}
+              rows={addonCancellationRows}
+              requesterLabels={requesterLabels}
+              isAccount={billingAccount.isAccountWorkshop}
+              accountId={billingAccount.accountWorkshopId}
+              accountName={billingAccount.isAccountWorkshop ? null : (accountRow?.name ?? null)}
+              canManage={can(ctx, "manageWorkshops")}
+              currentPeriodEnd={accountRow?.currentPeriodEnd ?? null}
+            />
+          </Section>
+        )}
+
+        <Section title="Ruhsat Okuma (Adil Kullanım)">
+          {can(ctx, "manageWorkshops") ? (
+            <WorkshopOcrAllowanceForm
+              key={`ocr-${ocrExtraScans}`}
+              workshopId={workshop.id}
+              extraScans={ocrExtraScans}
+              baseLimit={ADDON_OCR_FAIR_USE_LIMIT}
+              used={ocrScansUsed}
+              renewsAt={ocrRenewsAt}
+              isAccount={billingAccount.isAccountWorkshop}
+              accountId={billingAccount.accountWorkshopId}
+              accountName={billingAccount.isAccountWorkshop ? null : (accountRow?.name ?? null)}
+            />
+          ) : (
+            <>
+              <Field
+                label="Bu ay kullanılan"
+                value={`${formatNumber(ocrScansUsed)} / ${formatNumber(ocrFairUseLimit)} tarama`}
+              />
+              <Field label="Ek ruhsat okuma hakkı (bu ay)" value={formatNumber(ocrExtraScans)} />
+              <Field label="Sıfırlanma" value={formatTrLongDate(ocrRenewsAt)} />
+            </>
+          )}
         </Section>
 
         {can(ctx, "manageWorkshops") && (
@@ -340,21 +504,20 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                 <TableBody>
                   {orders.map((order) => (
                     <TableRow key={order.id}>
-                      <TableCell>{order.createdAt.toLocaleDateString("tr-TR")}</TableCell>
-                      <TableCell className="font-medium">{TIER_LABELS[order.planTier] ?? order.planTier}</TableCell>
+                      <TableCell>{formatTrDate(order.createdAt)}</TableCell>
+                      <TableCell className="font-medium">{describeBillingOrder(order).title}</TableCell>
                       <TableCell>{CYCLE_LABELS[order.billingCycle] ?? order.billingCycle}</TableCell>
                       <TableCell className="text-right font-medium">{formatMinor(order.amountMinor)}</TableCell>
                       <TableCell>
                         <Badge
-                          variant="outline"
-                          className={cn(
-                            "text-[11px]",
+                          variant={
                             order.status === "confirmed"
-                              ? "bg-success/10 text-success-strong"
+                              ? "success-tint"
                               : order.status === "cancelled"
-                                ? "bg-muted text-muted-foreground"
-                                : "bg-warning/10 text-warning-strong",
-                          )}
+                                ? "secondary"
+                                : "warning-tint"
+                          }
+                          className="text-[11px]"
                         >
                           {ORDER_STATUS_LABELS[order.status] ?? order.status}
                         </Badge>

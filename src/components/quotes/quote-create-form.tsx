@@ -1,7 +1,11 @@
 /* eslint-disable react-hooks/incompatible-library */
 "use client"
 
-import { useState, useCallback, useEffect, useActionState, startTransition } from "react"
+import { listThenSelect } from "@/lib/ui/list-then-select"
+import { resolveInlineVehicleOwner } from "@/lib/quotes/inline-vehicle-owner"
+import { toast } from "sonner"
+import { ownerSwitchMessage } from "@/lib/vehicles/owner-switch-message"
+import { useState, useCallback, useEffect, useRef, useActionState, startTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -26,6 +30,7 @@ import {
 import { Loader2, Calculator, Plus, User, X } from "lucide-react"
 import { CustomerSearchOrCreate } from "@/components/customers/customer-search-or-create"
 import { InlineCreateModal, type InlineCreateResult } from "@/components/intake/inline-create-modal"
+import type { VehicleCaptureEntitlements } from "@/lib/intake/entitlements"
 import { QuoteItemsEditor } from "@/components/quotes/quote-items-editor"
 import { cn } from "@/lib/utils"
 import { createQuoteAction } from "@/app/(app)/quotes/actions"
@@ -63,7 +68,14 @@ type ActionState = {
   id?: string
 }
 
-export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRow[] }) {
+export function QuoteCreateForm({
+  laborCatalog,
+  entitlements,
+}: {
+  laborCatalog: LaborCatalogRow[]
+  /** Satır içi araç diyaloğunun ruhsat OCR / şase girişleri için (#828). */
+  entitlements: VehicleCaptureEntitlements
+}) {
   const router = useRouter()
   const wrappedAction = async (
     _prev: ActionState | null,
@@ -109,21 +121,37 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
     }
   }, [state, router])
 
-  const fetchVehicles = useCallback(async (custId: string) => {
+  // Yalnız son istek uygulanır: yavaş dönen önceki müşteri yanıtı listeyi ezmesin.
+  const vehicleRequestSeq = useRef(0)
+
+  const fetchVehicles = useCallback(async (custId: string, selectId?: string) => {
+    const seq = ++vehicleRequestSeq.current
     setVehicleLoading(true)
     setVehicleError("")
-    form.setValue("vehicleId", "")
+    if (!selectId) form.setValue("vehicleId", "")
     try {
       const res = await fetch(`/api/customers/${custId}/vehicles`)
       if (!res.ok) throw new Error("Araç listesi yüklenemedi")
       const data = await res.json()
-      if (data.vehicles) setVehicles(data.vehicles)
-      else setVehicles([])
+      if (seq !== vehicleRequestSeq.current) return
+      const list: Vehicle[] = data.vehicles ?? []
+      if (selectId && list.some((v) => v.id === selectId)) {
+        listThenSelect(
+          () => setVehicles(list),
+          () => form.setValue("vehicleId", selectId, { shouldDirty: true, shouldValidate: true })
+        )
+      } else if (selectId) {
+        // Beklenmedik: sahibin listesinde yok — kısmi kayıt listede kalsın.
+        setVehicles((current) => (current.some((v) => v.id === selectId) ? current : list))
+      } else {
+        setVehicles(list)
+      }
     } catch {
-      setVehicles([])
+      if (seq !== vehicleRequestSeq.current) return
+      if (!selectId) setVehicles([])
       setVehicleError("Araçlar yüklenemedi. Lütfen tekrar deneyin.")
     } finally {
-      setVehicleLoading(false)
+      if (seq === vehicleRequestSeq.current) setVehicleLoading(false)
     }
   }, [form])
 
@@ -134,6 +162,8 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
   }
 
   function clearCustomer() {
+    vehicleRequestSeq.current++
+    setVehicleLoading(false)
     form.setValue("customerId", "")
     form.setValue("vehicleId", "")
     setCustomerLabel("")
@@ -156,11 +186,31 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
       fuelType: null,
       firstRegistrationDate: null,
     }
-    setVehicles((current) =>
-      current.some((vehicle) => vehicle.id === created.id) ? current : [created, ...current]
+    const next = resolveInlineVehicleOwner({
+      selectedCustomerId: customerId,
+      resultCustomerId: result.customerId,
+      resultCustomerName: result.customerName,
+      current: vehicles,
+      created,
+    })
+    listThenSelect(
+      () => {
+        if (next.switchCustomer) {
+          setCustomerLabel(next.switchCustomer.label)
+          form.setValue("customerId", next.switchCustomer.id, { shouldDirty: true, shouldValidate: true })
+        }
+        setVehicles(next.vehicles)
+      },
+      () => {
+        form.setValue("vehicleId", created.id, { shouldDirty: true, shouldValidate: true })
+        setVehicleError("")
+        if (next.switchCustomer) {
+          toast.info(ownerSwitchMessage(result.customerName))
+          // Taslak kaydın katalog/motor alanları boş; sahibin tam listesini yükle.
+          void fetchVehicles(next.switchCustomer.id, created.id)
+        }
+      }
     )
-    form.setValue("vehicleId", created.id, { shouldDirty: true, shouldValidate: true })
-    setVehicleError("")
   }
 
   // PREVIEW ONLY — the server recomputes the authoritative totals from the line
@@ -245,7 +295,7 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
                         <div>
                           <Input type="hidden" ref={field.ref} name={field.name} value={field.value} onChange={field.onChange} />
                           {field.value && customerLabel ? (
-                            <div className="flex items-center justify-between rounded-lg border border-border p-2.5">
+                            <div className="flex items-center justify-between rounded-md border border-border p-2.5">
                               <span className="flex items-center gap-2 text-sm font-medium">
                                 <User className="size-4 text-primary" /> {customerLabel}
                               </span>
@@ -310,9 +360,8 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
                   <div className="flex justify-end">
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="tint-ghost"
                       size="sm"
-                      className="text-primary"
                       onClick={() => setVehicleModalOpen(true)}
                     >
                       <Plus className="size-4" />
@@ -326,6 +375,7 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
                     onOpenChange={setVehicleModalOpen}
                     fixedCustomer={{ id: customerId, label: customerLabel }}
                     onCreated={onVehicleCreated}
+                    entitlements={entitlements}
                   />
                 )}
               </CardContent>
@@ -460,7 +510,6 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
                               step="0.01"
                               {...field}
                               placeholder="0"
-                              className="h-7 text-sm"
                             />
                           </FormControl>
                         </FormItem>
@@ -480,7 +529,6 @@ export function QuoteCreateForm({ laborCatalog }: { laborCatalog: LaborCatalogRo
                               step="0.1"
                               {...field}
                               placeholder="20"
-                              className="h-7 text-sm"
                             />
                           </FormControl>
                         </FormItem>

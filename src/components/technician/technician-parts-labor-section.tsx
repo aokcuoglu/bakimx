@@ -3,8 +3,10 @@
 import { useState } from "react"
 import { toast } from "sonner"
 import { Wrench } from "lucide-react"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { PartsLaborGrid } from "@/components/orders/parts-labor-grid"
+import { PartAddForm, type PartPurchaseContext } from "@/components/parts/part-add-form"
+import { PartsLaborGrid, type PartsAddType } from "@/components/orders/parts-labor-grid"
 import type { OrderItem } from "@/components/orders/order-management-panel"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import type { LaborCatalogRow } from "@/lib/labor/types"
@@ -16,7 +18,7 @@ import {
 /**
  * Teknisyen panelinin "Parça & İşçilik" bölümü (BAK-141).
  *
- * Kendi tablosu YOKTUR: ofis tarafındaki `/orders/<id>?tab=parca` ekranını
+ * Kendi tablosu YOKTUR: ofis tarafındaki `/orders/<id>` Kalemler bölümünü
  * çalıştıran `PartsLaborGrid` adaptörünü olduğu gibi render eder. Yani parça
  * araması, TecDoc picker'ı, manuel parça diyalogu, işçilik/dış işçilik
  * autocomplete'i, stok düşümü ve satır KDV'si sahada da ofistekiyle BİREBİR
@@ -27,7 +29,8 @@ import {
  * `onApplyStandardTax` BİLİNÇLİ olarak bağlanmaz. O bir fiyatlandırma kararıdır
  * ve iş emri meta ucundan geçer (`/api/orders/<id>/meta`); sahadaki teknisyenin
  * bir kalem eklerken belgenin vergi oranını sessizce değiştirmesi beklenmez.
- * Satırın "+₺X KDV" ipucu standart orandan (%20) okunmaya devam eder.
+ * Belgede KDV oranı yoksa satırda KDV ipucu/brüt tutar görünmez (totals.ts
+ * ile aynı: oran yoksa KDV 0); oranı olan belgede satır o orandan okunur.
  */
 export function TechnicianPartsLaborSection({
   orderId,
@@ -37,6 +40,10 @@ export function TechnicianPartsLaborSection({
   laborCatalog,
   taxRateBps,
   canEditOrder,
+  addingType,
+  onAddingTypeChange,
+  editRequest,
+  purchase,
 }: {
   orderId: string
   status: string
@@ -46,31 +53,48 @@ export function TechnicianPartsLaborSection({
   taxRateBps: number | null
   /** `order.edit` izni — sunucu kapısının UI'daki ikizi (bkz. item-editing.ts). */
   canEditOrder: boolean
+  /** Kutucuklar ekleme yüzeyini dışarıdan açar (iş ekranı). */
+  addingType: PartsAddType | null
+  onAddingTypeChange: (type: PartsAddType | null) => void
+  /** "Yapılacaklar" satırına dokunma → o kalemin düzenleme penceresi. */
+  editRequest: { rowId: string } | null
+  /** `parts.purchase` + plan: "Parça ekle → Dışarıdan alındı" bağlamı; yoksa null. */
+  purchase: PartPurchaseContext | null
 }) {
   const [loading, setLoading] = useState(false)
+  // Telefonda alttan sayfa, lg+ masaüstünde ortalanmış pencere. Yüzey yalnız
+  // etkileşimle açıldığı için hidrasyonda yanlış yüzey görünmez.
+  const isMobile = useIsMobile()
 
   if (technicianItemEditorMode(canEditOrder) === "request-only") {
     return (
-      <Alert>
-        <Wrench />
-        <AlertTitle>Kalem ekleme yetkiniz yok</AlertTitle>
-        <AlertDescription>{REQUEST_ONLY_MESSAGE}</AlertDescription>
-      </Alert>
+      <>
+        <Alert>
+          <Wrench />
+          <AlertTitle>Kalem ekleme yetkin yok</AlertTitle>
+          <AlertDescription>{REQUEST_ONLY_MESSAGE}</AlertDescription>
+        </Alert>
+        {/* Kalem yetkisi yok ama dış alım yetkisi var: Parça ekle yalnız
+            "Dışarıdan alındı" kaynağını sunar (stok düşümü yok). */}
+        {addingType === "parca" && purchase && (
+          <PartAddForm
+            surface={isMobile ? "sheet" : "dialog"}
+            onClose={() => onAddingTypeChange(null)}
+            orderId={orderId}
+            vehicle={vehicle}
+            purchase={purchase}
+          />
+        )}
+      </>
     )
   }
 
   return (
-    <section className="relative rounded-xl border border-border bg-primary/[0.04] p-4 pt-5">
-      <span className="absolute -top-2 left-4 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
-        Kullanılan Kalemler
-      </span>
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <section className="rounded-xl bg-card p-4">
+      <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <Wrench className="size-4 text-muted-foreground" />
-            Kullanılan Parçalar &amp; İşçilikler
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Araç kabulüne eklenen kalemleri buradan düzenleyin.</p>
+          <h2 className="text-sm font-semibold text-foreground">Parçalar &amp; İşçilikler</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">Kaleme dokunarak düzenle; eklemek için yukarıdaki kutucukları kullan.</p>
         </div>
         <span className="shrink-0 text-sm font-medium tabular-nums text-muted-foreground">{items.length} kalem</span>
       </div>
@@ -87,6 +111,12 @@ export function TechnicianPartsLaborSection({
         laborCatalog={laborCatalog}
         taxRateBps={taxRateBps}
         allowExternalLabor={false}
+        hideAddToolbar
+        addSurface={isMobile ? "sheet" : "dialog"}
+        addingType={addingType}
+        onAddingTypeChange={onAddingTypeChange}
+        editRequest={editRequest}
+        purchase={purchase}
       />
     </section>
   )

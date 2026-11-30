@@ -4,13 +4,16 @@ import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
 
 import { cn } from "@/lib/utils"
+import { letPopupListScrollInModal } from "@/components/ui/popup-list-scroll"
 import { Button } from "@/components/ui/button"
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  type InputGroupAppearance,
 } from "@/components/ui/input-group"
+import type { InputSize } from "@/components/ui/input"
 import { ChevronDownIcon, XIcon, CheckIcon } from "lucide-react"
 
 const Combobox = ComboboxPrimitive.Root
@@ -65,20 +68,41 @@ function keepSelectionOnEscape(
   }
 }
 
+/**
+ * Kap Base UI `Combobox.InputGroup` + `InputGroup`'tur (`AutocompleteInputGroup`
+ * ile aynı yol): Base UI grubu popup'ın çapası olarak kaydeder, liste girdinin
+ * değil kutunun tam genişliğinde ve sol kenarında açılır. Girdiye çapalıyken
+ * liste 1px içeriden başlıyor, eklenti (⌄) kadar kısa bitiyordu (#887).
+ * Gruba basmak girdiyi odaklar ve listeyi açar. Girdi devre dışı ya da salt
+ * okunursa (`disabled` / `readOnly` yalnız girdide) basış Base UI'a bırakılmaz:
+ * kökü `disabled` almayan çağrı yeri (ilçe alanı) listeyi açmasın. Kök
+ * düzeyindeki `disabled` / `readOnly`'yi Base UI'ın grup işleyicisi kendisi
+ * karşılar.
+ */
 function ComboboxInput({
   className,
   children,
   disabled = false,
   showTrigger = true,
   showClear = false,
+  size = "default",
+  appearance,
   onKeyDown,
   ...props
-}: ComboboxPrimitive.Input.Props & {
+}: Omit<ComboboxPrimitive.Input.Props, "size"> & {
   showTrigger?: boolean
   showClear?: boolean
+  /** Input ölçeği (docs/ui-control-sizing.md); `InputGroup`'a geçer. */
+  size?: InputSize
+  /** Görünüm (#952); `InputGroup`'a geçer. */
+  appearance?: InputGroupAppearance
 }) {
+  const ignoreGroupPress = disabled || props.readOnly === true
   return (
-    <InputGroup className={cn("w-auto", className)}>
+    <ComboboxPrimitive.InputGroup
+      render={<InputGroup size={size} appearance={appearance} className={cn("w-auto", className)} />}
+      onMouseDown={ignoreGroupPress ? (event) => event.preventBaseUIHandler() : undefined}
+    >
       <ComboboxPrimitive.Input
         render={<InputGroupInput disabled={disabled} />}
         onKeyDown={keepSelectionOnEscape(onKeyDown)}
@@ -101,10 +125,16 @@ function ComboboxInput({
         {showClear && <ComboboxClear disabled={disabled} />}
       </InputGroupAddon>
       {children}
-    </InputGroup>
+    </ComboboxPrimitive.InputGroup>
   )
 }
 
+/**
+ * `minWidth`: liste varsayılan olarak çapanın (kutunun) genişliğindedir.
+ * `"menu"` dar hücredeki alan içindir (kalem satırında `w-24` birim seçici):
+ * liste en az 14rem açılır ki "Santimetre" / "Mililitre" okunsun; ekranda yer
+ * yoksa `--available-width`'e iner (#927).
+ */
 function ComboboxContent({
   className,
   side = "bottom",
@@ -112,12 +142,13 @@ function ComboboxContent({
   align = "start",
   alignOffset = 0,
   anchor,
+  minWidth = "anchor",
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
     ComboboxPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "anchor"
-  >) {
+  > & { minWidth?: "anchor" | "menu" }) {
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
@@ -130,8 +161,9 @@ function ComboboxContent({
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
-          data-chips={!!anchor}
-          className={cn("group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-7 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+          // Radix modal kaydırma kilidi portal'daki listeyi bloke etmesin (#1141).
+          ref={letPopupListScrollInModal}
+          className={cn("group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:[--control-h:var(--control-h-sm)] *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", minWidth === "menu" && "min-w-[min(--spacing(56),var(--available-width))]", className )}
           {...props}
         />
       </ComboboxPrimitive.Positioner>
@@ -144,7 +176,7 @@ function ComboboxList({ className, ...props }: ComboboxPrimitive.List.Props) {
     <ComboboxPrimitive.List
       data-slot="combobox-list"
       className={cn(
-        "no-scrollbar max-h-[min(calc(--spacing(72)---spacing(9)),calc(var(--available-height)---spacing(9)))] scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0",
+        "no-scrollbar max-h-[min(calc(--spacing(72)---spacing(9)),calc(var(--available-height,--spacing(72))---spacing(9)))] scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0",
         className
       )}
       {...props}
@@ -161,7 +193,7 @@ function ComboboxItem({
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-(--control-h) w-full cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-3 text-(length:--control-fs) outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -242,7 +274,7 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        "flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40",
+        "flex min-h-(--control-h) flex-wrap items-center gap-1 rounded-(--control-radius) border border-input bg-card bg-clip-padding px-(--field-px) py-1 text-(length:--control-fs) transition-colors focus-within:border-ring focus-within:ring-4 focus-within:ring-ring/20 has-aria-invalid:border-destructive has-aria-invalid:ring-4 has-aria-invalid:ring-destructive/10 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/20",
         className
       )}
       {...props}

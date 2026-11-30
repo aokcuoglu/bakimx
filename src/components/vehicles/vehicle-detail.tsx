@@ -6,7 +6,6 @@ import { toast } from "sonner"
 import Link from "next/link"
 import {
   Car,
-  ArrowLeft,
   Plus,
   Pencil,
   Wrench,
@@ -60,6 +59,7 @@ import {
   WorkshopChip,
 } from "@/components/vehicles/cross-workshop-history"
 import type { CrossWorkshopHistory } from "@/lib/vehicle-history/types"
+import { newIntakeHref } from "@/lib/intake/entry-links"
 
 type VehicleData = {
   id: string
@@ -176,21 +176,12 @@ export function VehicleDetail({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href="/vehicles" className="hover:text-foreground inline-flex items-center gap-1">
-          <ArrowLeft className="size-4" />
-          Araçlar
-        </Link>
-        <span className="mx-1">/</span>
-        <span className="text-foreground font-medium truncate">{v.plate}</span>
-      </div>
-
       <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <VehicleIdentity plate={v.plate} brand={v.brand} model={v.model} />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="foreground" asChild>
-              <Link href={`/orders/new?vehicleId=${v.id}`} aria-label="Yeni araç kabulü oluştur">
+              <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })} aria-label="Yeni araç kabulü oluştur">
                 <Wrench className="size-4" />
                 <span className="hidden sm:inline">Yeni Araç Kabul</span>
               </Link>
@@ -235,7 +226,7 @@ export function VehicleDetail({
                 <CompactDetail label="Motor No" value={v.engineNo || "—"} mono />
               </dl>
               {v.vin ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
                   <span className={v.vinConfirmed ? "inline-flex items-center gap-1.5 text-success-strong" : "inline-flex items-center gap-1.5 text-warning-strong"}>
                     <ShieldCheck className="size-4" />
                     {v.vinConfirmed ? "Şase numarası teyit edildi" : "Şase numarası teyit bekliyor"}
@@ -254,9 +245,9 @@ export function VehicleDetail({
             <div className="flex items-start gap-3">
               <Link
                 href={`/customers/${v.customer.id}`}
-                className="flex items-center gap-3 hover:bg-muted rounded-lg p-2 -m-2 transition-colors flex-1"
+                className="flex items-center gap-3 hover:bg-muted rounded-md p-2 -m-2 transition-colors flex-1"
               >
-                <div className="size-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
+                <div className="size-10 rounded-sm bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
                   <User className="size-4" />
                 </div>
                 <div className="min-w-0">
@@ -284,7 +275,7 @@ export function VehicleDetail({
             count={workOrders.length + crossWorkshop.orders.length}
             action={
               <Link
-                href={`/orders/new?vehicleId=${v.id}`}
+                href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}
                 className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
               >
                 <Plus className="size-3.5" />
@@ -293,7 +284,7 @@ export function VehicleDetail({
             }
           >
             <Tabs defaultValue="own">
-              <TabsList variant="line" className="grid w-full grid-cols-2">
+              <TabsList variant="line" size="control" className="grid w-full grid-cols-2 border-b border-border">
                 <TabsTrigger value="own">Kendi ({workOrders.length})</TabsTrigger>
                 <TabsTrigger value="other">Başkası ({crossWorkshop.orders.length})</TabsTrigger>
               </TabsList>
@@ -493,7 +484,7 @@ export function VehicleDetail({
                 Aracı Düzenle
               </Button>
             </Link>
-            <Link href={`/orders/new?vehicleId=${v.id}`}>
+            <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
               <Button variant="outline" className="w-full gap-2">
                 <ClipboardList className="size-4" />
                 Yeni Araç Kabul
@@ -534,7 +525,7 @@ function OwnWorkOrderCard({ intake, workshopName }: { intake: OwnWorkOrderIntake
   return (
     <Link
       href={`/orders/${order.id}`}
-      className="group rounded-lg border border-border p-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
+      className="group rounded-md border border-border p-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -563,7 +554,7 @@ function OwnWorkOrderCard({ intake, workshopName }: { intake: OwnWorkOrderIntake
 
 function OtherWorkOrderCard({ order }: { order: CrossWorkshopHistory["orders"][number] }) {
   return (
-    <article className="rounded-lg border border-border p-3 sm:p-4">
+    <article className="rounded-md border border-border p-3 sm:p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={order.status} />
@@ -602,13 +593,13 @@ function ChangedParts({ labels }: { labels: string[] }) {
 }
 
 function OrderHistoryEmpty({ message }: { message: string }) {
-  return <div className="rounded-lg border border-dashed border-border py-7 text-center text-muted-foreground"><Wrench className="mx-auto mb-2 size-7" /><p className="text-sm">{message}</p></div>
+  return <div className="rounded-md border border-dashed border-border py-7 text-center text-muted-foreground"><Wrench className="mx-auto mb-2 size-7" /><p className="text-sm">{message}</p></div>
 }
 
 function VehicleMetric({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg bg-muted px-3 py-2.5">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground"><Icon className="size-4" /></span>
+    <div className="flex min-w-0 items-center gap-3 rounded-md bg-muted px-3 py-2.5">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-background text-muted-foreground"><Icon className="size-4" /></span>
       <div className="min-w-0"><p className="text-[11px] font-medium text-muted-foreground">{label}</p><p className="truncate text-sm font-semibold text-foreground">{value}</p></div>
     </div>
   )
@@ -620,7 +611,7 @@ function CompactDetail({ label, value, mono }: { label: string; value: string; m
 
 function StatusIndicator({ label, value, color }: { label: string; value: string; color: string }) {
   return (
-    <div className={cn("flex items-center justify-between rounded-lg border px-3 py-2 text-sm", color)}>
+    <div className={cn("flex items-center justify-between rounded-md border px-3 py-2 text-sm", color)}>
       <span className="font-medium">{label}</span>
       <span className="font-semibold text-xs">{value}</span>
     </div>

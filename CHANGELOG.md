@@ -3,7 +3,32 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.18.0 hazırlandı.
+Henüz yok — v0.21.0 hazırlandı.
+
+## 0.21.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.21.0 | Parça ekle tek form, GetirBakım kaynak sorusu, iş emri Eksikler bölümü, ilk satın almada ek şube hakkı, telefonda galeriden fotoğraf, Araç Görselleri | [v0.21.0](./docs/releases/v0.21.0.md) |
+
+0.21.0 öne çıkanlar: **Parça ekle tek forma indi**, Stoktan / Dışarıdan alındı seçimi ve Marka → Stok kodu aramasıyla (#1148). GetirBakım ürününde **"Parça nereden gelecek?"** sorusu var, stok ve GetirBakım'daki aynı parça tek satırda (#1149); GetirBakım'a ulaşılamazsa arama bunu söylüyor (#1155). İş emri detayına **Eksikler** bölümü (#1146) ve yapışkan işlem şeridi geldi (#1143, #1154). **İlk satın almada adetli ek şube hakkı** seçilebiliyor (#1121); admin hesaba **aylık ek ruhsat okuma hakkı** verebiliyor (#1113). Dış Alım ve teknisyen fotoğrafında telefonda **galeriden seçim** açıldı (#1161, #1165). Telefonda 3B araçta **dokunarak hasar seçimi** düzeldi, bölüm "Araç Görselleri" oldu (#1164). Ana sitede bilinmeyen adresler **404** dönüyor (#1158). **1 geriye uyumlu migration.** Elle eklenecek env yok.
+
+## 0.20.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.20.0 | Ek şube hakkı, ek özelliği dönem sonunda iptal, ilk satın almada ek özellik, Ruhsat OCR adil kullanım | [v0.20.0](./docs/releases/v0.20.0.md) |
+
+0.20.0 öne çıkanlar: **ek şube hakkı** adetle satın alınıyor ve yenilemede adet × fiyat tahsil ediliyor (#1050, #1087). Ek özellik **dönem sonunda self-servis iptal** edilebiliyor ve geri alınabiliyor (#1052), **ilk satın almada paketle birlikte** seçilebiliyor (#1053), fiyatları landing ve `/fiyatlar`'da görünüyor (#1054). **Ruhsat OCR adil kullanımı** hesap başına ayda 1.000 tarama; önbellek sayılmıyor, sınırda elle giriş açık (#1051). Şube/hesap tutarlılığında da düzeltmeler var: dönemi biten şube hesap aktifken çıkışa atılmıyor, kaymış şube kendiliğinden onarılıyor, satır kilidi sırası tek yardımcıda (#1096, #1108, #1127). Araç kabulünde **fotoğraf isteğe bağlı** oldu (#1117), ortak bileşenlere hareket dili geldi (#1103, #1104). **3 geriye uyumlu migration.** Elle eklenecek env yok. Operasyon adımı: prod'da `/api/cron/billing` zamanlaması (#1120).
+
+## 0.19.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.19.1 | Hotfix: ekip işlemleri "Maximum call stack size exceeded" (#1107) | [v0.19.1](./docs/releases/v0.19.1.md) |
+| 0.19.0 | Ek özellik satışı ve yenilemede tahsilat, tek paket ₺1.499, e-santral tasarımı, teknisyen kiosk ekranı | [v0.19.0](./docs/releases/v0.19.0.md) |
+
+0.19.0 öne çıkanlar: tek paket **Servis Paketi ₺1.499** (#782); ek özellikler atölye bazında (#827), **uygulama içinden satın alınır** ve katalog kotası hesap genelinde paylaşılır (#829); **paket yenilemesi satın alınmış ek özellikleri de tahsil eder** (#1049). Uygulama **e-santral tasarım diline** geçti (kabuk, araç kabulü detayı tek sayfa, ortak sayfa başlığı). Teknisyen **kiosk ana ekranı ve iş ekranı** (#1035, #1036), iş emri başına tek açık işçilik oturumu (#1062). Tarih/saat her yerde **Türkiye saatiyle** (#861, #874). **4 geriye uyumlu migration.** Elle eklenecek env yok. Deploy sonrası RDS snapshot + `bun run db:backfill-order-grand-total`.
 
 ## 0.18.x
 

@@ -1,9 +1,17 @@
 /**
  * Ana sayfa metinleri — e-santral.com/bakimx ile kelimesi kelimesine aynı
- * (docs/design/esantral-reference/index.html). Tek istisna spec §6.1'deki üç
- * revizyon (PRICE.subtitle, PRICE.items[1], LANDING_FAQ[0].answer): sahip kararı
- * "ek maliyetli kısımlar uygulama içinde satılır" (22-11-2026, #781/#782).
- * Fiyat ve kapsam metni İş 2 (#782) tarafından buradan güncellenir.
+ * (docs/design/esantral-reference/index.html). İstisnalar sahip kararlarıdır:
+ * spec §6.1'deki üç revizyon (PRICE.subtitle, PRICE.items[1],
+ * LANDING_FAQ[0].answer) — "ek maliyetli kısımlar uygulama içinde satılır"
+ * (22-11-2026, #781/#782) — ve #782'nin kapsam düzeltmesi: ruhsat OCR ek
+ * özellik, plaka okuma pakete dahil (PRICE.items[1], DAY_CARDS[0].text), e-Fatura
+ * ek özellik (LANDING_FAQ[3].answer). Fiyat `SERVICE_PACKAGE` ile aynı kalmak
+ * zorunda; content.test.ts bekçidir.
+ *
+ * #1054 istisnası (bilinçli, e-santral'dan sapma): `#fiyat` bölümü paketin
+ * altında "Ek özellikler" listesi gösterir. Fiyat ve kullanım notları
+ * `getPublicAddonOffers()`tan gelir; PRICE_ADDONS yalnız başlık/giriş metnidir,
+ * rakam içermez (content.test.ts bekçidir).
  */
 import type { FeatureIconName } from "./feature-icons"
 
@@ -69,13 +77,13 @@ export const DAY_CARDS = [
     img: "/landing/esantral/kabul.webp",
     alt: "Usta, servis girişinde müşterinin aracının fotoğrafını telefonla çekiyor",
     label: "Araç Kabul",
-    text: "Araç kabul: ruhsat okuması ve aracın fotoğraflarının çekilmesi. Evet bu kadar hızlı.",
+    text: "Araç kabul: plaka okuma ve aracın fotoğraflarının çekilmesi. Evet bu kadar hızlı.",
   },
   {
     img: "/landing/esantral/parca.webp",
     alt: "Usta, parça rafından yağ filtresi kutusu alıyor",
-    label: "Parça Sorgulama",
-    text: "OEM numarası ile hızlıca araca uygun parça listesine ulaşırsınız. Hataların önüne geçilir.",
+    label: "Parça Ekleme",
+    text: "Parçayı stoğunuzdan seçip iş emrine ekleyin, stok kendiliğinden düşsün. Şaseden parça sorgulama ek özelliktir.",
   },
   {
     img: "/landing/esantral/teslim.webp",
@@ -124,13 +132,19 @@ export const PRICE = {
   monthlyPriceTry: 1499,
   items: [
     "Sınırsız müşteri ve araç kabul",
-    "Ruhsat okuma ile hızlı araç kabul",
+    "Plaka okuma ile hızlı araç kabul",
     "Fotoğraflı kabul ve hasar kaydı",
     "Kasa, tahsilat ve randevu",
     "WhatsApp'tan müşteri bilgilendirme",
     "Stok, hatırlatma, ekip yetkileri",
   ],
   note: "Kart bilgisi istenmez.",
+} as const
+
+export const PRICE_ADDONS = {
+  title: "Ek özellikler",
+  lead: "Pakete dahil değildir; isterseniz uygulama içinden eklersiniz. Fiyatlar aylık, KDV dahil.",
+  soon: "Yakında",
 } as const
 
 export const FAQ_TITLE = "Sık sorulan sorular"
@@ -152,7 +166,7 @@ export const LANDING_FAQ = [
   },
   {
     question: "e-Fatura kesebilir miyim?",
-    answer: "e-Fatura ve e-Arşiv yakında ekleniyor.",
+    answer: "e-Fatura ve e-Arşiv yakında ek özellik olarak ekleniyor; uygulama içinden ayrıca alabileceksiniz.",
   },
   {
     question: "Hangi cihazlarda çalışır?",

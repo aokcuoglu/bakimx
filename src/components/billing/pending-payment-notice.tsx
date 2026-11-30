@@ -8,21 +8,25 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { getPlanPackage } from "@/lib/plans-catalog"
+import { describeBillingOrder, pendingOrderActivationSubject } from "@/lib/billing/addon-pricing"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 
-type PendingOrder = Pick<BillingOrder, "planTier" | "billingCycle" | "amountMinor" | "method" | "reference">
+/** `type`/`addonLines` verilmezse paket siparişi sayılır; ek özellik siparişi ikisini de geçirmelidir (#829). */
+type PendingOrder = Pick<BillingOrder, "planTier" | "billingCycle" | "amountMinor" | "method" | "reference"> &
+  Partial<Pick<BillingOrder, "type" | "addonLines">>
 
 export function PendingPaymentNotice({ order, canPurchase = false }: { order: PendingOrder; canPurchase?: boolean }) {
   const [paymentOpen, setPaymentOpen] = useState(false)
-  const planName = getPlanPackage(order.planTier)?.name ?? order.planTier
-  const cycleLabel = order.billingCycle === "monthly" ? "Aylık" : "Yıllık"
+  const described = describeBillingOrder({ ...order, type: order.type ?? "new_purchase" })
+  const planName = described.title
+  const cycleLabel = described.cycleLabel
+  const activationSubject = pendingOrderActivationSubject(order)
 
   return (
     <>
-    <Alert variant="warning" className="flex flex-col gap-3 border-warning/20 bg-warning/5 px-3 py-2.5 text-foreground sm:flex-row sm:items-center sm:justify-between">
+    <Alert variant="warning" role="status" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-2.5">
         <Clock className="mt-0.5 size-4 shrink-0 text-warning-strong" aria-hidden="true" />
         <div className="min-w-0">
@@ -31,7 +35,7 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
           <p className="mt-0.5 text-xs text-muted-foreground-strong">
             {order.method === "card"
               ? "Kart ödemeniz henüz tamamlanmadı."
-              : <>Havale açıklamasına <span className="font-medium">{order.reference}</span> yazın; ödeme teyit edilince paketiniz aktifleşecek.</>}
+              : <>Havale açıklamasına <span className="font-medium">{order.reference}</span> yazın; ödeme teyit edilince {activationSubject} aktifleşecek.</>}
           </p>
         </div>
       </div>
@@ -43,12 +47,12 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
         </Button>
         </div>
       )}
-      {order.method === "havale" && canPurchase && <Button asChild variant="outline" size="sm" className="self-start sm:self-center"><Link href={getSupportWhatsAppUrl(`Merhaba, ${order.reference} numaralı havale talebimi iptal edip başka paket seçmek istiyorum.`)} target="_blank" rel="noopener noreferrer">İptal için destek</Link></Button>}
+      {order.method === "havale" && canPurchase && <Button asChild variant="outline" size="sm" className="self-start sm:self-center"><Link href={getSupportWhatsAppUrl(`Merhaba, ${order.reference} numaralı havale talebimi iptal etmek istiyorum.`)} target="_blank" rel="noopener noreferrer">İptal için destek</Link></Button>}
     </Alert>
       {order.method === "card" && (
       <Dialog open={paymentOpen} onOpenChange={setPaymentOpen}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[640px]">
-          <DialogHeader className="px-4 py-3 sm:px-5">
+          <DialogHeader className="py-3 pr-14 pl-4 sm:pl-5">
             <DialogTitle>Ödemeyi tamamla</DialogTitle>
             <DialogDescription>Bekleyen kart ödemenizin bilgilerini girin.</DialogDescription>
           </DialogHeader>

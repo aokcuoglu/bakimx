@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
+import { notifyOcrFairUse } from "@/lib/ocr/notify-fair-use"
 import { Button } from "@/components/ui/button"
 import { Camera, Loader2, ScanLine, Upload } from "lucide-react"
 import { RegistrationScanner } from "@/components/intake/registration-scanner"
@@ -80,6 +81,8 @@ export function RuhsattanOku({
         setError(data.error || "Ruhsat okunamadı")
         return
       }
+      // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
+      notifyOcrFairUse(data.notice)
 
       onResult(parseRegistrationOcr(data.result as RegistrationOcrFields))
     } catch (err) {
@@ -129,7 +132,7 @@ export function RuhsattanOku({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-4">
-            <span className="flex size-16 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+            <span className="flex size-16 items-center justify-center rounded-md border border-border bg-muted text-foreground">
               <ScanLine className="size-8" />
             </span>
             <div className="space-y-1">
@@ -156,7 +159,7 @@ export function RuhsattanOku({
   }
 
   return (
-    <div className={`rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2 ${className}`.trim()}>
+    <div className={`rounded-md border border-primary/20 bg-primary/5 p-3 space-y-2 ${className}`.trim()}>
       {scannerOpen && (
         <RegistrationScanner
           onCapture={(file) => { openScanner(false); runOcr(file) }}
@@ -175,7 +178,7 @@ export function RuhsattanOku({
       ) : (
         <>
           <p className="text-xs text-muted-foreground">{description}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => openScanner(true)}>
               <Camera className="size-4" /> Kamera
             </Button>
@@ -187,7 +190,8 @@ export function RuhsattanOku({
         </>
       )}
 
-      {error && <p className="text-xs text-destructive-strong">{error}</p>}
+      {/* Hata metni (ör. aylık hak doldu, #1051) okunması gereken bir yönerge: text-sm. */}
+      {error && <p className="text-sm text-destructive-strong">{error}</p>}
     </div>
   )
 }

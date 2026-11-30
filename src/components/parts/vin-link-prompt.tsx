@@ -1,15 +1,46 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Loader2, ScanLine } from "lucide-react"
+import { Loader2, ScanLine, TriangleAlert } from "lucide-react"
 import { VinCandidateList, VinLockedNotice } from "@/components/vehicles/vin-resolve"
 import { linkVehicleCatalogAction } from "@/app/(app)/vehicles/actions"
 import { isValidVin, type VinCandidate, type VinResolution } from "@/lib/vin/types"
+import { AddonLockedNote } from "@/components/billing/addon-gate"
+import { useAddonAccess } from "@/components/billing/addon-access"
 import { isPlanTier, type PlanTier } from "@/lib/plan"
 import type { PickerVehicle } from "./tecdoc-part-picker"
+
+/** Minimal uyarı kartının varsayılan metni (#1099). */
+const UNLINKED_MESSAGE = "Araç kataloğa bağlı değil — araca özel parça araması sınırlı."
+
+/**
+ * Katalogsuz araç için tek satırlık uyarı kartı (#1099). Telefonda Parça ekle
+ * alt sayfasında arama kutusunun üstünde iki paragraflık açıklama ekranın
+ * yarısını yiyordu; kart kısa metin + sağda küçük bir eylemden ibaret.
+ * Renk sınıfları aynı dizgede: tonlu zeminde ikincil metin `-strong` tonu
+ * (theme-tokens kapısı eşleşmeyi yalnız aynı literal'de görür).
+ */
+export function CatalogUnlinkedCard({
+  message = UNLINKED_MESSAGE,
+  action,
+}: {
+  message?: string
+  action?: ReactNode
+}) {
+  return (
+    <div
+      role="note"
+      className="flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-muted-foreground-strong"
+    >
+      <TriangleAlert className="size-4 shrink-0 text-warning-strong" aria-hidden="true" />
+      <p className="min-w-0 flex-1">{message}</p>
+      {action}
+    </div>
+  )
+}
 
 /**
  * Shown on the Parça sekmesi when the vehicle has no catalogVehicleTypeId yet.
@@ -18,8 +49,22 @@ import type { PickerVehicle } from "./tecdoc-part-picker"
  * confident match links straight away; several variants surface a tappable
  * list; router.refresh() re-runs the page so the picker flips to the catalog.
  */
-export function VinLinkPrompt({ vehicle }: { vehicle: PickerVehicle }) {
+export function VinLinkPrompt({
+  vehicle,
+  variant = "full",
+  message,
+}: {
+  vehicle: PickerVehicle
+  /**
+   * `"full"`: açıklama + düğme + düzenleme bağlantısı (katalog seçici modalı).
+   * `"card"`: tek satırlık minimal uyarı kartı (#1099) — Parça ekle composer'ı.
+   */
+  variant?: "full" | "card"
+  /** Yalnız `"card"`: kart metni. */
+  message?: string
+}) {
   const router = useRouter()
+  const access = useAddonAccess()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -110,6 +155,55 @@ export function VinLinkPrompt({ vehicle }: { vehicle: PickerVehicle }) {
     }
   }
 
+  // Ek özellik kapalıysa "Şaseden bağla" hiç çizilmez (403'e giden düğme yok);
+  // yönetici rolü kilit notunu görür, saha rolü hiçbir şey görmez (araç düzenleme
+  // sayfasını da açamaz).
+  // Yetkiyi yine /api/vin/resolve verir — bu yalnız görünürlüktür (#853).
+  const canLookup = access.has("vinLookup")
+
+  const results = (
+    <>
+      {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
+      {error && <p className="text-xs text-destructive-strong">{error}</p>}
+      {locked && <VinLockedNotice currentTier={lockedTier} />}
+      {candidates.length > 0 && (
+        <VinCandidateList
+          candidates={candidates}
+          selectedId={null}
+          onSelect={(c) => link({ vehicleTypeId: c.vehicleTypeId, brandId: c.brandId, modelId: c.modelId })}
+          onDismiss={() => setCandidates([])}
+        />
+      )}
+    </>
+  )
+
+  if (variant === "card") {
+    // Ek özellik yoksa kart yine durur (bilgi), yalnız eylem çizilmez; yönetici
+    // kilit notunu kartın altında görür.
+    const action = !canLookup ? null : hasVin ? (
+      <Button type="button" size="sm" variant="outline" disabled={loading} onClick={resolve} className="shrink-0 gap-1.5">
+        {loading ? <Loader2 className="size-3.5 animate-spin" /> : <ScanLine className="size-3.5" />}
+        Şaseden bağla
+      </Button>
+    ) : (
+      // Geçerli şase yok: bağlama düğmesi yerine şasenin girileceği yer.
+      <Button asChild size="sm" variant="outline" className="shrink-0">
+        <Link href={`/vehicles/${vehicle.id}/edit`}>Şase gir</Link>
+      </Button>
+    )
+    return (
+      <div className="space-y-2">
+        <CatalogUnlinkedCard message={message} action={action} />
+        {!canLookup && access.showUpsell && <AddonLockedNote feature="vinLookup" />}
+        {canLookup && results}
+      </div>
+    )
+  }
+
+  if (!canLookup) {
+    return access.showUpsell ? <AddonLockedNote feature="vinLookup" /> : null
+  }
+
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
@@ -129,17 +223,7 @@ export function VinLinkPrompt({ vehicle }: { vehicle: PickerVehicle }) {
           Araç bilgilerini düzenle
         </Link>
       </div>
-      {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
-      {error && <p className="text-xs text-destructive-strong">{error}</p>}
-      {locked && <VinLockedNotice currentTier={lockedTier} />}
-      {candidates.length > 0 && (
-        <VinCandidateList
-          candidates={candidates}
-          selectedId={null}
-          onSelect={(c) => link({ vehicleTypeId: c.vehicleTypeId, brandId: c.brandId, modelId: c.modelId })}
-          onDismiss={() => setCandidates([])}
-        />
-      )}
+      {results}
     </div>
   )
 }

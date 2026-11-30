@@ -1,12 +1,11 @@
 "use server"
 
-import { assertLiteRegistrationOpen, LiteRegistrationClosedError, isLiteRegistrationOpen, LITE_REGISTRATION_CLOSED } from "@/lib/lite-campaign"
 import { revalidatePath } from "next/cache"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { checkoutInAppSchema } from "@/lib/validations/billing"
-import { getPlanPriceMinor, isComplimentaryPlan } from "@/lib/billing/pricing"
+import { getPlanPriceMinor } from "@/lib/billing/pricing"
 import { generateOrderReference } from "@/lib/billing/reference"
 import { computeUpgradeAmountMinor } from "@/lib/billing/proration"
 import { getDiscountedPlanPriceMinor, getOrderReferralDiscountBps, getReferralDiscountBps } from "@/lib/billing/referral-discount"
@@ -16,8 +15,13 @@ import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import type { BillingCycle } from "@prisma/client"
 import type { PlanTier } from "@/lib/plan"
 import { actorCan } from "@/lib/roles"
-import { activateBillingOrder } from "@/lib/billing/activate"
 import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
+import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
+import { effectivePaidAddonKeys, evaluatePackageAddonSelection, isAddonPeriodOpen, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
+import type { Prisma } from "@prisma/client"
 
 /**
  * Creates a pending-payment BillingOrder for the current workshop (upgrade /
@@ -32,11 +36,15 @@ export async function createBillingOrder(input: {
   invoiceTitle: string
   taxNumber: string
   taxOffice?: string
+  /** #1053: paketle birlikte alınacak ek özellik anahtarları; tutar sunucuda. */
+  addons?: string[]
+  /** #1121: paketle birlikte eklenecek ek şube hakkı adedi; uygunluk ve tutar sunucuda. */
+  branchSlots?: number
 }): Promise<
-  | { ok: true; reference: string; amountMinor: number; method: "card" | "havale"; complimentary: boolean }
+  | { ok: true; reference: string; amountMinor: number; method: "card" | "havale" }
   | { ok: false; error: string }
 > {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const { user, workshop: sessionWorkshop } = await getCurrentUserWithWorkshop()
   // Rol kapısı EVET, plan yazma kilidi HAYIR: satın alma tam da planı bitmiş
   // atölyenin yapacağı iş; requireWritableWorkshop burada checkout'u kilitlerdi.
   if (!actorCan(user, "billing.manage")) {
@@ -50,18 +58,25 @@ export async function createBillingOrder(input: {
   const data = parsed.data
   const tier = data.tier as PlanTier
   const cycle = data.cycle as BillingCycle
-  if (tier === "lite" && !workshop.liteFreeGrantedAt && !isLiteRegistrationOpen()) {
-    return { ok: false, error: LITE_REGISTRATION_CLOSED }
+
+  // #1050: paket ve dönem hesaba aittir; şubeler devralır. Şubeden sipariş açılmaz.
+  const billingAccount = await resolveBillingAccount(sessionWorkshop)
+  if (!billingAccount.isAccountWorkshop) {
+    return { ok: false, error: "Paket ana şubeden yönetilir. Ana şubeye geçip yenileyin." }
   }
+  const now = new Date()
+  // #1052: vadesi gelmiş dönem sonu iptali yenilemeden önce uygulanır ve ek
+  // özellik alanları taze okunur; bayat satır kapanmış özelliği fiyatlardı.
+  const workshop = await withDueAddonCancellationsApplied(sessionWorkshop, now)
 
   // Tekrar mükerrer talebi engelle: aynı workshop'un zaten bekleyen bir siparişi
   // varsa (hesap üzerinden) VEYA aynı vergi/TC no ile başka bir workshop'un
   // bekleyen siparişi varsa (kimlik üzerinden) yeni talep oluşturulamaz.
+  const pendingScope = { OR: [{ workshopId: workshop.id }, { workshop: { taxNumber: data.taxNumber } }] }
+  // Dönemi bitmiş, canlı ödemesi olmayan ek özellik siparişi yenilemeyi kilitlemesin (#829).
+  await releaseExpiredAddonOrders(pendingScope)
   const duplicatePending = await prisma.billingOrder.findFirst({
-    where: {
-      status: "pending_payment",
-      OR: [{ workshopId: workshop.id }, { workshop: { taxNumber: data.taxNumber } }],
-    },
+    where: { status: "pending_payment", ...pendingScope },
     select: { workshopId: true },
   })
   if (duplicatePending) {
@@ -74,18 +89,43 @@ export async function createBillingOrder(input: {
     }
   }
 
-  // Aktif / açık dönemde alt pakete geçiş yok — iade olmadığı için dönem
+  // Açık (ödenmiş) dönemde alt pakete geçiş yok — iade olmadığı için dönem
   // ortası düşürme ödenmiş hakları boşa harcar. Yenileme ve yükseltme serbest.
+  // Dönemi bitmiş eski bir paket (ör. premium) Servis Paketi'ni alabilir (#782).
   if (
     isDowngradeBlocked({
       subscriptionStatus: workshop.subscriptionStatus,
       planTier: workshop.planTier,
       currentPeriodEnd: workshop.currentPeriodEnd,
       targetTier: tier,
+      now,
     })
   ) {
     return { ok: false, error: DOWNGRADE_BLOCKED_MESSAGE }
   }
+
+  // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik
+  // seçebilir. Uygunluk ve tutar sunucuda; istemciden yalnız anahtar gelir.
+  const selection = evaluatePackageAddonSelection({
+    isAccountWorkshop: billingAccount.isAccountWorkshop,
+    subscriptionStatus: workshop.subscriptionStatus,
+    currentPeriodEnd: workshop.currentPeriodEnd,
+    addons: workshop.addons,
+    paidAddons: workshop.paidAddons,
+    addonCancellations: workshop.addonCancellations,
+    selected: data.addons,
+    now,
+  })
+  if (!selection.ok) return { ok: false, error: selection.error }
+  // #1121: ilk satın almada adetli ek şube hakkı. Yalnız açık ücretli dönemi
+  // olmayan hesap atölyesi; tavan hesabın tanımlı hakkından hesaplanır.
+  const branchSelection = evaluateFirstPurchaseBranchSlots({
+    isAccountWorkshop: billingAccount.isAccountWorkshop,
+    periodOpen: isAddonPeriodOpen(workshop, now),
+    extraBranchSlots: workshop.extraBranchSlots,
+    requested: data.branchSlots,
+  })
+  if (!branchSelection.ok) return { ok: false, error: branchSelection.error }
 
   // Sipariş tipini türet. Aktif + aynı paket talebi KASITLI olarak reddedilmez:
   // "renewal" olarak işlenir (dönem sonundan uzar, gün kaybı yok — bkz. activate.ts).
@@ -96,24 +136,23 @@ export async function createBillingOrder(input: {
     planTier: workshop.planTier,
     currentPeriodEnd: workshop.currentPeriodEnd,
     targetTier: tier,
+    now,
   })
 
   // Paket değişimleri mevcut davranışı koruyarak kullanılmayan dönem kredisini
   // uygular; tip alanı hakediş için gerçek yükseltme/düşürmeyi ayrıca ayırır.
-  const now = new Date()
   const referralDiscountBps = getReferralDiscountBps(workshop, now)
   const catalogAmountMinor = getPlanPriceMinor(tier, cycle)
   const discountedAmountMinor = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
   const previousOrder = type === "upgrade" || type === "downgrade"
     ? await prisma.billingOrder.findFirst({
-        where: { workshopId: workshop.id, status: "confirmed" },
+        where: { workshopId: workshop.id, status: "confirmed", type: { not: "addon" } },
         orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }],
         select: { billingSnapshot: true },
       })
     : null
   const previousDiscountBps = getOrderReferralDiscountBps(previousOrder?.billingSnapshot)
-  const amountMinor =
-    tier === "lite" && workshop.liteFreeGrantedAt ? 0 :
+  const packageAmountMinor =
     type === "upgrade" || type === "downgrade"
       ? computeUpgradeAmountMinor({
           currentTier: workshop.planTier as PlanTier,
@@ -126,6 +165,21 @@ export async function createBillingOrder(input: {
           newPriceMinor: discountedAmountMinor,
         })
       : discountedAmountMinor
+  // #1049: hesap atölyesinin satın alınmış ek özellikleri paket siparişine tam
+  // dönem fiyatıyla eklenir (upgrade'de de kredisiz). Şube siparişleri taşımaz.
+  // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
+  // #1053: ilk satın almada seçilen ek özellikler de aynı kurala, tam dönem fiyatına girer.
+  // #1052: ücretli kısım, sipariş kilit altında açılırken yeniden doğrulanmak üzere saklanır.
+  const paidAddonKeysAtPricing = effectivePaidAddonKeys(workshop)
+  // #1121: tek `multiBranch` kalemi = yenilenen ücretli hak + bu siparişte eklenen hak.
+  const paidBranchSlotsAtPricing = effectivePaidBranchSlots(workshop)
+  const addonLines = priceRenewalAddonLines({
+    keys: packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys),
+    cycle,
+    paidBranchSlots: paidBranchSlotsAtPricing + branchSelection.added,
+  })
+  const addonAmountMinor = addonLines.reduce((sum, l) => sum + l.amountMinor, 0)
+  const amountMinor = packageAmountMinor + addonAmountMinor
   const taxSnapshot = createBillingTaxSnapshot(amountMinor)
 
   const billingSnapshot = {
@@ -138,6 +192,11 @@ export async function createBillingOrder(input: {
     phone: workshop.phone,
     referralDiscountBps,
     catalogAmountMinor,
+    packageAmountMinor,
+    addonAmountMinor,
+    selectedAddonKeys: selection.keys,
+    // #1121: aktivasyon bu adedi hak olarak ekler; sipariş açıldıktan sonra değişmez.
+    addedBranchSlots: branchSelection.added,
   }
 
   // Persist invoice/tax info on the workshop, keep the legacy admin "talep"
@@ -146,8 +205,23 @@ export async function createBillingOrder(input: {
   for (let attempt = 0; attempt < 5; attempt++) {
     const reference = generateOrderReference()
     try {
-      const order = await prisma.$transaction(async (tx) => {
-        if (!workshop.liteFreeGrantedAt) assertLiteRegistrationOpen(tier)
+      const created = await prisma.$transaction(async (tx) => {
+        // #1052: fiyatlama ile sipariş arasında iptal/geri alma ya da vadesi
+        // gelen iptal araya girerse eski ek özellik listesiyle sipariş açılmasın.
+        // Kilit sırası diğer faturalama yazımlarıyla aynı: önce hesap satırı.
+        await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshop.id} FOR UPDATE`
+        const fresh = await tx.workshop.findUnique({
+          where: { id: workshop.id },
+          select: { paidAddons: true, addons: true, addonCancellations: true, extraBranchSlots: true, paidBranchSlots: true },
+        })
+        if (!fresh || !sameAddonKeys(effectivePaidAddonKeys(fresh), paidAddonKeysAtPricing)) return { stale: true as const }
+        // #1121: fiyatlanan şube hakkı ve eklenecek adedin tavanı kilit altında yeniden doğrulanır.
+        if (
+          effectivePaidBranchSlots(fresh) !== paidBranchSlotsAtPricing ||
+          branchSelection.added > maxPurchasableBranchSlots(fresh.extraBranchSlots)
+        ) {
+          return { stale: true as const }
+        }
         await tx.workshop.update({
           where: { id: workshop.id },
           data: {
@@ -158,7 +232,7 @@ export async function createBillingOrder(input: {
             planRequestedAt: new Date(),
           },
         })
-        return tx.billingOrder.create({
+        await tx.billingOrder.create({
           data: {
             workshopId: workshop.id,
             type,
@@ -171,9 +245,14 @@ export async function createBillingOrder(input: {
             method: data.method,
             reference,
             billingSnapshot,
+            ...(addonLines.length > 0 ? { addonLines: addonLines as unknown as Prisma.InputJsonValue } : {}),
           },
         })
+        return { stale: false as const }
       })
+      if (created.stale) {
+        return { ok: false, error: "Ek özellikleriniz ya da şube haklarınız bu sırada değişti. Sayfayı yenileyip tekrar deneyin." }
+      }
 
       await AuditLogAction(
         workshop.id,
@@ -181,28 +260,25 @@ export async function createBillingOrder(input: {
         "BillingOrder",
         reference,
         "billing_order_created",
-        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, type, method: data.method })
+        JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, addedBranchSlots: branchSelection.added, type, method: data.method })
       )
-      const complimentary = (tier === "lite" && !!workshop.liteFreeGrantedAt) || isComplimentaryPlan(tier, cycle)
-      if (complimentary) {
-        const activation = await activateBillingOrder(order.id, {
-          actor: "payment",
-          confirmedByEmail: "opening-promotion",
-        })
-        if (!activation.ok) return activation
-      }
       revalidatePath("/settings/plans")
       revalidatePath("/settings/billing")
       revalidatePath("/admin")
-      return { ok: true, reference, amountMinor, method: data.method, complimentary }
+      return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
-      if (err instanceof LiteRegistrationClosedError) return { ok: false, error: err.message }
       if ((err as { code?: string })?.code === "P2002") continue // reference collision → retry
       console.error("[createBillingOrder] failed:", err)
       return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
     }
   }
   return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
+}
+
+function sameAddonKeys(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  const sortedB = [...b].sort()
+  return [...a].sort().every((key, i) => key === sortedB[i])
 }
 
 /** A card request can be withdrawn before the provider has an unsettled attempt.

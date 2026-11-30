@@ -431,7 +431,6 @@ const OPACITY_EXCEPTIONS: OpacityException[] = [
   // --- Ayraçlar
   { file: "components/intake/public-share-page.tsx", className: "text-muted-foreground/40", decorative: true, reason: SEPARATOR_DOT },
   { file: "components/vehicles/public-vehicle-passport.tsx", className: "text-muted-foreground/40", decorative: true, reason: SEPARATOR_DOT },
-  { file: "components/orders/detail-header.tsx", className: "text-muted-foreground/40", decorative: true, reason: SEPARATOR_DOT },
   { file: "components/orders/parts-labor-grid.tsx", className: "text-muted-foreground/40", decorative: true, reason: `${SEPARATOR_DOT} Ayrıca boş-durum ikonları.` },
 
   // --- Görsel yer tutucuları
@@ -456,7 +455,6 @@ const OPACITY_EXCEPTIONS: OpacityException[] = [
   { file: "components/cashbox/collection-create-form.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/customers/customer-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/labor/labor-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
-  { file: "components/orders/order-management-panel.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/orders/technician-assign.tsx", className: "text-muted-foreground/40", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/orders/parts-labor-grid.tsx", className: "text-muted-foreground/40", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/part-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
@@ -465,7 +463,6 @@ const OPACITY_EXCEPTIONS: OpacityException[] = [
   { file: "components/parts/parts-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/tecdoc-search-results.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/reminders/reminder-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
-  { file: "components/settings/technician-management.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/shared/empty-state.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/suppliers/supplier-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/suppliers/suppliers-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
@@ -622,20 +619,8 @@ const OPACITY_UTILITY_EXCEPTIONS: OpacityUtilityException[] = [
     className: "opacity-30",
     reason: EMPTY_STATE_ICON,
   },
-  {
-    file: "components/orders/order-activity-log.tsx",
-    className: "opacity-30",
-    reason: EMPTY_STATE_ICON,
-  },
 
   // --- Etkisiz (disabled/pending) durumlar — WCAG 1.4.3 muafiyeti
-  {
-    file: "components/technician/technician-dashboard.tsx",
-    className: "opacity-60",
-    reason:
-      "`isPending` sırasında `pointer-events-none` ile birlikte veriliyor; sunucu " +
-      "eylemi dönene kadar süren geçici etkisiz durum, durağan metin değil.",
-  },
 
   // --- İkon ve görsel: soldurulan şey metin değil
   {
@@ -687,4 +672,47 @@ test("tek başına opacity-* durağan öğede kullanılmaz", () => {
   const stale = OPACITY_UTILITY_EXCEPTIONS.filter((e) => !usedExceptions.has(`${e.file}|${e.className}`))
     .map((e) => `${e.file} → ${e.className}`)
   expect(stale).toEqual([])
+})
+
+/**
+ * `Badge` tonlu varyantlarının (`destructive`, `*-tint`) metni, rozetin KENDİ
+ * dolgusu üstünde — kart, sayfa ve `bg-muted` yüzeylerinin üçünde, iki temada —
+ * AA geçer (#1021). Dolgu opaklığı `badge.tsx`ten okunur; koyu temada
+ * `dark:bg-<ton>/N` varsa o, yoksa açık temadaki `bg-<ton>/N` geçerlidir.
+ * `destructive` varyantı koyu temada `/20` kullanırken tint varyantları `/10`
+ * ile ölçülmüştü; `/20` dolgu `bg-muted` üstünde 4.5:1'in altına iniyordu.
+ */
+test("Badge tonlu varyantları her yüzeyde ve iki temada AA geçer", () => {
+  const source = readFileSync(join(SRC, "components", "ui", "badge.tsx"), "utf8")
+  const failures: string[] = []
+  let measured = 0
+
+  for (const m of source.matchAll(/^\s+(?:"([\w-]+)"|(destructive)):\s*\n?\s*"([^"]+)"/gm)) {
+    const variant = m[1] ?? m[2]
+    const classes = m[3].split(/\s+/)
+    if (variant !== "destructive" && !variant.endsWith("-tint")) continue
+    const text = classes.map((c) => /^text-(success|warning|destructive|primary)-strong$/.exec(c)?.[1]).find(Boolean)
+    const light = classes.map((c) => /^bg-(success|warning|destructive|primary)\/(\d+)$/.exec(c)).find(Boolean)
+    const dark = classes.map((c) => /^dark:bg-(success|warning|destructive|primary)\/(\d+)$/.exec(c)).find(Boolean)
+    if (!text || !light) {
+      failures.push(`${variant}: metin/dolgu ayrıştırılamadı`)
+      continue
+    }
+    for (const which of ["root", "dark"] as const) {
+      const vars = themeBlock(which)
+      const fill = which === "dark" && dark ? dark : light
+      const alpha = Number(fill[2]) / 100
+      for (const surfaceName of ["card", "background", "muted"]) {
+        const ground = mixSrgb(toRgb(vars[surfaceName]), toRgb(vars[fill[1]]), alpha)
+        const ratio = contrastRgb(ground, toRgb(vars[`${text}-strong`]))
+        measured++
+        if (ratio < 4.5) {
+          failures.push(`${which === "root" ? "açık" : "koyu"}/${variant} ${surfaceName} üzerinde ${ratio.toFixed(2)}:1`)
+        }
+      }
+    }
+  }
+
+  expect(measured).toBe(5 * 2 * 3)
+  expect(failures).toEqual([])
 })

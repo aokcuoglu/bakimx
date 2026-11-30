@@ -15,6 +15,7 @@ import {
 } from "@/lib/orders/parts-request-guard"
 import { purchaseDeleteDecision } from "@/lib/orders/purchase-delete"
 import { actorCan } from "@/lib/roles"
+import { resolvePurchaseSellPrice } from "@/lib/parts/purchase-sell-price"
 import { recalcOrderPayment } from "@/lib/cashbox/recalc"
 import { reserveStockInTx, returnStockInTx, getActiveWorkshopPart } from "@/lib/parts/stock-movement"
 import { getVisibleBakimxProduct } from "@/lib/parts/bakimx-catalog"
@@ -26,6 +27,8 @@ import { assertFeature, hasWorkshopFeature } from "@/lib/plan"
 import { getStorageProvider, validateUploadFile, buildStoragePath } from "@/lib/storage"
 import { assertIntakePhotoQuota } from "@/lib/photos/quota"
 import { trDateToDate } from "@/lib/format"
+import { parseIstanbulLocalDateTime } from "@/lib/istanbul-time"
+import { closeOpenSessions, statusClosesLaborSessions } from "@/lib/technician/labor-session-close"
 import { nanoid } from "nanoid"
 import { computeStockDelta } from "@/lib/parts/stock-delta"
 import { ORDER_ITEM_UNITS, quantityToNumber, validateQuantityForUnit } from "@/lib/orders/quantity"
@@ -312,8 +315,8 @@ export async function addOrderItemAction(formData: FormData) {
 /**
  * Teknisyenin dışarıdan (firmadan) satın aldığı parçayı doğrudan iş emrine kalem
  * olarak ekler (source=purchase). Alış fiyatı/tedarikçi/tarih/alan teknisyen +
- * parça kutusu fotoğrafı kaydedilir; satış unitPrice'ı alış fiyatından otomatik
- * doldurulur (masa sonradan bağımsız düzenler). Stok hareketi YOKtur (partId yok).
+ * parça kutusu fotoğrafı kaydedilir; satış unitPrice'ı verilmezse alış fiyatından
+ * otomatik doldurulur (masa sonradan bağımsız düzenler). Stok hareketi YOKtur (partId yok).
  *
  * Not: fotoğraf 8MB'a kadar olabildiğinden bu action server-action body limitine
  * takılmamak için /api/orders/purchases route'undan çağrılır (fetch + FormData).
@@ -333,6 +336,7 @@ export async function addPurchaseItemAction(formData: FormData) {
     purchasePriceKurus: formData.get("purchasePriceKurus")
       ? Number(formData.get("purchasePriceKurus"))
       : undefined,
+    unitPrice: (formData.get("unitPrice") as string) || undefined,
     supplierName: (formData.get("supplierName") as string) || undefined,
     supplierId: (formData.get("supplierId") as string) || undefined,
     purchasedById: (formData.get("purchasedById") as string) || undefined,
@@ -419,7 +423,11 @@ export async function addPurchaseItemAction(formData: FormData) {
           quantity: parsed.data.quantity,
           // Satış fiyatı alıştan otomatik dolar; totalPrice null → recalc/totals.ts
           // unitPrice×quantity kullanır.
-          unitPrice: purchasePriceKurus,
+          unitPrice: resolvePurchaseSellPrice(
+            parsed.data.unitPrice,
+            purchasePriceKurus,
+            actorCan(user, "order.edit"),
+          ),
           totalPrice: null,
           // Katalog eşleşmesi (BAK-84): parça numarası araç kataloğunda çıktıysa
           // kalem TecDoc parçasına bağlanır. Stok/BakımX eşleşmesinde bu alanlar
@@ -1063,11 +1071,49 @@ export async function updateOrderStatusAction(orderId: string, status: string) {
     if (undecided.length > 0) return { error: undecidedPartsRequestsMessage(undecided) }
   }
 
-  const updateResult = await prisma.serviceOrder.updateMany({
-    where: { id: orderId, workshopId: user.workshopId },
-    data: { status },
+  // Sayaç yalnız Serviste akar: emir başka duruma geçerken açık işçilik
+  // oturumları aynı transaction'da kapanır (teknisyen beklet/bitir ile aynı çekirdek).
+  const closeLabor = statusClosesLaborSessions(status)
+  const workshopId = user.workshopId
+  const txResult = await prisma.$transaction(async (tx) => {
+    const updated = await tx.serviceOrder.updateMany({
+      where: { id: orderId, workshopId },
+      data: { status },
+    })
+    if (updated.count === 0) return null
+    if (!closeLabor) return { sessions: [] }
+    const outcome = await closeOpenSessions(
+      {
+        listOpen: () =>
+          tx.laborSession.findMany({
+            where: { serviceOrderId: orderId, workshopId, endTime: null },
+            select: { id: true, startTime: true },
+          }),
+        closeOne: async (id, data) =>
+          (await tx.laborSession.updateMany({ where: { id, workshopId, endTime: null }, data })).count,
+      },
+      new Date(),
+    )
+    return { sessions: outcome.status === "closed" ? outcome.sessions : [] }
   })
-  if (updateResult.count === 0) return { error: "Servis emri bulunamadı" }
+  if (!txResult) return { error: "Servis emri bulunamadı" }
+
+  for (const c of txResult.sessions) {
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "LaborSession",
+      c.sessionId,
+      "labor_session_stopped",
+      JSON.stringify({
+        startTime: c.startTime.toISOString(),
+        endTime: c.endTime.toISOString(),
+        durationMinutes: c.durationMinutes,
+        note: c.note,
+      }),
+      orderId,
+    )
+  }
 
   await AuditLogAction(user.workshopId, user.id, "ServiceOrder", orderId, `order_status_changed_to_${status}`, undefined, orderId)
 
@@ -1211,9 +1257,13 @@ export async function updateOrderMetaAction(orderId: string, formData: FormData)
   if (!order) return { error: "Servis emri bulunamadı" }
   if (isOrderLocked(order.status)) return { error: "Teslim edilmiş veya iptal edilmiş araç kabulü düzenlenemez" }
 
+  // `datetime-local` değeri Türkiye duvar saatidir; sunucunun TZ'si değil (#861).
   const estimatedDeliveryAt = parsed.data.estimatedDeliveryAt
-    ? new Date(parsed.data.estimatedDeliveryAt)
+    ? parseIstanbulLocalDateTime(parsed.data.estimatedDeliveryAt)
     : null
+  if (parsed.data.estimatedDeliveryAt && !estimatedDeliveryAt) {
+    return { error: "Geçersiz tahmini teslim tarihi" }
+  }
 
   // Discount (kuruş) and taxRate (bps) move the order's grandTotal, so re-derive
   // payment fields in the same transaction (server authority).
@@ -1272,24 +1322,13 @@ export async function updateOrderInvoiceAction(orderId: string, formData: FormDa
     return { error: "İptal edilmiş araç kabulüne fatura bilgisi girilemez" }
   }
 
-  // `trDateToDate` takvim geçerliliğini KONTROL ETMEZ: "31.02.2026" Invalid Date
-  // üretmez, sessizce 03.03.2026'ya taşar. Şema yalnız GG.AA.YYYY biçimine baktığı
-  // için bu sessiz bozulmayı burada kapatıyoruz — çevrilen tarihin parçaları girdiyle
-  // birebir aynı değilse tarih geçersizdir. (DatePicker böyle bir değer üretemez;
-  // koruma doğrudan API'ye POST eden çağrılar içindir.)
+  // Şema yalnız GG.AA.YYYY biçimine bakar; `trDateToDate` takvimde olmayan günü
+  // ("31.02.2026") null döndürür, sessizce 03.03'e taşmaz. (DatePicker böyle bir
+  // değer üretemez; koruma doğrudan API'ye POST eden çağrılar içindir.)
   let invoiceDate: Date | null = null
   if (parsed.data.invoiceDate) {
-    const [day, month, year] = parsed.data.invoiceDate.split(".").map(Number)
-    const converted = trDateToDate(parsed.data.invoiceDate)
-    if (
-      !converted ||
-      converted.getDate() !== day ||
-      converted.getMonth() + 1 !== month ||
-      converted.getFullYear() !== year
-    ) {
-      return { error: "Geçerli bir tarih seçiniz" }
-    }
-    invoiceDate = converted
+    invoiceDate = trDateToDate(parsed.data.invoiceDate)
+    if (!invoiceDate) return { error: "Geçerli bir tarih seçiniz" }
   }
 
   const invoiceNo = parsed.data.invoiceNo || null

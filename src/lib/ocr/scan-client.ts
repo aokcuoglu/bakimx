@@ -3,12 +3,32 @@ export const SCAN_TIMEOUT_MS = 45_000
 
 export type ScanImagePayload = { dataUrl: string; mimeType: string }
 
-/** Kullanıcıya gösterilmeye hazır (Türkçe) mesaj taşıyan hata. */
+/**
+ * Kullanıcıya gösterilmeye hazır (Türkçe) mesaj taşıyan hata. `code`, sunucunun
+ * makine-okur hata kodudur (ör. `ocr_fair_use_exceeded`, #1051); tarayıcı bu
+ * koda göre birincil eylemi değiştirebilir.
+ */
 export class ScanError extends Error {
-  constructor(message: string) {
+  readonly code?: string
+
+  constructor(message: string, code?: string) {
     super(message)
     this.name = "ScanError"
+    this.code = code
   }
+}
+
+/**
+ * Hata durumunda birincil eylem: kod çağıranın "el ile gir" kodlarından biriyse
+ * ve el ile giriş yolu varsa tekrar çekmek anlamsızdır (ör. aylık hak doldu).
+ */
+export function scanErrorPrimaryAction(
+  code: string | null | undefined,
+  manualEntryErrorCodes: readonly string[] | undefined,
+  hasManualEntry: boolean,
+): "manual" | "retake" {
+  if (!hasManualEntry || !code || !manualEntryErrorCodes) return "retake"
+  return manualEntryErrorCodes.includes(code) ? "manual" : "retake"
 }
 
 /**
@@ -28,14 +48,17 @@ export async function postImageScan<T>(endpoint: string, payload: ScanImagePaylo
     })
     // Yanıt JSON olmayabilir (örn. proxy 502/504 HTML'i); güvenli çözümle.
     const raw = await res.text()
-    let data: (T & { error?: string }) | null = null
+    let data: (T & { error?: string; code?: string }) | null = null
     try {
-      data = raw ? (JSON.parse(raw) as T & { error?: string }) : null
+      data = raw ? (JSON.parse(raw) as T & { error?: string; code?: string }) : null
     } catch {
       data = null
     }
     if (!res.ok) {
-      throw new ScanError(data?.error || "Sunucu beklenmedik bir yanıt döndü. Lütfen tekrar deneyin.")
+      throw new ScanError(
+        data?.error || "Sunucu beklenmedik bir yanıt döndü. Lütfen tekrar deneyin.",
+        typeof data?.code === "string" ? data.code : undefined,
+      )
     }
     if (!data) throw new ScanError("Sunucu beklenmedik bir yanıt döndü. Lütfen tekrar deneyin.")
     return data

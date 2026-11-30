@@ -3,6 +3,7 @@ import { Pencil, Plus } from "lucide-react"
 import { AppShell } from "@/components/layout/app-shell"
 import { SettingsPageHeader } from "@/components/settings/settings-page-header"
 import { BillingPlanManager } from "@/components/billing/billing-plan-manager"
+import { BranchManagedNotice } from "@/components/billing/branch-managed-notice"
 import { PendingOrderAlert } from "@/components/billing/pending-order-alert"
 import { PendingPaymentNotice } from "@/components/billing/pending-payment-notice"
 import { Badge } from "@/components/ui/badge"
@@ -12,46 +13,56 @@ import { getAccountBillingContext } from "@/lib/billing/account-context"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { prisma } from "@/lib/db"
-import { isLiteRegistrationOpen } from "@/lib/lite-campaign"
-import { getPlanPackage } from "@/lib/plans-catalog"
+import { formatTrLongDate } from "@/lib/format-date"
+import { describeBillingOrder, pendingOrderActivationSubject } from "@/lib/billing/addon-pricing"
+import { TRIAL_INCLUDES_ADDONS, hasWorkshopFeature } from "@/lib/plan"
+import { countOcrFairUseScans, ocrFairUseScope, summarizeOcrFairUse } from "@/lib/ocr/fair-use"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
-import { getWorkshopQuotaContext, getWorkshopQuotaUsage } from "@/lib/rapidapi-quota"
+import { resolveWorkshopQuotaContext, getWorkshopQuotaUsage } from "@/lib/rapidapi-quota"
+import { Alert } from "@/components/ui/alert"
 
 export const metadata = { title: "Faturalandırma" }
 
 function formatDate(date: Date | null): string {
-  return date ? new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" }).format(date) : "—"
+  return date ? formatTrLongDate(date) : "—"
 }
 
 export default async function SettingsBillingPage({ searchParams }: {
   searchParams: Promise<{ pendingBlocked?: string }>
 }) {
-  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase } = await getAccountBillingContext()
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, accountWorkshopIds, ocrFairUseLimit, paidAddonKeys, paidBranchSlots } = await getAccountBillingContext()
   const sp = await searchParams
-  const [quota, orders] = await Promise.all([
-    getWorkshopQuotaUsage(getWorkshopQuotaContext(workshop)),
+  // Ruhsat OCR adil kullanım sayacı yalnız özellik açıkken gösterilir (#1051).
+  const showOcrFairUse = hasWorkshopFeature(workshop, "ocrIntake")
+  const [quota, orders, ocrScans] = await Promise.all([
+    resolveWorkshopQuotaContext(workshop).then((context) => getWorkshopQuotaUsage(context)),
     prisma.billingOrder.findMany({
       where: { workshopId: workshop.id, status: "confirmed" },
       orderBy: { confirmedAt: "desc" },
       take: 20,
     }),
+    showOcrFairUse ? countOcrFairUseScans(ocrFairUseScope(workshop.id, accountWorkshopIds)) : Promise.resolve(null),
   ])
+  const ocr = ocrScans === null ? undefined : summarizeOcrFairUse(ocrScans, ocrFairUseLimit)
 
   return (
     <AppShell pageTitle="Faturalandırma" wide workshopName={workshop.name}>
-      {sp.pendingBlocked === "1" && pendingOrder && <PendingOrderAlert reference={pendingOrder.reference} method={pendingOrder.method} />}
+      {sp.pendingBlocked === "1" && pendingOrder && <PendingOrderAlert reference={pendingOrder.reference} method={pendingOrder.method} activationSubject={pendingOrderActivationSubject(pendingOrder)} />}
       <SettingsPageHeader
         title="Faturalandırma"
         description="Aboneliğinizi, kullanımınızı, fatura bilgilerinizi ve ödeme geçmişinizi izleyin."
       />
       <div className="space-y-7">
+        {accountWorkshopName && <BranchManagedNotice accountName={accountWorkshopName} accountSwitch={accountSwitch} />}
         {plan.isTrialing && (
-          <div className="hidden flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm text-primary-strong lg:flex">
-            <p>Premium denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı; otomatik ücretlendirme yapılmaz.</p>
-            <Button asChild variant="outline" size="compact"><Link href="/settings/plans">Paketleri incele</Link></Button>
-          </div>
+          <Alert variant="info" role="status" className="hidden flex-wrap items-center justify-between gap-3 lg:flex">
+            <p>Ücretsiz denemeniz {formatDate(plan.trialEndsAt)} tarihinde bitiyor. {plan.trialDaysLeft ?? 0} iş günü kaldı{TRIAL_INCLUDES_ADDONS ? "; ek şube hakkı denemede açık değildir, diğer ek özellikler deneme süresince açıktır" : ""}; otomatik ücretlendirme yapılmaz.</p>
+            <Button asChild variant="outline" size="compact"><Link href="/settings/plans">Paketi incele</Link></Button>
+          </Alert>
         )}
         {pendingOrder && <PendingPaymentNotice canPurchase={canPurchase} order={{
+          type: pendingOrder.type,
+          addonLines: pendingOrder.addonLines,
           planTier: pendingOrder.planTier,
           billingCycle: pendingOrder.billingCycle,
           amountMinor: pendingOrder.amountMinor,
@@ -74,8 +85,7 @@ export default async function SettingsBillingPage({ searchParams }: {
             pendingPlanTier={pendingOrder?.planTier}
             pendingCycle={pendingOrder?.billingCycle}
             canPurchase={canPurchase}
-            liteRegistrationOpen={isLiteRegistrationOpen()}
-            liteFreeGranted={!!workshop.liteFreeGrantedAt}
+            isAccountWorkshop={isAccountWorkshop}
             defaultInvoiceTitle={workshop.invoiceTitle || workshop.name}
             defaultTaxNumber={workshop.taxNumber || ""}
             defaultTaxOffice={workshop.taxOffice || ""}
@@ -84,7 +94,9 @@ export default async function SettingsBillingPage({ searchParams }: {
             havale={getHavaleInstructions()}
             currentPeriodEnd={workshop.currentPeriodEnd}
             referralDiscountBps={getReferralDiscountBps(workshop)}
-            usage={{ plan, quota }}
+            paidAddonKeys={paidAddonKeys}
+            paidBranchSlots={paidBranchSlots}
+            usage={{ plan, quota, ocr }}
             showComparison={false}
             explorePlansHref="/settings/plans"
           />
@@ -136,10 +148,10 @@ export default async function SettingsBillingPage({ searchParams }: {
                   <TableHead scope="col" className="px-3 text-right">Durum</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>{orders.map((order) => <TableRow key={order.id}>
-                  <TableCell className="px-3"><span className="block font-mono text-xs">{order.reference}</span><span className="text-xs text-muted-foreground">{getPlanPackage(order.planTier)?.name ?? order.planTier} · {order.method === "card" ? "Kart" : order.method === "havale" ? "Havale/EFT" : "Manuel"}</span></TableCell>
+                  <TableCell className="px-3"><span className="block font-mono text-xs">{order.reference}</span><span className="text-xs text-muted-foreground">{describeBillingOrder(order).title} · {order.method === "card" ? "Kart" : order.method === "havale" ? "Havale/EFT" : "Manuel"}</span></TableCell>
                   <TableCell className="font-medium">{formatMinor(order.amountMinor)}</TableCell>
                   <TableCell>{formatDate(order.confirmedAt)}</TableCell>
-                  <TableCell className="px-3 text-right"><Badge variant="outline" className="border-success/20 bg-success/10 text-success-strong">Ödendi</Badge><Button asChild variant="ghost" size="compact"><Link href={`/api/billing/orders/${order.id}/receipt`} target="_blank" rel="noopener noreferrer">Makbuz</Link></Button></TableCell>
+                  <TableCell className="px-3 text-right"><Badge variant="success-tint">Ödendi</Badge><Button asChild variant="ghost" size="compact"><Link href={`/api/billing/orders/${order.id}/receipt`} target="_blank" rel="noopener noreferrer">Makbuz</Link></Button></TableCell>
                 </TableRow>)}</TableBody>
               </Table>
             )}

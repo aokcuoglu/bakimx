@@ -8,6 +8,7 @@ import { NumberedSteps } from "./numbered-steps"
 import { PhotoCard } from "./photo-card"
 import { PhotoRail } from "./photo-rail"
 import { PriceBlock } from "./price-block"
+import { AddonPriceList } from "./addon-price-list"
 
 const render = (element: ReactElement) => renderToStaticMarkup(element)
 
@@ -63,4 +64,20 @@ test("FeatureTile başlık seviyesi h3", () => {
   const html = render(createElement(FeatureTile, { icon: null, title: "Araç geçmişi" }, "Plakayı yazın"))
   expect(html).toContain("<h3")
   expect(html).toContain("Plakayı yazın")
+})
+
+test("AddonPriceList canlı satırda fiyat, kapalı satırda Yakında gösterir; PriceBlock children taşır", () => {
+  const items = [
+    { key: "multiBranch", name: "Çoklu şube", description: "d", live: true, monthlyPrice: 1, monthlyLabel: "₺1/ay", unitLabel: "Ek şube başına", includedUsage: "not" },
+    { key: "eInvoice", name: "e-Fatura", description: "d", live: false, monthlyPrice: null, monthlyLabel: null, unitLabel: null, includedUsage: null },
+  ] as const
+  const list = createElement(AddonPriceList, { titleId: "t", title: "Ek", lead: "l", items, soonLabel: "Yakında" })
+  const html = render(createElement(PriceBlock, {
+    titleId: "p", title: "T", subtitle: "s", amount: "a", unit: "u", items: ["x"], cta: null, note: "n",
+  }, list))
+  expect(html).toContain('aria-labelledby="t"')
+  expect(html.match(/<li/g)).toHaveLength(3)
+  expect(html).toContain("₺1/ay")
+  expect(html).toContain("Ek şube başına")
+  expect(html).toContain("Yakında")
 })

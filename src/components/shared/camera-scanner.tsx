@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
-import { ScanError, type ScanImagePayload } from "@/lib/ocr/scan-client"
+import { ScanError, scanErrorPrimaryAction, type ScanImagePayload } from "@/lib/ocr/scan-client"
 import { coverRegionToSource } from "@/lib/ocr/capture-crop"
 import { Camera, X, Zap, ZapOff, RefreshCw, AlertTriangle, Upload, Check, Keyboard } from "lucide-react"
 
@@ -52,6 +52,13 @@ export type CameraScannerProps = {
    * kapatıp değeri elle yazmayı seçer (tarayıcı kapanır, çağıran yazı alanına döner).
    */
   onManualEntry?: () => void
+  /**
+   * Opt-in: bu sunucu hata kodlarından biri gelirse (bkz. `ScanError.code`) hata
+   * ekranının birincil eylemi "Tekrar çek" yerine "El ile gir" olur — tekrar
+   * çekmenin sonuç vermeyeceği durumlar için (ör. aylık ruhsat okuma hakkı doldu,
+   * #1051). Yalnız `onManualEntry` verildiğinde etkilidir.
+   */
+  manualEntryErrorCodes?: readonly string[]
 }
 
 /**
@@ -72,6 +79,7 @@ export function CameraScanner({
   onClose,
   renderConfirm,
   onManualEntry,
+  manualEntryErrorCodes,
 }: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -82,6 +90,7 @@ export function CameraScanner({
 
   const [status, setStatus] = useState<ScannerStatus>("starting")
   const [errorMsg, setErrorMsg] = useState("")
+  const [errorCode, setErrorCode] = useState<string | null>(null)
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null)
   const [scannedValue, setScannedValue] = useState<string | null>(null)
   const [torchOn, setTorchOn] = useState(false)
@@ -187,6 +196,7 @@ export function CameraScanner({
     async (dataUrl: string, mimeType: string) => {
       setCapturedUrl(dataUrl)
       setErrorMsg("")
+      setErrorCode(null)
       setScannedValue(null)
       setStatus("scanning")
       try {
@@ -206,6 +216,7 @@ export function CameraScanner({
             ? err.message
             : "Bağlantı hatası. Lütfen tekrar deneyin."
         )
+        setErrorCode(err instanceof ScanError ? err.code ?? null : null)
         setStatus("error")
       }
     },
@@ -272,6 +283,7 @@ export function CameraScanner({
     setCapturedUrl(null)
     setScannedValue(null)
     setErrorMsg("")
+    setErrorCode(null)
     setStatus(streamRef.current ? "ready" : "unsupported")
   }, [])
 
@@ -293,12 +305,12 @@ export function CameraScanner({
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       {/* Üst bar */}
       <div className="flex items-center justify-between p-4 shrink-0">
-        <Button type="button" variant="ghost" size="icon" onClick={handleClose} className="rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white" aria-label="Kapat">
+        <Button type="button" variant="on-photo" size="icon" onClick={handleClose} aria-label="Kapat">
           <X className="size-5" />
         </Button>
         <span className="text-sm font-medium">{title}</span>
         {torchSupported && status === "ready" ? (
-          <Button type="button" variant="ghost" size="icon" onClick={toggleTorch} className="rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white" aria-label="Flaş">
+          <Button type="button" variant="on-photo" size="icon" onClick={toggleTorch} aria-label="Flaş">
             {torchOn ? <Zap className="size-5 text-warning-strong" /> : <ZapOff className="size-5" />}
           </Button>
         ) : (
@@ -378,7 +390,7 @@ export function CameraScanner({
                   <Button variant="foreground" size="lg" onClick={accept} className="gap-2">
                     <Check className="size-4" /> Kullan
                   </Button>
-                  <Button variant="outline" onClick={retake} className="gap-2 border-white/30 bg-white/10 text-white hover:bg-white/20">
+                  <Button variant="on-photo" onClick={retake} className="gap-2">
                     <RefreshCw className="size-4" /> Tekrar çek
                   </Button>
                 </div>
@@ -388,9 +400,16 @@ export function CameraScanner({
               <div className="flex flex-col items-center gap-3 text-center">
                 <AlertTriangle className="size-8 text-warning-strong" />
                 <p className="max-w-sm text-sm text-white">{errorMsg}</p>
-                <Button variant="outline" onClick={retake} className="gap-2 border-white/30 bg-white/10 text-white hover:bg-white/20">
-                  <RefreshCw className="size-4" /> Tekrar çek
-                </Button>
+                {onManualEntry &&
+                scanErrorPrimaryAction(errorCode, manualEntryErrorCodes, true) === "manual" ? (
+                  <Button variant="on-photo" onClick={onManualEntry} className="gap-2">
+                    <Keyboard className="size-4" /> El ile gir
+                  </Button>
+                ) : (
+                  <Button variant="on-photo" onClick={retake} className="gap-2">
+                    <RefreshCw className="size-4" /> Tekrar çek
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -420,9 +439,9 @@ export function CameraScanner({
         {onManualEntry && (
           <Button
             type="button"
-            variant="ghost"
+            variant="on-photo-ghost"
             onClick={onManualEntry}
-            className="absolute left-6 top-1/2 h-auto -translate-y-1/2 flex-col gap-1 rounded-xl px-3 py-2 text-xs text-white hover:bg-white/10 hover:text-white"
+            className="absolute left-6 top-1/2 h-auto -translate-y-1/2 flex-col gap-1 rounded-xl px-3 py-2 text-xs"
           >
             <Keyboard className="size-5" /> El ile gir
           </Button>
@@ -430,9 +449,9 @@ export function CameraScanner({
         {status === "ready" && (
           <Button
             type="button"
-            variant="ghost"
+            variant="on-photo"
             onClick={capture}
-            className="size-16 rounded-full border-4 border-white bg-white/20 text-white hover:bg-white/30 hover:text-white active:scale-95"
+            className="size-16 rounded-full border-4 border-white active:scale-95"
             aria-label="Çek"
           >
             <Camera className="size-7" />
@@ -442,9 +461,9 @@ export function CameraScanner({
         {(status === "ready" || status === "starting") && (
           <Button
             type="button"
-            variant="ghost"
+            variant="on-photo-ghost"
             onClick={() => fileInputRef.current?.click()}
-            className="absolute right-6 top-1/2 h-auto -translate-y-1/2 flex-col gap-1 rounded-xl px-3 py-2 text-xs text-white hover:bg-white/10 hover:text-white"
+            className="absolute right-6 top-1/2 h-auto -translate-y-1/2 flex-col gap-1 rounded-xl px-3 py-2 text-xs"
           >
             <Upload className="size-5" /> Dosyadan
           </Button>

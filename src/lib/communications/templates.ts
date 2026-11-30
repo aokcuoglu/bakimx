@@ -66,7 +66,7 @@ const TEMPLATE_DEFAULTS: Record<CommunicationTemplateKey, Record<TemplateChannel
     email: `<h2>Merhaba {customerName},</h2><p>{workshopName} tarafından <strong>{appointmentDate} {appointmentTime}</strong> tarihinde randevunuz oluşturulmuştur.</p><p>Araç: {vehiclePlate}</p><p><a href="{portalLink}">Detayları Görüntüle</a></p>`,
   },
   appointment_reminder: {
-    sms: "Sayın {customerName}, {workshopName} - yarın ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır.",
+    sms: "Sayın {customerName}, {workshopName} - {appointmentDay} ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır.",
     email: `<h2>Randevu Hatırlatması</h2><p>Sayın {customerName},</p><p><strong>{appointmentDate} {appointmentTime}</strong> tarihindeki randevunuzu hatırlatmak isteriz.</p><p>Araç: {vehiclePlate}</p><p>{customMessage}</p>`,
   },
   intake_approval: {
@@ -93,6 +93,34 @@ const TEMPLATE_DEFAULTS: Record<CommunicationTemplateKey, Record<TemplateChannel
     sms: "Sayın {customerName}, {workshopName} - araç pasaportunuz: {passportLink}",
     email: `<h2>Araç Pasaportunuz</h2><p>Sayın {customerName},</p><p>{workshopName} - aracınızın ({vehiclePlate}) servis geçmişini görüntüleyebilirsiniz.</p><p><a href="{passportLink}">Araç Pasaportunu Görüntüle</a></p>`,
   },
+}
+
+/**
+ * #890 öncesi varsayılan hatırlatma SMS'i ("yarın" sabit). Ayarlarda "Kaydet"e
+ * basan atölyelerde bu metin birebir saklı kaldı (#908).
+ */
+const LEGACY_APPOINTMENT_REMINDER_SMS =
+  "Sayın {customerName}, {workshopName} - yarın ({appointmentDate} {appointmentTime}) randevunuz bulunmaktadır."
+
+/**
+ * Kayıtlı şablonu çözer. Eski varsayılanla birebir aynı olan kayıt hiç
+ * özelleştirilmemiştir; güncel varsayılana düşer. Özelleştirilmiş metne
+ * dokunulmaz.
+ */
+export function resolveTemplateContent(
+  key: CommunicationTemplateKey,
+  channel: TemplateChannel,
+  saved: string | null | undefined,
+): string {
+  if (!saved) return getDefaultTemplate(key, channel)
+  if (
+    key === "appointment_reminder" &&
+    channel === "sms" &&
+    saved.trim() === LEGACY_APPOINTMENT_REMINDER_SMS
+  ) {
+    return getDefaultTemplate(key, channel)
+  }
+  return saved
 }
 
 export function getDefaultTemplate(key: CommunicationTemplateKey, channel: TemplateChannel): string {

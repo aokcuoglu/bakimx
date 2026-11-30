@@ -2,8 +2,10 @@
 
 import { useState } from "react"
 import { PriceRoll } from "./price-roll"
+import { BillingCycleToggle } from "./billing-cycle-toggle"
 import Link from "next/link"
-import { ArrowUpRight, Check, CircleCheck, Hexagon, MessageCircle, Minus, Pencil, X } from "lucide-react"
+import { ArrowUpRight, Check, CircleCheck, Hexagon, MessageCircle, Minus, Pencil, PlusCircle } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -16,85 +18,37 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
+  ADDON_CATALOG,
   PHOTO_UPLOAD_POLICY,
-  LITE_CAMPAIGN_DESCRIPTION,
   PLAN_COMPARISON,
-  PLAN_PACKAGES,
+  SERVICE_PACKAGE,
+  getPlanPackage,
+  isAddonLive,
+  type AddonCatalogItem,
   type PlanComparisonValue,
 } from "@/lib/plans-catalog"
-import type { PlanTier, SalePlanTier } from "@/lib/plan"
-import { isPlanDowngrade, isPlanUpgrade } from "@/lib/billing/plan-change"
+import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowView, type AddonRowViews } from "@/lib/billing/addon-row-state"
+import { ADDON_SECTION_ID, PLAN_SECTION_ID } from "@/lib/billing/addon-purchase"
+import { cn } from "@/lib/utils"
+import { branchRowActions } from "@/lib/billing/branch-slots"
+import { formatAddonMinor, isAddonOrderKey, type AddonOrderKey } from "@/lib/billing/addon-pricing"
+import type { AddonLandingReason } from "@/lib/billing/addon-landing"
+import { FEATURE_CATALOG, addonContactMessage } from "@/lib/feature-catalog"
+import { PLAN_SEATS, TRIAL_INCLUDES_ADDONS, type PlanTier, type SalePlanTier } from "@/lib/plan"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
-import { cn } from "@/lib/utils"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
+import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
+import { AddonCancelRowAction, addonCancelBadge, addonCancelCaption, hasAddonCancelAction } from "@/components/billing/addon-cancel-dialog"
+import { formatTrLongDate } from "@/lib/format-date"
 
 type BillingCycle = "monthly" | "yearly"
 
-function planBillingCaption(tier: SalePlanTier, cycle: BillingCycle): string {
-  return tier === "lite"
-    ? "Atölye başına · ücretsiz"
-    : `Atölye başına · ${cycle === "yearly" ? "yıllık" : "aylık"} faturalandırılır`
-}
+const PACKAGE = SERVICE_PACKAGE
 
-function BillingPeriod({
-  billing,
-  onChange,
-  subdued = false,
-  label = "Faturalama dönemi",
-  showYearlyBonus = false,
-}: {
-  billing: BillingCycle
-  onChange: (value: BillingCycle) => void
-  subdued?: boolean
-  label?: string
-  /** Floating “2 ay bedava” chip on the Yearly segment (Attio-style plans header). */
-  showYearlyBonus?: boolean
-}) {
-  return (
-    <div className={cn("relative", showYearlyBonus && "pt-3")}>
-      {showYearlyBonus && (
-        <Badge
-          variant="outline"
-          className="absolute right-0 top-0 z-10 rounded-full border-border bg-card px-2 py-0.5 text-[10px] font-medium text-muted-foreground shadow-sm"
-        >
-          2 ay bedava
-        </Badge>
-      )}
-      <ToggleGroup
-        type="single"
-        spacing={1}
-        aria-label={label}
-        className={cn(
-          subdued
-            ? "inline-flex w-auto gap-0.5 rounded-lg bg-muted p-0.5"
-            : "grid w-64 grid-cols-2 rounded-lg border bg-card p-1",
-        )}
-        value={billing}
-        onValueChange={(value) => {
-          if (value) onChange(value as BillingCycle)
-        }}
-      >
-        {(["monthly", "yearly"] as const).map((cycle) => (
-          <ToggleGroupItem
-            key={cycle}
-            value={cycle}
-            className={cn(
-              "w-full rounded-md px-4 py-1.5 text-sm font-medium text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm hover:text-foreground",
-              subdued && "h-7! min-w-0 w-auto rounded-lg px-2 py-1 text-sm font-medium tracking-[-0.07px] text-muted-foreground hover:bg-transparent data-[state=on]:!bg-card data-[state=on]:!text-foreground data-[state=on]:shadow-[inset_0_0_0_1px_var(--border),0_1px_2px_-1px_rgba(0,0,0,0.12)]",
-            )}
-          >
-            {cycle === "monthly" ? "Aylık" : "Yıllık"}
-            {subdued && cycle === "yearly" && (
-              <span className="rounded-md bg-primary/10 px-1 text-[11px] font-medium leading-4 text-primary-strong">-17%</span>
-            )}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </div>
-  )
+function planBillingCaption(cycle: BillingCycle): string {
+  return `Atölye başına · ${cycle === "yearly" ? "yıllık" : "aylık"} faturalandırılır`
 }
 
 function ComparisonValue({ value, minimal = false }: { value: PlanComparisonValue; minimal?: boolean }) {
@@ -103,7 +57,7 @@ function ComparisonValue({ value, minimal = false }: { value: PlanComparisonValu
       <span className="inline-flex items-center justify-center">
         {value.state === "included"
           ? <Check className="size-3.5 text-muted-foreground" strokeWidth={2.25} aria-hidden="true" />
-          : <X className="size-3.5 text-muted-foreground" strokeWidth={2.25} aria-hidden="true" />}
+          : <Minus className="size-3.5 text-muted-foreground" strokeWidth={2.25} aria-hidden="true" />}
         <span className="sr-only">{value.label}</span>
       </span>
     )
@@ -128,48 +82,264 @@ function ComparisonValue({ value, minimal = false }: { value: PlanComparisonValu
   return <span>{value.label}</span>
 }
 
+/** "Pakete dahil olanlar" — semantik tablo (masaüstü + ayarlar). */
+function IncludedTable({ label = "Pakete dahil olanlar" }: { label?: string }) {
+  return (
+    <Table aria-label={label} className="table-fixed">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead scope="col" className="w-[62%] px-4 text-xs font-medium text-muted-foreground">Özellik ve limit</TableHead>
+          <TableHead scope="col" className="px-4 text-center text-xs font-medium text-muted-foreground">{PACKAGE.name}</TableHead>
+        </TableRow>
+      </TableHeader>
+      {PLAN_COMPARISON.map((category) => (
+        <TableBody key={category.key}>
+          <TableRow className="hover:bg-transparent">
+            <TableHead scope="rowgroup" colSpan={2} className="h-auto bg-muted/40 px-4 pb-1 pt-4 text-sm font-semibold leading-5 text-foreground">
+              {category.label}
+            </TableHead>
+          </TableRow>
+          {category.rows.map((row) => (
+            <TableRow key={row.key} className="hover:bg-transparent">
+              <TableHead scope="row" className="h-auto px-4 py-2 text-sm font-medium leading-5 whitespace-normal text-foreground">
+                {row.label}
+                {row.description && <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{row.description}</span>}
+              </TableHead>
+              <TableCell className="px-4 py-2 text-center text-sm whitespace-normal text-foreground">
+                <ComparisonValue value={row.values[PACKAGE.tier]} minimal />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      ))}
+    </Table>
+  )
+}
+
+type AddonRowBadge = { label: string; variant: "secondary" | "outline"; className?: string }
+
+const ADDON_STATE_BADGE: Record<AddonRowState, AddonRowBadge> = {
+  active: { label: "Etkin", variant: "secondary", className: "bg-success/10 text-success-strong" },
+  trial: { label: "Denemede açık", variant: "secondary", className: "bg-primary/10 text-primary-strong" },
+  partial: { label: "Kısmen etkin", variant: "outline" },
+  locked: { label: "Ek özellik", variant: "secondary" },
+  purchasable: { label: "Ek özellik", variant: "secondary" },
+  needsPackage: { label: "Ek özellik", variant: "secondary" },
+  notAccount: { label: "Ek özellik", variant: "secondary" },
+  contact: { label: "Ek özellik", variant: "secondary" },
+  comingSoon: { label: "Yakında", variant: "secondary" },
+}
+
+/**
+ * Fiyatsız (canlı olmayan) satır her yüzeyde "Yakında" kalır. Canlı ek
+ * özelliklerin fiyatı herkese açık /fiyatlar'da da görünür (#1054); satın alma
+ * düğmesi yalnız ayarlarda (`renderAction`) çıkar.
+ */
+function addonBadge(addon: AddonCatalogItem, view: AddonRowView) {
+  return view.state === "locked" && addon.monthlyPrice === null
+    ? ADDON_STATE_BADGE.comingSoon
+    : ADDON_STATE_BADGE[view.state]
+}
+
+function AddonPrice({ addon }: { addon: AddonCatalogItem }) {
+  if (!isAddonLive(addon) || addon.monthlyPrice === null) return null
+  return (
+    <>
+      <p className="mt-1 text-xs font-medium leading-5 text-foreground">
+        {formatAddonMinor(addon.monthlyPrice * 100)}/ay · KDV dahil
+        {addon.yearlyPrice !== null && (
+          <span className="font-normal text-muted-foreground-strong"> · {formatAddonMinor(addon.yearlyPrice * 100)}/yıl</span>
+        )}
+      </p>
+      {addon.includedUsage && <p className="text-xs leading-5 text-muted-foreground">{addon.includedUsage}</p>}
+    </>
+  )
+}
+
+/** Satırın altında, eylem düğmesi olmayan durumların açıklaması. */
+function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: boolean): string | null {
+  // Açık ama ek hak alınabilen kalem (çoklu şube): not `addUnits` durumundan gelir (#1087).
+  const state = view.state === "active" && view.addUnits ? view.addUnits : view.state
+  switch (state) {
+    case "purchasable":
+      if (!canPurchase) return "Satın alma için yöneticinizle görüşün."
+      return maxReached ? "En fazla 20 ek şube hakkı alınabilir." : null
+    case "notAccount": return null
+    case "needsPackage": return "Ek özellik için önce paketi satın alın."
+    default: return null
+  }
+}
+
+export type BranchSlotsView = {
+  used: number
+  limit: number
+  paid: number
+  granted: number
+  maxPurchasable: number
+  /** Dönem sonunda kapanacak ücretli hak (#1122); `limit` bunu zaten düşmüş sayar. */
+  pendingCancel?: number
+  /** Bekleyen iptalin kapanış tarihi. */
+  pendingCancelAt?: Date | string | null
+}
+
+function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
+  if (!slots) return undefined
+  const pending = slots.pendingCancel ?? 0
+  const lines = [`Kullanılan: ${slots.used} / ${slots.limit + pending} şube hakkı`]
+  if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
+  if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
+  if (pending > 0) {
+    const when = slots.pendingCancelAt ? `${formatTrLongDate(slots.pendingCancelAt)} tarihinde` : "dönem sonunda"
+    lines.push(`${pending} ücretli hak ${when} kapanacak; yenilemede ücretlendirilmez.`)
+  }
+  return lines
+}
+
+function AddonRow({
+  addon,
+  view,
+  action,
+  presentation,
+  canPurchase,
+  caption,
+  badgeOverride,
+  maxReached = false,
+}: {
+  addon: AddonCatalogItem
+  view: AddonRowView
+  action?: React.ReactNode
+  presentation: "public" | "settings"
+  canPurchase: boolean
+  /** Satır başlığının altında ek bilgi satırları (ör. kullanılan şube hakkı). */
+  caption?: readonly string[]
+  /** Durum rozetinin yerine geçen rozet (ör. "İptal edilecek", #1052). */
+  badgeOverride?: AddonRowBadge
+  maxReached?: boolean
+}) {
+  const isSettings = presentation === "settings"
+  const badge = badgeOverride ?? addonBadge(addon, view)
+  const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
+  const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
+  // İki düğmeli satır (ek şube) telefonda eylemleri metnin ALTINA alır; metin tam genişlik kalır (#1122).
+  const stackActions = addon.unit === "extraBranch"
+  return (
+    <li className={cn("flex items-start gap-3 px-4 py-3", stackActions && "flex-wrap sm:flex-nowrap")}>
+      <PlusCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className={cn("min-w-0 flex-1", stackActions && "max-sm:min-w-[calc(100%-1.75rem)]")}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-sm font-medium text-foreground">{addon.name}</span>
+          <Badge variant={badge.variant} className={badge.className}>{badge.label}</Badge>
+        </div>
+        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{addon.description}</p>
+        <AddonPrice addon={addon} />
+        {isSettings && caption?.map((line) => (
+          <p key={line} className="mt-0.5 text-xs leading-5 text-muted-foreground">{line}</p>
+        ))}
+        {note && <p className="mt-1 text-xs font-medium leading-5 text-foreground">{note}</p>}
+        {view.state === "partial" && (
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+            Açık: {view.openFeatures.map((f) => FEATURE_CATALOG[f].name).join(", ")} · Kapalı: {closed.map((f) => FEATURE_CATALOG[f].name).join(", ")}
+          </p>
+        )}
+      </div>
+      {action && (
+        <div className={cn("shrink-0 self-start", stackActions && "max-sm:w-full max-sm:pl-7")}>{action}</div>
+      )}
+    </li>
+  )
+}
+
+/** Pakete dahil OLMAYAN, aylık ücretle eklenen özellikler (#829). */
+function AddonList({
+  headingId,
+  views = DEFAULT_ADDON_ROW_VIEWS,
+  renderAction,
+  presentation = "public",
+  canPurchase = false,
+  notice,
+  branchSlots,
+  addonCaption,
+  badgeFor,
+}: {
+  headingId: string
+  presentation?: "public" | "settings"
+  canPurchase?: boolean
+  /** `?addon=` ile gelindi ama pencere açılmadı: neden ve çıkış yolu. */
+  notice?: { reason: AddonLandingReason; message: string }
+  views?: AddonRowViews
+  /** Şube hakkı durumu: çoklu şube satırının açıklaması ve tavan bilgisi. */
+  branchSlots?: BranchSlotsView
+  /** Satır eylemi yuvası (ör. satın al); yoksa satır eylemsiz kalır. */
+  renderAction?: (addon: AddonCatalogItem, view: AddonRowView) => React.ReactNode
+  /** Satırın ek açıklaması (ör. dönem sonu iptal tarihi, #1052). */
+  addonCaption?: (addon: AddonCatalogItem) => readonly string[] | undefined
+  /** Satırın durum rozetini değiştirir (ör. iptali bekleyen ek özellik, #1052). */
+  badgeFor?: (addon: AddonCatalogItem) => AddonRowBadge | undefined
+}) {
+  const hasTrialRow = Object.values(views).some((view) => view.state === "trial")
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div className="space-y-1">
+        <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {presentation === "public"
+            ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."
+            : hasTrialRow
+            ? "“Denemede açık” işaretli olanları deneme süresince kullanabilirsiniz; ek şube hakkı denemede açık değildir. Deneme bitince yalnız “Etkin” olanlar açık kalır."
+            : "Servis Paketi’nin üzerine aylık ücretle eklenir; hesabınızdaki tüm şubelerde geçerlidir."}
+        </p>
+      </div>
+      {notice && (
+        <Alert variant="warning">
+          <AlertDescription className="space-y-2">
+            <span className="block">{notice.message}</span>
+            {notice.reason === "needsPackage" && (
+              <Button asChild variant="outline">
+                <Link href={`#${PLAN_SECTION_ID}`}>Paketi görüntüle</Link>
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      <ul className="divide-y rounded-xl bg-card shadow-[inset_0_0_0_1px_var(--border)]">
+        {ADDON_CATALOG.map((addon) => (
+          <AddonRow
+            key={addon.key}
+            addon={addon}
+            view={views[addon.key]}
+            action={renderAction?.(addon, views[addon.key])}
+            presentation={presentation}
+            canPurchase={canPurchase}
+            caption={addon.unit === "extraBranch" && views[addon.key].state === "active" ? branchSlotCaption(branchSlots) : addonCaption?.(addon)}
+            badgeOverride={badgeFor?.(addon)}
+            maxReached={addon.unit === "extraBranch" && branchSlots?.maxPurchasable === 0}
+          />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function PlanAction({
-  tier,
   billing,
   checkoutBasePath,
   ownedTier,
   hasPendingOrder,
   canPurchase,
-  compact = false,
-  publicCard = false,
-  settingsCard = false,
-  settingsSurface = "card",
-  liteRegistrationOpen = true,
+  planManageable = true,
   onSelectPlan,
-  onDowngrade,
 }: {
-  tier: SalePlanTier
   billing: BillingCycle
   checkoutBasePath: string
   ownedTier: PlanTier | null
   hasPendingOrder: boolean
   canPurchase: boolean
-  compact?: boolean
-  publicCard?: boolean
-  /** Attio settings cards/table CTAs. */
-  settingsCard?: boolean
-  /** Cards hide downgrade (table-only); table shows Düşür. */
-  settingsSurface?: "card" | "table"
-  liteRegistrationOpen?: boolean
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
-  onDowngrade?: (tier: SalePlanTier) => void
 }) {
-  const isOwned = ownedTier === tier
-  const pkg = PLAN_PACKAGES.find((plan) => plan.tier === tier)!
-  const downgrade = isPlanDowngrade(ownedTier, tier)
-  const upgrade = isPlanUpgrade(ownedTier, tier)
-  const popularVariant = publicCard ? "navy" : "foreground"
-  const buttonClassName = cn(
-    "w-full",
-    publicCard && "h-7 text-sm font-normal",
-    publicCard && !pkg.popular && !isOwned && "bg-card",
-    settingsCard && "h-7 text-sm font-medium",
-  )
+  if (!planManageable) return null
+  const isOwned = ownedTier === PACKAGE.tier
+  const isRegistration = checkoutBasePath.startsWith("/register")
 
   if (!canPurchase) {
     return (
@@ -180,60 +350,24 @@ function PlanAction({
   }
   if (hasPendingOrder) {
     return (
-      <Button type="button" disabled variant="outline" size={compact ? "sm" : "default"} className={buttonClassName}>
+      <Button type="button" disabled variant="outline" className="w-full">
         Bekleyen talebiniz var
       </Button>
     )
   }
 
-  if (tier === "lite" && checkoutBasePath.startsWith("/register") && !liteRegistrationOpen) {
-    return <p role="status" className="text-sm text-muted-foreground">Yeni Lite kayıtları kapalı. Mevcut üyelerin ücretsiz kullanımı devam ediyor.</p>
-  }
-
-  if (settingsCard) {
-    if (isOwned) {
-      return (
-        <Button type="button" disabled variant="secondary" size={compact ? "sm" : "default"} className={buttonClassName}>
-          Mevcut paket
-        </Button>
-      )
-    }
-    if (downgrade) {
-      if (settingsSurface === "card") return null
-      return (
-        <Button
-          type="button"
-          variant="outline"
-          size={compact ? "sm" : "default"}
-          className={buttonClassName}
-          onClick={() => onDowngrade?.(tier)}
-        >
-          Düşür
-        </Button>
-      )
-    }
-    const label = upgrade || ownedTier == null ? "Yükselt" : "Bu paketi seç"
+  // Yenileme ve dönem değişikliği "Paketi yönet" üzerinden yapılır; tek yol kalsın.
+  if (isOwned) {
     return (
-      <Button
-        type="button"
-        variant={pkg.popular ? "foreground" : "outline"}
-        size={compact ? "sm" : "default"}
-        className={buttonClassName}
-        onClick={() => onSelectPlan?.(tier, billing)}
-      >
-        {label}
+      <Button type="button" disabled variant="secondary" className="w-full">
+        Mevcut paket
       </Button>
     )
   }
 
-  const href = `${checkoutBasePath}?tier=${tier}&cycle=${billing}`
-  const label = isOwned
-    ? "Mevcut paket · Yenile"
-    : checkoutBasePath.startsWith("/register")
-      ? tier === "lite" ? "Ücretsiz hesap oluştur" : "Ücretsiz dene"
-      : "Bu paketi seç"
-  const trackSelection = () => trackMarketingEvent(tier === "lite" && checkoutBasePath.startsWith("/register") ? "lite_cta_click" : "purchase_started", {
-    plan_tier: tier,
+  const label = isRegistration ? "Ücretsiz dene" : "Paketi satın al"
+  const trackSelection = () => trackMarketingEvent("purchase_started", {
+    plan_tier: PACKAGE.tier,
     billing_cycle: billing,
     cta_location: "pricing_card",
   })
@@ -241,72 +375,20 @@ function PlanAction({
     return (
       <Button
         type="button"
-        variant={isOwned ? "secondary" : pkg.popular ? popularVariant : "outline"}
-        size={compact ? "sm" : "default"}
-        className={buttonClassName}
-        onClick={() => { trackSelection(); onSelectPlan(tier, billing) }}
+        variant="foreground"
+        className="w-full"
+        onClick={() => { trackSelection(); onSelectPlan(PACKAGE.tier, billing) }}
       >
-        {isOwned && <Check className="size-4" aria-hidden="true" />}{label}
+        {label}
       </Button>
     )
   }
   return (
-    <Button
-      asChild
-      variant={isOwned ? "secondary" : pkg.popular ? popularVariant : "outline"}
-      size={compact ? "sm" : "default"}
-      className={buttonClassName}
-    >
-      <Link
-        href={href}
-        onClick={trackSelection}
-      >
-        {isOwned && <Check className="size-4" aria-hidden="true" />}
+    <Button asChild variant="navy" className="w-full">
+      <Link href={`${checkoutBasePath}?tier=${PACKAGE.tier}&cycle=${billing}`} onClick={trackSelection}>
         {label}
       </Link>
     </Button>
-  )
-}
-
-function PlanHeading({
-  tier,
-  billing,
-  ownedTier,
-  centered = true,
-  trialTier = null,
-}: {
-  tier: SalePlanTier
-  billing: BillingCycle
-  ownedTier: PlanTier | null
-  centered?: boolean
-  trialTier?: SalePlanTier | null
-}) {
-  const pkg = PLAN_PACKAGES.find((plan) => plan.tier === tier)!
-  return (
-    <div className="space-y-2">
-      <div className={cn("flex min-h-6 flex-wrap items-center gap-1.5", centered && "justify-center")}>
-        <span className="font-semibold text-foreground">{pkg.name}</span>
-        {pkg.popular && <Badge>En popüler</Badge>}
-        {ownedTier === tier && <Badge variant="outline">Mevcut paket</Badge>}
-        {trialTier === tier && <Badge variant="outline">Deneme hakları</Badge>}
-      </div>
-      <p className="min-h-10 text-xs leading-5 text-muted-foreground">{pkg.tagline}</p>
-      <div>
-        {pkg.listMonthlyLabel && (
-          <s className="mr-1.5 text-xs text-muted-foreground">
-            {billing === "monthly" ? pkg.listMonthlyLabel : pkg.listYearlyLabel}
-          </s>
-        )}
-        <span className="text-xl font-bold text-foreground">
-          {billing === "monthly" ? pkg.monthlyLabel : pkg.yearlyLabel}
-        </span>
-        <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">KDV dahil</span>
-        {pkg.tier === "lite" && (
-          <span className="mt-1 block text-xs font-medium text-primary">Açılışa özel ücretsiz kayıt</span>
-        )}
-      </div>
-      {tier === "lite" && centered && <p className="text-xs leading-5 text-muted-foreground">{LITE_CAMPAIGN_DESCRIPTION}</p>}
-    </div>
   )
 }
 
@@ -317,20 +399,26 @@ export function PlanPackages({
   checkoutBasePath = "/checkout",
   hasPendingOrder = false,
   canPurchase = true,
-  liteRegistrationOpen = true,
+  planManageable = true,
   onSelectPlan,
   onManagePlan,
   onRequestCycleChange,
-  onDowngrade,
   settingsChrome = true,
-  trialTier = null,
   currentCycle = null,
   isTrialing = false,
   trialDaysLeft = null,
   referralDiscountBps = 0,
+  addonViews,
+  onPurchaseAddon,
+  addonNotice,
+  branchSlots,
+  addonCancel,
+  onCancelAddon,
+  onCancelBranchSlots,
 }: {
-  /** `public` = /fiyatlar marketing layout. `settings` / `comparison` = Attio-compact in-app cards. */
-  presentation?: "comparison" | "public" | "settings"
+  /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
+  presentation?: "public" | "settings"
+  /** Persisted, active (paid) tier — `null` during a trial. */
   ownedTier?: PlanTier | null
   workshopName?: string
   checkoutBasePath?: string
@@ -338,50 +426,58 @@ export function PlanPackages({
   hasPendingOrder?: boolean
   /** Billing viewers without billing.manage can compare, but cannot start checkout. */
   canPurchase?: boolean
-  liteRegistrationOpen?: boolean
+  /** Şubede paket/dönem yönetimi yok (#1097): "Paketi yönet" ve dönem geçişi gizlenir. */
+  planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
   onManagePlan?: () => void
   /** “Aylığa geç” / “Yıllığa geç” opens the manage-plan dialog on that cycle. */
   onRequestCycleChange?: (cycle: BillingCycle) => void
-  onDowngrade?: (tier: SalePlanTier) => void
-  /** Settings page heading and current-plan card. Hidden when the table is embedded in a dialog. */
+  /** Settings page heading and current-plan card. */
   settingsChrome?: boolean
-  trialTier?: SalePlanTier | null
   currentCycle?: BillingCycle | null
   isTrialing?: boolean
   trialDaysLeft?: number | null
   referralDiscountBps?: number
+  /** Ek özellik satırlarının durumu — yalnız `settings` görünümünde kullanılır. */
+  addonViews?: AddonRowViews
+  /** "Satın al" tıklanınca satın alma penceresini açar; yoksa satır eylemsiz kalır. */
+  onPurchaseAddon?: (key: AddonOrderKey) => void
+  /** Ek özellik bölümünün üstünde gösterilen açıklama (bkz. `resolveAddonLanding`). */
+  addonNotice?: { reason: AddonLandingReason; message: string }
+  /** Şube hakkı durumu (yalnız `settings`): "Kullanılan x / y" ve "Şube hakkı ekle" tavanı. */
+  branchSlots?: BranchSlotsView
+  /** Dönem sonu iptal durumu (yalnız `settings`, #1052). */
+  addonCancel?: AddonCancelState
+  /** "Dönem sonunda iptal et" tıklanınca onay penceresini açar. */
+  onCancelAddon?: (key: SelfCancellableAddonKey) => void
+  /** "Şube hakkını iptal et" tıklanınca ek şube hakkı iptal penceresini açar (#1122). */
+  onCancelBranchSlots?: () => void
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
-  const activeColumn = trialTier ?? ownedTier
+  const supportHref = getSupportWhatsAppUrl(`Merhaba, BakımX Servis Paketi hakkında bilgi almak istiyorum.${workshopName ? ` (${workshopName})` : ""}`)
 
   if (!isPublic) {
-    const currentPkg = PLAN_PACKAGES.find((plan) => plan.tier === (trialTier ?? ownedTier))
+    const currentPkg = isTrialing ? PACKAGE : ownedTier ? getPlanPackage(ownedTier) : undefined
     const stripCycle = currentCycle ?? "yearly"
-    const monthlyEquivalent = (pkg: (typeof PLAN_PACKAGES)[number], cycle: BillingCycle) => {
-      if (pkg.tier === "lite") return 0
-      const discounted = getDiscountedPlanPriceMinor(pkg.tier, cycle, referralDiscountBps) / 100
-      if (cycle === "monthly") return discounted
-      return Math.round(discounted / 12)
+    // Denemede seçilmiş bir dönem yoktur; dönem ifadesi ve geçiş eylemi yalnız
+    // dönemi belli ücretli aboneliklerde gösterilir.
+    const hasCommittedCycle = !isTrialing && currentCycle !== null
+    // Dönem belli değilken aylık liste fiyatı gösterilir (landing / fiyatlar ile aynı).
+    const stripPriceCycle: BillingCycle = hasCommittedCycle ? stripCycle : "monthly"
+    const monthlyEquivalent = (tier: PlanTier, cycle: BillingCycle) => {
+      const discounted = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps) / 100
+      return cycle === "monthly" ? discounted : Math.round(discounted / 12)
     }
-    const supportHref = getSupportWhatsAppUrl(`Merhaba, BakimX paket etkinleştirme hakkında bilgi almak istiyorum.${workshopName ? ` (${workshopName})` : ""}`)
-    const highlightedTier = (tier: SalePlanTier) => tier === activeColumn || (!activeColumn && PLAN_PACKAGES.find((plan) => plan.tier === tier)?.popular)
-    const columnFrame = (tier: SalePlanTier, edge: "top" | "mid" | "bottom") => cn(
-      "border-l border-border",
-      highlightedTier(tier) && "relative z-[1] border-transparent bg-card",
-      highlightedTier(tier) && edge === "top" && "rounded-t-xl shadow-[inset_1px_0_0_var(--primary),inset_-1px_0_0_var(--primary),inset_0_1px_0_var(--primary)]",
-      highlightedTier(tier) && edge === "mid" && "shadow-[inset_1px_0_0_var(--primary),inset_-1px_0_0_var(--primary)]",
-      highlightedTier(tier) && edge === "bottom" && "rounded-b-xl shadow-[inset_1px_0_0_var(--primary),inset_-1px_0_0_var(--primary),inset_0_-1px_0_var(--primary)]",
-    )
+    const packageAmount = monthlyEquivalent(PACKAGE.tier, billing)
     return (
-      <section id="lite" aria-label="Paketleri karşılaştırın" className="scroll-mt-20 min-w-0 space-y-4">
+      <section aria-label="Servis Paketi" className="min-w-0 space-y-4">
         {settingsChrome && (
           <>
             <div className="space-y-1">
-              <h2 className="text-2xl font-semibold tracking-[-0.4px] text-foreground">Paketler</h2>
+              <h2 className="text-2xl font-semibold tracking-[-0.4px] text-foreground">Paket ve ek özellikler</h2>
               <p className="text-sm leading-5 text-muted-foreground">
-                Servisinizin aşamasına göre tasarlandı. Aradığınızı bulamazsanız{" "}
+                Servis yönetimi için gereken her şey tek pakette. Sorunuz varsa{" "}
                 <a href={supportHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-foreground underline underline-offset-2">
                   bize yazın
                   <ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -395,12 +491,12 @@ export function PlanPackages({
                 <div className="flex items-center gap-2">
                   <span className="inline-flex h-5 items-center rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground">Mevcut</span>
                   {isTrialing && trialDaysLeft != null && (
-                    <span className="text-xs font-medium text-muted-foreground">{trialDaysLeft} gün deneme</span>
+                    <span className="text-xs font-medium text-muted-foreground">{trialDaysLeft} iş günü deneme</span>
                   )}
                 </div>
                 <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-primary">
                       <Hexagon className="size-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
@@ -408,328 +504,246 @@ export function PlanPackages({
                         <p className="text-lg font-semibold leading-6 tracking-[-0.2px] text-foreground">{currentPkg.name}</p>
                         {isTrialing && (
                           <span className="inline-flex h-5 items-center rounded-md bg-primary/10 px-1.5 text-xs font-medium text-primary-strong">
-                            Deneme
+                            {TRIAL_INCLUDES_ADDONS ? "Deneme · ek özellikler dahil" : "Deneme"}
                           </span>
                         )}
                       </div>
                       <p className="text-xs font-medium leading-4 text-muted-foreground">
-                        ₺{monthlyEquivalent(currentPkg, stripCycle).toLocaleString("tr-TR")} / ay
-                        {" · "}
-                        {stripCycle === "yearly" ? "yıllık faturalandırılır" : "aylık faturalandırılır"}
-                        {" · "}
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="compact"
-                          className="h-[18px] px-0 py-px text-xs font-medium text-primary"
-                          onClick={() => {
-                            const next = stripCycle === "yearly" ? "monthly" : "yearly"
-                            if (onRequestCycleChange) onRequestCycleChange(next)
-                            else setBilling(next)
-                          }}
-                        >
-                          {stripCycle === "yearly" ? "Aylığa geç" : "Yıllığa geç"}
-                        </Button>
+                        ₺{monthlyEquivalent(currentPkg.tier, stripPriceCycle).toLocaleString("tr-TR")} / ay
+                        {hasCommittedCycle && (stripCycle === "yearly" ? " · yıllık faturalandırılır" : " · aylık faturalandırılır")}
                       </p>
                     </div>
                   </div>
-                  {onManagePlan && (
-                    <Button type="button" variant="outline" className="h-8 shrink-0 rounded-[9px] px-2.5" onClick={onManagePlan}>
-                      <Pencil className="size-3.5" aria-hidden="true" />
-                      Paketi yönet
-                    </Button>
-                  )}
+                  <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+                    {planManageable && onManagePlan && (
+                      <Button type="button" variant="outline" className="shrink-0" onClick={onManagePlan}>
+                        <Pencil className="size-4" aria-hidden="true" />
+                        Paketi yönet
+                      </Button>
+                    )}
+                    {planManageable && hasCommittedCycle && (
+                      <Button
+                        type="button"
+                        variant="tint-ghost"
+                        className="shrink-0"
+                        onClick={() => {
+                          const next = stripCycle === "yearly" ? "monthly" : "yearly"
+                          if (onRequestCycleChange) onRequestCycleChange(next)
+                          else setBilling(next)
+                        }}
+                      >
+                        {stripCycle === "yearly" ? "Aylığa geç" : "Yıllığa geç"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
           </>
         )}
 
-        <div className="min-w-0 overflow-x-auto rounded-xl bg-card shadow-[inset_0_0_0_1px_var(--border)]">
-          <Table aria-label="Paket özelliklerini karşılaştırın" className="min-w-[720px] table-fixed border-separate border-spacing-0">
-            <TableHeader>
-              <TableRow className="border-border hover:bg-transparent">
-                <TableHead rowSpan={2} scope="col" className="relative w-[28%] bg-muted/40 px-4 py-4 align-top whitespace-normal rounded-tl-xl">
-                  <p className="text-sm font-semibold leading-5 text-foreground">Paketleri karşılaştırın</p>
-                  <p className="mt-0.5 text-xs font-medium leading-4 text-muted-foreground">Size uygun paketi bulun</p>
-                  <div className="absolute bottom-4 left-4 right-4">
-                    <BillingPeriod billing={billing} onChange={setBilling} subdued label="Faturalama dönemi" />
-                  </div>
-                </TableHead>
-                {PLAN_PACKAGES.map((pkg) => {
-                  const amount = monthlyEquivalent(pkg, billing)
-                  return (
-                    <TableHead
-                      key={pkg.tier}
-                      scope="col"
-                      className={cn(
-                        "w-[24%] px-4 py-4 text-left align-top whitespace-normal",
-                        columnFrame(pkg.tier, "top"),
-                      )}
-                    >
-                      <div className="min-h-10">
-                        <span className="text-sm font-semibold leading-5 text-foreground">{pkg.name}</span>
-                        {pkg.popular && <p className="text-xs font-medium leading-4 text-primary">Popüler</p>}
-                      </div>
-                      <p className="mt-2 text-[24px] font-semibold leading-7 tracking-[-0.48px] text-foreground">
-                        ₺{amount.toLocaleString("tr-TR")}
-                        <span className="ml-0.5 text-xs font-medium leading-4 tracking-normal text-muted-foreground">/ay</span>
-                      </p>
-                      <p className="mt-1 min-h-8 text-xs font-medium leading-4 text-muted-foreground">
-                        {planBillingCaption(pkg.tier, billing)}
-                        {referralDiscountBps > 0 && pkg.tier !== "lite" && <><br />İlk yıl %10 indirim</>}
-                      </p>
-                    </TableHead>
-                  )
-                })}
-              </TableRow>
-              <TableRow className="border-border hover:bg-transparent">
-                {PLAN_PACKAGES.map((pkg) => (
-                  <TableCell key={pkg.tier} className={cn("px-4 pb-4 pt-0", columnFrame(pkg.tier, "mid"))}>
-                    <PlanAction
-                      settingsCard
-                      settingsSurface="table"
-                      compact
-                      tier={pkg.tier}
-                      billing={billing}
-                      checkoutBasePath={checkoutBasePath}
-                      ownedTier={trialTier ?? ownedTier}
-                      hasPendingOrder={hasPendingOrder}
-                      canPurchase={canPurchase}
-                      liteRegistrationOpen={liteRegistrationOpen}
-                      onSelectPlan={onSelectPlan}
-                      onDowngrade={onDowngrade}
-                    />
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHeader>
-            {PLAN_COMPARISON.map((category, categoryIndex) => (
-              <TableBody key={category.key}>
-                <TableRow className="border-border hover:bg-transparent">
-                  <TableHead scope="rowgroup" className="h-auto bg-muted/40 px-4 pb-1 pt-4 text-sm font-semibold leading-5 text-foreground">
-                    {category.label}
-                  </TableHead>
-                  {PLAN_PACKAGES.map((pkg) => (
-                    <TableCell key={pkg.tier} className={cn("p-0", columnFrame(pkg.tier, "mid"))} />
-                  ))}
-                </TableRow>
-                {category.rows.map((row, rowIndex) => {
-                  const lastRow = categoryIndex === PLAN_COMPARISON.length - 1 && rowIndex === category.rows.length - 1
-                  return (
-                  <TableRow key={row.key} className="border-border hover:bg-transparent">
-                    <TableHead scope="row" className="h-auto bg-muted/40 px-4 py-1.5 text-sm font-medium leading-5 tracking-[-0.07px] whitespace-normal text-muted-foreground">
-                      {row.label}
-                    </TableHead>
-                    {PLAN_PACKAGES.map((pkg) => (
-                      <TableCell
-                        key={pkg.tier}
-                        className={cn(
-                          "px-4 py-1.5 text-center text-sm font-medium leading-5 whitespace-normal text-foreground",
-                          columnFrame(pkg.tier, lastRow ? "bottom" : "mid"),
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-4">
+            <div id={PLAN_SECTION_ID} className="scroll-mt-20 rounded-xl bg-card p-4 shadow-[inset_0_0_0_1px_var(--border)]">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold leading-5 text-foreground">{PACKAGE.name}</p>
+                  <p className="mt-0.5 text-xs leading-4 text-muted-foreground">{PACKAGE.tagline}</p>
+                </div>
+                <BillingCycleToggle value={billing} onChange={setBilling} yearlyHint="%17" yearlyHintSrSuffix=" indirim" />
+              </div>
+              <p className="mt-3 text-[24px] font-semibold leading-7 tracking-[-0.48px] text-foreground">
+                ₺{packageAmount.toLocaleString("tr-TR")}
+                <span className="ml-0.5 text-xs font-medium leading-4 tracking-normal text-muted-foreground">/ay</span>
+              </p>
+              <p className="mt-1 text-xs font-medium leading-4 text-muted-foreground">
+                {planBillingCaption(billing)} · KDV dahil
+                {referralDiscountBps > 0 && <> · İlk yıl %10 indirim</>}
+              </p>
+              <div className="mt-4 empty:hidden">
+                <PlanAction
+                  billing={billing}
+                  checkoutBasePath={checkoutBasePath}
+                  ownedTier={ownedTier}
+                  hasPendingOrder={hasPendingOrder}
+                  canPurchase={canPurchase}
+                  planManageable={planManageable}
+                  onSelectPlan={onSelectPlan}
+                />
+              </div>
+            </div>
+            <AddonList
+              headingId={ADDON_SECTION_ID}
+              presentation="settings"
+              canPurchase={canPurchase}
+              notice={addonNotice}
+              views={addonViews}
+              branchSlots={
+                branchSlots && { ...branchSlots, pendingCancelAt: addonCancel?.branchSlots.pending?.effectiveAt ?? null }
+              }
+              addonCaption={(addon) => addonCancelCaption(addonCancel, addon.key)}
+              badgeFor={(addon) => addonCancelBadge(addonCancel, addon.key)}
+              renderAction={(addon, view) => {
+                if (hasAddonCancelAction(addonCancel, addon.key, canPurchase && !!onCancelAddon)) {
+                  return <AddonCancelRowAction addonKey={addon.key} state={addonCancel} canManage={canPurchase} onCancel={onCancelAddon} />
+                }
+                if (!canPurchase) return null
+                if (addon.unit === "extraBranch" && isAddonOrderKey(addon.key)) {
+                  // Bekleyen iptal varken yeni hak alınmaz; önce iptal geri alınır (#1122).
+                  const actions = branchRowActions({
+                    rowActive: view.state === "active",
+                    addUnitsPurchasable: view.addUnits === "purchasable",
+                    canPurchaseHandler: !!onPurchaseAddon,
+                    canCancelHandler: !!onCancelBranchSlots,
+                    maxPurchasable: branchSlots?.maxPurchasable ?? 1,
+                    cancellable: addonCancel?.branchSlots.cancellable ?? 0,
+                    hasPendingCancel: !!addonCancel?.branchSlots.pending,
+                  })
+                  if (actions.add || actions.cancel) {
+                    const key = addon.key
+                    return (
+                      <div className="flex flex-col items-stretch gap-2">
+                        {actions.add && onPurchaseAddon && (
+                          <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
+                            Ek şube hakkı ekle
+                            <span className="sr-only"> {addon.name}</span>
+                          </Button>
                         )}
-                      >
-                        <ComparisonValue value={row.values[pkg.tier]} minimal />
-                      </TableCell>
-                    ))}
-                  </TableRow>
+                        {actions.cancel && (
+                          <Button type="button" variant="outline" onClick={onCancelBranchSlots}>
+                            Şube hakkını iptal et
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  }
+                  if (view.state === "active") return null
+                }
+                if (view.state === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
+                  const key = addon.key
+                  return (
+                    <Button type="button" variant="foreground" onClick={() => onPurchaseAddon(key)}>
+                      Satın al
+                      <span className="sr-only"> {addon.name}</span>
+                    </Button>
                   )
-                })}
-              </TableBody>
-            ))}
-          </Table>
+                }
+                if (view.state === "contact") {
+                  return (
+                    <Button asChild variant="outline">
+                      <Link href={getSupportWhatsAppUrl(addonContactMessage(addon.features[0]))} target="_blank" rel="noopener noreferrer">
+                        İletişime geçin
+                        <span className="sr-only">: {addon.name}, yeni sekmede açılır</span>
+                      </Link>
+                    </Button>
+                  )
+                }
+                return null
+              }}
+            />
+          </div>
+          <div className="min-w-0 overflow-hidden rounded-xl bg-card shadow-[inset_0_0_0_1px_var(--border)]">
+            <IncludedTable />
+          </div>
         </div>
       </section>
     )
   }
 
   return (
-    <section id="lite" aria-label="Paketleri karşılaştırın" className="scroll-mt-20 space-y-5">
-      <div className="sr-only space-y-1 text-center">
-        <h2 className="text-xl font-bold text-foreground sm:text-2xl">Paketleri karşılaştırın</h2>
-        <p className="text-sm text-muted-foreground">Fiyatı, kullanım limitlerini ve özellikleri yan yana inceleyin.</p>
-      </div>
+    <section aria-label="Servis Paketi" className="space-y-5">
       <div className="flex justify-center pt-2">
-        <BillingPeriod billing={billing} onChange={setBilling} subdued />
+        <BillingCycleToggle value={billing} onChange={setBilling} yearlyHint="%17" yearlyHintSrSuffix=" indirim" />
       </div>
-      <div className="relative !mt-16 grid gap-6 border-y border-border/50 px-3 py-3 md:grid-cols-3 before:pointer-events-none before:absolute before:-inset-y-10 before:inset-x-0 before:border-x before:border-border/40" aria-label="Paketler">
-        <span aria-hidden="true" className="pointer-events-none absolute -left-1 -top-2 text-xs text-border">+</span>
-        <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-2 text-xs text-border">+</span>
-        <span aria-hidden="true" className="pointer-events-none absolute -bottom-2 -left-1 text-xs text-border">+</span>
-        <span aria-hidden="true" className="pointer-events-none absolute -bottom-2 -right-1 text-xs text-border">+</span>
-        {PLAN_PACKAGES.map((pkg) => (
-          <div key={pkg.tier} className="relative before:pointer-events-none before:absolute before:-inset-y-14 before:-left-3 before:hidden before:border-l before:border-border/40 md:before:block first:before:border-0">
-            <Card
-              role="article"
-              aria-labelledby={`paket-${pkg.tier}`}
-              className={cn("relative h-full min-h-[400px] gap-0 overflow-visible rounded-xl border border-border/70 p-6 shadow-sm ring-0", pkg.popular && "border-foreground/20 ring-2 ring-foreground/10")}
-            >
-              <h3 id={`paket-${pkg.tier}`} className="text-xl font-medium tracking-tight">{pkg.name}</h3>
-              <div className="mt-7" aria-live="polite" aria-atomic="true">
-                <div className="flex min-h-12 flex-wrap items-center gap-3">
-                  <p className="flex items-baseline text-[40px] font-semibold leading-[48px] tracking-[-0.025em]">
-                    {pkg.tier === "lite" ? "0 TL" : (
-                      <>
-                        <span>₺</span>
-                        <PriceRoll
-                          monthly={pkg.monthlyPrice.toLocaleString("tr-TR")}
-                          yearly={pkg.yearlyPrice.toLocaleString("tr-TR")}
-                          cycle={billing}
-                        />
-                      </>
-                    )}
-                  </p>
-                  {pkg.tier !== "lite" && billing === "yearly" && <Badge variant="outline" className="rounded-sm border-border bg-muted text-foreground font-normal">2 ay bedava</Badge>}
-                </div>
-                <p className="min-h-5 text-xs leading-5 text-muted-foreground">{planBillingCaption(pkg.tier, billing)} · KDV dahil</p>
-              </div>
-              <p className="mt-8 min-h-10 text-sm font-medium leading-5">{pkg.tagline}</p>
-              <ul className="mb-8 mt-2.5 space-y-2.5">
-                {pkg.highlights.slice(0, 3).map((highlight) => (
-                  <li key={highlight} className="flex items-start gap-2 text-sm leading-5 text-muted-foreground">
-                    <Check className="mt-0.5 size-4 shrink-0 rounded-[5px] bg-muted text-muted-foreground" aria-hidden="true" />
-                    {highlight}
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-auto">
-                <PlanAction publicCard tier={pkg.tier} billing={billing} checkoutBasePath={checkoutBasePath} ownedTier={ownedTier} hasPendingOrder={hasPendingOrder} canPurchase={canPurchase} liteRegistrationOpen={liteRegistrationOpen} onSelectPlan={onSelectPlan} />
-              </div>
-            </Card>
+      <div className="mx-auto grid max-w-4xl gap-6 !mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Card
+          role="article"
+          aria-labelledby={`paket-${PACKAGE.tier}`}
+          className="relative h-full gap-0 rounded-xl border border-border/70 p-6 shadow-sm ring-0"
+        >
+          <h3 id={`paket-${PACKAGE.tier}`} className="text-xl font-medium tracking-tight">{PACKAGE.name}</h3>
+          <div className="mt-7" aria-live="polite" aria-atomic="true">
+            <div className="flex min-h-12 flex-wrap items-center gap-3">
+              <p className="flex items-baseline text-[40px] font-semibold leading-[48px] tracking-[-0.025em]">
+                <span>₺</span>
+                <PriceRoll
+                  monthly={PACKAGE.monthlyPrice.toLocaleString("tr-TR")}
+                  yearly={PACKAGE.yearlyPrice.toLocaleString("tr-TR")}
+                  cycle={billing}
+                />
+              </p>
+              {billing === "yearly" && <Badge variant="outline" className="rounded-sm border-border bg-muted font-normal text-foreground">2 ay bedava</Badge>}
+            </div>
+            <p className="min-h-5 text-xs leading-5 text-muted-foreground">{planBillingCaption(billing)} · KDV dahil</p>
           </div>
-        ))}
+          <p className="mt-8 text-sm font-medium leading-5">{PACKAGE.tagline}</p>
+          <ul className="mb-8 mt-2.5 space-y-2.5">
+            {PACKAGE.highlights.map((highlight) => (
+              <li key={highlight} className="flex items-start gap-2 text-sm leading-5 text-muted-foreground">
+                <Check className="mt-0.5 size-4 shrink-0 rounded-[5px] bg-muted text-muted-foreground" aria-hidden="true" />
+                {highlight}
+              </li>
+            ))}
+            <li className="flex items-start gap-2 text-sm leading-5 text-muted-foreground">
+              <Check className="mt-0.5 size-4 shrink-0 rounded-[5px] bg-muted text-muted-foreground" aria-hidden="true" />
+              {PACKAGE.seats} kullanıcı dahil
+            </li>
+          </ul>
+          <div className="mt-auto">
+            <PlanAction billing={billing} checkoutBasePath={checkoutBasePath} ownedTier={ownedTier} hasPendingOrder={hasPendingOrder} canPurchase={canPurchase} onSelectPlan={onSelectPlan} />
+          </div>
+        </Card>
+        <div className="hidden lg:block">
+          <AddonList headingId="fiyat-ek-ozellikler" />
+        </div>
       </div>
-      <div className="mx-auto max-w-3xl !mt-16 space-y-3 text-center text-xs leading-5 text-muted-foreground">
-        <p>Ücretli paketlerde kart bilgisi olmadan 7 iş günü deneme. Yıllık ödemede 2 ay bedava. Tüm fiyatlara KDV dahildir.</p>
-        <p>{LITE_CAMPAIGN_DESCRIPTION} Otomatik ücretliye dönüşmez. Ücretli paketi kendi onayınızla etkinleştirirsiniz.</p>
+      <div className="mx-auto max-w-3xl !mt-12 space-y-3 text-center text-xs leading-5 text-muted-foreground">
+        <p>Kart bilgisi olmadan 7 iş günü ücretsiz deneme. Yıllık ödemede 2 ay bedava. Tüm fiyatlara KDV dahildir.</p>
+        <p>
+          Pakette {PLAN_SEATS.pro} kullanıcı vardır; daha fazlası için bizimle iletişime geçin. Deneme otomatik ücretliye
+          dönüşmez, paketi kendi onayınızla etkinleştirirsiniz.
+        </p>
       </div>
       <div className="pb-6 pt-16 text-center sm:pt-24">
-        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Her paketin detayını karşılaştırın.</h2>
-        <p className="mt-3 text-sm text-muted-foreground">Servisinizin ihtiyaçlarına göre özellikleri ve kullanım limitlerini inceleyin.</p>
+        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pakete neler dahil?</h2>
+        <p className="mt-3 text-sm text-muted-foreground">Servis yönetimi için gereken özellikler ve kullanım limitleri.</p>
       </div>
 
-      <div className="hidden lg:block">
-        <Table aria-label="Paket özelliklerini karşılaştırın" className="table-fixed" containerClassName="overflow-visible">
-          <TableHeader className="sticky top-[68px] z-30 bg-card shadow-[0_1px_0_var(--border)]">
-            <TableRow className="hover:bg-transparent">
-              <TableHead scope="col" className="w-[28%] px-5 py-5 align-top whitespace-normal">
-                <div className="flex min-h-32 flex-col justify-end gap-4 pb-1">
-                  <span className="text-xs leading-5 text-muted-foreground">Tercih ettiğiniz<br />ödeme dönemini seçin</span>
-                  <div className="space-y-1">
-                    <BillingPeriod billing={billing} onChange={setBilling} subdued label="Karşılaştırma faturalama dönemi" />
-                    <p className="text-[11px] font-normal text-muted-foreground">Yıllık ödemede 2 ay bedava</p>
-                  </div>
-                </div>
-              </TableHead>
-              {PLAN_PACKAGES.map((pkg) => (
-                <TableHead
-                  key={pkg.tier}
-                  scope="col"
-                  className="w-[24%] px-4 py-5 text-left align-top whitespace-normal"
-                >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-2xl font-medium tracking-tight">{pkg.name}</span>
-                      {pkg.popular && <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary-strong font-normal">Popüler</Badge>}
-                    </div>
-                    <p className="min-h-10 text-xs font-normal leading-5 text-muted-foreground">
-                      {billing === "monthly" ? pkg.monthlyLabel : pkg.yearlyLabel} · KDV dahil<br />
-                      {planBillingCaption(pkg.tier, billing)}
-                    </p>
-                  </div>
-                  <div className="mt-4">
-                    <PlanAction
-                      publicCard
-                      tier={pkg.tier}
-                      billing={billing}
-                      checkoutBasePath={checkoutBasePath}
-                      ownedTier={ownedTier}
-                      hasPendingOrder={hasPendingOrder}
-                      canPurchase={canPurchase}
-                      liteRegistrationOpen={liteRegistrationOpen}
-                      onSelectPlan={onSelectPlan}
-                    />
-                  </div>
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          {PLAN_COMPARISON.map((category) => (
-            <TableBody key={category.key}>
-              <TableRow className="border-border/60 hover:bg-transparent">
-                <TableHead scope="rowgroup" colSpan={4} className="h-auto px-5 pb-4 pt-12 text-lg font-medium tracking-tight">
-                  {category.label}
-                </TableHead>
-              </TableRow>
-              {category.rows.map((row) => (
-                <TableRow key={row.key} className="border-border/40 hover:bg-transparent">
-                  <TableHead scope="row" className="h-auto px-5 py-3.5 text-xs leading-5 font-medium whitespace-normal text-muted-foreground">
-                    {row.label}
-                    {row.description && <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{row.description}</span>}
-                  </TableHead>
-                  {PLAN_PACKAGES.map((pkg) => (
-                    <TableCell
-                      key={pkg.tier}
-                      className={cn(
-                        "px-4 py-3.5 text-center text-xs whitespace-normal text-muted-foreground",
-                        (!trialTier && pkg.popular) && "bg-muted/40",
-                      )}
-                    >
-                      <ComparisonValue value={row.values[pkg.tier]} minimal />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          ))}
-        </Table>
+      <div className="mx-auto hidden max-w-4xl lg:block">
+        <IncludedTable />
       </div>
 
-      <Tabs defaultValue={checkoutBasePath.startsWith("/register") ? "lite" : "pro"} className="lg:hidden">
-        <TabsList className="sticky top-[68px] z-30 grid h-auto w-full grid-cols-3 border-b bg-card">
-          {PLAN_PACKAGES.map((pkg) => (
-            <TabsTrigger key={pkg.tier} value={pkg.tier} className="min-h-7 px-2">
-              {pkg.name}
-            </TabsTrigger>
-          ))}
+      <Tabs defaultValue="included" className="lg:hidden">
+        <TabsList size="control" className="grid w-full grid-cols-2">
+          <TabsTrigger value="included">Pakete dahil</TabsTrigger>
+          <TabsTrigger value="addons">Ek özellikler</TabsTrigger>
         </TabsList>
-        {PLAN_PACKAGES.map((pkg) => (
-          <TabsContent key={pkg.tier} value={pkg.tier} className="space-y-4 rounded-xl border bg-card p-4">
-            <PlanHeading tier={pkg.tier} billing={billing} ownedTier={ownedTier} />
-            <PlanAction
-              publicCard
-              tier={pkg.tier}
-              billing={billing}
-              checkoutBasePath={checkoutBasePath}
-              ownedTier={ownedTier}
-              hasPendingOrder={hasPendingOrder}
-              canPurchase={canPurchase}
-              liteRegistrationOpen={liteRegistrationOpen}
-              onSelectPlan={onSelectPlan}
-            />
-            {PLAN_COMPARISON.map((category) => (
-              <section key={category.key} aria-labelledby={`mobil-${pkg.tier}-${category.key}`} className="space-y-2">
-                <h3 id={`mobil-${pkg.tier}-${category.key}`} className="border-b pb-2 text-sm font-semibold text-foreground">
-                  {category.label}
-                </h3>
-                <dl className="divide-y">
-                  {category.rows.map((row) => (
-                    <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2.5">
-                      <dt className="min-w-0 text-sm text-foreground">
-                        {row.label}
-                        {row.description && <span className="mt-0.5 block text-xs text-muted-foreground">{row.description}</span>}
-                      </dt>
-                      <dd className="text-right text-sm font-medium"><ComparisonValue value={row.values[pkg.tier]} /></dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            ))}
-          </TabsContent>
-        ))}
+        <TabsContent value="included" className="space-y-4 rounded-xl border bg-card p-4">
+          {PLAN_COMPARISON.map((category) => (
+            <section key={category.key} aria-labelledby={`mobil-${category.key}`} className="space-y-2">
+              <h3 id={`mobil-${category.key}`} className="border-b pb-2 text-sm font-semibold text-foreground">
+                {category.label}
+              </h3>
+              <dl className="divide-y">
+                {category.rows.map((row) => (
+                  <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2.5">
+                    <dt className="min-w-0 text-sm text-foreground">
+                      {row.label}
+                      {row.description && <span className="mt-0.5 block text-xs text-muted-foreground">{row.description}</span>}
+                    </dt>
+                    <dd className="text-right text-sm font-medium"><ComparisonValue value={row.values[PACKAGE.tier]} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </TabsContent>
+        <TabsContent value="addons">
+          <AddonList headingId="mobil-ek-ozellikler" />
+        </TabsContent>
       </Tabs>
 
-      <div className="rounded-lg border bg-muted/30 p-4 text-xs leading-5 text-muted-foreground">
+      <div className="mx-auto max-w-4xl rounded-lg border bg-muted/30 p-4 text-xs leading-5 text-muted-foreground">
         <p className="font-medium text-foreground">Fotoğraf yükleme kuralları</p>
         <p>
           Tek seçimde en fazla {PHOTO_UPLOAD_POLICY.maxPerSelection} fotoğraf ve fotoğraf başına en fazla{" "}
@@ -740,9 +754,9 @@ export function PlanPackages({
       </div>
 
       <p className="text-center text-xs text-muted-foreground">
-        Lite süresiz ücretsizdir; kart gerekmez ve otomatik ücretliye dönüşmez. Profesyonel ve Premium kayıtlarında mevcut 7 iş günlük deneme geçerlidir.{" "}
+        Sorunuz mu var?{" "}
         <a
-          href={getSupportWhatsAppUrl(`Merhaba, BakimX paket etkinleştirme hakkında bilgi almak istiyorum.${workshopName ? ` (${workshopName})` : ""}`)}
+          href={supportHref}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-primary hover:underline"

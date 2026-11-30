@@ -1,18 +1,27 @@
 "use client"
 
-import { useState } from "react"
-import Link from "next/link"
+import { useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { PaymentBadge } from "@/components/shared/status-badge"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { DetailPanel, DetailPill, DetailEmpty, DetailItem, OrderPaymentPill, detail, surface } from "@/components/orders/order-detail-surface"
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import type { OrderStatusKey } from "@/lib/constants"
 import { formatTRY } from "@/lib/format"
-import { liraToKurus, percentToBps, applyDiscountKurus, applyTaxBps, addKurus } from "@/lib/money"
+import { liraToKurus, percentToBps } from "@/lib/money"
+import { computeDiscountedTotals } from "@/lib/totals"
 import { PAYMENT_METHOD_LABELS } from "@/lib/cashbox/status"
+import { isOrderLocked } from "@/lib/status-transitions"
+import type { OrderStatus } from "@prisma/client"
+import { formatChainAmount, orderTotalsChain, totalsChainText } from "@/lib/orders/totals-chain"
 import type { PaymentMethodKey } from "@/lib/cashbox/status"
 import type {
   TechnicianChecklistItem,
@@ -22,16 +31,16 @@ import type {
 import { formatDate } from "@/lib/utils-client"
 import {
   Plus,
-  Wrench,
   Loader2,
   Pencil,
-  Calculator,
   Wallet,
-  ChevronRight,
+  PackagePlus,
+  Wrench,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { SendReminderButton } from "@/components/orders/send-reminder-button"
-import { PartsLaborGrid } from "@/components/orders/parts-labor-grid"
+import { PartsLaborGrid, type PartsAddType, type PurchaseAddContext } from "@/components/orders/parts-labor-grid"
+import pl from "./parts-labor.module.css"
 import type { LaborCatalogRow } from "@/lib/labor/types"
 import type { PartsRequestRow } from "@/components/orders/parts-request-panel"
 import { CollectionQuickModal } from "@/components/cashbox/collection-quick-modal"
@@ -94,6 +103,8 @@ export type Totals = {
   laborTotal: number
   externalLaborTotal: number
   subtotal: number
+  /** KDV'ye tabi kalemlerin net toplamı (önizleme için). */
+  taxableSubtotal: number
   discountAmount: number
   taxAmount: number
   grandTotal: number
@@ -107,7 +118,13 @@ export type OrderDetailData = {
   id: string
   workOrderNo: string
   status: string
+  /** Gösterilen ödeme durumu: kasa açıkken tutarlardan türetilir (#912, page.tsx). */
   paymentStatus: string
+  /**
+   * Yeni tahsilat kapalı mı (iptal emir ya da teslim edilmiş ve ödenmiş). Sunucuda,
+   * tahsilat action'ının kapısıyla aynı girdiden (önbellekteki ödeme durumu) hesaplanır.
+   */
+  collectionsLocked: boolean
   technicianName: string | null
   assignedTechnicianId: string | null
   assignedTechnicianName: string | null
@@ -181,29 +198,54 @@ export type PricingMetaDraft = {
 
 // `primary: true` marks the happy-path forward action; other forwards are
 // secondary, `cancelled` is destructive. Consumed by the merged detail header.
+//
+// #912 — durum YALNIZ başlıktan değişir (bilgi kartındaki Durum Select'i kalktı).
+// Bu yüzden harita durum makinesinin sunduğu her hedefi taşır: anahtar kümesi
+// `orderStatusOptions(s).slice(1)` ile birebir aynıdır (header-actions.test.ts).
+// Başlıktaki iptal her durumda onay penceresi açar (work-order-detail.tsx).
 export const NEXT_STATUSES: Record<string, { key: OrderStatusKey; label: string; primary?: boolean }[]> = {
   // Onay artık teslimde (delivery OTP) alınır, kabulde değil (bkz. status-transitions.ts).
   // Taslak iş emri doğrudan başlar; "Onaya Gönder" kaldırıldı. waiting_approval sadece
   // eski kayıtlar ileri gidebilsin diye durur (onay jargonu olmadan).
-  draft: [{ key: "in_progress", label: "Başla", primary: true }],
+  draft: [
+    { key: "in_progress", label: "Başla", primary: true },
+    { key: "cancelled", label: "İptal" },
+  ],
   waiting_approval: [
     { key: "in_progress", label: "Başla", primary: true },
     { key: "cancelled", label: "İptal" },
   ],
-  approved: [{ key: "in_progress", label: "Başla", primary: true }, { key: "waiting_parts", label: "Parça Bekliyor" }],
+  approved: [
+    { key: "in_progress", label: "Başla", primary: true },
+    { key: "waiting_parts", label: "Parça Bekliyor" },
+    { key: "cancelled", label: "İptal" },
+  ],
   in_progress: [
     { key: "waiting_parts", label: "Parça Bekliyor" },
     { key: "ready_for_delivery", label: "Teslime Hazır", primary: true },
+    { key: "cancelled", label: "İptal" },
   ],
   waiting_parts: [
     { key: "in_progress", label: "Devam Et", primary: true },
     { key: "ready_for_delivery", label: "Teslime Hazır" },
+    { key: "cancelled", label: "İptal" },
   ],
-  ready_for_delivery: [{ key: "delivered", label: "Teslim Edildi", primary: true }, { key: "cancelled", label: "İptal" }],
+  ready_for_delivery: [
+    { key: "delivered", label: "Teslim Edildi", primary: true },
+    // Teslimden önce işe geri dönmek (ör. son kontrolde eksik çıktı).
+    { key: "in_progress", label: "İşleme Geri Al" },
+    { key: "cancelled", label: "İptal" },
+  ],
   delivered: [],
   cancelled: [{ key: "draft", label: "Yeniden Aktif Et", primary: true }],
 }
 
+/**
+ * Kalemler paneli. Ekleme düğmesi sayfada tek yerde (#912): grid'in araç çubuğu
+ * bu kabukta gizli (parts-labor.module.css), hızlı işlemler (#881) ve başlıktaki
+ * "Kalem ekle" menüsü aynı pencereyi açar. Menü, hızlı işlem satırından uzakta
+ * (uzun sayfada Kalemler'e kaydırılmışken) ekleme yolu kalsın diye durur.
+ */
 export function PartsLaborCard({
   orderId,
   status,
@@ -215,6 +257,14 @@ export function PartsLaborCard({
   laborCatalog,
   taxRateBps,
   onApplyStandardTax,
+  addingType,
+  onAddingTypeChange,
+  rememberAddOpener,
+  onAddDialogCloseAutoFocus,
+  totals,
+  onNavigateToPayment,
+  purchase = null,
+  addSurface,
 }: {
   orderId: string
   status: string
@@ -228,19 +278,77 @@ export function PartsLaborCard({
   taxRateBps?: number | null
   /** Bir satırın KDV tick'i açılırken oran tanımsızsa standart %20'yi iş emrine yazar. */
   onApplyStandardTax?: () => void
+  /**
+   * Ekleme penceresi dışarıdan yönetilir: hızlı işlemler (#881) ve başlıktaki
+   * "Kalem ekle" menüsü açar. Zorunlu — kabuk grid araç çubuğunu her zaman
+   * gizlediği için (#912) başka ekleme yolu yok.
+   */
+  addingType: PartsAddType | null
+  onAddingTypeChange: (type: PartsAddType | null) => void
+  /**
+   * "Kalem ekle" menüsü pencereyi açarken menünün düğmesini bildirir; pencere
+   * kapanınca odak oraya döner (#913). Menü öğesi o anda DOM'dan kalkar.
+   */
+  rememberAddOpener?: (opener: HTMLElement | null) => void
+  onAddDialogCloseAutoFocus?: (event: Event) => void
+  /**
+   * Sayfanın tek toplam kaynağı (`order.totals`). Verilirse tek kolonda Kalemler'in
+   * sonunda Genel Toplam satırı çıkar; iki kolonda para raydaki Ödeme kartındadır (#967).
+   */
+  totals?: Totals
+  /** Toplam satırının "Ödeme" bağlantısı: Ödeme bölümüne kaydırır. */
+  onNavigateToPayment?: () => void
+  /**
+   * Dış alım ekleme bağlamı (#1070). Yalnız `procurement` + `parts.purchase`
+   * varken dolu; Parça ekle formunda "Dışarıdan alındı" kaynağı açılır (#1148).
+   */
+  purchase?: PurchaseAddContext | null
+  /** Ekleme yüzeyi: telefonda `"sheet"`, lg'de `"dialog"` (#1079); `PartsLaborGrid`e geçer. */
+  addSurface?: "dialog" | "sheet"
 }) {
+  const canAdd = !isOrderLocked(status as OrderStatus)
+  const addMenuTriggerRef = useRef<HTMLButtonElement>(null)
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Wrench className="size-4 text-muted-foreground" />
-            Kullanılan Parçalar & İşçilikler
-          </CardTitle>
-          <span className="text-xs text-muted-foreground">{items.length} kalem</span>
-        </div>
-      </CardHeader>
-      <CardContent>
+    <DetailPanel
+      title="Parçalar & İşçilikler"
+      aside={
+        <span className="flex items-center gap-2">
+          <span className={surface.rowEndText}>{items.length} kalem</span>
+          {canAdd && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button ref={addMenuTriggerRef} type="button" variant="ghost" size="icon" aria-label="Kalem ekle">
+                  <Plus />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem
+                  className="gap-2"
+                  onClick={() => {
+                    rememberAddOpener?.(addMenuTriggerRef.current)
+                    onAddingTypeChange("parca")
+                  }}
+                >
+                  <PackagePlus className="size-4" />
+                  Parça ekle
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="gap-2"
+                  onClick={() => {
+                    rememberAddOpener?.(addMenuTriggerRef.current)
+                    onAddingTypeChange("iscilik")
+                  }}
+                >
+                  <Wrench className="size-4" />
+                  İşçilik ekle
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </span>
+      }
+    >
+      <div className={pl.skin}>
         <PartsLaborGrid
           orderId={orderId}
           status={status}
@@ -252,18 +360,182 @@ export function PartsLaborCard({
           laborCatalog={laborCatalog}
           taxRateBps={taxRateBps}
           onApplyStandardTax={onApplyStandardTax}
+          addingType={addingType}
+          onAddingTypeChange={onAddingTypeChange}
+          onAddDialogCloseAutoFocus={onAddDialogCloseAutoFocus}
+          addSurface={addSurface}
+          compactRows
+          purchase={purchase}
         />
-      </CardContent>
-    </Card>
+      </div>
+      {totals?.hasAnyPrice && (
+        <ItemsTotalFooter totals={totals} taxRateBps={taxRateBps ?? null} onNavigateToPayment={onNavigateToPayment} />
+      )}
+    </DetailPanel>
   )
 }
 
-export function PricingSummaryCard({
+/**
+ * Tek kolonda (telefon / dar içerik) Kalemler'in sonundaki yapışkan olmayan toplam
+ * (#967). Rakamlar Ödeme kartıyla AYNI kaynaktan gelir (`order.totals`, zincir
+ * `orderTotalsChain`) — burada hiçbir şey yeniden hesaplanmaz. İki kolonda (içerik
+ * ≥780px, `@container detail`) ray zaten Ödeme kartını gösterdiği için gizlenir;
+ * eşik order-detail.module.css'teki iki kolon geçişiyle aynıdır.
+ */
+function ItemsTotalFooter({ totals, taxRateBps, onNavigateToPayment }: {
+  totals: Totals
+  taxRateBps: number | null
+  onNavigateToPayment?: () => void
+}) {
+  const chainText = totalsChainText(orderTotalsChain(totals, taxRateBps))
+  return (
+    <div className={cn(detail.block, "flex items-start justify-between gap-3 @min-[780px]/detail:hidden")} data-testid="items-total">
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-[15px] leading-5 text-muted-foreground">
+          Genel Toplam{" "}
+          <span className="font-semibold tabular-nums text-foreground">{formatTRY(totals.grandTotal)}</span>
+        </p>
+        {chainText && <p className="text-[13px] leading-[18px] tabular-nums text-muted-foreground">{chainText}</p>}
+      </div>
+      <Button asChild variant="link" size="inline" className="shrink-0">
+        <a
+          href="#odeme"
+          onClick={(event) => {
+            event.preventDefault()
+            onNavigateToPayment?.()
+          }}
+        >
+          Ödeme
+        </a>
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * Raydaki Ödeme kartı (#912) — sayfada paranın TEK yeri. Eskiden aynı rakamlar
+ * dört yerde duruyordu (tutar şeridi, Fiyatlandırma, Ödemeler'deki "Ödeme
+ * Özeti" ve tahsilat geçmişinin altındaki toplam bloğu) ve ödenen tutar iki
+ * farklı etiketle, iki farklı kaynaktan okunabiliyordu. Tahsil edilen tutar
+ * sayfada tek kaynaktan gelir (`orderPaidKurus`, page.tsx); etiket tektir.
+ *
+ * Sıra hesap zinciridir: (Ara Toplam → İndirim → KDV) → Genel Toplam, sonra
+ * Tahsil Edilen ve Kalan. Zincir indirim/KDV varken hep görünür (BAK-55);
+ * kalem türü dökümü açılır satırdadır.
+ */
+export function OrderPaymentCard({
   totals,
+  taxRateBps,
   paymentStatus,
   paidAmount,
   remainingAmount,
   locked,
+  setEditingMeta,
+  showCashbox = true,
+  onCollect,
+}: {
+  totals: Totals
+  /** Belgenin KDV oranı (bps) — KDV satırı gerçek oranı yazar. */
+  taxRateBps: number | null
+  paymentStatus: string
+  paidAmount: number
+  remainingAmount: number
+  locked: boolean
+  setEditingMeta: (b: boolean) => void
+  showCashbox?: boolean
+  /**
+   * Tahsilat alınabiliyorsa; hızlı işlemdeki "Tahsilat al" ile aynı pencere.
+   * Düğmeyi alır: pencere kapanınca odak oraya döner (#913).
+   */
+  onCollect?: (opener: HTMLElement) => void
+}) {
+  const chain = orderTotalsChain(totals, taxRateBps)
+  // Fiyat girilmeden alınmış avans da görünür; kalan ancak toplam varken anlamlı.
+  const showPaid = showCashbox && (totals.hasAnyPrice || paidAmount > 0)
+  return (
+    <DetailPanel title="Ödeme Özeti" aside={showCashbox && <OrderPaymentPill status={paymentStatus} />}>
+      {totals.hasAnyPrice ? (
+        <div className={cn(detail.block, "space-y-2")}>
+          {/* Zincir açılır satırın DIŞINDA: Genel Toplam'ın neden kalem
+              toplamından farklı olduğu katlanmadan okunur (BAK-55). */}
+          {chain.map((row) => (
+            <SummaryRow key={row.key} label={row.label} value={formatChainAmount(row.amount)} />
+          ))}
+          <div className={cn(chain.length > 0 && "border-t pt-2")}>
+            <SummaryRow label="Genel Toplam" value={formatTRY(totals.grandTotal)} bold large />
+          </div>
+        </div>
+      ) : (
+        <DetailEmpty>Henüz tutar girilmedi</DetailEmpty>
+      )}
+
+      {showPaid && (
+        <div className={cn(detail.block, "space-y-2")}>
+          <SummaryRow label="Tahsil Edilen" value={formatTRY(paidAmount)} bold tone="emerald" />
+          {totals.hasAnyPrice && (
+            <SummaryRow label="Kalan" value={formatTRY(remainingAmount)} bold tone={remainingAmount > 0 ? "rose" : "emerald"} />
+          )}
+        </div>
+      )}
+
+      {totals.hasAnyPrice && (
+        <div className={detail.disclosure}>
+          <Accordion type="single" collapsible>
+            <AccordionItem value="kalem-dokumu">
+              <AccordionTrigger>Kalem dökümü</AccordionTrigger>
+              <AccordionContent>
+                <div className="space-y-2">
+                  <SummaryRow label="Parça Toplamı" value={totals.partsCount > 0 ? formatTRY(totals.partsTotal) : "—"} muted={totals.partsCount === 0} />
+                  <SummaryRow label="İşçilik Toplamı" value={totals.laborCount > 0 ? formatTRY(totals.laborTotal) : "—"} muted={totals.laborCount === 0} />
+                  <SummaryRow label="Dış İşçilik Toplamı" value={totals.externalLaborCount > 0 ? formatTRY(totals.externalLaborTotal) : "—"} muted={totals.externalLaborCount === 0} />
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
+      )}
+
+      <div className={cn(detail.block, "space-y-2")}>
+        {onCollect && (
+          <Button variant="foreground" onClick={(event) => onCollect(event.currentTarget)} className="w-full">
+            <Wallet aria-hidden /> Tahsilat al
+          </Button>
+        )}
+        {locked ? (
+          <p className="text-xs text-muted-foreground text-center">
+            Teslim edilmiş veya iptal edilmiş araç kabulünde fiyatlandırma düzenlenemez
+          </p>
+        ) : totals.discountAmount === 0 && totals.taxAmount === 0 ? (
+          <Button
+            variant="tint-ghost"
+            onClick={() => setEditingMeta(true)}
+            size="sm"
+            className="w-full"
+          >
+            <Plus className="size-3.5 mr-1" /> İndirim / KDV ekle
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            onClick={() => setEditingMeta(true)}
+            size="sm"
+            className="w-full"
+          >
+            <Pencil className="size-3.5 mr-1" /> İndirim & KDV Düzenle
+          </Button>
+        )}
+      </div>
+    </DetailPanel>
+  )
+}
+
+/**
+ * "İndirim ve KDV düzenle" penceresi (#966). Ödeme kartı iki yuvada render
+ * edildiği için (dar düzende ana kolon, iki kolonda ray) durumlu pencere
+ * kartın içinde kalamaz: sayfada tek kopya, kartlardan bağımsız.
+ */
+export function OrderPricingDialog({
+  totals,
   editingMeta,
   setEditingMeta,
   metaDraft,
@@ -271,13 +543,8 @@ export function PricingSummaryCard({
   saveMeta,
   loading,
   error,
-  showCashbox = true,
 }: {
   totals: Totals
-  paymentStatus: string
-  paidAmount: number
-  remainingAmount: number
-  locked: boolean
   editingMeta: boolean
   setEditingMeta: (b: boolean) => void
   metaDraft: PricingMetaDraft
@@ -285,73 +552,9 @@ export function PricingSummaryCard({
   saveMeta: () => void
   loading: boolean
   error?: string
-  showCashbox?: boolean
 }) {
+  const preview = previewDraftTotals(totals, metaDraft)
   return (
-    <>
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Calculator className="size-4 text-muted-foreground" />
-            Fiyatlandırma
-          </CardTitle>
-          {showCashbox && <PaymentBadge status={paymentStatus} size="md" />}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <SummaryRow label="Parça Toplamı" value={totals.partsCount > 0 ? formatTRY(totals.partsTotal) : "—"} muted={totals.partsCount === 0} />
-        <SummaryRow label="İşçilik Toplamı" value={totals.laborCount > 0 ? formatTRY(totals.laborTotal) : "—"} muted={totals.laborCount === 0} />
-        <SummaryRow label="Dış İşçilik Toplamı" value={totals.externalLaborCount > 0 ? formatTRY(totals.externalLaborTotal) : "—"} muted={totals.externalLaborCount === 0} />
-        {/* Kalemlerin toplamı = ARA TOPLAM. Burada "Genel Toplam" yazıyordu
-            (99aa6e3) ve kartta iki Genel Toplam satırı vardı: kalem
-            toplamlarının hemen altındaki indirim/KDV uygulanmış rakam
-            "kalemler tutmuyor" gibi okunuyordu (BAK-55). */}
-        <div className="border-t pt-2 mt-2">
-          <SummaryRow label="Ara Toplam" value={totals.hasAnyPrice ? formatTRY(totals.subtotal) : "—"} bold />
-        </div>
-        {totals.discountAmount > 0 && <SummaryRow label="İndirim" value={formatTRY(totals.discountAmount)} />}
-        {totals.taxAmount > 0 && <SummaryRow label={`KDV (${orderTaxRateDisplay(totals)})`} value={formatTRY(totals.taxAmount)} />}
-        <div className="border-t pt-2 mt-2">
-          <SummaryRow label="Genel Toplam" value={totals.hasAnyPrice ? formatTRY(totals.grandTotal) : "—"} bold large />
-        </div>
-
-        {/* Tahsilat satırları Genel Toplam'ın ALTINDA: hesap zinciri (kalemler →
-            ara toplam → indirim/KDV → genel toplam) araya ödeme girmeden okunur. */}
-        {showCashbox && paidAmount > 0 && (
-          <>
-            <SummaryRow label="Tahsil Edilen" value={formatTRY(paidAmount)} bold tone="emerald" />
-            <SummaryRow label="Kalan Bakiye" value={formatTRY(remainingAmount)} bold tone={remainingAmount > 0 ? "rose" : "emerald"} />
-          </>
-        )}
-
-        <div className="pt-3 border-t">
-          {locked ? (
-            <p className="text-xs text-muted-foreground text-center">
-              Teslim edilmiş veya iptal edilmiş araç kabulünde fiyatlandırma düzenlenemez
-            </p>
-          ) : totals.discountAmount === 0 && totals.taxAmount === 0 ? (
-            <Button
-              variant="ghost"
-              onClick={() => setEditingMeta(true)}
-              size="sm"
-              className="w-full text-primary hover:text-primary"
-            >
-              <Plus className="size-3.5 mr-1" /> İndirim / KDV ekle
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              onClick={() => setEditingMeta(true)}
-              size="sm"
-              className="w-full"
-            >
-              <Pencil className="size-3.5 mr-1" /> İndirim & KDV Düzenle
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
     <Dialog open={editingMeta} onOpenChange={(open) => { if (!loading) setEditingMeta(open) }}>
       <DialogContent>
         <DialogHeader>
@@ -368,8 +571,8 @@ export function PricingSummaryCard({
             <Label htmlFor="order-tax">KDV Oranı (%)</Label>
             <Input id="order-tax" type="number" min="0" max="100" step="0.1" value={metaDraft.taxRate} onChange={(e) => setMetaDraft({ ...metaDraft, taxRate: e.target.value })} placeholder="0" />
           </div>
-          <SummaryRow label="KDV Tutarı" value={totals.hasAnyPrice && (Number(metaDraft.taxRate) || 0) > 0 ? formatTRY(applyTaxBps(applyDiscountKurus(totals.subtotal, liraToKurus(Number(metaDraft.discountAmount) || 0)), percentToBps(Number(metaDraft.taxRate) || 0))) : "—"} muted />
-          <div className="border-t pt-2"><SummaryRow label="Genel Toplam" value={totals.hasAnyPrice ? formatTRY(calculatePreviewTotal(totals.subtotal, metaDraft)) : "—"} bold large /></div>
+          <SummaryRow label="KDV Tutarı" value={totals.hasAnyPrice && preview.taxAmount > 0 ? formatTRY(preview.taxAmount) : "—"} muted />
+          <div className="border-t pt-2"><SummaryRow label="Genel Toplam" value={totals.hasAnyPrice ? formatTRY(preview.grandTotal) : "—"} bold large /></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setEditingMeta(false)} disabled={loading}>İptal</Button>
@@ -377,20 +580,17 @@ export function PricingSummaryCard({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    </>
   )
 }
 
-// subtotal is kuruş; draft fields are TRY (lira) / percent. Preview only.
-function calculatePreviewTotal(subtotal: number, draft: { discountAmount: string; taxRate: string }) {
-  const afterDiscount = applyDiscountKurus(subtotal, liraToKurus(Number(draft.discountAmount) || 0))
-  const tax = applyTaxBps(afterDiscount, percentToBps(Number(draft.taxRate) || 0))
-  return addKurus(afterDiscount, tax)
-}
-
-function orderTaxRateDisplay(totals: Totals): string {
-  if (totals.subtotal === 0) return "0%"
-  return `${Math.round((totals.taxAmount / Math.max(1, totals.subtotal - totals.discountAmount)) * 100)}%`
+// Draft fields are TRY (lira) / percent. Preview only — same helper as the saved total.
+function previewDraftTotals(totals: Totals, draft: { discountAmount: string; taxRate: string }) {
+  return computeDiscountedTotals(
+    totals.subtotal,
+    totals.taxableSubtotal,
+    liraToKurus(Number(draft.discountAmount) || 0),
+    percentToBps(Number(draft.taxRate) || 0),
+  )
 }
 
 function SummaryRow({
@@ -419,115 +619,83 @@ function SummaryRow({
   )
 }
 
+/**
+ * Ödemeler bölümündeki tahsilat listesi. Toplamlar burada YOK (#912): Genel
+ * Toplam, Tahsil Edilen ve Kalan yalnız Ödeme kartında. "Tahsilat al" da
+ * oradan ve hızlı işlemden açılır; pencere burada durur, yalnız dışarıdan açılır.
+ */
 export function PaymentHistoryCard({
   orderId,
   collectionsLocked,
-  totals,
+  grandTotal,
+  hasAnyPrice,
   paidAmount,
   remainingAmount,
   collections,
   customerId,
   customerName,
+  collectionModalOpen,
+  onCollectionModalOpenChange,
+  onCollectionModalCloseAutoFocus,
 }: {
   orderId: string
   collectionsLocked: boolean
-  totals: Totals
+  grandTotal: number
+  hasAnyPrice: boolean
   paidAmount: number
   remainingAmount: number
   collections: Array<{ id: string; amount: number; method: string; status: string; paymentDate: string; referenceNo: string | null; note: string | null; cancellationReason: string | null }>
   customerId: string
   customerName: string
+  /** Tahsilat penceresi Ödeme kartından ve hızlı işlemden açılır (#881, #912). */
+  collectionModalOpen: boolean
+  onCollectionModalOpenChange: (open: boolean) => void
+  /** Pencere kapanınca odağı açan düğmeye döndürür (#913). */
+  onCollectionModalCloseAutoFocus?: (event: Event) => void
 }) {
-  const cancelledCollections = collections.filter((c) => c.status === "cancelled")
-  const [collectionModalOpen, setCollectionModalOpen] = useState(false)
-
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Wallet className="size-4 text-muted-foreground" />
-            Tahsilat Geçmişi
-          </CardTitle>
-          {!collectionsLocked && (
-            <Button variant="foreground" size="sm" onClick={() => setCollectionModalOpen(true)}>
-              <Plus className="size-3.5 mr-1" />
-              Tahsilat Ekle
-            </Button>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2">
+    <>
+      <DetailPanel title="Tahsilat Geçmişi">
         {collections.length === 0 ? (
-          <div className="text-center py-4">
-            <Wallet className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground">Henüz tahsilat kaydı yok</p>
-            {!collectionsLocked && (
-              <Button
-                variant="link"
-                className="mt-2 h-auto p-0 text-sm font-medium"
-                onClick={() => setCollectionModalOpen(true)}
-              >
-                <Plus className="size-3.5 mr-1" /> İlk tahsilatı ekle
-              </Button>
-            )}
+          <div className={detail.group}>
+            <DetailEmpty>Henüz tahsilat kaydı yok</DetailEmpty>
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className={detail.group}>
             {collections.map((c) => {
               const methodLabel = PAYMENT_METHOD_LABELS[c.method as PaymentMethodKey] || c.method
               const isRowCancelled = c.status === "cancelled"
               return (
-                <Link
+                <DetailItem
                   key={c.id}
                   href={`/cashbox/payments/${c.id}`}
-                  className={`flex items-center justify-between p-2.5 rounded-lg transition-colors ${isRowCancelled ? "bg-destructive/10 hover:bg-destructive/10 border border-destructive/20" : "bg-muted hover:bg-muted"}`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className={`text-sm font-semibold ${isRowCancelled ? "text-destructive-strong line-through" : "text-foreground"}`}>{formatTRY(c.amount)}</p>
-                      <span className={`inline-flex items-center h-5 px-1.5 rounded border text-[11px] font-medium ${isRowCancelled ? "bg-destructive/10 text-foreground border-destructive/20" : "bg-success/10 text-foreground border-success/20"}`}>
-                        {isRowCancelled ? "İptal" : methodLabel}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">{formatDate(c.paymentDate)}</p>
-                    {isRowCancelled && c.cancellationReason && (
-                      <p className="text-xs text-destructive-strong mt-0.5 truncate">{c.cancellationReason}</p>
-                    )}
-                    {!isRowCancelled && c.referenceNo && (
-                      <p className="text-xs text-muted-foreground mt-0.5">Ref: {c.referenceNo}</p>
-                    )}
-                  </div>
-                  <ChevronRight className="size-4 text-muted-foreground shrink-0" />
-                </Link>
+                  title={
+                    <span className={cn("tabular-nums font-semibold", isRowCancelled && "text-destructive-strong line-through")}>
+                      {formatTRY(c.amount)}
+                    </span>
+                  }
+                  sub={
+                    isRowCancelled ? (
+                      c.cancellationReason ? (
+                        <span className="text-destructive-strong">{c.cancellationReason}</span>
+                      ) : undefined
+                    ) : c.referenceNo ? (
+                      <>Ref: {c.referenceNo}</>
+                    ) : undefined
+                  }
+                  meta={formatDate(c.paymentDate)}
+                  end={
+                    <DetailPill tone={isRowCancelled ? "destructive" : "neutral"}>
+                      {isRowCancelled ? "İptal" : methodLabel}
+                    </DetailPill>
+                  }
+                />
               )
             })}
           </div>
         )}
-        {totals.hasAnyPrice && (
-          <div className="border-t pt-2 mt-2 space-y-1">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Genel Toplam</span>
-              <span className="font-medium text-foreground">{formatTRY(totals.grandTotal)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Tahsil Edilen</span>
-              <span className="font-medium text-foreground">{formatTRY(paidAmount)}</span>
-            </div>
-            {cancelledCollections.length > 0 && (
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>İptal Edilen</span>
-                <span className="font-medium text-foreground">{formatTRY(cancelledCollections.reduce((s, c) => s + c.amount, 0))}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-xs">
-              <span className="text-muted-foreground font-medium">Kalan</span>
-              <span className="font-bold text-foreground">{formatTRY(remainingAmount)}</span>
-            </div>
-          </div>
-        )}
-        {remainingAmount > 0 && totals.hasAnyPrice && (
-          <div className="pt-2 mt-1">
+        {remainingAmount > 0 && hasAnyPrice && (
+          <div className={cn(detail.group, detail.block)}>
             <SendReminderButton
               customerId={customerId}
               serviceOrderId={orderId}
@@ -536,19 +704,20 @@ export function PaymentHistoryCard({
             />
           </div>
         )}
-      </CardContent>
+      </DetailPanel>
 
       {!collectionsLocked && (
         <CollectionQuickModal
           open={collectionModalOpen}
-          onOpenChange={setCollectionModalOpen}
+          onOpenChange={onCollectionModalOpenChange}
           orderId={orderId}
           customerId={customerId}
-          grandTotal={totals.grandTotal}
+          grandTotal={grandTotal}
           paidAmount={paidAmount}
           remainingAmount={remainingAmount}
+          onCloseAutoFocus={onCollectionModalCloseAutoFocus}
         />
       )}
-    </Card>
+    </>
   )
 }

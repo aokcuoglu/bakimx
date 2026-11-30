@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { BottomSheet } from "@/components/shared/bottom-sheet"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -18,6 +19,7 @@ import {
   suggestPhotoPhase,
 } from "@/lib/technician/photo-upload"
 import { compressImageForUpload } from "@/lib/image/compress-image"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 /**
  * Teknisyen ekranında fotoğraf ekleme — iş emri ekranındaki akışın mobil
@@ -29,16 +31,29 @@ export function TechnicianPhotoUpload({
   intakeFormId,
   orderStatus,
   existingPhotoTypes,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   intakeFormId: string
   orderStatus: string
   /** İş emrinde hâlihazırda bulunan fotoğrafların türleri (eksik rozetleri için). */
   existingPhotoTypes: string[]
+  /** Verilirse sayfa dışarıdan yönetilir (iş ekranı kutucuğu). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Yerleşik "Fotoğraf Ekle" tuşu ve eksik rozetleri çizilmez. */
+  hideTrigger?: boolean
 }) {
   const router = useRouter()
   const defaultPhase = suggestPhotoPhase(orderStatus)
 
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  function setOpen(next: boolean) {
+    setOwnOpen(next)
+    onOpenChange?.(next)
+  }
   const [type, setType] = useState<string>("")
   const [phase, setPhase] = useState<string>(defaultPhase)
   const [note, setNote] = useState("")
@@ -46,7 +61,10 @@ export function TechnicianPhotoUpload({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // İki girdi (#1165): `capture` telefonda galeriyi atlayıp kamerayı açar;
+  // galeriden seçim capture'sız ikinci girdiden yapılır.
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   const missing = missingRequiredPhotoTypes(existingPhotoTypes)
 
@@ -65,14 +83,12 @@ export function TechnicianPhotoUpload({
         return null
       })
       setFile(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
 
     const prepared = await compressImageForUpload(next)
     if (!prepared.ok) {
       toast.error(prepared.error)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
 
@@ -119,18 +135,18 @@ export function TechnicianPhotoUpload({
   }
 
   return (
-    <div className="mt-3 space-y-2">
-      {missing.length > 0 && (
+    <div className={hideTrigger ? undefined : "mt-3 space-y-2"}>
+      {!hideTrigger && missing.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Eksik:</span>
           {missing.map((key) => (
             <Button
               key={key}
               type="button"
-              variant="outline"
-              size="sm"
+              variant="destructive"
+              size="xs"
               onClick={() => openWith(key)}
-              className="h-7 rounded-full border-destructive/20 bg-destructive/10 px-2 text-[11px] font-medium text-destructive-strong touch-manipulation"
+              className="touch-manipulation"
             >
               <Camera className="size-3" />
               {PHOTO_TYPES[key].label}
@@ -139,16 +155,18 @@ export function TechnicianPhotoUpload({
         </div>
       )}
 
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        onClick={() => openWith()}
-        className="w-full touch-manipulation"
-      >
-        <Plus className="size-4" />
-        Fotoğraf Ekle
-      </Button>
+      {!hideTrigger && (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => openWith()}
+          className="w-full touch-manipulation"
+        >
+          <Plus className="size-4" />
+          Fotoğraf Ekle
+        </Button>
+      )}
 
       <BottomSheet
         open={open}
@@ -188,9 +206,9 @@ export function TechnicianPhotoUpload({
       >
         <div className="space-y-3 py-1">
           {error && (
-            <p className="text-sm text-destructive-strong bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
           <div className="space-y-1.5">
@@ -228,12 +246,27 @@ export function TechnicianPhotoUpload({
           <div className="space-y-1.5">
             <Label>Fotoğraf Çek / Yükle</Label>
             <input
-              ref={fileInputRef}
+              ref={cameraInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
               capture="environment"
               className="hidden"
-              onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+              aria-label="Fotoğraf çek"
+              onChange={(e) => {
+                void onPickFile(e.target.files?.[0] ?? null)
+                e.target.value = ""
+              }}
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              aria-label="Fotoğraf seç"
+              onChange={(e) => {
+                void onPickFile(e.target.files?.[0] ?? null)
+                e.target.value = ""
+              }}
             />
             {previewUrl ? (
               <div className="space-y-2">
@@ -254,15 +287,10 @@ export function TechnicianPhotoUpload({
                 </Button>
               </div>
             ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                className="h-auto w-full flex-col gap-1.5 border-dashed py-6 text-muted-foreground touch-manipulation"
-              >
-                <Camera className="size-6" />
-                Kamera ile çek veya galeriden seç
-              </Button>
+              <PhotoSourceButtons
+                onCamera={() => cameraInputRef.current?.click()}
+                onFiles={() => galleryInputRef.current?.click()}
+              />
             )}
           </div>
 

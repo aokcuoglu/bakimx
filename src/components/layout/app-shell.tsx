@@ -11,7 +11,8 @@ import {
   type WorkspaceSwitcherItem,
 } from "@/components/layout/workspace-switcher"
 import { SettingsNav } from "@/components/settings/settings-nav"
-import settingsSidebarStyles from "@/components/settings/settings-sidebar.module.css"
+import { SettingsTrail, SettingsTrailProvider } from "@/components/settings/settings-trail"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import shellStyles from "@/components/layout/app-shell.module.css"
 import { DashboardProductTour } from "@/components/dashboard/dashboard-product-tour"
 import { ACCOUNT_SETTINGS_ITEMS, SETTINGS_NAV_GROUPS, isSettingsPath, matchesSettingsNavItem } from "@/lib/settings-nav"
@@ -19,39 +20,29 @@ import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { actorCan, type Permission } from "@/lib/roles"
 import { TechnicianNotificationsBell } from "@/components/technician/technician-notifications-bell"
 import type { GatedFeature } from "@/lib/plan"
+import { NAV_GROUPS, type NavGroup, type NavItem } from "@/lib/navigation/app-nav"
+import { hasPageHeader } from "@/lib/navigation/page-headers"
+import { AddonAccessProvider } from "@/components/billing/addon-access"
+import { PageFrame, PageHeaderAccessContext } from "@/components/layout/page-header"
+import { ScrollToTopOnNavigate } from "@/components/layout/scroll-to-top-on-navigate"
+import { lockedFeatureLabels } from "@/lib/feature-catalog"
+import { LockedBadgeText } from "@/components/billing/locked-badge-text"
 import type { SidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import type { UserRole } from "@prisma/client"
 import {
-  LayoutDashboard,
-  Car,
-  Users,
-  Wrench as WrenchIcon,
   LogOut,
   Bell,
-  FileText,
   CalendarClock,
-  BellRing,
-  Boxes,
-  Truck,
-  ShoppingCart,
-  Wallet,
-  BarChart3,
   ChevronRight,
   ChevronDown,
-  ScanLine,
   HardHat,
-  Activity,
   ArrowLeft,
-  MessageSquare,
-  Calendar,
-  Receipt,
-  PackageSearch,
   UserCircle,
   UserRoundPlus,
   Search,
   LockKeyhole,
 } from "lucide-react"
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -85,72 +76,6 @@ export type UserIdentity = {
   teamPermissions?: Permission[] | null
 }
 
-type NavItem = {
-  href: string
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  badge?: string
-  children?: NavItem[]
-  feature?: GatedFeature
-}
-
-type NavGroup = {
-  label: string
-  items: NavItem[]
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    label: "Ana Panel",
-    items: [{ href: "/dashboard", label: "Genel Bakış", icon: LayoutDashboard }],
-  },
-  {
-    label: "Servis",
-    items: [
-      { href: "/orders", label: "Araç Kabulleri", icon: WrenchIcon },
-      { href: "/technician", label: "Teknisyen Paneli", icon: HardHat, feature: "team" },
-      { href: "/customers", label: "Müşteriler", icon: Users },
-      { href: "/vehicles", label: "Araçlar", icon: Car },
-      { href: "/quotes", label: "Teklifler", icon: FileText, feature: "quotes" },
-      { href: "/appointments", label: "Randevular", icon: CalendarClock, feature: "appointments" },
-      { href: "/calendar", label: "Takvim", icon: Calendar, feature: "appointments" },
-      { href: "/reminders", label: "Bakım Hatırlatmaları", icon: BellRing, feature: "automatedReminders" },
-      { href: "/smart-capture/registration", label: "Ruhsat Okuma", icon: ScanLine, feature: "ocrIntake" },
-    ],
-  },
-  {
-    label: "Depo & Finans",
-    items: [
-      { href: "/parts", label: "Stok / Parçalar", icon: Boxes, feature: "partsInventory" },
-      { href: "/purchases", label: "Dış Alımlar", icon: ShoppingCart, feature: "procurement" },
-      {
-        href: "/bakimx-orders",
-        label: "BakımX Siparişleri",
-        icon: PackageSearch,
-        feature: "procurement",
-      },
-      { href: "/suppliers", label: "Tedarikçiler", icon: Truck, feature: "procurement" },
-      { href: "/cashbox", label: "Kasa", icon: Wallet, children: [
-        { href: "/cashbox/payments", label: "Tahsilatlar", icon: Receipt },
-        { href: "/cashbox/aging", label: "Yaşlandırma", icon: BarChart3 },
-      ], feature: "cashbox" },
-    ],
-  },
-  {
-    label: "Analiz",
-    items: [
-      { href: "/analytics", label: "Operasyonel Analiz", icon: Activity, feature: "analytics" },
-      { href: "/reports", label: "Raporlar", icon: BarChart3, feature: "reports" },
-    ],
-  },
-  {
-    label: "İletişim",
-    items: [
-      { href: "/communications", label: "İletişim Kayıtları", icon: MessageSquare, feature: "communications" },
-    ],
-  },
-]
-
 const COMING_SOON_PREFIXES: string[] = []
 
 /** Stable product-tour anchors for primary sidebar destinations. */
@@ -164,49 +89,24 @@ const APP_NAV_TEXT = "h-7 text-sm leading-5 font-medium tracking-[-0.005em]"
 
 // These pages already introduce themselves in their content. The mobile bar
 // keeps the brand mark there; list and utility pages use the bar for context.
-const MOBILE_CONTENT_HEADING_PATHS = new Set([
-  "/dashboard",
-  "/orders",
-  "/orders/new",
-  "/customers/new",
-  "/vehicles/new",
-  "/technician",
-  "/appointments/new",
-  "/parts",
-  "/suppliers",
-  "/analytics",
-  "/reports",
-])
+const MOBILE_CONTENT_HEADING_PATHS = new Set(["/orders/new"])
 
+// Cmd/Ctrl+B (ui/sidebar.tsx) sidebar'sız rotalarda <lg'de de kapalı Sheet'i açabilir;
+// kiosk klavyesiz kullanıldığı için bilinçli olarak kabul edildi.
 // Masaüstünde (lg+) üst bar yoktur: sayfa başlığı içerikte durur. Bar yalnız
 // sidebar kapalıyken açma düğmesi için, mobil/tablette (<lg) menü düğmesi ve
-// logo için, sidebar'sız teknisyen ekranlarında da hesap/çıkış için kalır.
-
-// Sayfanın h1'ini her genişlikte içerik taşır (hero); barda başlık yazmaz.
-// /orders: Genel Bakış kalıbında başlık + "Yeni Araç Kabul" satırını kendisi çizer.
-const CONTENT_H1_PATHS = new Set(["/dashboard", "/orders"])
-
-// Masaüstünde görünür başlığı kendi içeriğinde zaten olan menü sayfaları
-// (hero, ikonlu liste başlığı, rapor menüsü). Bunlara ayrıca başlık basılmaz.
-const OWN_TITLE_MENU_PATHS = new Set(["/dashboard", "/technician", "/parts", "/suppliers", "/reports"])
+// logo için, sidebar'sız teknisyen ekranlarında (<lg) hesap/çıkış için kalır.
 
 // Menü sayfası olmadığı hâlde görünür başlığı yalnız bardaydı.
-const BAR_TITLE_ONLY_PATHS = new Set(["/quotes/new", "/cashbox/payments/new", "/customers/balances"])
-
-const MENU_PATHS = new Set(
-  NAV_GROUPS.flatMap((group) => group.items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])),
-)
+const BAR_TITLE_ONLY_PATHS = new Set(["/cashbox/payments/new", "/customers/balances"])
 
 /**
- * Masaüstünde sayfa başlığı içerikte nasıl durur: liste/menü sayfalarında
- * görünür büyük başlık; detay ve form sayfaları başlığı kartında/formunda
- * zaten taşıdığı için yalnız ekran okuyucuya h1; hero'lu sayfada hiç.
+ * Kayıtlı sayfalarda başlığı `PageFrame` çizer; burası yalnız kayıtsız yollar
+ * için: çubuk-başlıklı yollar masaüstünde görünür başlık alır, kalanı yalnız
+ * ekran okuyucuya h1 verir.
  */
-function desktopTitleMode(pathname: string): "visible" | "sr-only" | "none" {
-  if (CONTENT_H1_PATHS.has(pathname)) return "none"
-  if (OWN_TITLE_MENU_PATHS.has(pathname)) return "sr-only"
-  if (MENU_PATHS.has(pathname) || BAR_TITLE_ONLY_PATHS.has(pathname)) return "visible"
-  return "sr-only"
+function desktopTitleMode(pathname: string): "visible" | "sr-only" {
+  return BAR_TITLE_ONLY_PATHS.has(pathname) ? "visible" : "sr-only"
 }
 
 function isComingSoon(pathname: string): boolean {
@@ -215,7 +115,6 @@ function isComingSoon(pathname: string): boolean {
 
 type PageHeaderState = {
   pageTitle?: string
-  pageActions?: React.ReactNode
   showGlobalSearch?: boolean
 }
 
@@ -227,7 +126,8 @@ const WIDE_WIDTH_CLASS = "max-w-5xl"
 export function AppShell({
   children,
   pageTitle,
-  pageActions,
+  subtitle,
+  recordTitle,
   showGlobalSearch = true,
   constrained = false,
   wide = false,
@@ -235,7 +135,9 @@ export function AppShell({
   children: React.ReactNode
   workshopName?: string
   pageTitle?: string
-  pageActions?: React.ReactNode
+  subtitle?: React.ReactNode
+  /** Alt sayfa (#855): kaydın adı — başlık ve son breadcrumb halkası. */
+  recordTitle?: string
   showGlobalSearch?: boolean
   constrained?: boolean
   wide?: boolean
@@ -243,12 +145,27 @@ export function AppShell({
   const setPageHeader = useContext(SetPageHeaderContext)
   const pathname = usePathname()
   useEffect(() => {
-    setPageHeader({ pageTitle, pageActions, showGlobalSearch })
-  }, [setPageHeader, pageTitle, pageActions, showGlobalSearch])
+    setPageHeader({ pageTitle, showGlobalSearch })
+  }, [setPageHeader, pageTitle, showGlobalSearch])
   if (isSettingsPath(pathname)) {
-    return <div data-settings-content className="mx-auto w-full min-w-0 max-w-3xl pt-6 sm:pt-12">{children}</div>
+    return (
+      <SettingsTrailProvider>
+        <div data-settings-content className="mx-auto w-full min-w-0 max-w-3xl pt-6 sm:pt-12">
+          <SettingsTrail />
+          {children}
+        </div>
+      </SettingsTrailProvider>
+    )
   }
-  const titleMode = pageTitle && !isSidebarlessRoute(pathname) ? desktopTitleMode(pathname) : "none"
+  const inner = (body: React.ReactNode) => {
+    if (wide) return <div className={WIDE_WIDTH_CLASS}>{body}</div>
+    if (constrained) return <div className={CONSTRAINED_WIDTH_CLASS}>{body}</div>
+    return <>{body}</>
+  }
+  if (hasPageHeader(pathname)) {
+    return <PageFrame subtitle={subtitle} recordTitle={recordTitle}>{inner(children)}</PageFrame>
+  }
+  const titleMode = pageTitle ? desktopTitleMode(pathname) : "none"
   // Yalnız masaüstünde (lg+) çizilir; altında başlık bardadır.
   const desktopTitle = titleMode === "none" ? null : (
     // cn() değil: tailwind-merge özel `text-page-title`ı renk sınıfı sanıp
@@ -257,9 +174,7 @@ export function AppShell({
       {pageTitle}
     </h1>
   )
-  if (wide) return <div className={WIDE_WIDTH_CLASS}>{desktopTitle}{children}</div>
-  if (constrained) return <div className={CONSTRAINED_WIDTH_CLASS}>{desktopTitle}{children}</div>
-  return <>{desktopTitle}{children}</>
+  return inner(<>{desktopTitle}{children}</>)
 }
 
 export type WorkspaceSwitcherProps = {
@@ -290,10 +205,7 @@ export function AppShellChrome({
   const [pageHeader, setPageHeader] = useState<PageHeaderState>({ showGlobalSearch: true })
   const [searchOpen, setSearchOpen] = useState(false)
   const pathname = usePathname()
-  const searchParams = useSearchParams()
   const inSettings = isSettingsPath(pathname)
-  // Teknisyen paneli ve oradan açılan akışlar (bkz. lib/sidebarless-route.ts).
-  const hideSidebar = isSidebarlessRoute(pathname, searchParams)
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
   const primaryNavigation = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS)
     .flatMap((group) => group.items.flatMap((item) => [
@@ -306,24 +218,40 @@ export function AppShellChrome({
   const visibleSettingsNavigation = settingsNavigation.filter((item) =>
     !item.manageOnly || (userIdentity && actorCan(userIdentity, "settings.manage")))
   const searchNavigation: SearchDestination[] = [...primaryNavigation, ...visibleSettingsNavigation]
+  const headerAccess = useMemo(
+    () => ({ enabledFeatures, actor: userIdentity ?? null }),
+    [enabledFeatures, userIdentity],
+  )
 
   return (
     <SetPageHeaderContext.Provider value={setPageHeader}>
       <SidebarProvider defaultOpen={!initialSidebarCollapsed}>
-        {hideSidebar ? null : (
-          <AppSidebar
-            enabledFeatures={enabledFeatures}
-            userIdentity={userIdentity}
-            planStatus={planStatus}
-            workspace={workspace}
-            showGlobalSearch={pageHeader.showGlobalSearch ?? true}
-            topBannerVisible={topBannerVisible}
-            onOpenSearch={() => setSearchOpen(true)}
-          />
-        )}
-        <SidebarInset className="min-h-screen bg-background">
-          <AppHeader pageHeader={pageHeader} userIdentity={userIdentity} topBannerVisible={topBannerVisible} />
-          <main className={cn("flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:pb-8", inSettings && "bg-card")}>{children}</main>
+        <ScrollToTopOnNavigate />
+        {/* Sidebar sidebar'sız rotalarda da kurulur: lg+ masaüstü kabı CSS'te
+            `hidden lg:block`; <lg'de kapalı bir Sheet'tir ve tetikleyicisi
+            (`AppHeader`) o rotalarda çizilmez — hidrasyon sıçraması yok. */}
+        <AppSidebar
+          enabledFeatures={enabledFeatures}
+          userIdentity={userIdentity}
+          planStatus={planStatus}
+          workspace={workspace}
+          showGlobalSearch={pageHeader.showGlobalSearch ?? true}
+          topBannerVisible={topBannerVisible}
+          onOpenSearch={() => setSearchOpen(true)}
+        />
+        {/* `--app-sticky-top` (app-shell.module.css `.inset`): sayfa içi yapışkan
+            öğelerin üst barın, deneme şeridinin ve taklit bandının altında durduğu
+            ofset. Üst bar da aynı değişkenlerle yapışır (`shellStyles.bar`). */}
+        <SidebarInset
+          className={cn("min-h-screen bg-background", shellStyles.inset)}
+          data-top-banner={topBannerVisible ? "" : undefined}
+        >
+          <AppHeader pageHeader={pageHeader} userIdentity={userIdentity} />
+          <PageHeaderAccessContext.Provider value={headerAccess}>
+            <AddonAccessProvider enabledFeatures={enabledFeatures} role={userIdentity?.role}>
+              <main className="flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:pb-8">{children}</main>
+            </AddonAccessProvider>
+          </PageHeaderAccessContext.Provider>
         </SidebarInset>
         <GlobalSearch
           open={searchOpen}
@@ -341,13 +269,11 @@ export function AppShellChrome({
 function AppHeader({
   pageHeader,
   userIdentity,
-  topBannerVisible,
 }: {
   pageHeader: PageHeaderState
   userIdentity?: UserIdentity
-  topBannerVisible: boolean
 }) {
-  const { pageTitle, pageActions } = pageHeader
+  const { pageTitle } = pageHeader
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const navItem = [...NAV_GROUPS, ...TECHNICIAN_NAV_GROUPS]
@@ -359,10 +285,14 @@ function AppHeader({
   const headerTitle = pageTitle || navItem?.label || (isSettingsPath(pathname) ? "Ayarlar" : undefined)
   const HeaderIcon = settingsNavItem?.icon ?? navItem?.icon
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
-  const showMobileTitle = headerTitle && !isSettingsPath(pathname) && !MOBILE_CONTENT_HEADING_PATHS.has(pathname)
+  const contentOwnsTitle = hasPageHeader(pathname)
+  const showMobileTitle =
+    headerTitle && !contentOwnsTitle && !isSettingsPath(pathname) && !MOBILE_CONTENT_HEADING_PATHS.has(pathname)
+  // Teknisyen paneli ve oradan açılan akışlar telefonda (<lg) sidebar'sız kiosk
+  // görünümüdür (bkz. lib/sidebarless-route.ts); lg+ tam kabuk kalır.
   const sidebarless = isSidebarlessRoute(pathname, searchParams)
   const homeHref = isTechRole ? "/technician" : "/dashboard"
-  const contentOwnsTitle = CONTENT_H1_PATHS.has(pathname)
+  const { isMobile, state: sidebarState } = useSidebar()
 
   return (
     <header
@@ -370,24 +300,30 @@ function AppHeader({
         // Mobil/tablet (<lg) 58px bar + 44px düğme: e-santral "sticky üst bar"
         // ölçüsü (docs/design-pattern-esantral.md §Sticky üst bar). Masaüstünde
         // yalnız sidebar kapalıyken açma düğmesi için kompakt 48px görünür.
-        "sticky top-0 z-30 flex h-[58px] items-center border-b border-border bg-background lg:h-12",
+        // Yapışma ofseti (deneme şeridi + taklit bandı) `shellStyles.bar`da (#913).
+        "sticky z-30 flex h-[58px] items-center border-b border-border bg-background lg:h-12",
         shellStyles.header,
-        topBannerVisible && "lg:top-8",
-        !sidebarless && "lg:group-data-[sidebar-state=expanded]/sidebar-wrapper:hidden",
+        shellStyles.bar,
+        "lg:group-data-[sidebar-state=expanded]/sidebar-wrapper:hidden",
       )}
     >
       <div className="relative flex h-full w-full flex-nowrap items-center gap-2 px-4">
         {/* Sidebar açıkken kontrol menü başlığındadır; kapalıyken burada görünür. */}
-        {sidebarless ? (
-          <Link href={homeHref} aria-label="BakimX" className="hidden items-center md:flex">
+        {sidebarless && !contentOwnsTitle ? (
+          // Telefon/tablet (<lg) kiosk: menü düğmesi yok, dönüş logodan. Başlığı
+          // içerikte olan sayfada ortadaki logo zaten tablette de durur (tek logo).
+          <Link href={homeHref} aria-label="BakimX" className="hidden items-center md:flex lg:hidden">
             <BrandLogo variant="icon-light" size="md" priority alt="BakimX" />
           </Link>
-        ) : (
-          <SidebarTrigger
-            data-tour="sidebar-trigger"
-            className="-ml-2 size-11 lg:size-8 [&_svg:not([class*='size-'])]:size-[22px] lg:[&_svg:not([class*='size-'])]:size-4 lg:group-data-[sidebar-state=expanded]/sidebar-wrapper:hidden"
-          />
-        )}
+        ) : null}
+        <SidebarTrigger
+          data-tour="sidebar-trigger"
+          size="icon"
+          className={cn(
+            "-ml-2 [&_svg:not([class*='size-'])]:size-[22px] md:[&_svg:not([class*='size-'])]:size-4 lg:group-data-[sidebar-state=expanded]/sidebar-wrapper:hidden",
+            sidebarless && "max-lg:hidden",
+          )}
+        />
 
         {showMobileTitle ? (
           <h1 className={cn("min-w-0 flex-1 truncate text-sm font-semibold leading-5 tracking-[-0.07px] text-foreground md:hidden", shellStyles.headerTitle)}>
@@ -404,33 +340,34 @@ function AppHeader({
         )}
 
         {headerTitle && !contentOwnsTitle && (
-          // Masaüstünde başlık içerikte (AppShell); sidebar'sız ekranda bar kalır.
-          <h1 className={cn("hidden min-w-0 items-center gap-2 truncate text-sm font-semibold leading-5 tracking-[-0.07px] text-foreground md:flex", !sidebarless && "lg:hidden", shellStyles.headerTitle)}>
+          // Masaüstünde (lg+) başlık içerikte (AppShell/PageFrame).
+          <h1 className={cn("hidden min-w-0 items-center gap-2 truncate text-sm font-semibold leading-5 tracking-[-0.07px] text-foreground md:flex", "lg:hidden", shellStyles.headerTitle)}>
             {HeaderIcon ? <HeaderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
             <span className="truncate">{headerTitle}</span>
           </h1>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {isTechRole ? <div className={sidebarless ? undefined : "lg:hidden"}><TechnicianNotificationsBell /></div> : null}
-          <div className="md:hidden">{pageActions}</div>
-          {sidebarless && isTechRole ? <SidebarlessAccountActions /> : null}
+          {/* Zil yalnız bar gerçekten görünürken (<lg ya da lg+'da sidebar kapalı) kurulur;
+              sidebar açıkken kendi zili menüdedir, ikinci bir yoklama başlamaz. */}
+          {isTechRole && (isMobile || sidebarState === "collapsed") ? <TechnicianNotificationsBell /> : null}
+          {sidebarless && isTechRole ? <div className="flex items-center gap-1 lg:hidden"><SidebarlessAccountActions /></div> : null}
         </div>
       </div>
     </header>
   )
 }
 
-// Sidebar'sız ekranda teknisyenin hesap ve çıkış yolu. Telefonda "Profil" alt
-// gezintide durduğu için yalnız geniş ekranda gösterilir; çıkış her genişlikte.
+// Sidebar'sız (<lg) ekranda teknisyenin hesap ve çıkış yolu; lg+'da bunlar
+// sidebar'dadır, bu yüzden çağrı yerinde `lg:hidden` sarılır.
 function SidebarlessAccountActions() {
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-11 lg:size-8" asChild>
+          <Button variant="ghost" size="icon" asChild>
             <Link href="/settings/account" aria-label="Hesap ayarları">
-              <UserCircle className="size-[22px] lg:size-4" aria-hidden="true" />
+              <UserCircle className="size-[22px] md:size-4" aria-hidden="true" />
             </Link>
           </Button>
         </TooltipTrigger>
@@ -439,8 +376,8 @@ function SidebarlessAccountActions() {
       <form action="/api/auth/logout" method="POST">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button type="submit" variant="ghost" size="icon" className="size-11 lg:size-8" aria-label="Çıkış Yap">
-              <LogOut className="size-[22px] lg:size-4" aria-hidden="true" />
+            <Button type="submit" variant="ghost" size="icon" aria-label="Çıkış Yap">
+              <LogOut className="size-[22px] md:size-4" aria-hidden="true" />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">Çıkış Yap</TooltipContent>
@@ -470,7 +407,7 @@ function AppSidebar({
   const pathname = usePathname()
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
   const inSettings = isSettingsPath(pathname)
-  const { isMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, setOpenMobile } = useSidebar()
 
   const visibleGroups = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS).map((group) => ({
     ...group,
@@ -478,7 +415,7 @@ function AppSidebar({
   })).filter((group) => group.items.length > 0)
 
   return (
-    <Sidebar collapsible="offcanvas" className={cn(inSettings ? settingsSidebarStyles.sidebar : shellStyles.sidebar, topBannerVisible && "lg:top-8! lg:h-[calc(100svh-2rem)]!")}>
+    <Sidebar collapsible="offcanvas" className={cn(shellStyles.sidebar, topBannerVisible && "lg:top-8! lg:h-[calc(100svh-2rem)]!")}>
       <SidebarHeader className={cn("flex-row items-center border-b border-sidebar-border", inSettings ? "h-[49px] gap-3 px-3 py-0 pr-10" : "gap-1 p-2")}>
         {inSettings ? (
           <>
@@ -527,7 +464,7 @@ function AppSidebar({
                   if (isMobile) setOpenMobile(false)
                   onOpenSearch()
                 }}
-                className={cn("h-7 w-full justify-start gap-2 truncate px-2 text-sm font-medium leading-5 tracking-[-0.005em]", shellStyles.search)}
+                className={cn("w-full justify-start truncate", shellStyles.search)}
                 aria-label="Genel arama"
               >
                 <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -537,11 +474,13 @@ function AppSidebar({
             </div>
           ) : null}
           {isTechRole ? (
-            !isMobile ? <TechnicianNotificationsBell /> : null
+            // Daraltılmış (offcanvas) sidebar ekran dışıdır; zil o zaman bardadır.
+            // Her an tek zil kurulu: ikisi birden iki yoklama demektir.
+            !isMobile && state === "expanded" ? <TechnicianNotificationsBell /> : null
           ) : (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Bildirimler">
+                <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" aria-label="Bildirimler">
                   <Bell className="size-4" />
                 </Button>
               </TooltipTrigger>
@@ -661,7 +600,7 @@ function NavMenuItem({
         <SidebarMenuButton
           asChild
           isActive={isActive}
-          tooltip={isLocked ? `${item.label} · Profesyonel` : item.label}
+          tooltip={isLocked && item.feature ? `${item.label} · ${lockedFeatureLabels(item.feature).description}` : item.label}
           className={cn(APP_NAV_TEXT, isSoon && !isActive && "opacity-60")}
         >
           <Link href={item.href} {...(NAV_TOUR_ATTR[item.href] ? { "data-tour": NAV_TOUR_ATTR[item.href] } : {})}>
@@ -671,7 +610,7 @@ function NavMenuItem({
               <>
                 <LockKeyhole className="size-3.5 shrink-0" />
                 <Badge variant="secondary" className="h-4 px-1.5 text-[9px] group-data-[collapsible=icon]:hidden">
-                  PRO
+                  {item.feature && <LockedBadgeText feature={item.feature} />}
                 </Badge>
               </>
             )}
@@ -683,50 +622,53 @@ function NavMenuItem({
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        onClick={() => setExpanded(!expanded)}
-        isActive={isActive}
-        tooltip={isLocked ? `${item.label} · Profesyonel` : item.label}
-        className={cn(APP_NAV_TEXT, isSoon && !isActive && "opacity-60")}
-      >
-        <Icon className="size-4" />
-        <span className="flex-1">{item.label}</span>
-        {isLocked && <LockKeyhole className="size-3.5 shrink-0" />}
-        {isLocked && (
-          <Badge variant="secondary" className="h-4 px-1.5 text-[9px] group-data-[collapsible=icon]:hidden">
-            PRO
-          </Badge>
-        )}
-        {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-      </SidebarMenuButton>
-      {expanded && (
-        <SidebarMenuSub>
-          <SidebarMenuSubItem>
-            <SidebarMenuSubButton asChild isActive={pathname === item.href} className="text-sm leading-5 tracking-[-0.005em]">
-              <Link href={item.href}>
-                <Icon className="size-3.5" />
-                <span>{item.label} Özeti</span>
-                {isLocked && <LockKeyhole className="size-3" />}
-              </Link>
-            </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
-          {item.children!.map((child) => {
-            const ChildIcon = child.icon
-            const isChildActive = pathname === child.href || pathname.startsWith(`${child.href}/`)
-            return (
-              <SidebarMenuSubItem key={child.href}>
-                <SidebarMenuSubButton asChild isActive={isChildActive}>
-                  <Link href={child.href}>
-                    <ChildIcon className="size-3.5" />
-                    <span>{child.label}</span>
-                    {isLocked && <LockKeyhole className="size-3" />}
-                  </Link>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            )
-          })}
-        </SidebarMenuSub>
-      )}
+      <Collapsible open={expanded} onOpenChange={setExpanded}>
+        <CollapsibleTrigger asChild>
+          <SidebarMenuButton
+            isActive={isActive}
+            tooltip={isLocked && item.feature ? `${item.label} · ${lockedFeatureLabels(item.feature).description}` : item.label}
+            className={cn(APP_NAV_TEXT, isSoon && !isActive && "opacity-60")}
+          >
+            <Icon className="size-4" />
+            <span className="flex-1">{item.label}</span>
+            {isLocked && <LockKeyhole className="size-3.5 shrink-0" />}
+            {isLocked && (
+              <Badge variant="secondary" className="h-4 px-1.5 text-[9px] group-data-[collapsible=icon]:hidden">
+                {item.feature && <LockedBadgeText feature={item.feature} />}
+              </Badge>
+            )}
+            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </SidebarMenuButton>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            <SidebarMenuSubItem>
+              <SidebarMenuSubButton asChild isActive={pathname === item.href} className="text-sm leading-5 tracking-[-0.005em]">
+                <Link href={item.href}>
+                  <Icon className="size-3.5" />
+                  <span>{item.label} Özeti</span>
+                  {isLocked && <LockKeyhole className="size-3" />}
+                </Link>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+            {item.children!.map((child) => {
+              const ChildIcon = child.icon
+              const isChildActive = pathname === child.href || pathname.startsWith(`${child.href}/`)
+              return (
+                <SidebarMenuSubItem key={child.href}>
+                  <SidebarMenuSubButton asChild isActive={isChildActive}>
+                    <Link href={child.href}>
+                      <ChildIcon className="size-3.5" />
+                      <span>{child.label}</span>
+                      {isLocked && <LockKeyhole className="size-3" />}
+                    </Link>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              )
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </Collapsible>
     </SidebarMenuItem>
   )
 }

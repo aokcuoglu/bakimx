@@ -11,6 +11,9 @@ mock.module("@/lib/membership", () => ({
   activateWorkshopForUser,
 }))
 mock.module("@/lib/session", () => ({ establishSession }))
+const getBranchLapse = mock(() => Promise.resolve({ lapsedUnderActiveAccount: false, accountWorkshopId: null as string | null }))
+const healBranchLapse = mock(() => Promise.resolve(false))
+mock.module("@/lib/billing/branch-lapse-context", () => ({ getBranchLapse, healBranchLapse }))
 
 const { POST } = await import("./route")
 
@@ -20,6 +23,10 @@ describe("POST /api/branches/switch", () => {
     findActiveMembership.mockReset()
     activateWorkshopForUser.mockReset()
     establishSession.mockReset()
+    getBranchLapse.mockClear()
+    healBranchLapse.mockReset()
+    healBranchLapse.mockResolvedValue(false)
+    getBranchLapse.mockResolvedValue({ lapsedUnderActiveAccount: false, accountWorkshopId: null })
   })
 
   test("rejects non-member workshop", async () => {
@@ -39,6 +46,65 @@ describe("POST /api/branches/switch", () => {
     )
     expect(res.status).toBe(403)
     expect(activateWorkshopForUser).not.toHaveBeenCalled()
+    expect(getBranchLapse).not.toHaveBeenCalled()
+  })
+
+  test("dönemi bitmiş şubeye (hesap aktif) geçişi 409 ile reddeder (#1096)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    findActiveMembership.mockResolvedValue({
+      role: "owner",
+      workshop: { name: "Şube 2", kind: "customer", approvalStatus: "approved" },
+    })
+    getBranchLapse.mockResolvedValue({ lapsedUnderActiveAccount: true, accountWorkshopId: "w1" })
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w2" }),
+      }),
+    )
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { code: string }
+    expect(body.code).toBe("branch_plan_lapsed")
+    expect(getBranchLapse).toHaveBeenCalledWith("w2")
+    expect(healBranchLapse).toHaveBeenCalledWith("w2", { actorUserId: "u1", source: "branch_switch" })
+    expect(activateWorkshopForUser).not.toHaveBeenCalled()
+    expect(establishSession).not.toHaveBeenCalled()
+  })
+
+  test("kaymış şube onarılırsa geçiş sürer (#1108)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    findActiveMembership.mockResolvedValue({
+      role: "owner",
+      workshop: { name: "Şube 2", kind: "customer", approvalStatus: "approved" },
+    })
+    getBranchLapse.mockResolvedValue({ lapsedUnderActiveAccount: true, accountWorkshopId: "w1" })
+    healBranchLapse.mockResolvedValue(true)
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w2" }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(establishSession).toHaveBeenCalledWith("u1", "w2", "owner")
+  })
+
+  test("kaymamış şubede onarım çağrılmaz", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    findActiveMembership.mockResolvedValue({
+      role: "owner",
+      workshop: { name: "Şube 2", kind: "customer", approvalStatus: "approved" },
+    })
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w2" }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(healBranchLapse).not.toHaveBeenCalled()
   })
 
   test("switches when membership exists", async () => {

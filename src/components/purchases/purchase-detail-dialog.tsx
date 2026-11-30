@@ -15,12 +15,15 @@ import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { formatTRY } from "@/lib/format"
 import { parseTRYToKurus, kurusToLira } from "@/lib/money"
-import { Camera, Pencil, Trash2, ShoppingCart } from "lucide-react"
+import { Pencil, Trash2, ShoppingCart } from "lucide-react"
 import { PhotoDeleteButton } from "@/components/intake/photo-delete-button"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { PurchaseFormSheet } from "@/components/technician/purchase-form-sheet"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { toast } from "sonner"
+import { formatTrDate } from "@/lib/format-date"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 export type PurchaseDetailItem = {
   id: string
@@ -41,16 +44,13 @@ function isoToTr(iso: string | null): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
-  const dd = String(d.getDate()).padStart(2, "0")
-  const mm = String(d.getMonth() + 1).padStart(2, "0")
-  return `${dd}.${mm}.${d.getFullYear()}`
+  return formatTrDate(d)
 }
 
 /** dd.MM.yyyy / ISO → tr-TR görüntü. */
 function displayDate(iso: string | null): string {
   if (!iso) return "—"
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("tr-TR")
+  return formatTrDate(iso)
 }
 
 /**
@@ -87,7 +87,10 @@ export function PurchaseDetailDialog({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // İki girdi (#1161): `capture` telefonda galeriyi atlayıp kamerayı açar;
+  // galeriden seçim capture'sız ikinci girdiden yapılır.
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   function resetEdit() {
     setEditing(false)
@@ -112,7 +115,6 @@ export function PurchaseDetailDialog({
       toast.error(prepared.error)
       setFile(null)
       setPreviewUrl(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
     setFile(prepared.file)
@@ -176,9 +178,9 @@ export function PurchaseDetailDialog({
         </DialogHeader>
 
         {error && (
-          <p className="text-sm text-destructive-strong bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {editing ? (
@@ -209,32 +211,42 @@ export function PurchaseDetailDialog({
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground">Parça kutusu fotoğrafı</label>
               <input
-                ref={fileInputRef}
+                ref={cameraInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 className="hidden"
-                onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+                aria-label="Parça kutusu fotoğrafı çek"
+                onChange={(e) => {
+                  void onPickFile(e.target.files?.[0] ?? null)
+                  e.target.value = ""
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                aria-label="Parça kutusu fotoğrafı seç"
+                onChange={(e) => {
+                  void onPickFile(e.target.files?.[0] ?? null)
+                  e.target.value = ""
+                }}
               />
               {previewUrl ? (
                 <div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={previewUrl} alt="Yeni foto" className="w-full max-h-48 object-contain rounded-lg border border-border bg-muted" />
+                  <img src={previewUrl} alt="Yeni foto" className="w-full max-h-48 object-contain rounded-md border border-border bg-muted" />
                   <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => onPickFile(null)}>
                     <Trash2 className="size-3.5" />
                     Kaldır
                   </Button>
                 </div>
               ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-auto w-full flex-col gap-1.5 border-dashed bg-muted/40 py-5 text-muted-foreground"
-                >
-                  <Camera className="size-5" />
-                  {item.purchasePhotoId ? "Fotoğrafı değiştir" : "Fotoğraf ekle"}
-                </Button>
+                <PhotoSourceButtons
+                  onCamera={() => cameraInputRef.current?.click()}
+                  onFiles={() => galleryInputRef.current?.click()}
+                />
               )}
             </div>
           </div>
@@ -256,7 +268,7 @@ export function PurchaseDetailDialog({
                 <img
                   src={`/api/photos?id=${item.purchasePhotoId}`}
                   alt="Parça kutusu"
-                  className="w-full max-h-56 object-contain rounded-lg border border-border bg-muted"
+                  className="w-full max-h-56 object-contain rounded-md border border-border bg-muted"
                 />
                 {editable && (
                   <PhotoDeleteButton
@@ -308,8 +320,6 @@ export function PurchaseDetailDialog({
           orderId={orderId}
           vehicle={vehicle}
           suppliers={[]}
-          technicians={[]}
-          defaultTechnicianId={null}
           item={{
             id: item.id,
             name: item.name,

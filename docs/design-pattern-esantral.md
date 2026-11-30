@@ -63,13 +63,19 @@ Yazı ailesi: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text
 antialiased`. BakımX'te 22 Kasım 2026'dan beri Inter yüklenmiyor; `--font-sans`
 `globals.css` `:root`'ta sistem yığınına bağlı (SF Pro / Segoe UI / Roboto).
 
+**Tek istisna — KPI rakamı (#815):** Genel Bakış KPI kartlarındaki büyük rakam
+Barlow Semi Condensed 700 ile yazılır (`components/dashboard/kpi-font.ts`,
+`next/font/google`, yalnız 700 + latin). Etiketler ve Araç Kabulleri'nin kompakt
+filtre kartları sistem fontunda kalır. Başka bir yere display fontu eklenmez.
+
 Uygulama ölçeği (maketten, 350px genişlik referansı):
 
 | Rol | Boyut / ağırlık / harf aralığı |
 |---|---|
 | Ekran başlığı (büyük başlık) | 25px / 700 / −0.03em / lh 1.1 |
 | Başlık altı (tarih, bağlam) | 13px / 400 / `#86868b` |
-| KPI rakamı | 20px / 700 / −0.02em |
+| KPI rakamı (Genel Bakış) | Barlow Semi Condensed 40px (≥640px: 52px) / 700 / −0.005em / lh 1 |
+| KPI rakamı (kompakt filtre kartı) | 20px / 700, sistem fontu |
 | KPI etiketi | 11px / `#86868b` |
 | Bölüm başlığı (liste üstü) | 12px / 600 / `#86868b`, 4px sola girinti |
 | Satır birincil | 13px / 600 |
@@ -94,6 +100,21 @@ caption 12).
 | Input | 12px |
 | Düğme, hap, avatar | 999px / 50% |
 
+Yukarıdaki tablo kaynak ölçümdür; değiştirilmez.
+
+**BakımX uygulama içi (25-11, #878).** Kullanıcı kararıyla ("Bir kademe")
+uygulama köşeleri kaynağın bir kademe altındadır. Pazarlama yüzeyi (§7) kaynak
+değerlerde kalır.
+
+| Öğe | Köşe | Token |
+|---|---|---|
+| Kart, Popover | 12px | `--radius` |
+| Panel, KPI kutusu | 14px | `--radius-panel` |
+| Renkli ikon kutusu | 10px | — |
+| Modal; mobil sheet üst köşesi | 18px | `--radius-dialog` |
+| Input, Select, Textarea, Alert | 10px (md+ 8px) | `--control-radius` |
+| Düğme, hap, avatar | 999px / 50% (değişmedi) | — |
+
 Boşluk ritmi: kart içi 10–12px, kartlar arası 8px, bölümler arası 14px, ekran
 yatay kenarı 16–18px. Taban birim ~4px.
 
@@ -111,9 +132,14 @@ boşluk; kalın rakam üstte, küçük gri etiket altta. ("7 Serviste · 3 Hazı
 `#f0f0f3` çizgi, ilk satırda çizgi yok. Satır: `[plaka rozeti] [araç + iş özeti] [durum hapı]`,
 10px aralık, 9×12px iç boşluk. Orta kolon `min-width:0` + ellipsis.
 
-**Plaka rozeti.** 1.5px `#1d1d1f` çerçeve, 5px köşe, 700 ağırlık, +0.02em,
-`white-space:nowrap`. Plaka DB'de kompakt saklanır; gösterimde `34 ABC 123`
-biçimlenir.
+**Plaka rozeti.** Tek bileşen: `Plate` (`src/components/shared/plate.tsx`,
+`size="sm|md|lg"` → 22/28/34px). 1.5px `--foreground` çerçeve, 6px köşe, 700
+ağırlık, +0.02em, `white-space:nowrap`, sol kenarda ülke kodunu yazan `--primary`
+bant (TR dahil, #834).
+Plaka DB'de kompakt saklanır; gösterimde `34 ABC 123` biçimlenir. Ülke saklanan
+plakadan tahmin edilir (`src/lib/plate/country.ts`, #818): yabancı kodlar D, NL,
+B, BG, UK; ekran okuyucu yabancıda ülke adını da okur. Hollanda sarı zemin, Belçika kırmızı yazı
+alır. Yeni bir plaka rozeti yazma — `Plate`'i kullan.
 
 **Bildirim / aktivite kartı.** Ayrı beyaz kartlar (16px, 8px alt boşluk):
 `[34px ikon] [kalın başlık + gri alt satır]`. İkon tipleri: yuvarlak WhatsApp
@@ -159,19 +185,19 @@ saygılı.
 | Bugün (Attio) | e-santral kalıbı | Etki |
 |---|---|---|
 | `--background` `#FBFBFB` | `#f2f2f7` | içerik alanı grouped zemin |
-| Kart: beyaz + `#EEEFF1` çizgi | beyaz, **çizgisiz**, 16px köşe | `Card` varyantı |
+| Kart: beyaz + `#EEEFF1` çizgi | beyaz, **çizgisiz**, 16px köşe | `Card` varyantı; uygulamada 12px (#878) |
 | `--primary` `#266DF0` | `#0071e3` | kontrast testleri yeniden ölçülmeli (`theme-tokens.test.ts`) |
 | Düğme 28px / 8px köşe | 44px hap (mobil), masaüstünde 36–40px hap | `control-sizing.test.ts` ölçeği değişir |
-| `--radius` 10px | kart 16, input 12, hap 999 | `Rounded` skalası |
+| `--radius` 10px | kart 16, input 12, hap 999 | `Rounded` skalası; uygulamada kart 12, panel 14, input 10 / md+ 8, hap 999 (#878) |
 | Tablo satırı 36px | gruplu liste satırı, plaka rozeti + durum hapı | iş emri / araç listeleri |
 | Sol sidebar | mobilde alt sekme çubuğu (4 sekme), masaüstünde sidebar kalabilir | kabuk |
 | Etiket alan üstünde | yüzen etiket | `Form` bileşenleri |
-| Dialog 16px | 30px, mobil bottom sheet | `Dialog`/`Sheet` |
+| Dialog 16px | 30px, mobil bottom sheet | `Dialog`/`Sheet`; uygulamada 18px, mobil sheet de 18px (#878) |
 
 Önerilen ilk dilim (küçük, gözden geçirilebilir): **Dashboard** ekranı — büyük
 başlık + bağlam satırı, KPI şeridi, "Serviste" gruplu listesi (plaka rozeti +
 durum hapı), aktivite kartları. Token'ları (`--background`, `--primary`, kart
-varyantı, hap varyantları, `PlateBadge`) orada kurup diğer ekranlara yaymak.
+varyantı, hap varyantları, plaka rozeti — bugün `Plate`) orada kurup diğer ekranlara yaymak.
 
 ## 5. Açık kararlar
 
@@ -191,7 +217,7 @@ varyantı, hap varyantları, `PlateBadge`) orada kurup diğer ekranlara yaymak.
   beyaz zemin, ince çizgi, 12px/600 gri grup başlıkları, 34px/10px köşe satırlar
   (mobil açılır menüde 44px), seçili öğe mavi ton, dolgulu arama kutusu, paket
   kartı. Üst bar ve mobil sekme çubuğu buzlu yarı saydam (`blur(20px)`), seçili
-  sekme mavi. Ayarlar sidebar'ı kapsam dışında (kendi modülünü korur).
+  sekme mavi. Ayarlar (`/settings/*`) aynı kabuğu kullanır (#1071): aynı `.sidebar` modülü, aynı gri zemin; ayarlara özgü yalnız geri oku + "Ayarlar" başlığı, Kişisel / Çalışma alanı grupları, kilit rozeti ve ortalı 768px sütundur.
 - Global token'lar değişmedi; onaydan sonra taşınacak.
 
 ## 7. Pazarlama ölçeği (#781, ana sayfa)

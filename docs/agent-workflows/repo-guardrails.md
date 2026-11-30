@@ -225,13 +225,22 @@ kod yazmadan önce hangisinin kapsamına girdiğine bak:
 | `src/lib/ui-contract.test.ts` (BAK-189) | `shadcn/tailwind.css`teki `@custom-variant data-open/data-checked/…` köprüsünün kaybolması — kaybolursa kısayolu kullanan her sınıf tek seferde ve sessizce ölür; ayrıca `data-open:`in Tooltip'te tutmaması |
 | `src/lib/ui-contract.test.ts` (BAK-190) | Base UI Escape guard'larının paylaşılan bileşenlerden düşmesi ya da call-site'lara geri kopyalanması — düşerse Combobox seçimi / Autocomplete serbest metni Escape'te sessizce siliniyor, diyalog içindeki popup'ta tek Escape ikisini birden kapatıyor |
 | `src/components/ui/control-sizing.test.ts` | Upstream shadcn `nova` kontrol ölçeğinin (tek ölçek, breakpoint yok) ve `--radius`'un bozulması — bkz. [ui-control-sizing.md](../ui-control-sizing.md) |
+| `src/components/ui/control-call-sites.test.ts` | Form kontrollerinin (`Input`, `InputGroup`, `Textarea`, `SelectTrigger`, `AutocompleteInput`, `ComboboxInput`…) çağrı yerinde ölçü/görünüm ezmesi (`h-7`, `rounded-*`, `text-sm`, `bg-*`, `shadow-*`…) ve görünür ham dosya seçici — yoğun yer `size="sm"`/`"compact"` seçer (#888) |
+| `src/components/ui/input-appearance.test.ts` (#952) | `Input` / `InputGroup` `appearance` varyantlarının (`ghost`, `inline`, `quiet`, `soft`) sınıf sözleşmesinin bozulması — hayalet alan görünümü çağrı yerinde değil varyanttan gelir (`harness:gates`'te, #998) |
+| `src/components/ui/control-ancestor-override.test.ts` (#998) | `components/ui/` dışında form kontrolünü ata seçicisiyle ezmek (`[&_input]`, `[&_textarea]`, `[&_select]`, `[&>input]`, `[&_[data-slot=input…]]`, `[&_[data-slot=select-trigger]]`, `**:data-[slot=input]`) — `control-call-sites` yalnız kontrolün kendi `className`'ini görür, `<div className="[&_input]:border-0">` ondan geçerdi. Görünüm `appearance` varyantıyla verilir. Kontrol olmayan torunlar (`[&_svg]`, `[&_[data-slot=icon-box]]`) serbest |
 | `src/components/ui/tabs-overflow.test.ts` | Kaydırılabilir sekme şeridinde düz `justify-center` (taşan şeritte ilk sekme erişilemez oluyor — #277) |
+| `src/components/ui/collapsible.test.ts` (#950) | `src/` altında (`components/ui/` hariç) elle `aria-expanded` yazan aç/kapa düğmesi ve ham `<details>`/`<summary>` — aç/kapa bölüm `<Collapsible>` + `<CollapsibleTrigger asChild>`; kapalıyken DOM'da kalması gereken alanlar `keepMounted`. Kör nokta: `aria-expanded`'sız aç/kapa görünmez |
+| `src/lib/nested-radius.test.ts` (#898) | Kart/panel/popover (12-14px) içinde aynı dosyada kapla aynı köşeyi (`rounded-lg/xl`) taşıyan iç kutu — iç köşe `rounded-md`, onun içindeki `rounded-sm` olmalı ([ui-control-sizing.md](../ui-control-sizing.md) → İç içe köşe). Yalnız aynı dosyadaki sözcüksel iç içeliği görür; kapsam şimdilik siparişler/panel/müşteriler/araçlar |
 | `src/lib/rbac-coverage.test.ts` | Yetki kapısını hiç çağırmayan yeni mutasyon action'ı (#183) |
 | `src/lib/intake/photo-visibility.test.ts` | Fotoğraf okuyan sorguda `VISIBLE_PHOTO` filtresinin unutulması — soft-delete edilmiş kare galeride/PDF'te geri görünür |
 | `src/lib/test-mock-isolation.test.ts` | Kendi test dosyası olan bir modülün `mock.module` ile sahtelenmesi — sahte süreç geneli kalıcıdır ve asıl testi dosya sırasına göre düşürür (§7) |
+| `src/lib/format-date-coverage.test.ts` | `timeZone` vermeyen tarih/saat biçimlemesi (`toLocaleDateString`/`toLocaleTimeString`/`Intl.DateTimeFormat`, tarih seçenekli `toLocaleString`) ve sunucu dosyasında `date-fns` — prod konteyneri UTC'de koşarsa 09:00 randevu 06:00 görünür (#861). Biçimleme `@/lib/format-date` ile |
+| `src/lib/istanbul-bounds-coverage.test.ts` | Süreç saat diliminde gece yarısı kuran çok argümanlı `new Date(y, m, d)`, `.setHours(` ve `.toDateString(` — prod konteyneri UTC'de koşarsa "bugün" TR 03:00'te başlar, TR 00:00–03:00 kayıtları önceki güne/aya düşer (#874, #904). Gün/ay sınırları `@/lib/istanbul-time` ile (`istanbulDayBounds`, `istanbulDayStart`, `istanbulMonthStart`). Tüm `src/`'i tarar, `"use client"` dosyaları dahil; istisna yalnız gerekçesiyle `INTENTIONAL`a, geçiş bekleyen dosya issue numarasıyla `PENDING_MIGRATION`a |
+| `src/lib/app-route-segments.test.ts` (#1158) | Ana sitede (bakimx.com) bilinmeyen yol 404, bilinen uygulama segmenti app host'a 301 — `src/app/(app)` ya da kökteki yeni uygulama dizini `APP_ROUTE_SEGMENTS`'e yazılmazsa eski bağlantısı 404 verir; `(site)` altındaki sayfa `src/lib/public-pages.ts`'te yoksa prod ana sitede 404 verir (`harness:gates`'te) |
+| `src/lib/order-total-recalc-coverage.test.ts` (#831) | `serviceOrderItem`'e yazan ya da `ServiceOrder` indirim/KDV'sini değiştiren, ama `recalcOrderPayment` çağırmayan dosya — saklanan `ServiceOrder.grandTotal` (liste "Toplam" sıralaması) bayatlar. Toplamı etkilemeyen yazım gerekçesiyle `ALLOWLIST`e |
 
-`rbac-coverage`, `photo-visibility` ve `test-mock-isolation` bilinçli istisnalar için gerekçeli bir
-allowlist tutar. İstisna gerekiyorsa oraya **gerekçesiyle** ekle; testi gevşetme
+`rbac-coverage`, `photo-visibility`, `test-mock-isolation`, `format-date-coverage`, `istanbul-bounds-coverage` ve `control-call-sites`
+bilinçli istisnalar için gerekçeli bir allowlist tutar. İstisna gerekiyorsa oraya **gerekçesiyle** ekle; testi gevşetme
 ya da taramayı daraltma.
 
 ## 6. `dev`'e merge app-dev'e deploy ETMEZ — `[deploy-dev]` yaz
@@ -259,6 +268,16 @@ Squash mesajına işaretçiyi ne zaman ekleyeceksin:
 
 app-dev'in bayat kalması normaldir ve bir arıza değildir; sürüm öncesi zaten elle
 deploy ediliyor ([releasing.md](../releasing.md) §Sürüm çıkarma adım 2).
+
+**Concurrency grubu da işaretçiye bağlı (#1075).** Yalnız deploy edecek run'lar
+(`[deploy-dev]` veya elle çalıştırma) `aws-dev-deploy` grubunu paylaşır; işaretsiz
+push kendi tek kullanımlık grubuna girer. Neden: GitHub bir grupta yalnız **bir
+bekleyen** run tutar ve yeni kuyruğa giren, öncekini `cancelled` yapar
+(`cancel-in-progress: false` bunu engellemez). Tek grup varken bir deploy sürerken
+kuyruğa giren işaretli run, ardından gelen sıradan bir merge tarafından sessizce
+düşürülüyordu — 28-11'de #1067'nin migration'ı app-dev'e bu yüzden gitmedi ve elle
+dispatch ile kurtarıldı. Grubun koşulu job-seviyesi `if` ile birebir aynı kalmalı;
+`src/lib/deploy-dev-concurrency.test.ts` ikisini karşılaştırır.
 
 ## 7. `mock.module` süreç geneli ve KALICI — geri alınamaz
 

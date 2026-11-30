@@ -1,5 +1,6 @@
 "use client"
 
+import { StatusPill } from "@/components/shared/status-badge"
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import {
@@ -29,7 +30,8 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { StatusBadge, PlateBadge } from "@/components/shared/status-badge"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { Plate } from "@/components/shared/plate"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
 import { CustomerTypeBadge, CustomerTagBadge, PriceGroupBadge } from "@/components/customers/customer-badges"
 import { CustomerCreateForm, type CustomerFormInitial } from "@/components/customers/customer-create-form"
@@ -41,6 +43,9 @@ import { INTAKE_STATUS, CUSTOMER_SOURCES } from "@/lib/constants"
 import { summarizeCustomerOrders } from "@/lib/customer-totals"
 import { cn } from "@/lib/utils"
 import type { ReminderRow } from "@/lib/reminders/queries"
+import { newIntakeHref } from "@/lib/intake/entry-links"
+import styles from "./customer-detail.module.css"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 type Vehicle = {
   id: string
@@ -143,42 +148,23 @@ export function CustomerDetail({
 
   if (editing) {
     return (
-      <div className="space-y-5">
-        <div className="flex items-center text-sm text-muted-foreground">
-          <Link href="/customers" className="hover:text-foreground">Müşteriler</Link>
-          <span className="mx-2">/</span>
-          <Link
-            href={`/customers/${customer.id}`}
-            className="hover:text-foreground"
-            onClick={() => setEditing(false)}
-          >
-            {displayName}
-          </Link>
-          <span className="mx-2">/</span>
-          <span className="text-foreground font-medium">Düzenle</span>
-        </div>
+      <section aria-labelledby="customer-edit-title">
+        <h2 id="customer-edit-title" className={styles.editTitle}>Müşteri bilgilerini düzenle</h2>
         <CustomerCreateForm mode="edit" initial={customer} onCancel={() => setEditing(false)} />
-      </div>
+      </section>
     )
   }
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center text-sm text-muted-foreground">
-        <Link href="/customers" className="hover:text-foreground">Müşteriler</Link>
-        <span className="mx-2">/</span>
-        <span className="text-foreground font-medium">{displayName}</span>
-      </div>
-
       <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-12 rounded-lg bg-muted text-muted-foreground flex items-center justify-center text-lg font-semibold shrink-0">
+            <div className="size-12 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-lg font-semibold shrink-0">
               {customer.type === "corporate" ? <Building2 className="size-5" /> : initials(displayName)}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-bold text-foreground truncate">{displayName}</h2>
                 <CustomerTypeBadge type={customer.type || "individual"} />
                 {customer.tag ? <CustomerTagBadge tag={customer.tag} /> : null}
               </div>
@@ -205,7 +191,7 @@ export function CustomerDetail({
           </div>
           <div className="flex flex-wrap items-center gap-2">
              <Button variant="outline" size="sm" asChild>
-               <Link href={`/orders/new?customerId=${customer.id}`}>
+               <Link href={newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` })}>
                  <Wrench className="size-4" />
                  Yeni Araç Kabul
                </Link>
@@ -222,13 +208,11 @@ export function CustomerDetail({
           </div>
         </div>
         {customer.riskNote ? (
-          <div className="mt-3 rounded-lg border border-destructive/20 bg-destructive/10 text-foreground px-3 py-2 text-sm flex items-start gap-2">
-            <AlertTriangle className="size-4 mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Risk / Uyarı Notu</p>
-              <p className="mt-0.5">{customer.riskNote}</p>
-            </div>
-          </div>
+          <Alert variant="destructive" className="mt-3" role="status">
+            <AlertTriangle />
+            <AlertTitle>Risk / Uyarı Notu</AlertTitle>
+            <AlertDescription>{customer.riskNote}</AlertDescription>
+          </Alert>
         ) : null}
       </header>
 
@@ -272,7 +256,7 @@ export function CustomerDetail({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <PlateBadge plate={v.plate} />
+                          <Plate plate={v.plate} />
                           <span className="text-sm font-medium text-foreground truncate">
                             {v.brand} {v.model}
                           </span>
@@ -301,7 +285,7 @@ export function CustomerDetail({
                 <Wrench className="size-10 mx-auto mb-2 text-muted-foreground/50" />
                 <p className="text-sm">Henüz araç kabulü yok</p>
                 <Link
-                  href={`/orders/new?customerId=${customer.id}`}
+                  href={newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` })}
                   className="inline-flex items-center gap-1.5 mt-2 text-sm text-primary hover:text-primary font-medium"
                 >
                   <Plus className="size-3.5" />
@@ -322,7 +306,7 @@ export function CustomerDetail({
                             <span className="text-xs font-mono font-semibold text-muted-foreground">
                               {i.order.workOrderNo || "—"}
                             </span>
-                            <PlateBadge plate={i.vehicle.plate} />
+                            <Plate plate={i.vehicle.plate} />
                             <StatusBadge status={i.order.status} />
                           </div>
                           <p className="text-xs text-muted-foreground mt-1">
@@ -383,7 +367,7 @@ export function CustomerDetail({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <PlateBadge plate={r.vehicle.plate} />
+                          <Plate plate={r.vehicle.plate} />
                           <span className="text-sm font-medium text-foreground truncate">{r.title}</span>
                           <ReminderStatusBadge status={r.status} />
                           <ReminderTypeBadge type={r.type} />
@@ -423,15 +407,8 @@ export function CustomerDetail({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <PlateBadge plate={i.vehicle.plate} />
-                            <span
-                              className={cn(
-                                "inline-flex items-center h-5 px-2 rounded-full text-[11px] font-medium border",
-                                intakeStatus?.color || "bg-muted text-foreground border-border"
-                              )}
-                            >
-                              {intakeStatus?.label || i.status}
-                            </span>
+                            <Plate plate={i.vehicle.plate} />
+                            <StatusPill label={intakeStatus?.label || i.status} tone={intakeStatus?.tone} />
                           </div>
                           <p className="text-xs text-muted-foreground mt-1">{i.customerComplaint}</p>
                         </div>
@@ -491,7 +468,7 @@ export function CustomerDetail({
               <ConsentRow icon={<MessageCircle className="size-4 text-success-strong" />} label="WhatsApp izni" granted={customer.whatsappConsent} />
               <ConsentRow icon={<Smartphone className="size-4 text-primary" />} label="SMS izni" granted={customer.smsConsent} />
               <ConsentRow icon={<Mail className="size-4 text-primary" />} label="E-posta izni" granted={customer.emailConsent} />
-              <li className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2">
+              <li className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/60 px-3 py-2">
                 <div className="flex items-center gap-2 text-foreground">
                   <ShieldCheck className="size-4 text-muted-foreground" />
                   <span>KVKK Onay Tarihi</span>
@@ -525,18 +502,18 @@ export function CustomerDetail({
             </SectionCard>
           ) : null}
 
-          <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4 space-y-2">
-            <p className="text-xs font-semibold text-foreground uppercase tracking-wider">Tehlikeli Bölge</p>
-            <p className="text-xs text-muted-foreground">
+          <Alert variant="destructive" role="group" className="space-y-2 p-3">
+            <AlertTitle className="text-xs uppercase tracking-wider">Tehlikeli Bölge</AlertTitle>
+            <AlertDescription className="text-xs">
               Müşteriyi silmek ilişkili araç ve kabul/araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
-            </p>
+            </AlertDescription>
             <DeleteCustomerButton
               customerId={customer.id}
               customerLabel={displayName}
               variant="destructive"
               size="sm"
             />
-          </div>
+          </Alert>
         </aside>
       </div>
     </div>
@@ -617,7 +594,7 @@ function BalanceCard({ balance, totalPaid, customerId }: { balance: ReturnType<t
 
 function Stat({ label, value, accent }: { label: string; value: string; accent: string }) {
   return (
-    <div className={cn("rounded-lg px-3 py-2.5 border border-border/60", accent)}>
+    <div className={cn("rounded-md px-3 py-2.5 border border-border/60", accent)}>
       <p className="text-[11px] font-medium uppercase tracking-wider">{label}</p>
       <p className="text-base font-bold mt-0.5 truncate">{value}</p>
     </div>
@@ -635,7 +612,7 @@ function DefinitionRow({ label, value }: { label: string; value: React.ReactNode
 
 function ConsentRow({ icon, label, granted }: { icon: React.ReactNode; label: string; granted: boolean }) {
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2">
+    <li className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/60 px-3 py-2">
       <div className="flex items-center gap-2 text-foreground">
         {icon}
         <span>{label}</span>

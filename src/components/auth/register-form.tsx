@@ -461,13 +461,13 @@ export function RegisterForm({
         </p>
         <div className="mt-6 border-y border-border py-6">
           <p className="text-sm leading-6 text-foreground">
-            {preferredPlan?.tier === "lite" ? "Bağlantıya tıkladığınızda süresiz ücretsiz Lite kullanımınız başlar." : "Bağlantıya tıkladığınızda ücretsiz 7 iş günlük kullanımınız başlar."}
+            Bağlantıya tıkladığınızda ücretsiz 7 iş günlük kullanımınız başlar.
           </p>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            {preferredPlan?.tier === "lite" ? "Kart bilgisi gerekmez. Lite süreli deneme değildir ve otomatik ücretliye dönüşmez." : "Kart bilgisi gerekmez. Süre sonunda paket satın alınmazsa hesabınız ve verileriniz korunarak erişim dondurulur."}
+            Kart bilgisi gerekmez. Süre sonunda paket satın alınmazsa hesabınız ve verileriniz korunarak erişim dondurulur.
           </p>
         </div>
-        <Button asChild variant="ghost" className="mt-6 min-h-7 text-muted-foreground">
+        <Button asChild variant="ghost" className="mt-6 text-muted-foreground">
           <Link href="/login"><ArrowLeft aria-hidden="true" className="size-4" />Giriş sayfasına dön</Link>
         </Button>
       </section>
@@ -514,7 +514,6 @@ export function RegisterForm({
                 {currentStep === 4 && (
                   <AccountStep
                     form={form}
-                    isLite={preferredPlan?.tier === "lite"}
                     city={city}
                     acquisitionSource={acquisitionSource}
                     salesAdvisorName={salesRegistration?.advisorName}
@@ -547,7 +546,7 @@ export function RegisterForm({
                 <ArrowRight data-icon="inline-end" />
               </Button>
             ) : (
-              <Button key="submit-form" type="submit" variant="foreground" disabled={loading || !hydrated} className={cn(styles.submit, onboarding && "order-1 w-full")}>
+              <Button key="submit-form" type="submit" variant="foreground" disabled={loading || !hydrated} className={cn("max-sm:w-full", onboarding && "order-1 w-full")}>
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <BrandSpinner size={18} />
@@ -573,10 +572,10 @@ function PreferredPlanBanner({
   tier,
   cycle,
 }: {
-  tier: string
+  tier: SalePlanTier
   cycle: "monthly" | "yearly"
 }) {
-  const pkg = getPlanPackage(tier as "lite" | "pro" | "premium" | "starter")
+  const pkg = getPlanPackage(tier)
   if (!pkg) return null
   return (
     <div className="mb-5 rounded-lg border border-border bg-card px-4 py-3 lg:hidden">
@@ -591,7 +590,7 @@ function PreferredPlanBanner({
         </span>
       </p>
       <p className="mt-0.5 text-xs text-muted-foreground-strong">
-        {tier === "lite" ? "Lite kapsamı süresiz ücretsizdir. Kart gerekmez; otomatik ücretliye dönüşmez." : "Önce 7 iş günü ücretsiz deneyin; deneme bitince bu paketi kendi onayınızla etkinleştirebilirsiniz."}
+        Önce 7 iş günü ücretsiz deneyin; deneme bitince paketi kendi onayınızla etkinleştirebilirsiniz.
       </p>
     </div>
   )
@@ -638,6 +637,8 @@ function SectorStep({ form }: { form: WizardForm }) {
                 type="single"
                 value={field.value}
                 onValueChange={(value) => value && field.onChange(value)}
+                variant="outline"
+                size="row"
                 className="contents"
                 aria-label="Sektör seçimi"
               >
@@ -647,11 +648,10 @@ function SectorStep({ form }: { form: WizardForm }) {
                     <ToggleGroupItem
                       key={sector.id}
                       value={sector.id}
-                      variant="outline"
-                      className="relative h-auto min-h-20 w-full items-start justify-start rounded-lg p-3 text-left whitespace-normal data-[state=on]:border-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                      className="relative w-full items-start"
                     >
                       <span className="flex w-full items-start gap-3">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground group-data-[state=on]/toggle:bg-foreground group-data-[state=on]/toggle:text-card">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground group-data-[state=on]/toggle:border-primary group-data-[state=on]/toggle:bg-primary group-data-[state=on]/toggle:text-primary-foreground">
                           <Icon className="size-4" />
                         </span>
                         <span className="min-w-0 flex-1">
@@ -667,10 +667,10 @@ function SectorStep({ form }: { form: WizardForm }) {
             </div>
             <Accordion type="single" collapsible className="mt-4">
               <AccordionItem value="coming-soon" className="border-t border-border">
-                <AccordionTrigger className="w-full rounded-none py-3 text-muted-foreground hover:text-foreground hover:no-underline">
+                <AccordionTrigger className="text-muted-foreground hover:text-foreground">
                   Diğer sektörler <span className="ml-1 font-normal">(yakında)</span>
                 </AccordionTrigger>
-                <AccordionContent className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+                <AccordionContent className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {COMING_SOON_SECTORS.map((sector) => {
                     const Icon = sector.icon
                     return (
@@ -678,8 +678,9 @@ function SectorStep({ form }: { form: WizardForm }) {
                         key={sector.id}
                         type="button"
                         variant="outline"
+                        size="row"
                         onClick={() => setInterestSector(sector)}
-                        className="h-auto min-h-24 w-full items-start justify-start border-dashed p-3 text-left whitespace-normal hover:bg-muted/60"
+                        className="w-full items-start border-dashed hover:bg-muted/60"
                       >
                         <span className="flex w-full items-start gap-3">
                           <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
@@ -957,6 +958,8 @@ function TeamSizeStep({ form }: { form: WizardForm }) {
               type="single"
               value={field.value}
               onValueChange={(value) => value && field.onChange(value)}
+              variant="outline"
+              size="row"
               className="grid w-full grid-cols-1 items-stretch gap-3 sm:grid-cols-2"
               aria-label="Ekip büyüklüğü seçimi"
             >
@@ -964,10 +967,9 @@ function TeamSizeStep({ form }: { form: WizardForm }) {
                 <ToggleGroupItem
                   key={option.id}
                   value={option.id}
-                  variant="outline"
-                  className="h-auto min-h-32 w-full flex-col rounded-lg p-4 text-center data-[state=on]:border-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                  className="w-full flex-col justify-center gap-0 text-center"
                 >
-                  <span className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground group-data-[state=on]/toggle:bg-foreground group-data-[state=on]/toggle:text-card">
+                  <span className="flex size-10 items-center justify-center rounded-md bg-muted text-muted-foreground group-data-[state=on]/toggle:bg-primary group-data-[state=on]/toggle:text-primary-foreground">
                     <Users className="size-5" />
                   </span>
                   <span className="mt-3 text-sm font-semibold">{option.label}</span>
@@ -1001,6 +1003,8 @@ function ModulesStep({ form }: { form: WizardForm }) {
               type="multiple"
               value={field.value}
               onValueChange={field.onChange}
+              variant="outline"
+              size="row"
               className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-2"
               aria-label="Modül seçimi"
             >
@@ -1011,17 +1015,16 @@ function ModulesStep({ form }: { form: WizardForm }) {
                   <ToggleGroupItem
                     key={module.id}
                     value={module.id}
-                    variant="outline"
-                    className="h-auto min-h-18 w-full justify-start rounded-lg p-2.5 text-left whitespace-normal data-[state=on]:border-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                    className="w-full"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground group-data-[state=on]/toggle:bg-foreground group-data-[state=on]/toggle:text-card">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground group-data-[state=on]/toggle:bg-primary group-data-[state=on]/toggle:text-primary-foreground">
                       <Icon className="size-4" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-semibold">{module.label}</span>
                       <span className="mt-0.5 block text-[10px] font-normal leading-3 text-muted-foreground">{module.description}</span>
                     </span>
-                    {selected ? <CircleCheck className="size-4 shrink-0 text-foreground" /> : <span className="size-4 shrink-0 rounded-full border border-border" />}
+                    {selected ? <CircleCheck className="size-4 shrink-0 text-primary-strong" /> : <span className="size-4 shrink-0 rounded-full border border-border" />}
                   </ToggleGroupItem>
                 )
               })}
@@ -1040,7 +1043,6 @@ function ModulesStep({ form }: { form: WizardForm }) {
 
 function AccountStep({
   form,
-  isLite,
   city,
   acquisitionSource,
   salesAdvisorName,
@@ -1048,7 +1050,6 @@ function AccountStep({
   onShowPasswordChange,
 }: {
   form: WizardForm
-  isLite?: boolean
   city: string
   acquisitionSource: WizardFormValues["acquisitionSource"]
   salesAdvisorName?: string
@@ -1149,7 +1150,7 @@ function AccountStep({
             <div className="flex items-start gap-3 py-1">
               <FormControl><Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} aria-label="Aydınlatma metni onayı" /></FormControl>
               <div className="text-xs leading-5 text-muted-foreground">
-                <Link href="/kvkk" target="_blank" className="font-medium text-primary hover:underline">KVKK Aydınlatma Metni</Link>&apos;ni okudum. {isLite ? "Lite paket kapsamını süresiz ücretsiz kullanacağımı ve hesabımın otomatik ücretliye dönüşmeyeceğini biliyorum." : "Hesabımın ücretsiz 7 iş günü kullanılacağını, satın alma yapılmazsa verilerim korunarak erişimin dondurulacağını biliyorum."}
+                <Link href="/kvkk" target="_blank" className="font-medium text-primary hover:underline">KVKK Aydınlatma Metni</Link>&apos;ni okudum. Hesabımın ücretsiz 7 iş günü kullanılacağını, satın alma yapılmazsa verilerim korunarak erişimin dondurulacağını biliyorum.
                 <FormMessage />
               </div>
             </div>
@@ -1201,11 +1202,11 @@ function SetupStep({ form }: { form: WizardForm }) {
           <p className="mb-3 text-xs leading-5 text-muted-foreground-strong">Hesabı kendiniz kurabilir veya ekibimizden ücretsiz destek isteyebilirsiniz.</p>
           <FormField control={form.control} name="setupPreference" render={({ field }) => (
             <FormItem>
-              <ToggleGroup type="single" value={field.value} onValueChange={(value) => value && field.onChange(value)} className="grid w-full grid-cols-1 items-stretch gap-2" aria-label="Kurulum desteği tercihi">
+              <ToggleGroup type="single" value={field.value} onValueChange={(value) => value && field.onChange(value)} variant="outline" size="row" className="grid w-full grid-cols-1 items-stretch gap-2" aria-label="Kurulum desteği tercihi">
                 {SETUP_OPTIONS.map((option) => {
                   const Icon = option.icon
                   return (
-                    <ToggleGroupItem key={option.id} value={option.id} variant="outline" className="h-auto min-h-20 w-full justify-start rounded-lg bg-background p-3 text-left whitespace-normal data-[state=on]:border-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground">
+                    <ToggleGroupItem key={option.id} value={option.id} className="w-full">
                       <Icon className="size-4 shrink-0 text-muted-foreground" />
                       <span><span className="block text-xs font-semibold">{option.label}</span><span className="mt-0.5 block text-[10px] font-normal leading-3 text-muted-foreground-strong">{option.description}</span></span>
                     </ToggleGroupItem>

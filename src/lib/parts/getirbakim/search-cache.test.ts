@@ -124,3 +124,29 @@ test("GetirBakım'da değişen partner iskontosu TTL sonunda aramaya ve kalem al
     setSystemTime()
   }
 })
+
+test("searchGetirbakimProductsOutcome: alınamayan sonuç ok:false, yazılmaz; başarılı ok:true (#1155)", async () => {
+  const { searchGetirbakimProductsOutcome, searchGetirbakimProducts } = await import("./search")
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    return calls === 1 ? jsonResponse({}, 401) : jsonResponse({ products: [product] })
+  }) as typeof fetch
+
+  expect(await searchGetirbakimProductsOutcome({ q: "balata" })).toEqual({ products: [], ok: false })
+  const second = await searchGetirbakimProductsOutcome({ q: "balata" })
+  expect(second.ok).toBe(true)
+  expect(second.products.length).toBe(1)
+  // Önbellek isabeti her zaman ok; eski imza yalnız ürünleri döner.
+  expect((await searchGetirbakimProductsOutcome({ q: "balata" })).ok).toBe(true)
+  expect((await searchGetirbakimProducts({ q: "balata" })).length).toBe(1)
+  expect(calls).toBe(2)
+})
+
+test("eşik altı sorgu dışarı çıkmaz ve ok:true döner (#1155)", async () => {
+  const { searchGetirbakimProductsOutcome } = await import("./search")
+  globalThis.fetch = (async () => {
+    throw new Error("çağrılmamalı")
+  }) as typeof fetch
+  expect(await searchGetirbakimProductsOutcome({ q: "b" })).toEqual({ products: [], ok: true })
+})

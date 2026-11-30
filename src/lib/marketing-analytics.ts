@@ -4,13 +4,20 @@ export const MARKETING_EVENT_NAMES = [
   "seo_landing_view", "trial_cta_click", "demo_cta_click", "register_started",
   "register_submitted", "demo_form_started", "demo_submitted", "purchase_started", "purchase_submitted",
   "feature_paywall_viewed", "feature_upgrade_clicked",
-  "lite_cta_click", "lite_registered", "first_work_order_created", "paid_subscription_confirmed",
+  "first_work_order_created", "paid_subscription_confirmed",
 ] as const
 
 export type MarketingEventName = (typeof MARKETING_EVENT_NAMES)[number]
+
+/** Kayıttan gelen ad güncel sözlükte mi? Emekli bir ad (eski kayıt) olay üretmez. */
+export function isMarketingEventName(value: unknown): value is MarketingEventName {
+  return typeof value === "string" && MARKETING_EVENT_NAMES.some((name) => name === value)
+}
 export type PlanTier = "lite" | "starter" | "pro" | "premium"
 export type BillingCycle = "monthly" | "yearly"
 export type FeaturePlacement = "page" | "inline"
+/** Kilitli özellik pakete mi dahil, yoksa ayrıca satılacak ek özellik mi (#782). */
+export type FeatureKind = "package" | "addon"
 
 type Common = {
   source_page?: string
@@ -23,8 +30,6 @@ type Common = {
 }
 
 export type MarketingEventPayloads = {
-  lite_cta_click: Common & { cta_location: string; plan_tier: "lite" }
-  lite_registered: Common & { plan_tier: "lite" }
   first_work_order_created: Common & { plan_tier: PlanTier }
   paid_subscription_confirmed: Common & { plan_tier: PlanTier; billing_cycle: BillingCycle }
   seo_landing_view: Common & { landing_type: "home" | "product" | "pricing" | "demo" }
@@ -51,16 +56,17 @@ export type MarketingEventPayloads = {
   purchase_submitted: Common & { plan_tier: PlanTier; billing_cycle: BillingCycle; payment_method: "card" | "havale" }
   feature_paywall_viewed: Common & {
     feature_id: string
-    current_tier: PlanTier
-    target_tier: "pro" | "premium"
+    /** Atölye bağlamı olmayan satır içi ek özellik notunda yoktur. */
+    current_tier?: PlanTier
+    kind: FeatureKind
     placement: FeaturePlacement
   }
   feature_upgrade_clicked: Common & {
     feature_id: string
-    current_tier: PlanTier
-    target_tier: "pro" | "premium"
+    current_tier?: PlanTier
+    kind: FeatureKind
     placement: FeaturePlacement
-    destination: "checkout" | "plans"
+    destination: "checkout" | "plans" | "contact" | "addon_purchase"
   }
 }
 
@@ -75,8 +81,6 @@ const CAMPAIGN_KEYS = {
 
 const COMMON_FIELDS = ["source_page", "cta_location", "campaign_source", "campaign_medium", "campaign_name", "referrer_host", "event_id"] as const
 const EVENT_FIELDS: Record<MarketingEventName, readonly string[]> = {
-  lite_cta_click: ["plan_tier"],
-  lite_registered: ["plan_tier"],
   first_work_order_created: ["plan_tier"],
   paid_subscription_confirmed: ["plan_tier", "billing_cycle"],
   seo_landing_view: ["landing_type"],
@@ -88,8 +92,8 @@ const EVENT_FIELDS: Record<MarketingEventName, readonly string[]> = {
   demo_submitted: ["form_location"],
   purchase_started: ["plan_tier", "billing_cycle"],
   purchase_submitted: ["plan_tier", "billing_cycle", "payment_method"],
-  feature_paywall_viewed: ["feature_id", "current_tier", "target_tier", "placement"],
-  feature_upgrade_clicked: ["feature_id", "current_tier", "target_tier", "placement", "destination"],
+  feature_paywall_viewed: ["feature_id", "current_tier", "kind", "placement"],
+  feature_upgrade_clicked: ["feature_id", "current_tier", "kind", "placement", "destination"],
 }
 
 export function sanitizeMarketingPayload<N extends MarketingEventName>(name: N, payload: MarketingEventPayloads[N]) {

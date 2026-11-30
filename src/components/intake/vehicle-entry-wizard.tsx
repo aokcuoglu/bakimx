@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -11,27 +11,27 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemHeader, ItemTitle } from "@/components/ui/item"
 import {
   AlertTriangle,
-  Barcode,
   Camera,
   Car,
   Check,
   ChevronRight,
+  FileText,
   Info,
   Loader2,
   Phone,
   ScanLine,
-  Search,
   User,
   UserCog,
 } from "lucide-react"
-import { WizardActions, WizardChoiceCard, WizardHeading, WizardStepper } from "@/components/intake/wizard-ui"
-import { DashPlate } from "@/components/dashboard/surface"
+import { WizardActions, WizardHeading, WizardStepper } from "@/components/intake/wizard-ui"
+import { Plate } from "@/components/shared/plate"
 import { EntryVehicleFields, EMPTY_VEHICLE_FIELDS, type VehicleFields } from "@/components/intake/entry-vehicle-fields"
+import { VehicleBrandModelPicker } from "@/components/vehicles/vehicle-brand-model-picker"
 import { CustomerSearchOrCreate } from "@/components/customers/customer-search-or-create"
 import { PlateScanner } from "@/components/intake/plate-scanner"
-import { VinScanner } from "@/components/intake/vin-scanner"
 import { RegistrationCameraScanner } from "@/components/intake/registration-camera-scanner"
 import { RuhsattanOku, type RuhsattanOkuResult } from "@/components/vehicles/ruhsattan-oku"
+import { AddonGate } from "@/components/billing/addon-gate"
 import { IntakeDuplicatePhoneNotice, IntakeOwnerCard } from "@/components/intake/intake-owner-card"
 import { VehiclePhotoCapture, createPendingVehiclePhoto, type PendingVehiclePhoto } from "@/components/intake/vehicle-photo-capture"
 import { updateCustomerContactAction } from "@/app/(app)/customers/actions"
@@ -47,10 +47,9 @@ import { isPlateOrCustomerQueryReady } from "@/lib/search/plate-search"
 import { formatPhoneTR, normalizePlate, uppercaseIfPlateLike } from "@/lib/format"
 import { isValidVin, normalizeVin, type VinCandidate } from "@/lib/vin/types"
 import { ocrVehicleTypeToSlug, ocrFuelToSlug, tecdocFuelToFormValue } from "@/lib/constants"
-import { hasFeature, type PlanTier } from "@/lib/plan"
+import type { IntakeEntitlements } from "@/lib/intake/entitlements"
 import {
   EMPTY_OWNER_FIELDS,
-  ENTRY_METHODS,
   confirmedVehicleParts,
   entryStepLabels,
   identityConflicts,
@@ -58,9 +57,10 @@ import {
   ownerFieldsChanged,
   ownerFieldsFromCustomer,
   ownerLabel,
-  previousEntryStep,
+  entryBackTarget,
   splitPersonName,
   vehicleFieldError,
+  isForeignPlate,
   photoPlateStatus,
   type EntryMethod,
   type EntryStep,
@@ -101,23 +101,44 @@ function ownerFormData(o: OwnerFields, allowDuplicatePhone: boolean): FormData {
 }
 
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
-const RECENT_ENDPOINT = "/api/vehicles/recent"
 
-const METHOD_ICONS: Record<EntryMethod, ReactNode> = {
-  registration: <ScanLine className="size-5" />,
-  vin: <Barcode className="size-5" />,
-  plate: <Search className="size-5" />,
-  customer: <User className="size-5" />,
+/** Müşterinin kayıtlı araçları (müşteri seçilince "Aracı seçin" listesi). */
+function fetchCustomerVehicles(customerId: string): Promise<CustVehicle[]> {
+  return fetch(`/api/vehicles?customerId=${encodeURIComponent(customerId)}`)
+    .then((r) => r.json())
+    .then((d: unknown) => {
+      const arr = Array.isArray(d) ? d : []
+      return arr.map((v) => ({ id: String(v.id), plate: String(v.plate), brand: String(v.brand), model: String(v.model) }))
+    })
+}
+
+type OwnerSeedFromCustomer = { id: string; label: string; fields: OwnerFields }
+
+/** Müşteriden açılan odaklı kabulün sahip kartı (#832); biçim plaka sahibi önceden doldurmasıyla aynı. */
+function ownerSeedFromCustomer(c: CustomerLite): OwnerSeedFromCustomer {
+  const fromCustomer = ownerFieldsFromCustomer(c)
+  return { id: c.id, label: displayCustomerName(c), fields: { ...fromCustomer, phone: formatPhoneTR(fromCustomer.phone) } }
+}
+
+/**
+ * `createdOwner` kaydı: kart bu alanlarla onaylanırsa müşteri yeniden açılmaz.
+ * Anahtar, `submitPlateFirst`in karşılaştırdığı `JSON.stringify(ownerForm)`.
+ */
+function ownerClaim(seed: OwnerSeedFromCustomer | null): { id: string; label: string; key: string } | null {
+  return seed ? { id: seed.id, label: seed.label, key: JSON.stringify(seed.fields) } : null
 }
 
 /**
  * Kabul akışının araç girişi sihirbazı (#309).
  *
- * Kullanıcı önce **nasıl başlayacağını** seçer — ruhsat görseli, camdan şase,
- * plaka araması ya da müşteri araması — sonra o yolun kendi tam-genişlikte adımı
- * gelir. Kayıtlı araç bulunursa doğrudan onaya, bulunmazsa "Araç bilgileri" ve
- * "Müşteri" adımlarına geçilir. Eskiden bunların hepsi tek bir dar diyalogun
- * içinde üst üste duruyordu; ruhsat yükleme alanı da bir şeride sıkışmıştı.
+ * Her zaman plaka/müşteri aramasıyla başlar (odaklı akışta plaka kamerası
+ * açılışta hazır). Aramadan müşteri seçilirse o müşterinin araçları listelenir.
+ * Kabul bir müşteriden açıldıysa (`initialCustomer`) odaklı akışta yeni plakanın
+ * sahip kartı o müşteriyle dolu gelir (#832); odaklı olmayan akışta müşterinin
+ * araçları listelenir (#822). Kayıtlı araç
+ * bulunursa doğrudan onaya, bulunmazsa "Araç bilgileri" ve "Müşteri" adımlarına
+ * geçilir. Ayrı bir yöntem seçim ekranı yoktur (#822): ruhsat okuma ve şase
+ * kamerası araç bilgileri ekranındadır.
  *
  * Seçim `onChange` ile dışarı verilir (kabul sihirbazı formu + URL'i besler),
  * kullanıcı onayladığında `onComplete` çağrılır.
@@ -126,17 +147,42 @@ export function VehicleEntryWizard({
   value,
   onChange,
   onComplete,
-  planTier,
+  entitlements,
   initialMethod = null,
+  initialCustomer = null,
+  hasPrefilledVehicle = false,
   onVehiclePhotoChange,
   onConfirmOrder,
 }: {
   value: { customerId: string; vehicleId: string }
   onChange: (v: { customerId: string; vehicleId: string }) => void
   onComplete: () => void
-  planTier?: string
-  /** Verilirse yöntem seçimi atlanır, sihirbaz bu yöntemin yakalama adımında açılır. */
+  /**
+   * Sunucuda çözülen giriş yetkileri (#828). Kilitli ek özelliğin girişi
+   * (ruhsat kamerası, şase kamerası, "Şaseden getir") çizilmez; yerine
+   * yönetici rollerinde kompakt bir "Ek özellik" notu gelir. Elle giriş her
+   * durumda açık kalır.
+   */
+  entitlements: IntakeEntitlements
+  /**
+   * Verilirse akış odaklıdır (adım rayı yok) ve bu yöntemin yakalama adımında
+   * açılır; plaka akışında kamera açılışta hazır gelir. Verilmezse tam kabukta
+   * plaka/müşteri aramasıyla açılır.
+   */
   initialMethod?: EntryMethod | null
+  /**
+   * Kabul bir müşteriden açıldıysa (`?customerId=…`, araçsız). Odaklı akışta
+   * (#832) kamera yine açılır; okunan plaka kayıtlı değilse sahip kartı bu
+   * müşteriyle dolu gelir ve yeni müşteri açılmaz. Odaklı olmayan akışta (#822)
+   * müşteri seçili başlar ve araçları listelenir. Müşteri, sunucunun atölyeye
+   * göre süzdüğü listeden gelir.
+   */
+  initialCustomer?: CustomerLite | null
+  /**
+   * URL'de araç var (`?vehicleId=…`): araç ve sahibi yüklenir. Odaklı akışta
+   * kamera plaka aramak için değil, ön fotoğraf için açılır (#832).
+   */
+  hasPrefilledVehicle?: boolean
   /**
    * Kabul fotoğrafı olarak yüklenecek araç karesi (plaka taramasında ya da araç
    * bilgileri ekranındaki kartta çekilen). Kabul kaydı oluşunca kabul sihirbazı
@@ -151,8 +197,20 @@ export function VehicleEntryWizard({
    */
   onConfirmOrder?: (v: { customerId: string; vehicleId: string }) => Promise<string | null>
 }) {
-  const [step, setStep] = useState<EntryStep>(initialMethod ? "capture" : "method")
-  const [method, setMethod] = useState<EntryMethod | null>(initialMethod)
+  // Sihirbazın başlangıç ekranı: odaklı akışta URL'deki yöntem, değilse plaka
+  // araması. Geri ve "Başka araç seç" buraya döner — yöntem seçim ekranı yok.
+  const startMethod: EntryMethod = initialMethod ?? "plate"
+  // Müşteriden açılan kabul iki biçimde başlar: odaklı olmayan akışta o
+  // müşterinin araç listesi (#822), odaklı akışta kamera + yeni plakada bu
+  // müşteriyle dolu sahip kartı (#832).
+  const listCustomer = initialCustomer && !initialMethod
+    ? { id: initialCustomer.id, label: displayCustomerName(initialCustomer) }
+    : null
+  const [initialOwner] = useState(() =>
+    initialCustomer && initialMethod ? ownerSeedFromCustomer(initialCustomer) : null,
+  )
+  const [step, setStep] = useState<EntryStep>("capture")
+  const [method, setMethod] = useState<EntryMethod>(listCustomer ? "customer" : startMethod)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
 
@@ -167,7 +225,7 @@ export function VehicleEntryWizard({
   const [conflicts, setConflicts] = useState<IdentityConflict[]>([])
 
   // Sahip
-  const [owner, setOwner] = useState<{ id: string; label: string } | null>(null)
+  const [owner, setOwner] = useState<{ id: string; label: string } | null>(listCustomer)
   const [ownerSeed, setOwnerSeed] = useState<OwnerSeed | null>(null)
   const [ownerMode, setOwnerMode] = useState(false)
 
@@ -175,17 +233,22 @@ export function VehicleEntryWizard({
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<UnifiedResult[]>([])
   const [searching, setSearching] = useState(false)
-  const [recent, setRecent] = useState<VehicleResult[]>([])
   const [custVehicles, setCustVehicles] = useState<CustVehicle[]>([])
-  const [pickedCustomer, setPickedCustomer] = useState<{ id: string; label: string } | null>(null)
+  const [custVehiclesLoading, setCustVehiclesLoading] = useState(!!listCustomer)
+  const [pickedCustomer, setPickedCustomer] = useState<{ id: string; label: string } | null>(listCustomer)
+  // Araç listesi hangi müşteri için isteniyor: geç gelen yanıt, kullanıcı o
+  // arada başka müşteriye geçtiyse yeni müşterinin altına eskinin araçlarını
+  // yazmasın (yoksa seçim customerId: Y + X'in aracı olurdu).
+  const custVehiclesFor = useRef<string | null>(listCustomer?.id ?? null)
   // "vehiclePhoto": araç bilgileri ekranındaki fotoğraf kartı, plaka ekranıyla
   // AYNI tarayıcıyı açar; okunan kare kabul fotoğrafı olur.
-  // Odaklı plaka akışında (?entry=plate, ör. teknisyenin "Araç Kabul" düğmesi)
-  // tarayıcı açılışta hazır gelir: işin ilk adımı zaten aracın önünü çekmek.
-  // Yazmayı seçen "El ile gir" ile kutuya düşer.
+  // Odaklı plaka akışında (?entry=plate) tarayıcı açılışta hazır gelir: işin
+  // ilk adımı zaten aracın önünü çekmek. Yazmayı seçen "El ile gir" ile kutuya
+  // düşer. Araç URL'den geldiyse (#832) plaka zaten bilinir: kamera "vehiclePhoto"
+  // kipinde açılır — kare kabul fotoğrafı olur, plaka alanı değişmez.
   // "registration": "Ruhsattan doldur" — aynı tam ekran kamera kabuğunda ruhsat.
-  const [scanner, setScanner] = useState<"plate" | "vin" | "vehiclePhoto" | "registration" | null>(
-    initialMethod === "plate" ? "plate" : null,
+  const [scanner, setScanner] = useState<"plate" | "vehiclePhoto" | "registration" | null>(
+    initialMethod === "plate" ? (hasPrefilledVehicle ? "vehiclePhoto" : "plate") : null,
   )
   const plateQueryRef = useRef<HTMLInputElement>(null)
   // Kamera kapatılınca (X ya da "El ile gir") kullanıcı yazmaya döner: arama
@@ -201,18 +264,17 @@ export function VehicleEntryWizard({
   const [ocrUnlockKey, setOcrUnlockKey] = useState(0)
 
   // Odaklı plaka akışı (?entry=plate): araç bilgileri ekranı plaka → müşteri
-  // kartı → (elle girişte) zorunlu araç fotoğrafı → opsiyonel ruhsat → araç
+  // kartı → (elle girişte) önerilen araç fotoğrafı (#1117) → opsiyonel ruhsat → araç
   // alanları sırasıyla tek ekrandır; ayrı "Müşteri" adımı yaşanmaz.
   const focused = initialMethod != null
   // Odaklı plaka akışında ruhsat alanları ayrı bir "Ruhsat bilgileri" ekranında
   // kontrol edilir / elle girilir; araç bilgileri ekranının yerine geçer.
   const [ruhsatView, setRuhsatView] = useState(false)
   const plateFirst = focused && method === "plate"
-  const photoFeature = hasFeature((planTier ?? "pro") as PlanTier, "photoChecklist")
+  const photoFeature = entitlements.photoChecklist
 
   // Araç fotoğrafı (kabul "Ön" fotoğrafı olacak)
   const [vehiclePhoto, setVehiclePhotoState] = useState<PendingVehiclePhoto | null>(null)
-  const [photoMissing, setPhotoMissing] = useState(false)
   const [photoPreparing, setPhotoPreparing] = useState(false)
   // Fotoğraftan okunan plaka (kompakt): fotoğraf ve o sırada girilen müşteri
   // bilgileri bu araca ait. Plaka sonradan değişirse "aynı araç mı" sorulur.
@@ -221,14 +283,16 @@ export function VehicleEntryWizard({
   const photoBrand = useRef("")
 
   // Müşteri kartı (yalnız odaklı plaka akışı)
-  const [ownerForm, setOwnerForm] = useState<OwnerFields>(EMPTY_OWNER_FIELDS)
+  const [ownerForm, setOwnerForm] = useState<OwnerFields>(initialOwner?.fields ?? EMPTY_OWNER_FIELDS)
   // Plaka kayıtlıysa kartı dolduran sahip: düzenleme bununla karşılaştırılır.
   const [ownerOriginal, setOwnerOriginal] = useState<{ vehicleId: string; customerId: string; fields: OwnerFields } | null>(null)
   const [ownerLoading, setOwnerLoading] = useState(false)
   const [ownerDupes, setOwnerDupes] = useState<ExistingCustomer[]>([])
   const ownerPrefillFor = useRef("")
   // Müşteri açıldı ama araç kaydı düştüyse tekrar denemede ikinci müşteri açılmasın.
-  const createdOwner = useRef<{ id: string; label: string; key: string } | null>(null)
+  // Müşteriden açılan odaklı kabulde (#832) bu müşteri "zaten var" sayılır:
+  // kart değişmeden onaylanırsa yeni müşteri açılmaz, onun üstüne araç açılır.
+  const createdOwner = useRef<{ id: string; label: string; key: string } | null>(ownerClaim(initialOwner))
 
   // Onay
   const [confirmed, setConfirmed] = useState<{ vehicleId: string; customerId: string; label: string; sublabel: string } | null>(null)
@@ -239,7 +303,6 @@ export function VehicleEntryWizard({
   const knownVehicle = foundExisting
   const steps = entryStepLabels(method, { knownVehicle })
   const completed: string[] = []
-  if (method) completed.push("method")
   if (confirmed) completed.push("capture", "vehicle", "owner")
 
   const vinResolve = useVinResolve({
@@ -305,7 +368,7 @@ export function VehicleEntryWizard({
   /** Çakışan alanda ruhsattan okunan değeri kullan. */
   function applyScannedValue(c: IdentityConflict) {
     setField(c.key, c.scanned)
-    if (c.key === "vin" && isValidVin(c.scanned)) {
+    if (c.key === "vin" && entitlements.vinLookup && isValidVin(c.scanned)) {
       void vinResolve.resolve(c.scanned, {
         engineDisplacement: fields.engineDisplacement || undefined,
         enginePower: fields.enginePower || undefined,
@@ -363,15 +426,14 @@ export function VehicleEntryWizard({
     return () => { active = false }
   }, [value.vehicleId, value.customerId, confirmed?.vehicleId, onChange, confirmless])
 
-  // ——— Arama (plaka / şase modları) ———
+  // ——— Arama (plaka/müşteri) ———
   useEffect(() => {
-    if (step !== "capture" || (method !== "plate" && method !== "vin")) return
+    if (step !== "capture" || method !== "plate") return
     const q = query.trim()
     // Boş/eksik sorguda listeyi temizle. setState doğrudan effect gövdesinde
     // çağrılmıyor (react-hooks/set-state-in-effect) — aynı desen picker'da da var.
     // Plaka modunda yalnız il kodu ("34") aranmaz; il kodundan sonra harf beklenir.
-    const incomplete = method === "vin" ? !isValidVin(q) : !isPlateOrCustomerQueryReady(q)
-    if (incomplete) {
+    if (!isPlateOrCustomerQueryReady(q)) {
       const clear = setTimeout(() => { setResults([]); setSearching(false) }, 0)
       return () => clearTimeout(clear)
     }
@@ -380,7 +442,7 @@ export function VehicleEntryWizard({
     const controller = new AbortController()
     const t = setTimeout(() => {
       setSearching(true)
-      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(method === "vin" ? normalizeVin(q) : q)}`, { signal: controller.signal })
+      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal: controller.signal })
         .then((r) => r.json())
         .then((d) => setResults(Array.isArray(d?.results) ? d.results : []))
         .catch(() => { if (!controller.signal.aborted) setResults([]) })
@@ -389,22 +451,20 @@ export function VehicleEntryWizard({
     return () => { clearTimeout(t); controller.abort() }
   }, [query, step, method])
 
-  // ——— Son araçlar (yöntem adımında yazmadan seçim) ———
-  const recentRequested = useRef(false)
+  // ——— Müşteriden açılan kabul, odaklı olmayan akış (#822): araç listesi ———
+  // Müşteri ilk durumda seçili; burada yalnız araçları çekilir (setState
+  // yanıt geldiğinde — react-hooks/set-state-in-effect).
+  const initialCustomerId = listCustomer?.id
   useEffect(() => {
-    if (step !== "method" || recentRequested.current) return
-    recentRequested.current = true
+    if (!initialCustomerId) return
     let active = true
-    fetch(RECENT_ENDPOINT)
-      .then((r) => r.json())
-      .then((d: unknown) => {
-        if (!active) return
-        const list = Array.isArray((d as { results?: unknown })?.results) ? (d as { results: UnifiedResult[] }).results : []
-        setRecent(list.filter((r): r is VehicleResult => r.kind === "vehicle"))
-      })
-      .catch(() => {})
+    const current = () => active && custVehiclesFor.current === initialCustomerId
+    fetchCustomerVehicles(initialCustomerId)
+      .then((list) => { if (current()) setCustVehicles(list) })
+      .catch(() => { if (current()) setCustVehicles([]) })
+      .finally(() => { if (current()) setCustVehiclesLoading(false) })
     return () => { active = false }
-  }, [step])
+  }, [initialCustomerId])
 
   // ——— Plaka çakışması: araç adımında girilen plaka zaten kayıtlıysa uyar ———
   useEffect(() => {
@@ -449,12 +509,13 @@ export function VehicleEntryWizard({
     if (!plateFirst) return
     if (!dupVehicleId) {
       // Plaka kayıtlı bir araçtan yenisine döndü: sahibin bilgileri yeni
-      // müşteriye taşınmasın, kart boşalsın.
+      // müşteriye taşınmasın, kart boşalsın — müşteriden açılan kabulde (#832)
+      // o müşteriye döner.
       if (!ownerPrefillFor.current) return
       const t = setTimeout(() => {
         ownerPrefillFor.current = ""
         setOwnerOriginal(null)
-        setOwnerForm(EMPTY_OWNER_FIELDS)
+        setOwnerForm(initialOwner?.fields ?? EMPTY_OWNER_FIELDS)
         setOwnerDupes([])
       }, 0)
       return () => clearTimeout(t)
@@ -478,7 +539,7 @@ export function VehicleEntryWizard({
       .catch(() => {})
       .finally(() => { if (active) setOwnerLoading(false) })
     return () => { active = false; clearTimeout(t) }
-  }, [plateFirst, dupVehicleId])
+  }, [plateFirst, dupVehicleId, initialOwner])
 
   /**
    * Bekleyen araç karesini değiştirir; eski önizleme URL'i bırakılır. `plate`:
@@ -512,7 +573,6 @@ export function VehicleEntryWizard({
       const compressed = await compressImageForUpload(raw)
       if (!compressed.ok) { setError(compressed.error); return }
       setVehiclePhoto(createPendingVehiclePhoto(compressed.file, source), plate)
-      setPhotoMissing(false)
       setError("")
     } finally {
       setPhotoPreparing(false)
@@ -527,16 +587,6 @@ export function VehicleEntryWizard({
   }
 
   // ——— Geçişler ———
-  function chooseMethod(m: EntryMethod) {
-    setMethod(m)
-    setError("")
-    setQuery("")
-    setResults([])
-    setPickedCustomer(null)
-    setCustVehicles([])
-    setStep("capture")
-  }
-
   function selectExisting(r: VehicleResult) {
     if (confirmless && !finishesOrder()) { openPlateScreen(r.plate); return }
     setFoundExisting(true)
@@ -634,8 +684,9 @@ export function VehicleEntryWizard({
     }
     setShowDetails(true)
     // Çakışmada kullanıcının şasesi korunuyor; onu zaten girdiği adımda
-    // sorguladık — ruhsattaki farklı şase için kota harcama.
-    if (!keep.has("vin") && isValidVin(values.vin)) {
+    // sorguladık — ruhsattaki farklı şase için kota harcama. Şaseden tanıma
+    // ayrı bir ek özellik: kapalıysa sorgu 403 olurdu, hiç gönderilmez.
+    if (entitlements.vinLookup && !keep.has("vin") && isValidVin(values.vin)) {
       void vinResolve.resolve(values.vin, {
         engineDisplacement: values.engineDisplacement || undefined,
         enginePower: values.enginePower || undefined,
@@ -655,7 +706,7 @@ export function VehicleEntryWizard({
     }))
     if (seed.vin) {
       setShowDetails(true)
-      void vinResolve.resolve(normalizeVin(seed.vin), {})
+      if (entitlements.vinLookup) void vinResolve.resolve(normalizeVin(seed.vin), {})
     }
     setError("")
     setRuhsatView(false)
@@ -732,14 +783,17 @@ export function VehicleEntryWizard({
     if (plateStatus === "mismatch") return "Plakayı el ile değiştirdiniz: onaylayın ya da vazgeçin."
     const ownerErr = ownerFieldError(ownerForm)
     if (ownerErr) return ownerErr
-    if (photoFeature && !vehiclePhoto) {
-      setPhotoMissing(true)
-      return "Aracın fotoğrafını çekin."
-    }
-    // Araç alanları bu ekranda sorulmuyor: marka fotoğraftan (ya da ruhsattan)
-    // gelir, model sonra araç kaydından tamamlanır.
+    // Fotoğraf zorunlu değil (#1117): eksikse kartın içinde sarı uyarı görünür,
+    // kabul fotoğrafsız da açılır.
+    // Marka fotoğraftan (ya da ruhsattan) gelir; fotoğraf yoksa yeni araçta
+    // ekranda Marka alanı açılır. Model sonra araç kaydından tamamlanır.
     if (!duplicate && !fields.brand.trim()) {
-      return "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da ruhsattan doldurun."
+      if (!vehiclePhoto) {
+        return photoFeature ? "Markayı seçin ya da aracın fotoğrafını çekin." : "Markayı seçin."
+      }
+      return entitlements.ocrIntake
+        ? "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da ruhsattan doldurun."
+        : "Marka fotoğraftan okunamadı. Fotoğrafı tekrar çekin ya da markayı \"Ruhsat bilgileri\"nden girin."
     }
     if (!duplicate) return vehicleFieldError(fields, { modelOptional: true })
     return null
@@ -835,10 +889,13 @@ export function VehicleEntryWizard({
     setOwnerMode(false)
   }
 
+  // "Başka araç seç": akışı baştan, başlangıç aramasıyla başlatır (#817, #822);
+  // odaklı plaka akışında kamera açılıştaki gibi hazır gelir.
   function restart() {
-    setStep("method")
+    setStep("capture")
     setRuhsatView(false)
-    setMethod(null)
+    setMethod(startMethod)
+    if (initialMethod === "plate") setScanner("plate")
     setConfirmed(null)
     setFoundExisting(false)
     setOwner(null)
@@ -851,17 +908,15 @@ export function VehicleEntryWizard({
     setConflicts([])
     setQuery("")
     setResults([])
-    setPickedCustomer(null)
-    setCustVehicles([])
+    clearPickedCustomer()
     setError("")
     setVehiclePhoto(null)
-    setPhotoMissing(false)
     photoBrand.current = ""
-    setOwnerForm(EMPTY_OWNER_FIELDS)
+    setOwnerForm(initialOwner?.fields ?? EMPTY_OWNER_FIELDS)
     setOwnerOriginal(null)
     setOwnerDupes([])
     ownerPrefillFor.current = ""
-    createdOwner.current = null
+    createdOwner.current = ownerClaim(initialOwner)
     hydratedFor.current = ""
     vinResolve.reset()
     onChange({ customerId: "", vehicleId: "" })
@@ -869,19 +924,40 @@ export function VehicleEntryWizard({
 
   function goBack() {
     setError("")
-    setStep(previousEntryStep(step, method, { knownVehicle }))
+    const target = entryBackTarget(step, method, { knownVehicle, startMethod })
+    if (target.method !== method) {
+      // Müşterinin araç listesinden plaka/müşteri aramasına dönüş (#817): seçim
+      // ve önceki arama bırakılır, kutu boş açılır.
+      setMethod(target.method)
+      setQuery("")
+      setResults([])
+      clearPickedCustomer()
+      // pickCustomer sahibi de yazar; plaka aramasında yeni araç bu müşteriye
+      // sessizce bağlanmasın.
+      setOwner(null)
+    }
+    setStep(target.step)
   }
 
   function pickCustomer(customerId: string, label: string) {
     setPickedCustomer({ id: customerId, label })
     setOwner({ id: customerId, label })
-    fetch(`/api/vehicles?customerId=${customerId}`)
-      .then((r) => r.json())
-      .then((d: unknown) => {
-        const arr = Array.isArray(d) ? d : []
-        setCustVehicles(arr.map((v) => ({ id: String(v.id), plate: String(v.plate), brand: String(v.brand), model: String(v.model) })))
-      })
-      .catch(() => setCustVehicles([]))
+    custVehiclesFor.current = customerId
+    setCustVehicles([])
+    setCustVehiclesLoading(true)
+    const current = () => custVehiclesFor.current === customerId
+    fetchCustomerVehicles(customerId)
+      .then((list) => { if (current()) setCustVehicles(list) })
+      .catch(() => { if (current()) setCustVehicles([]) })
+      .finally(() => { if (current()) setCustVehiclesLoading(false) })
+  }
+
+  /** Seçili müşteriyi ve (uçuştaki isteği geçersiz kılarak) araç listesini bırakır. */
+  function clearPickedCustomer() {
+    custVehiclesFor.current = null
+    setPickedCustomer(null)
+    setCustVehicles([])
+    setCustVehiclesLoading(false)
   }
 
   const vehicleHits = results.filter((r): r is VehicleResult => r.kind === "vehicle")
@@ -897,18 +973,21 @@ export function VehicleEntryWizard({
   const stepEyebrow = focused ? undefined : `Adım ${stepIndex + 1}`
   const confirmedParts = confirmed ? confirmedVehicleParts(confirmed.label, confirmed.sublabel) : null
 
-  // Hangi yoldan gelinirse gelinsin (plaka araması, şase, müşteri) ruhsat araç
+  // Hangi yoldan gelinirse gelinsin (plaka araması ya da müşteri) ruhsat araç
   // bilgileri ekranında da okutulabilir — alanları elle doldurmak zorunda kalmayın.
-  const ruhsatCard = hasFeature((planTier ?? "pro") as PlanTier, "ocrIntake") ? (
-    <RuhsattanOku
-      title="Ruhsattan otomatik doldur"
-      description="Ruhsatı kamerayla çekin ya da dosyadan seçin; aşağıdaki alanlar dolsun."
-      onResult={applyOcr}
-    />
-  ) : null
+  // Ruhsat OCR ek özellik: kapalıysa kart yerine "Ek özellik" notu (#828).
+  const ruhsatCard = (
+    <AddonGate feature="ocrIntake" enabled={entitlements.ocrIntake} showUpsell={entitlements.showAddonUpsell}>
+      <RuhsattanOku
+        title="Ruhsattan otomatik doldur"
+        description="Ruhsatı kamerayla çekin ya da dosyadan seçin; aşağıdaki alanlar dolsun."
+        onResult={applyOcr}
+      />
+    </AddonGate>
+  )
 
   const conflictsBox = conflicts.length > 0 ? (
-    <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+    <Alert variant="warning" role="status" className="space-y-2">
       <p className="flex items-start gap-2 text-sm font-medium text-foreground">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-strong" />
         Ruhsattan okunan bilgi girdiğinizden farklı — girdiğiniz değer korundu.
@@ -925,7 +1004,7 @@ export function VehicleEntryWizard({
           </Button>
         </div>
       ))}
-    </div>
+    </Alert>
   ) : null
 
   return (
@@ -938,135 +1017,7 @@ export function VehicleEntryWizard({
         </Alert>
       )}
 
-      {/* ——— Adım: yöntem seçimi ——— */}
-      {step === "method" && (
-        <div className="space-y-5">
-          <WizardHeading
-            eyebrow={stepEyebrow}
-            title="Aracı nasıl kaydedelim?"
-            description="Ruhsatı okutabilir, camdaki şaseyi taratabilir ya da sistemde kayıtlı aracı arayabilirsiniz."
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {ENTRY_METHODS.map((m) => (
-              <WizardChoiceCard
-                key={m.value}
-                icon={METHOD_ICONS[m.value]}
-                title={m.title}
-                description={m.description}
-                selected={method === m.value}
-                onClick={() => chooseMethod(m.value)}
-              />
-            ))}
-          </div>
-
-          {recent.length > 0 && (
-            <div className="space-y-2 border-t border-border pt-4">
-              <p className="text-sm font-medium text-foreground">Son araçlar</p>
-              <p className="text-xs text-muted-foreground">Yakın zamanda işlem gören araçlar — tek dokunuşla seçin.</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {recent.map((r) => (
-                  <Button
-                    key={r.vehicleId}
-                    type="button"
-                    variant="outline"
-                    className="h-auto md:h-auto w-full justify-start gap-2 whitespace-normal py-2 text-left"
-                    onClick={() => selectExisting(r)}
-                  >
-                    <Car className="size-4 shrink-0 text-primary" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-foreground">{r.label}</span>
-                      <span className="block text-xs text-muted-foreground">{r.sublabel}</span>
-                    </span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ——— Adım: yönteme özel yakalama ——— */}
-      {step === "capture" && method === "registration" && (
-        <div className="space-y-5">
-          <WizardHeading
-            eyebrow={stepEyebrow}
-            title="Ruhsatı yükleyin"
-            description="Fotoğrafı çekin ya da dosyadan seçin; plaka, marka, model ve teknik alanlar otomatik dolar."
-          />
-          {hasFeature((planTier ?? "pro") as PlanTier, "ocrIntake") ? (
-            <RuhsattanOku
-              variant="hero"
-              title="Ruhsat fotoğrafını yükleyin"
-              description="Kamerayla çekin, dosyadan seçin veya bu alana sürükleyin."
-              onResult={applyOcr}
-            />
-          ) : (
-            <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              Ruhsat okuma özelliği paketinizde bulunmuyor.
-              <br />
-              Bilgileri elle girerek devam edebilirsiniz.
-            </div>
-          )}
-          <WizardActions back={<Button type="button" variant="outline" onClick={goBack}>Geri</Button>}>
-            <Button type="button" variant="ghost" onClick={() => goToVehicleStep()}>
-              Ruhsatsız devam et — bilgileri elle gir
-            </Button>
-          </WizardActions>
-        </div>
-      )}
-
-      {step === "capture" && method === "vin" && (
-        <div className="space-y-5">
-          <WizardHeading
-            eyebrow={stepEyebrow}
-            title="Şase numarasını okutun"
-            description="Ön camın altındaki 17 haneli şase numarasını kamerayla okutun veya elle yazın."
-          />
-          <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-6 text-center sm:p-10">
-            <div className="flex flex-col items-center gap-4">
-              <span className="flex size-16 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
-                <Barcode className="size-8" />
-              </span>
-              <Button variant="foreground" type="button" className="gap-2" onClick={() => setScanner("vin")}>
-                <ScanLine className="size-4" /> Kamerayla şase oku
-              </Button>
-              <div className="w-full max-w-sm space-y-1.5 text-left">
-                <Label htmlFor="entry-vin">veya elle yazın</Label>
-                <Input
-                  id="entry-vin"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value.toUpperCase())}
-                  placeholder="17 haneli şase numarası"
-                  autoComplete="off"
-                />
-              </div>
-            </div>
-          </div>
-          <SearchHits
-            loading={searching}
-            hits={vehicleHits}
-            emptyText={
-              isValidVin(query)
-                ? `«${normalizeVin(query)}» sistemde kayıtlı değil.`
-                : query.trim()
-                  ? "17 haneli geçerli bir şase numarası girin."
-                  : ""
-            }
-            onPick={selectExisting}
-          />
-          <WizardActions back={<Button type="button" variant="outline" onClick={goBack}>Geri</Button>}>
-            <Button variant="foreground"
-              type="button"
-              className="gap-2"
-              disabled={!isValidVin(query)}
-              onClick={() => goToVehicleStep({ vin: query })}
-            >
-              Bu şaseyle yeni araç <ChevronRight className="size-4" />
-            </Button>
-          </WizardActions>
-        </div>
-      )}
-
+      {/* ——— Adım: yakalama — plaka/müşteri araması ——— */}
       {step === "capture" && method === "plate" && (
         <div className="space-y-5">
           <WizardHeading
@@ -1077,7 +1028,7 @@ export function VehicleEntryWizard({
           />
           {focused ? (
             // Kamera düğmesi kutunun içinde: dar telefonda yazı alanı daralmasın.
-            <InputGroup className="h-14 rounded-xl">
+            <InputGroup size="lg">
               <InputGroupInput
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
@@ -1089,10 +1040,10 @@ export function VehicleEntryWizard({
                 spellCheck={false}
                 enterKeyHint="search"
                 ref={plateQueryRef}
-                className="h-full px-3 text-xl font-semibold tracking-wide placeholder:text-[15px] placeholder:font-normal placeholder:tracking-normal min-[380px]:placeholder:text-base md:h-full md:text-xl"
+                className="tracking-wide placeholder:tracking-normal"
               />
               <InputGroupAddon align="inline-end">
-                <InputGroupButton size="icon-sm" aria-label="Plakayı kamerayla tara" onClick={() => setScanner("plate")} className="size-11">
+                <InputGroupButton size="icon-sm" aria-label="Plakayı kamerayla tara" onClick={() => setScanner("plate")}>
                   <ScanLine className="size-6" />
                 </InputGroupButton>
               </InputGroupAddon>
@@ -1109,7 +1060,7 @@ export function VehicleEntryWizard({
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="search"
-                className="flex-1 font-semibold tracking-wide"
+                className="flex-1 tracking-wide"
               />
               <Button type="button" variant="outline" size="icon" aria-label="Plakayı kamerayla tara" onClick={() => setScanner("plate")}>
                 <ScanLine className="size-4" />
@@ -1122,7 +1073,8 @@ export function VehicleEntryWizard({
             <>
               <Button variant="foreground"
                 type="button"
-                className="h-14 w-full gap-2 text-lg md:h-14"
+                size="xl"
+                className="w-full gap-2"
                 disabled={!query.trim()}
                 onClick={() => goToVehicleStep({ plate: query.trim() })}
               >
@@ -1148,7 +1100,7 @@ export function VehicleEntryWizard({
                 onPick={selectExisting}
                 onPickCustomer={(c) => { setMethod("customer"); setQuery(""); setResults([]); pickCustomer(c.customerId, c.label) }}
               />
-              <WizardActions back={<Button type="button" variant="outline" onClick={goBack}>Geri</Button>}>
+              <WizardActions>
                 <Button variant="foreground"
                   type="button"
                   className="gap-2"
@@ -1176,7 +1128,7 @@ export function VehicleEntryWizard({
                 <span className="flex items-center gap-2 text-sm font-medium">
                   <User className="size-4 text-primary" /> {pickedCustomer.label}
                 </span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { setPickedCustomer(null); setCustVehicles([]) }}>
+                <Button type="button" variant="ghost" size="sm" onClick={clearPickedCustomer}>
                   Değiştir
                 </Button>
               </div>
@@ -1200,7 +1152,11 @@ export function VehicleEntryWizard({
                     }
                   />
                 ))}
-                {!custVehicles.length && (
+                {custVehiclesLoading ? (
+                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" /> Araçlar yükleniyor…
+                  </p>
+                ) : !custVehicles.length && (
                   <p className="text-sm text-muted-foreground">Bu müşterinin kayıtlı aracı yok.</p>
                 )}
               </div>
@@ -1208,7 +1164,7 @@ export function VehicleEntryWizard({
           ) : (
             <CustomerSearchOrCreate onSelected={pickCustomer} />
           )}
-          <WizardActions back={<Button type="button" variant="outline" onClick={goBack}>Geri</Button>}>
+          <WizardActions back={method !== startMethod && <Button type="button" variant="outline" onClick={goBack}>Geri</Button>}>
             {pickedCustomer && (
               <Button variant="foreground"
                 type="button"
@@ -1236,13 +1192,15 @@ export function VehicleEntryWizard({
             onFieldChange={setField}
             confidence={confidence}
             showDetails={showDetails}
-            onToggleDetails={() => setShowDetails((s) => !s)}
+            onShowDetailsChange={setShowDetails}
             vinResolve={vinResolve}
+            vinLookup={entitlements.vinLookup}
+            showAddonUpsell={entitlements.showAddonUpsell}
             onBrandChange={(v) => { setField("brand", v); setCatalogIds({}) }}
             onModelChange={(v) => { setField("model", v); setCatalogIds((p) => ({ brandId: p.brandId })) }}
           />
           {duplicate && (
-            <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+            <Alert variant="warning" role="status" className="space-y-2">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-strong" />
                 <div className="min-w-0 text-sm">
@@ -1253,7 +1211,7 @@ export function VehicleEntryWizard({
               <Button variant="foreground" type="button" size="sm" className="w-full" onClick={() => selectExisting(duplicate)}>
                 <Car className="mr-1 size-4" /> Bu aracı seç
               </Button>
-            </div>
+            </Alert>
           )}
           {/*
             Araç bu atölyede yeni ama BAŞKA servislerde kayıtlı olabilir (BAK-77).
@@ -1272,23 +1230,30 @@ export function VehicleEntryWizard({
 
       {/* ——— Odaklı plaka akışı: ruhsat bilgileri ekranı ———
           "Ruhsattan doldur" kamerasından gelinir: okunan alanlar burada kontrol
-          edilir (düşük güvenli olanlar sarı), "El ile gir" ile boş açılır. */}
+          edilir (düşük güvenli olanlar sarı), "El ile gir" ile boş açılır.
+          Ruhsat OCR kapalıysa (#828) "Ruhsat bilgileri" düğmesiyle doğrudan
+          açılır: kamera yok, alanlar elle girilir. OCR için ayrı not yok —
+          başlık ve düğme zaten anlatıyor; ilk alan telefonda üst yarıda kalsın. */}
       {step === "vehicle" && plateFirst && ruhsatView && (
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-2">
             <WizardHeading
               title="Ruhsat bilgileri"
-              description="Ruhsattaki bilgileri kontrol edin ya da elle girin. Sarı işaretli alanları ruhsatla karşılaştırın."
+              description={entitlements.ocrIntake
+                ? "Ruhsattaki bilgileri kontrol edin ya da elle girin. Sarı işaretli alanları ruhsatla karşılaştırın."
+                : "Ruhsattaki bilgileri elle girin."}
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="shrink-0 gap-1.5 text-primary"
-              onClick={() => setScanner("registration")}
-            >
-              <Camera className="size-4" /> Ruhsatı çek
-            </Button>
+            {entitlements.ocrIntake && (
+              <Button
+                type="button"
+                variant="tint-ghost"
+                size="sm"
+                className="shrink-0 gap-1.5"
+                onClick={() => setScanner("registration")}
+              >
+                <Camera className="size-4" /> Ruhsatı çek
+              </Button>
+            )}
           </div>
           {conflictsBox}
           <EntryVehicleFields
@@ -1297,8 +1262,10 @@ export function VehicleEntryWizard({
             onFieldChange={setField}
             confidence={confidence}
             showDetails={showDetails}
-            onToggleDetails={() => setShowDetails((s) => !s)}
+            onShowDetailsChange={setShowDetails}
             vinResolve={vinResolve}
+            vinLookup={entitlements.vinLookup}
+            showAddonUpsell={entitlements.showAddonUpsell}
             onBrandChange={(v) => { setField("brand", v); setCatalogIds({}) }}
             onModelChange={(v) => { setField("model", v); setCatalogIds((p) => ({ brandId: p.brandId })) }}
           />
@@ -1322,20 +1289,33 @@ export function VehicleEntryWizard({
           {/* Ruhsat okuma bu ekranın asıl işi değil: başlığın yanında tek düğme.
               Dokununca "Aracı Çek" ile aynı tam ekran kamera açılır (ruhsatı
               çek ya da "El ile gir"), ardından "Ruhsat bilgileri" ekranı gelir.
+              Ruhsat OCR kapalıysa (#828) düğme kamerasız "Ruhsat bilgileri"
+              ekranını açar: şase, motor no, yakıt ve tescil tarihi elle girilir.
               Kayıtlı araçta araç alanları sorulmadığı için yok. */}
           <div className="flex items-center justify-between gap-2">
             <WizardHeading title="Araç bilgileri" />
-            {!duplicate && hasFeature((planTier ?? "pro") as PlanTier, "ocrIntake") && (
+            {!duplicate && (entitlements.ocrIntake ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="tint-ghost"
                 size="sm"
-                className="gap-1.5 text-primary"
+                className="gap-1.5"
                 onClick={() => setScanner("registration")}
               >
                 <ScanLine className="size-4" /> Ruhsattan doldur
               </Button>
-            )}
+            ) : (
+              // Ruhsat verisine tek giriş yolu: keşfedilsin diye çerçeveli.
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => { setShowDetails(true); setRuhsatView(true) }}
+              >
+                <FileText className="size-4" /> Ruhsat bilgileri
+              </Button>
+            ))}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="entry-plate">Plaka *</Label>
@@ -1348,10 +1328,11 @@ export function VehicleEntryWizard({
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
-              className="h-12 text-lg font-semibold tracking-wide md:h-12 md:text-lg"
+              size="lg"
+              className="tracking-wide"
             />
           </div>
-          {/* Kabul için aracın fotoğrafı zorunlu. Plaka ekranında çekilen kare
+          {/* Aracın fotoğrafı önerilir ama zorunlu değil (#1117). Plaka ekranında çekilen kare
               burada küçük resim olarak görünür (büyütülür / yeniden yüklenir);
               plaka elle yazıldıysa kart boş başlar. */}
           {photoFeature && (
@@ -1359,12 +1340,26 @@ export function VehicleEntryWizard({
               photo={vehiclePhoto}
               brand={fields.brand}
               busy={photoPreparing}
-              invalid={photoMissing}
               onCapture={() => setScanner("vehiclePhoto")}
             />
           )}
+          {/* Fotoğraf yoksa marka okunamaz; yeni araçta marka burada seçilir
+              (#1117). Fotoğraf çekilince alan kalkar, marka fotoğraftan gelir
+              (elle seçilen marka ezilmez, bkz. applyPhotoBrand). */}
+          {!duplicate && !vehiclePhoto && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <VehicleBrandModelPicker
+                brand={fields.brand}
+                model={fields.model}
+                onBrandChange={(v) => { setField("brand", v); setCatalogIds({}) }}
+                onModelChange={(v) => { setField("model", v); setCatalogIds((p) => ({ brandId: p.brandId })) }}
+                required
+                modelOptional
+              />
+            </div>
+          )}
           {plateStatus === "mismatch" && photoPlate && (
-            <div role="alert" className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-4">
+            <Alert variant="warning" className="space-y-3">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-strong" />
                 <div className="min-w-0 space-y-1 text-sm">
@@ -1383,7 +1378,7 @@ export function VehicleEntryWizard({
                   Vazgeç
                 </Button>
               </div>
-            </div>
+            </Alert>
           )}
           <IntakeOwnerCard
             value={ownerForm}
@@ -1391,7 +1386,7 @@ export function VehicleEntryWizard({
             registeredVehicleLabel={duplicate?.label}
             loading={ownerLoading || (!!duplicate && !ownerOriginal)}
           />
-          {/* Araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
+          {/* Diğer araç alanları bu ekranda sorulmaz: marka fotoğrafta rozet olarak
               görünür, ruhsattan okunanlar arka planda kayda gider. Ruhsat
               okumasının çakışma uyarısı (plaka/şase) yine burada çıkar. */}
           {!duplicate && conflictsBox}
@@ -1482,7 +1477,7 @@ export function VehicleEntryWizard({
           <Item variant="outline" className="bg-card/80 shadow-xs">
             <ItemContent>
               <ItemHeader>
-                <DashPlate plate={confirmedParts.plate} country size="lg" />
+                <Plate plate={confirmedParts.plate} size="lg" />
               </ItemHeader>
               {confirmedParts.vehicleName && (
                 <ItemTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1555,9 +1550,11 @@ export function VehicleEntryWizard({
             applyPhotoBrand(brand)
           }}
           onClose={() => setScanner(null)}
+          // Yabancı plaka okunamaz (okuma yalnız TR tanır): kare plakasız kabul edilir (#840).
+          allowNoPlate={isForeignPlate(fields.plate)}
         />
       )}
-      {scanner === "registration" && (
+      {scanner === "registration" && entitlements.ocrIntake && (
         <RegistrationCameraScanner
           onResult={(r) => {
             setScanner(null)
@@ -1570,12 +1567,6 @@ export function VehicleEntryWizard({
             setShowDetails(true)
             setRuhsatView(true)
           }}
-        />
-      )}
-      {scanner === "vin" && (
-        <VinScanner
-          onDetected={(vin) => { setScanner(null); setQuery(normalizeVin(vin)) }}
-          onClose={() => setScanner(null)}
         />
       )}
     </div>
@@ -1626,7 +1617,7 @@ function SearchHits({
         />
       ))}
       {onPickCustomer && customers.map((c) => (
-        <Button key={c.customerId} type="button" variant="outline" className={HIT_CARD_CLASS} onClick={() => onPickCustomer(c)}>
+        <Button key={c.customerId} type="button" variant="outline" size="row" className={HIT_CARD_CLASS} onClick={() => onPickCustomer(c)}>
           <Item className="w-full p-0">
             <ItemContent>
               <ItemTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1655,8 +1646,9 @@ function SearchHits({
  * technician-dashboard.tsx) aynı kalıp: Item outline yüzeyi, hover'da mavi ton.
  * Kart bir eylem (seçim) olduğu için kabuk `Link` değil `Button`.
  */
+// Ölçü ve köşe `size="row"`dan (#889); burada yalnız yüzey tonu ve hover vurgusu.
 const HIT_CARD_CLASS =
-  "h-auto w-full justify-start whitespace-normal rounded-lg bg-card/80 px-3 py-2.5 text-left font-normal tracking-normal shadow-xs hover:bg-primary/10 hover:ring-2 hover:ring-primary/20"
+  "w-full tracking-normal shadow-xs hover:bg-primary/10 hover:ring-2 hover:ring-primary/20"
 
 /** Araç kartı: üstte mavi bantlı plaka, altında araç ve (varsa) sahip satırı. */
 function VehicleHitCard({
@@ -1674,11 +1666,11 @@ function VehicleHitCard({
   onClick: () => void
 }) {
   return (
-    <Button type="button" variant="outline" className={HIT_CARD_CLASS} onClick={onClick}>
+    <Button type="button" variant="outline" size="row" className={HIT_CARD_CLASS} onClick={onClick}>
       <Item className="w-full p-0">
         <ItemContent>
           <ItemHeader>
-            <DashPlate plate={plate} country size={large ? "lg" : "md"} />
+            <Plate plate={plate} size={large ? "lg" : "md"} />
           </ItemHeader>
           <ItemTitle className="flex items-center gap-2 text-base font-semibold">
             <Car className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

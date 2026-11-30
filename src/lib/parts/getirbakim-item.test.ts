@@ -105,3 +105,13 @@ test("addOrderItemAction GetirBakım kaleminde partId bağlamaz ve fiyatı sağl
   expect(body).toContain("partId: bakimxFields || getirbakimFields ? null : partId")
   expect(body).toContain("if (!bakimxFields && !getirbakimFields && partId && parsed.data.type === \"part\")")
 })
+
+test("addOrderItemAction UNAVAILABLE GetirBakım ürününü hâlâ reddeder (#1149: istemci seçtirse de sunucu kapalı-başarısız)", () => {
+  const source = readFileSync(
+    join(import.meta.dir, "..", "..", "app", "(app)", "orders", "actions.ts"),
+    "utf8",
+  )
+  const start = source.indexOf("export async function addOrderItemAction(")
+  const body = source.slice(start).split("\nexport ")[0]
+  expect(body).toContain("isGetirbakimSelectable(product)")
+})

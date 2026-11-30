@@ -1,14 +1,25 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { assertWritableOr403 } from "@/lib/plan-guard"
-import { hasWorkshopFeature } from "@/lib/plan"
+import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 import { getOcrProvider } from "@/lib/ocr/provider"
+import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { grantVehicleHistoryAccess } from "@/lib/vehicle-history/access"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import {
+  OCR_FAIR_USE_EXCEEDED_CODE,
+  countOcrFairUseScans,
+  decideOcrFairUse,
+  ocrFairUseExceededMessage,
+  ocrFairUseScope,
+  ocrFairUseWindow,
+  resolveOcrFairUseLimit,
+} from "@/lib/ocr/fair-use"
 
 export async function POST(request: Request) {
   try {
@@ -18,7 +29,7 @@ export async function POST(request: Request) {
 
     if (!hasWorkshopFeature(workshop, "ocrIntake")) {
       return NextResponse.json(
-        { error: "Bu pakette ruhsat okuma özelliği bulunmuyor. Paketinizi yükseltin.", code: "feature_locked" },
+        { error: featureLockedMessage("ocrIntake"), code: "feature_locked" },
         { status: 403 },
       )
     }
@@ -45,6 +56,34 @@ export async function POST(request: Request) {
             orderBy: { createdAt: "desc" },
           })
 
+    // Adil kullanım (#1051): ücretli sağlayıcı çağrısından ÖNCE, hesap geneli
+    // aylık sayım. Cache hit sağlayıcıyı çağırmadığı için sınırdan etkilenmez.
+    // Önbellek anahtarı ham baytlardan çıktığı için karar normalize etmeden
+    // verilir: reddedilen istek görsel işleme maliyeti doğurmaz. Şube kimlikleri
+    // yalnız oturum atölyesinden çözülür, istekten okunmaz.
+    let fairUseNotice: string | null = null
+    if (!cachedLog) {
+      const account = await resolveBillingAccount(workshop)
+      const fairUseScope = ocrFairUseScope(workshop.id, account.workshopIds)
+      // Etkin sınır = ticari sabit + hesabın bu ayki ek hakkı (#1113, hesap satırından).
+      const limit = await resolveOcrFairUseLimit(workshop, account)
+      // Say-sonra-çağır bilinçli olarak atomik değil: sınıra yakın eşzamanlı
+      // okumalar sınırı birkaç adet aşabilir ya da bir eşik uyarısını atlayabilir —
+      // adil kullanım sınırı için kabul edilebilir (kota kilidi gerekmez).
+      const usedBefore = await countOcrFairUseScans(fairUseScope)
+      const fairUse = decideOcrFairUse(usedBefore, limit, fairUseScope.length)
+      if (!fairUse.allowed) {
+        return NextResponse.json(
+          {
+            error: ocrFairUseExceededMessage(limit, ocrFairUseWindow().renewsAt),
+            code: OCR_FAIR_USE_EXCEEDED_CODE,
+          },
+          { status: 429 },
+        )
+      }
+      fairUseNotice = fairUse.notice
+    }
+
     // Vision OCR için rengi koru (gri tonlama yalnız Tesseract/plaka içindir).
     // Preview UI için cache hit'te de normalize yaparız (ucuz kısım); yalnız OCR atlanır.
     const normalizedImage = await normalizeRegistrationImage(imageBuffer, mimeType, { grayscale: false })
@@ -64,6 +103,9 @@ export async function POST(request: Request) {
           rawText: cachedLog.rawText,
           extractedJson: cachedLog.extractedJson,
           imageHash,
+          scanType: "registration",
+          // Sağlayıcı çağrılmadı: adil kullanım sayımına girmez (#1051).
+          cacheHit: true,
           userId: user.id,
         },
       })
@@ -126,6 +168,7 @@ export async function POST(request: Request) {
         rawText: result.rawText,
         extractedJson,
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "registration",
         userId: user.id,
       },
     })
@@ -155,8 +198,11 @@ export async function POST(request: Request) {
       ocrLogId: ocrLog.id,
       provider: provider.name,
       previewDataUrl: normalizedImage.previewDataUrl,
+      ...(fairUseNotice ? { notice: fairUseNotice } : {}),
     })
   } catch (err) {
+    const unavailable = ocrProviderErrorResponse(err, "smart-capture")
+    if (unavailable) return unavailable
     const message = err instanceof Error ? err.message : "Bir hata oluştu"
     console.error("[OCR ERROR]", err)
     return NextResponse.json({ error: message }, { status: 500 })

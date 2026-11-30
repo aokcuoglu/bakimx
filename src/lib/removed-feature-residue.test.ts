@@ -22,6 +22,37 @@ const REMOVED_PATHS = [
   "src/lib/parts/ai-search.ts",
   "src/lib/validations/market-research.ts",
   "scripts/activate-stage2a-pilot.ts",
+  // Lite kampanyası emekli (#830): kayıt anahtarı, QA betiği ve işletim dokümanları.
+  "src/lib/lite-campaign.ts",
+  "scripts/qa/lite-campaign.ts",
+  "docs/lite-campaign.md",
+  "docs/lite-acquisition-review.md",
+  // Hiçbir sayfada render edilmeyen eski landing bölümleri (#830).
+  "src/lib/landing/hero-slides.ts",
+  "src/components/sections/FeatureShowcaseSection.tsx",
+  "src/components/sections/StandOutSection.tsx",
+  // hero-slides.ts'in tek kullandığı görseller (#830).
+  "public/landing/hero",
+  // Hiçbir yerde render edilmeyen eski landing bölümleri, duyuru barı ve varlıkları (#937).
+  "src/components/sections/hero-workshop.tsx",
+  "src/components/sections/HeroAskBar.tsx",
+  "src/components/sections/AnnouncementBar.tsx",
+  "src/components/sections/BeforeAfterSection.tsx",
+  "src/components/sections/SegmentsSection.tsx",
+  "src/components/sections/TrustOnboardingSection.tsx",
+  "src/components/sections/PartnersStrip.tsx",
+  "src/components/sections/FinalCTASection.tsx",
+  "src/components/sections/DemoFormSection.tsx",
+  "src/components/sections/DeviceFrame.tsx",
+  "src/lib/landing/announcement.ts",
+  "public/landing/screens/dashboard.png",
+  "public/landing/hero-video-poster.jpg",
+  // Landing asistanının AI-yanıt zinciri; ask bar kolu #982'de kalktı, sunucu tarafı #1020'de.
+  "src/app/api/assistant",
+  "src/lib/landing/assistant-ai.ts",
+  "src/lib/landing/assistant-answers.ts",
+  "src/lib/landing/assistant-provider.ts",
+  "src/lib/landing/assistant-timeout.ts",
 ]
 
 const REMOVED_REFERENCES = [
@@ -41,6 +72,21 @@ const REMOVED_REFERENCES = [
   "/api/advisor",
   "AiPartSearch",
   "activate-stage2a-pilot",
+  // Lite kampanyası (#830). Çıplak "Lite" yasak değil: eski `lite` satırları
+  // okunur kalır ve "Lite (eski)" etiketiyle görünür.
+  "@/lib/lite-campaign",
+  "isLiteRegistrationOpen",
+  "assertLiteRegistrationOpen",
+  "LiteRegistrationClosedError",
+  "LITE_REGISTRATION",
+  "welcomeLiteEmail",
+  "lite_cta_click",
+  "lite_registered",
+  "announcementDismissScript",
+  "HeroWorkshop",
+  // Landing asistanı AI-yanıt zinciri (#1020).
+  "LANDING_ASSISTANT_AI",
+  "/api/assistant/ask",
 ]
 
 function collectFiles(dir: string, files: string[] = []): string[] {
@@ -69,7 +115,6 @@ test("aktif kaynak ve yapılandırmada kaldırılan özelliklere referans kalmaz
     join(ROOT, "README.md"),
     join(ROOT, "prisma", "schema.prisma"),
     join(ROOT, ".env.example"),
-    join(ROOT, ".env.local.example"),
     join(ROOT, "Dockerfile"),
     join(ROOT, ".github", "workflows", "deploy-dev-aws.yml"),
     join(ROOT, ".github", "workflows", "deploy-prod-aws.yml"),

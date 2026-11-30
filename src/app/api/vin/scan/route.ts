@@ -2,13 +2,14 @@ import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { assertWritableOr403 } from "@/lib/plan-guard"
 import { getOcrProvider } from "@/lib/ocr/provider"
+import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
 import { parseVinFromText } from "@/lib/ocr/vin"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
-import { hasWorkshopFeature } from "@/lib/plan"
+import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 
 // Vision çağrısı birkaç saniye sürebilir; Next'in varsayılan süresini gevşet
 // (proxy timeout ~60s'in altında kalır).
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     if (locked) return locked
     if (!hasWorkshopFeature(workshop, "vinLookup")) {
       return NextResponse.json(
-        { error: "VIN okuma bu çalışma alanında kapalı.", code: "feature_locked" },
+        { error: featureLockedMessage("vinLookup"), code: "feature_locked" },
         { status: 403 },
       )
     }
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
             ocrProvider: provider.name,
             extractedJson: cachedLog.extractedJson,
             imageHash,
+            scanType: "vin",
+            cacheHit: true,
             userId: user.id,
           },
         })
@@ -112,6 +115,7 @@ export async function POST(request: Request) {
         ocrProvider: provider.name,
         extractedJson: JSON.stringify({ vin, confident: result.confident }),
         imageHash: provider.name === "mock" ? null : imageHash,
+        scanType: "vin",
         userId: user.id,
       },
     })
@@ -127,6 +131,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ vin, provider: provider.name, confident: result.confident })
   } catch (err) {
+    const unavailable = ocrProviderErrorResponse(err, "vin")
+    if (unavailable) return unavailable
     const message = err instanceof Error ? err.message : "Bir hata oluştu"
     console.error("[VIN SCAN ERROR]", err)
     return NextResponse.json({ error: message }, { status: 500 })
