@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { lockAccountThenBranchesTx } from "../billing/account-lock"
 import { pickAccountWorkshopId } from "../billing/account-pick"
 import { parseAddonCancellations, serializeAddonCancellations } from "../billing/addon-cancellation"
+import { addonCancellationsColumn } from "../billing/addon-cancellations-column"
 import { pruneMootAddonCancellations } from "../billing/admin-addon-cancellations"
 import { normalizeAddons } from "../plan"
 import { planAddonFanOut, resolveAddonTargets, type AddonFanOutPlan, type AddonTargetClient } from "./addon-targets"
@@ -74,14 +75,7 @@ export async function applyAdminAddonsTx(
   const accountData: Prisma.WorkshopUpdateInput = {
     ...(paid ? { paidAddons: paid.paidAddons } : {}),
     ...(paidBranchSlotsRemoved > 0 ? { paidBranchSlots: 0 } : {}),
-    ...(prune?.changed
-      ? {
-          addonCancellations:
-            prune.kept.length > 0
-              ? (serializeAddonCancellations(prune.kept) as unknown as Prisma.InputJsonValue)
-              : Prisma.DbNull,
-        }
-      : {}),
+    ...(prune?.changed ? { addonCancellations: addonCancellationsColumn(prune.kept) } : {}),
   }
   if (Object.keys(accountData).length > 0) {
     await tx.workshop.update({ where: { id: accountId }, data: accountData })

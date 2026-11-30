@@ -109,7 +109,7 @@ test("paket siparişi: vadesi gelmiş iptal fiyatlamadan önce uygulanır, sipar
   // Fiyatlanan anahtarlar, hesap satırı kilitlendikten sonra taze satırla karşılaştırılır.
   const lock = body.indexOf('FOR UPDATE`')
   expect(lock).toBeGreaterThan(body.indexOf("priceRenewalAddonLines("))
-  const recheck = body.indexOf("sameAddonKeys(effectivePaidAddonKeys(fresh), paidAddonKeysAtPricing)")
+  const recheck = body.indexOf("sameAddonKeys(freshRenewal.keys, renewalAtPricing.keys)")
   expect(recheck).toBeGreaterThan(lock)
   expect(body.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
 })

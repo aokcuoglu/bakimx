@@ -28,7 +28,7 @@ test("yalnız hesap atölyesi sipariş açar; şube reddedilir (#1049, #1050)", 
   const src = read("src/app/(app)/billing/actions.ts")
   expect(src).toContain("!billingAccount.isAccountWorkshop")
   expect(src.indexOf("!billingAccount.isAccountWorkshop")).toBeLessThan(src.indexOf("duplicatePending"))
-  expect(read("src/lib/billing/account-context.ts")).toContain("account.isAccountWorkshop ? effectivePaidAddonKeys(workshop)")
+  expect(read("src/lib/billing/account-context.ts")).toContain("account.isAccountWorkshop ? effectiveRenewalAddonInputs(workshop)")
 })
 
 test("yenileme kalemleri süzülmüş anahtarlardan gelir; sunucu ve istemci aynı yardımcıyı kullanır (#1049)", () => {
@@ -37,7 +37,9 @@ test("yenileme kalemleri süzülmüş anahtarlardan gelir; sunucu ve istemci ayn
     "src/lib/billing/account-context.ts",
     "src/app/checkout/page.tsx",
   ]) {
-    expect(read(path)).toContain("effectivePaidAddonKeys(")
+    const src = read(path)
+    expect(src).toContain("effectiveRenewalAddonInputs(")
+    expect(src).not.toContain("effectivePaidAddonKeys(")
   }
 })
 
@@ -48,7 +50,7 @@ test("ilk satın almada seçilen ek özellikler fiyatlanmadan önce sunucuda do�
   expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
   expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
   // Kalem anahtarları saf yardımcıdan gelir (davranış: addon-pricing.test.ts).
-  const composeAt = src.indexOf("packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys)")
+  const composeAt = src.indexOf("packageOrderAddonKeys(renewalAtPricing.keys, selection.keys)")
   expect(composeAt).toBeGreaterThan(evalAt)
   expect(composeAt).toBeGreaterThan(src.indexOf("priceRenewalAddonLines("))
   // Tutar istemciden gelmez: şema yalnız anahtar taşır.
@@ -67,7 +69,9 @@ test("yenileme tutarı ücretli hak sayısından gelir; sunucu ve istemci aynı 
     "src/lib/billing/account-context.ts",
     "src/app/checkout/page.tsx",
   ]) {
-    expect(read(path)).toContain("effectivePaidBranchSlots(")
+    const src = read(path)
+    expect(src).toContain("effectiveRenewalAddonInputs(")
+    expect(src).not.toContain("effectivePaidBranchSlots(")
   }
 })
 
@@ -86,13 +90,13 @@ test("ilk satın almada ek şube adedi fiyatlanmadan önce doğrulanır ve sipar
   expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
   expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
   // Tek `multiBranch` kalemi: yenilenen ücretli hak + eklenen hak.
-  expect(src).toContain("paidBranchSlots: paidBranchSlotsAtPricing + branchSelection.added")
+  expect(src).toContain("paidBranchSlots: renewalAtPricing.paidBranchSlots + branchSelection.added")
   // Aktivasyonun okuduğu işaret sipariş anında yazılır.
   const snapshot = src.slice(src.indexOf("const billingSnapshot = {"), src.indexOf("for (let attempt"))
   expect(snapshot).toContain("addedBranchSlots: branchSelection.added")
   // Kilit altında ücretli hak ve tavan yeniden doğrulanır.
   const lock = src.indexOf("FOR UPDATE`")
-  const recheck = src.indexOf("effectivePaidBranchSlots(fresh) !== paidBranchSlotsAtPricing")
+  const recheck = src.indexOf("freshRenewal.paidBranchSlots !== renewalAtPricing.paidBranchSlots")
   expect(recheck).toBeGreaterThan(lock)
   expect(src.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
   // İstemciden yalnız adet gelir.
@@ -112,6 +116,5 @@ test("admin ek özellik MRR'ı yenilemenin girdilerinden okur; elle süzgeç yok
   expect(split).not.toContain("w.paidBranchSlots")
   // Eşliği tutan davranış testi revenue-split.test.ts'te bu ifadeyi birebir taklit eder.
   const actions = read("src/app/(app)/billing/actions.ts")
-  expect(actions).toContain("effectivePaidAddonKeys(workshop)")
-  expect(actions).toContain("effectivePaidBranchSlots(workshop)")
+  expect(actions).toContain("effectiveRenewalAddonInputs(workshop)")
 })

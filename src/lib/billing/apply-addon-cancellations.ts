@@ -6,18 +6,13 @@ import {
   hasDueCancellation,
   parseAddonCancellations,
   planDueCancellations,
-  serializeAddonCancellations,
-  type AddonCancellationEntry,
 } from "@/lib/billing/addon-cancellation"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { planBranchSlotCancellation } from "@/lib/billing/branch-slots"
 
-/** Json sütun değeri: boş liste `NULL` olarak yazılır (cron süzgeci `not: DbNull`). */
-export function addonCancellationsColumn(
-  entries: readonly AddonCancellationEntry[],
-): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  return entries.length > 0 ? (serializeAddonCancellations(entries) as unknown as Prisma.InputJsonValue) : Prisma.DbNull
-}
+import { addonCancellationsColumn } from "./addon-cancellations-column"
+
+export { addonCancellationsColumn }
 
 /**
  * Vadesi gelmiş ek özellik iptallerini uygular (#1052) — interaktif transaction
