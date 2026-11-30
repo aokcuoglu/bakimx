@@ -1,4 +1,5 @@
 import { z } from "zod/v4"
+import { ADDON_CANCELLATION_KEYS } from "@/lib/billing/addon-cancellation"
 import { MAX_EXTRA_BRANCH_SLOTS } from "@/lib/billing/branch-slots"
 import { ADDON_FEATURES, normalizeAddons, type AddonFeature } from "@/lib/plan"
 
@@ -87,6 +88,12 @@ export const branchSlotsSchema = z
   .int("Geçersiz şube hakkı.")
   .min(0, "Geçersiz şube hakkı.")
   .max(MAX_EXTRA_BRANCH_SLOTS, "Geçersiz şube hakkı.")
+
+/**
+ * Admin'in kaldıracağı bekleyen dönem sonu iptalinin anahtarı (#1174). Hesapta
+ * anahtar başına en fazla bir girdi olduğu için anahtar girdiyi tekil belirler.
+ */
+export const clearAddonCancellationSchema = z.enum(ADDON_CANCELLATION_KEYS, { error: "Geçersiz ek özellik." })
 
 /** Admin formunun değerleri: anahtar başına aç/kapa + ek kota. */
 export const workshopAddonsFormSchema = z.object({

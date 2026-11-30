@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { lockAccountThenBranchesTx } from "../billing/account-lock"
 import { pickAccountWorkshopId } from "../billing/account-pick"
 import { parseAddonCancellations, serializeAddonCancellations } from "../billing/addon-cancellation"
+import { pruneMootAddonCancellations } from "../billing/admin-addon-cancellations"
 import { normalizeAddons } from "../plan"
 import { planAddonFanOut, resolveAddonTargets, type AddonFanOutPlan, type AddonTargetClient } from "./addon-targets"
 import { planPaidAddonsAfterAdminChange, type PaidAddonsClient } from "./paid-addons-sync"
@@ -46,35 +47,51 @@ export async function applyAdminAddonsTx(
   // Çoklu şube kapatılırsa ücretli hak sayısı sıfırlanır (sonraki yenileme ek şube
   // tahsil etmez, #1087); tanımlı limit (`extraBranchSlots`) olduğu gibi kalır.
   // `paidAddons` değişiminden bağımsızdır.
-  const accountRow = next.includes("multiBranch")
-    ? null
-    : await tx.workshop.findUnique({ where: { id: accountId }, select: { paidBranchSlots: true } })
-  const paidBranchSlotsRemoved = accountRow && accountRow.paidBranchSlots > 0 ? accountRow.paidBranchSlots : 0
-  if (paidBranchSlotsRemoved > 0) {
-    await tx.workshop.update({ where: { id: accountId }, data: { paidBranchSlots: 0 } })
-  }
+  const accountRow = await tx.workshop.findUnique({
+    where: { id: accountId },
+    select: { paidAddons: true, paidBranchSlots: true, extraBranchSlots: true, addonCancellations: true },
+  })
+  const paidBranchSlotsRemoved = !next.includes("multiBranch") && accountRow ? accountRow.paidBranchSlots : 0
 
   // Satın alınmış anahtarın özelliği kapatılırsa sonraki yenilemede tahsil edilmez (#1049).
+  // `paid.accountId` aynı havuzdan aynı seçimle (`pickAccountWorkshopId`) çözülür, yani `accountId`'dir.
   const paid = await planPaidAddonsAfterAdminChange(tx as unknown as PaidAddonsClient, input.workshopId, next)
   await tx.workshop.updateMany({ where: { id: { in: plan.workshopIds }, kind: "customer" }, data: { addons: next } })
-  if (paid) {
-    // #1052: `paidAddons`'tan düşen anahtarın dönem sonu iptali de düşer (kapatılacak bir şey kalmadı).
-    const row = await tx.workshop.findUnique({ where: { id: paid.accountId }, select: { addonCancellations: true } })
-    const cancellations = parseAddonCancellations(row?.addonCancellations)
-    const kept = cancellations.filter((e) => !paid.removed.includes(e.key))
-    await tx.workshop.update({
-      where: { id: paid.accountId },
-      data: {
-        paidAddons: paid.paidAddons,
-        ...(kept.length !== cancellations.length
-          ? {
-              addonCancellations:
-                kept.length > 0 ? (serializeAddonCancellations(kept) as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-            }
-          : {}),
-      },
-    })
+
+  // #1052/#1174: yazımdan SONRAKİ değerlerle anlamsızlaşan dönem sonu iptalleri düşer
+  // ya da kırpılır — `paidAddons`'tan çıkan anahtar, kapanan çoklu şube, azalan
+  // ücretli hak. Vadesi geçmiş ama geçerli girdiye dokunulmaz.
+  const prune = accountRow
+    ? pruneMootAddonCancellations({
+        entries: parseAddonCancellations(accountRow.addonCancellations),
+        paidAddons: paid ? paid.paidAddons : accountRow.paidAddons,
+        addons: next,
+        extraBranchSlots: accountRow.extraBranchSlots,
+        paidBranchSlots: paidBranchSlotsRemoved > 0 ? 0 : accountRow.paidBranchSlots,
+      })
+    : null
+  // Hesap satırına tek yazım: değişmeyen sütun yazılmaz.
+  const accountData: Prisma.WorkshopUpdateInput = {
+    ...(paid ? { paidAddons: paid.paidAddons } : {}),
+    ...(paidBranchSlotsRemoved > 0 ? { paidBranchSlots: 0 } : {}),
+    ...(prune?.changed
+      ? {
+          addonCancellations:
+            prune.kept.length > 0
+              ? (serializeAddonCancellations(prune.kept) as unknown as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+        }
+      : {}),
   }
+  if (Object.keys(accountData).length > 0) {
+    await tx.workshop.update({ where: { id: accountId }, data: accountData })
+  }
+  const cancellationsPruned = prune?.changed
+    ? {
+        dropped: serializeAddonCancellations(prune.dropped),
+        ...(prune.branchSlot ? { branchSlotCancellation: prune.branchSlot } : {}),
+      }
+    : null
   // `AuditLogAction` tek satır yazar; yazım + şube başına kayıt atomik olmalı,
   // bu yüzden aynı şemayla doğrudan `auditLog.create` kullanılır.
   for (const { id, diff } of plan.entries) {
@@ -88,8 +105,9 @@ export async function applyAdminAddonsTx(
         metadataJson: JSON.stringify({
           ...diff,
           ...(plan.workshopIds.length > 1 ? { workshopIds: plan.workshopIds } : {}),
-          ...(paid && id === paid.accountId ? { paidAddonsRemoved: paid.removed } : {}),
+          ...(paid && id === accountId ? { paidAddonsRemoved: paid.removed } : {}),
           ...(paidBranchSlotsRemoved > 0 && id === accountId ? { paidBranchSlotsRemoved } : {}),
+          ...(cancellationsPruned && id === accountId ? { cancellationsPruned } : {}),
           ...(input.source ? { source: input.source } : {}),
         }),
       },
