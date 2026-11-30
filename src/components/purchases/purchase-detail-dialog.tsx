@@ -15,8 +15,9 @@ import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { formatTRY } from "@/lib/format"
 import { parseTRYToKurus, kurusToLira } from "@/lib/money"
-import { Camera, Pencil, Trash2, ShoppingCart } from "lucide-react"
+import { Pencil, Trash2, ShoppingCart } from "lucide-react"
 import { PhotoDeleteButton } from "@/components/intake/photo-delete-button"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { PurchaseFormSheet } from "@/components/technician/purchase-form-sheet"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import { compressImageForUpload } from "@/lib/image/compress-image"
@@ -86,7 +87,10 @@ export function PurchaseDetailDialog({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // İki girdi (#1161): `capture` telefonda galeriyi atlayıp kamerayı açar;
+  // galeriden seçim capture'sız ikinci girdiden yapılır.
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   function resetEdit() {
     setEditing(false)
@@ -111,7 +115,6 @@ export function PurchaseDetailDialog({
       toast.error(prepared.error)
       setFile(null)
       setPreviewUrl(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
     setFile(prepared.file)
@@ -208,12 +211,27 @@ export function PurchaseDetailDialog({
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground">Parça kutusu fotoğrafı</label>
               <input
-                ref={fileInputRef}
+                ref={cameraInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 className="hidden"
-                onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+                aria-label="Parça kutusu fotoğrafı çek"
+                onChange={(e) => {
+                  void onPickFile(e.target.files?.[0] ?? null)
+                  e.target.value = ""
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                aria-label="Parça kutusu fotoğrafı seç"
+                onChange={(e) => {
+                  void onPickFile(e.target.files?.[0] ?? null)
+                  e.target.value = ""
+                }}
               />
               {previewUrl ? (
                 <div>
@@ -225,16 +243,10 @@ export function PurchaseDetailDialog({
                   </Button>
                 </div>
               ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="row"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full flex-col justify-center gap-1.5 border-dashed text-center text-muted-foreground"
-                >
-                  <Camera className="size-5" />
-                  {item.purchasePhotoId ? "Fotoğrafı değiştir" : "Fotoğraf ekle"}
-                </Button>
+                <PhotoSourceButtons
+                  onCamera={() => cameraInputRef.current?.click()}
+                  onFiles={() => galleryInputRef.current?.click()}
+                />
               )}
             </div>
           </div>
