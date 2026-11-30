@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { BottomSheet } from "@/components/shared/bottom-sheet"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -60,7 +61,10 @@ export function TechnicianPhotoUpload({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // İki girdi (#1165): `capture` telefonda galeriyi atlayıp kamerayı açar;
+  // galeriden seçim capture'sız ikinci girdiden yapılır.
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   const missing = missingRequiredPhotoTypes(existingPhotoTypes)
 
@@ -79,14 +83,12 @@ export function TechnicianPhotoUpload({
         return null
       })
       setFile(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
 
     const prepared = await compressImageForUpload(next)
     if (!prepared.ok) {
       toast.error(prepared.error)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
 
@@ -244,12 +246,27 @@ export function TechnicianPhotoUpload({
           <div className="space-y-1.5">
             <Label>Fotoğraf Çek / Yükle</Label>
             <input
-              ref={fileInputRef}
+              ref={cameraInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
               capture="environment"
               className="hidden"
-              onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+              aria-label="Fotoğraf çek"
+              onChange={(e) => {
+                void onPickFile(e.target.files?.[0] ?? null)
+                e.target.value = ""
+              }}
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              aria-label="Fotoğraf seç"
+              onChange={(e) => {
+                void onPickFile(e.target.files?.[0] ?? null)
+                e.target.value = ""
+              }}
             />
             {previewUrl ? (
               <div className="space-y-2">
@@ -270,16 +287,10 @@ export function TechnicianPhotoUpload({
                 </Button>
               </div>
             ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="row"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full flex-col justify-center gap-1.5 border-dashed text-center text-muted-foreground touch-manipulation"
-              >
-                <Camera className="size-6" />
-                Kamera ile çek veya galeriden seç
-              </Button>
+              <PhotoSourceButtons
+                onCamera={() => cameraInputRef.current?.click()}
+                onFiles={() => galleryInputRef.current?.click()}
+              />
             )}
           </div>
 
