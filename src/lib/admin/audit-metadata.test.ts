@@ -74,3 +74,28 @@ test("abonelik durumu ham değer yerine okunur Türkçe etiketle görünür (#95
   expect(byKey.status).toBe("Aktif")
   expect(byKey.previousStatus).toBe("Ödeme gecikti")
 })
+
+test("bekleyen iptal kaldırma kaydı okunur ad, durum ve tarihle görünür (#1174)", () => {
+  const parsed = parseAuditMetadata(
+    JSON.stringify({
+      key: "multiBranch",
+      state: "due",
+      due: true,
+      periodExtended: false,
+      effectiveQuantity: 2,
+      currentPeriodEnd: "2026-12-31T21:00:00.000Z",
+      requestedByUserId: "u1",
+      targetWorkshopId: "w1",
+    }),
+  )
+  const byKey = Object.fromEntries(parsed.details.map((d) => [d.key, d]))
+  expect(byKey.key).toMatchObject({ label: "Ek özellik", value: "Ek şube hakkı" })
+  expect(byKey.state).toMatchObject({ label: "İptal durumu", value: "Vadesi geçti, uygulanmamıştı" })
+  expect(byKey.due).toMatchObject({ label: "Vadesi geçmişti", value: "Evet" })
+  expect(byKey.periodExtended.label).toBe("Dönem yenilenmişti")
+  expect(byKey.effectiveQuantity.label).toBe("Kapanacak adet")
+  expect(byKey.currentPeriodEnd.label).toBe("Dönem sonu")
+  expect(byKey.currentPeriodEnd.value).toContain("2027")
+  expect(byKey.requestedByUserId.label).toBe("İsteyen kullanıcı")
+  expect(byKey.targetWorkshopId.label).toBe("İşlem yapılan iş yeri")
+})

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState, useTransition } from "react"
-import { AlertTriangle, Loader2 } from "lucide-react"
+import { AlertCircle, AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { clearWorkshopAddonCancellation } from "@/app/admin/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -31,20 +31,20 @@ interface WorkshopAddonCancellationsProps {
   isAccount: boolean
   accountId: string
   accountName: string | null
-  /** `manageWorkshops` yetkisi; yoksa "Kaldır" gösterilmez. */
+  /** `manageWorkshops` yetkisi; yoksa "İptali kaldır" gösterilmez. */
   canManage: boolean
+  /** Hesabın şu anki dönem sonu; dönem yenilenmişse kaldırmanın bedelsiz süresi bu tarihe kadardır. */
+  currentPeriodEnd: Date | null
 }
 
 const STATE_BADGES: Record<
   AdminAddonCancellationState,
-  { label: string; variant: "warning-tint" | "secondary" }
+  { label: string; variant: "warning-tint" | "primary-tint" | "secondary" }
 > = {
   scheduled: { label: "Dönem sonunda kapanacak", variant: "warning-tint" },
-  due: { label: "Vadesi geçti · uygulanmayı bekliyor", variant: "secondary" },
+  due: { label: "Vadesi geçti · uygulanmayı bekliyor", variant: "primary-tint" },
   moot: { label: "Geçersiz · temizlenebilir", variant: "secondary" },
 }
-
-const PERIOD_EXTENDED_WARNING = "Dönem yenilenmiş; kaldırırsanız bu özellik yeni dönemde ücretsiz açık kalır."
 
 function quantityText(row: AdminAddonCancellationRow): string | null {
   if (row.key !== "multiBranch") return null
@@ -53,16 +53,33 @@ function quantityText(row: AdminAddonCancellationRow): string | null {
     : `İstenen ${row.requestedQuantity} hak · kapanacak ${row.effectiveQuantity}`
 }
 
-function dialogDescription(row: AdminAddonCancellationRow): string {
+function subjectOf(row: AdminAddonCancellationRow): string {
+  return row.key === "multiBranch" ? `${row.effectiveQuantity} ek şube hakkı` : row.name
+}
+
+/**
+ * Onay metni. Dönem yenilenmişse (`extended`) tahsilat cümlesi burada YOK: tek ve
+ * çelişmeyen ifade uyarı kutusundadır (`periodExtendedWarning`).
+ */
+function dialogDescription(row: AdminAddonCancellationRow, extended: boolean): string {
   if (row.state === "moot") {
-    return `${row.name} için kapatılacak ücretli bir hak kalmadı. Kaldırmak yalnız listeyi temizler; özellikler ve haklar değişmez.`
+    return `${row.name} için kapatılacak ücretli bir hak kalmadı. Listeden temizlemek yalnız bu kaydı siler; özellikler ve haklar değişmez.`
   }
-  const subject =
-    row.key === "multiBranch" ? `${row.effectiveQuantity} ek şube hakkı` : row.name
+  const subject = subjectOf(row)
   if (row.state === "due") {
-    return `İptalin vadesi ${formatTrDate(row.effectiveAt)} tarihinde geçti ama henüz uygulanmadı. Kaldırırsanız ${subject} kapanmaz ve hesapta kalır.`
+    const outcome = extended
+      ? `${subject} kapanmaz ve hesapta kalır.`
+      : `${subject} kapanmaz, hesapta kalır ve sonraki yenilemede tahsil edilir.`
+    return `İptalin vadesi ${formatTrDate(row.effectiveAt)} tarihinde geçti ama henüz uygulanmadı. Kaldırırsanız ${outcome}`
   }
-  return `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak; sonraki yenilemede tahsil edilir.`
+  return extended
+    ? `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak.`
+    : `${subject} ${formatTrDate(row.effectiveAt)} tarihinde kapanmayacak; sonraki yenilemede tahsil edilir.`
+}
+
+function periodExtendedWarning(row: AdminAddonCancellationRow, currentPeriodEnd: Date | null): string {
+  const until = currentPeriodEnd ? ` ${formatTrDate(currentPeriodEnd)} tarihine kadar` : ""
+  return `Dönem yenilenmiş; kaldırırsanız ${subjectOf(row)}${until} ücretsiz açık kalır, sonraki yenilemede tahsil edilir.`
 }
 
 /**
@@ -79,6 +96,7 @@ export function WorkshopAddonCancellations({
   accountId,
   accountName,
   canManage,
+  currentPeriodEnd,
 }: WorkshopAddonCancellationsProps) {
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
@@ -95,7 +113,9 @@ export function WorkshopAddonCancellations({
         return
       }
       setOpenKey(null)
-      toast.success(`${row.name} için bekleyen iptal kaldırıldı`)
+      toast.success(
+        row.state === "moot" ? `${row.name} kaydı listeden temizlendi` : `${row.name} için bekleyen iptal kaldırıldı`,
+      )
     })
   }
 
@@ -135,30 +155,31 @@ export function WorkshopAddonCancellations({
                   }}
                 >
                   <AlertDialogTrigger asChild>
-                    <Button variant="outline" size="sm">
-                      Kaldır
+                    <Button variant="outline" size="sm" aria-label={`${row.name} iptalini kaldır`}>
+                      İptali kaldır
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Bekleyen iptali kaldır</AlertDialogTitle>
-                      <AlertDialogDescription>{dialogDescription(row)}</AlertDialogDescription>
+                      <AlertDialogTitle>{`${row.name} iptalini kaldır`}</AlertDialogTitle>
+                      <AlertDialogDescription>{dialogDescription(row, warnExtended)}</AlertDialogDescription>
                     </AlertDialogHeader>
                     {warnExtended && (
                       <Alert variant="warning">
                         <AlertTriangle className="size-4" />
-                        <AlertDescription>{PERIOD_EXTENDED_WARNING}</AlertDescription>
+                        <AlertDescription>{periodExtendedWarning(row, currentPeriodEnd)}</AlertDescription>
                       </Alert>
                     )}
                     {error && (
-                      <p className="text-sm text-destructive-strong" role="alert">
-                        {error}
-                      </p>
+                      <Alert variant="destructive">
+                        <AlertCircle className="size-4" />
+                        <AlertDescription>{error}</AlertDescription>
+                      </Alert>
                     )}
                     <AlertDialogFooter>
                       <AlertDialogCancel disabled={isPending}>Vazgeç</AlertDialogCancel>
                       <AlertDialogAction
-                        variant="destructive"
+                        variant={row.state === "moot" ? "default" : "destructive"}
                         disabled={isPending}
                         onClick={(event) => {
                           event.preventDefault()
@@ -166,7 +187,7 @@ export function WorkshopAddonCancellations({
                         }}
                       >
                         {isPending && <Loader2 className="size-4 animate-spin" />}
-                        İptali kaldır
+                        {row.state === "moot" ? "Listeden temizle" : "İptali kaldır"}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>

@@ -41,6 +41,7 @@ import {
   serializeAddonCancellations,
 } from "@/lib/billing/addon-cancellation"
 import { addonCancellationsColumn } from "@/lib/billing/apply-addon-cancellations"
+import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import {
   buildAdminAddonCancellationRows,
   pruneBranchSlotCancellation,
@@ -511,6 +512,15 @@ export async function clearWorkshopAddonCancellation(workshopId: string, input: 
   const key = parsed.data
 
   const now = new Date()
+  // Süresi dolmuş ek özellik siparişi bekleyen ödeme sayılmasın (tenant action'larıyla aynı, #1052).
+  // Kapsam aşağıdaki bekleyen sipariş sayımıyla aynıdır: hesabın tüm atölyeleri.
+  const head = await prisma.workshop.findFirst({
+    where: { id: workshopId, kind: "customer" },
+    select: { id: true, organizationId: true },
+  })
+  if (!head) return { ok: false, error: "İş yeri bulunamadı." }
+  await releaseExpiredAddonOrders({ workshopId: { in: (await resolveBillingAccount(head)).workshopIds } }, now)
+
   const result = await prisma.$transaction(async (tx) => {
     const self = await tx.workshop.findFirst({
       where: { id: workshopId, kind: "customer" },

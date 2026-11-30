@@ -300,12 +300,21 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   if (!account) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
   const current = await prisma.workshop.findUnique({
     where: { id: account.accountId },
-    select: { extraBranchSlots: true, paidBranchSlots: true },
+    select: { extraBranchSlots: true, paidBranchSlots: true, addons: true, addonCancellations: true },
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
   const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
-  if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\nUygulamak için --apply ekleyin.`)
+  if (!apply) {
+    // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
+    const preview = pruneBranchSlotCancellation(
+      parseAddonCancellations(current.addonCancellations),
+      currentPaidBranchSlots({ addons: current.addons, paidBranchSlots: paid, extraBranchSlots: n }),
+    )
+    return console.log(
+      `KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\n${branchSlotCancellationText(preview.branchSlot)}\nUygulamak için --apply ekleyin.`,
+    )
+  }
   const branchSlot = await prisma.$transaction(async (tx) => {
     await lockAccountThenBranchesTx(tx, account.accountId)
     // #1174: bekleyen ek şube iptali kilit altında okunur ve yeni ücretli hakka kırpılır (0 = silinir).
@@ -352,13 +361,14 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
     return prune.branchSlot
   })
   console.log(`✅ ${summary}`)
-  if (branchSlot) {
-    console.log(
-      branchSlot.after > 0
-        ? `   Bekleyen ek şube iptali ${branchSlot.before} → ${branchSlot.after} hakka kırpıldı.`
-        : `   Bekleyen ek şube iptali (${branchSlot.before} hak) silindi.`,
-    )
-  }
+  if (branchSlot) console.log(`   ${branchSlotCancellationText(branchSlot)}`)
+}
+
+function branchSlotCancellationText(branchSlot: { before: number; after: number } | null): string {
+  if (!branchSlot) return "Bekleyen ek şube iptali değişmez."
+  return branchSlot.after > 0
+    ? `Bekleyen ek şube iptali ${branchSlot.before} → ${branchSlot.after} hakka kırpılır.`
+    : `Bekleyen ek şube iptali (${branchSlot.before} hak) silinir.`
 }
 
 export type SyncBranchesArgs = { target: string; apply: boolean } | { all: true }

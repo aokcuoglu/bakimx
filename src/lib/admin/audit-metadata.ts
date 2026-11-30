@@ -1,4 +1,9 @@
 import { ACQUISITION_SOURCE_LABELS } from "@/lib/acquisition-sources"
+import { ADDON_CANCELLATION_KEYS } from "@/lib/billing/addon-cancellation"
+import {
+  ADMIN_ADDON_CANCELLATION_STATE_LABELS,
+  adminAddonCancellationName,
+} from "@/lib/billing/admin-addon-cancellations"
 import { FEATURE_CATALOG } from "@/lib/feature-catalog"
 import { planLabel, type GatedFeature } from "@/lib/plan"
 
@@ -56,6 +61,13 @@ const FIELD_LABELS: Record<string, string> = {
   effectiveAt: "Kapanış tarihi",
   requestedAt: "İstek tarihi",
   branchSlotCancellation: "Bekleyen ek şube iptali",
+  requestedByUserId: "İsteyen kullanıcı",
+  state: "İptal durumu",
+  due: "Vadesi geçmişti",
+  periodExtended: "Dönem yenilenmişti",
+  effectiveQuantity: "Kapanacak adet",
+  currentPeriodEnd: "Dönem sonu",
+  targetWorkshopId: "İşlem yapılan iş yeri",
 }
 
 /** Abonelik durumu değerleri (`SubscriptionStatus`) — denetim ekranında ham değer yerine okunur ad. */
@@ -116,7 +128,15 @@ export function formatAuditValue(value: unknown, key = ""): string {
     return BILLING_CYCLE_LABELS[value]
   }
 
-  if (key.endsWith("At") && typeof value === "string") {
+  // Bekleyen dönem sonu iptali (`admin_addon_cancellation_cleared`, #1174): anahtar ve durum okunur adla.
+  if (/(?:^|\.)key$/.test(key) && typeof value === "string" && (ADDON_CANCELLATION_KEYS as readonly string[]).includes(value)) {
+    return adminAddonCancellationName(value)
+  }
+  if (/(?:^|\.)state$/.test(key) && typeof value === "string" && value in ADMIN_ADDON_CANCELLATION_STATE_LABELS) {
+    return ADMIN_ADDON_CANCELLATION_STATE_LABELS[value as keyof typeof ADMIN_ADDON_CANCELLATION_STATE_LABELS]
+  }
+
+  if ((key.endsWith("At") || /(?:^|\.)currentPeriodEnd$/.test(key)) && typeof value === "string") {
     const date = new Date(value)
     if (!Number.isNaN(date.getTime())) {
       return date.toLocaleString("tr-TR", {

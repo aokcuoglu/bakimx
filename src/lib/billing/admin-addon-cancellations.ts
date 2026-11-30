@@ -79,6 +79,13 @@ export function pruneMootAddonCancellations(i: {
 
 export type AdminAddonCancellationState = "scheduled" | "due" | "moot"
 
+/** Durumların okunur adı (denetim kaydı ekranı). */
+export const ADMIN_ADDON_CANCELLATION_STATE_LABELS: Record<AdminAddonCancellationState, string> = {
+  scheduled: "Planlı",
+  due: "Vadesi geçti, uygulanmamıştı",
+  moot: "Geçersiz",
+}
+
 export type AdminAddonCancellationRow = {
   key: AddonOrderKey
   name: string

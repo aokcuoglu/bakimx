@@ -22,6 +22,10 @@ test("admin iptal kaldırma: yetki, doğrulama, hesap kilidi, bekleyen ödeme ve
   expect(fn).toContain("resolveBillingAccount(self, tx)")
   expect(fn).toContain("lockAccountThenBranchesTx(")
   expect(fn).toContain("pending_payment")
+  // Bekleyen ödeme hesabın TÜM atölyelerinde sayılır; süresi dolmuş sipariş önce serbest bırakılır.
+  expect(fn).toContain("workshopId: { in: workshopIds }, status: \"pending_payment\"")
+  expect(fn).toContain("releaseExpiredAddonOrders(")
+  expect(fn.indexOf("releaseExpiredAddonOrders(")).toBeLessThan(fn.indexOf("prisma.$transaction("))
   expect(fn).toContain('"admin_addon_cancellation_cleared"')
   expect(fn).toContain("auditLog.create")
   expect(fn).toContain("addonCancellationsColumn(")
@@ -40,8 +44,12 @@ test("admin ek şube hakkı düşürünce bekleyen ek şube iptali kırpılır (
   expect(action.indexOf("clampPaidBranchSlots(")).toBeLessThan(action.indexOf("pruneBranchSlotCancellation("))
 
   const cli = fnBody(read("scripts/workshop-admin.ts"), "async function setBranchSlots")
-  expect(cli).toContain("pruneBranchSlotCancellation(")
-  expect(cli.indexOf("lockAccountThenBranchesTx(")).toBeLessThan(cli.indexOf("pruneBranchSlotCancellation("))
+  // Kuru çalıştırma kırpmayı önizler; asıl yazım kilit altında yeniden hesaplar.
+  const dryRun = cli.slice(0, cli.indexOf("prisma.$transaction("))
+  expect(dryRun).toContain("if (!apply)")
+  expect(dryRun).toContain("pruneBranchSlotCancellation(")
+  expect(cli.indexOf("lockAccountThenBranchesTx(")).toBeLessThan(cli.lastIndexOf("pruneBranchSlotCancellation("))
+  expect(cli.lastIndexOf("pruneBranchSlotCancellation(")).toBeGreaterThan(cli.indexOf("prisma.$transaction("))
 })
 
 test("admin ek özellik yazımı anlamsız iptalleri tek hesap yazımında temizler (#1174)", () => {
@@ -56,6 +64,9 @@ test("admin atölye sayfası satırları kurar, bileşen AlertDialog ile kaldır
   const component = read("src/app/admin/workshop-addon-cancellations.tsx")
   expect(component).toContain("AlertDialog")
   expect(component).toContain("clearWorkshopAddonCancellation(")
+  // Satır düğmesi ek özelliği değil iptali kaldırır; satır adını erişilebilir adda taşır.
+  expect(component).toContain("aria-label={`${row.name} iptalini kaldır`}")
+  expect(component).not.toMatch(/>\s*Kaldır\s*</)
   // scripts/ içe aktarabilsin diye saf modül yalnız göreli içe aktarır.
   expect(read("src/lib/billing/admin-addon-cancellations.ts")).not.toContain('from "@/')
 })

@@ -431,6 +431,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               accountId={billingAccount.accountWorkshopId}
               accountName={billingAccount.isAccountWorkshop ? null : (accountRow?.name ?? null)}
               canManage={can(ctx, "manageWorkshops")}
+              currentPeriodEnd={accountRow?.currentPeriodEnd ?? null}
             />
           </Section>
         )}
