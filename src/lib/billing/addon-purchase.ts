@@ -14,6 +14,15 @@ export function purchasableAddonKeyForFeature(feature: GatedFeature): AddonOrder
   return item && isAddonOrderKey(item.key) ? item.key : null
 }
 
+/**
+ * Ayarlar → Paketler'in ek özellikler bölümü, satın alma penceresi AÇILMADAN (#1175).
+ * Bekleyen ek şube iptalinde kullanılır: oradaki "İptali geri al" hakkı korur;
+ * satın alma penceresi ise sunucu tarafından reddedilirdi.
+ */
+export function addonSectionHref(): string {
+  return `/settings/plans#${ADDON_SECTION_ID}`
+}
+
 /** Kilitli yüzeylerden satın alma penceresini açan bağlantı. */
 export function addonPurchaseHref(key: AddonOrderKey): string {
   return `/settings/plans?addon=${key}#${ADDON_SECTION_ID}`

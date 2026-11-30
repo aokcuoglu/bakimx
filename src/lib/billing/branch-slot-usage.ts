@@ -8,6 +8,8 @@ import {
   evaluateBranchSlots,
   maxPurchasableBranchSlots,
   pendingBranchSlotCancellation,
+  pendingBranchSlotCancelNotice,
+  type BranchSlotCancelNotice,
   type BranchSlotsState,
 } from "@/lib/billing/branch-slots"
 
@@ -18,6 +20,8 @@ export type BranchSlotUsage = BranchSlotsState & {
   paid: number
   /** Dönem sonunda kapanacak ücretli hak (#1122); limit ve `remaining` bunu zaten düşmüş sayar. */
   pendingCancel: number
+  /** Bekleyen iptalin ayrıntısı (#1175): adet, tarih, bugün geri alınabilir mi; yoksa `null`. */
+  pendingCancelNotice: BranchSlotCancelNotice | null
   /** Tanımlı (admin/eski) ücretsiz haklar = limit - ücretli. */
   granted: number
   /** Bugün en fazla kaç hak daha alınabilir (tavan 20). */
@@ -48,6 +52,9 @@ export async function getBranchSlotUsage(
   const extra = row?.extraBranchSlots ?? 0
   const paid = row ? currentPaidBranchSlots(row) : 0
   const pendingCancel = row ? pendingBranchSlotCancellation(row) : 0
+  const pendingCancelNotice = row
+    ? pendingBranchSlotCancelNotice({ isAccountWorkshop: account.isAccountWorkshop, ...row, now: new Date() })
+    : null
   const state = evaluateBranchSlots({
     customerWorkshopCount: account.workshopIds.length,
     extraBranchSlots: extra,
@@ -60,6 +67,7 @@ export async function getBranchSlotUsage(
     hasPaidPeriod: isAddonPeriodOpen(row ?? null, new Date()),
     paid,
     pendingCancel,
+    pendingCancelNotice,
     // Tanımlı haklar ham limitten (iptal düşülmeden) hesaplanır: iptal yalnız ücretliyi kapatır.
     granted: Math.max(0, extra - paid),
     maxPurchasable: maxPurchasableBranchSlots(extra),
