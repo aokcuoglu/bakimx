@@ -25,10 +25,21 @@ const ROUTE_FILES = new Set([
   "page.ts",
   "page.jsx",
   "page.js",
+  "page.mdx",
+  "page.md",
   "route.ts",
   "route.tsx",
+  "route.jsx",
   "route.js",
 ])
+
+/**
+ * Kökte bilinen route group'lar. Başka bir kök grup (`src/app/(ops)/foo`) ana
+ * sitede `/foo` olarak middleware'in oturum/satış/usta kapılarına uğramadan
+ * render edilirdi (#1158 sonrası listelenmemiş yollar next() alır) — bu yüzden
+ * yeni bir kök grup sınıflandırılana kadar test kırmızı kalır.
+ */
+const KNOWN_ROOT_GROUPS = ["(app)", "(site)"]
 
 /** `src/app/(app)` dizinleri, içinde hiç rota yok — eski /intakes rotaları silindi, yalnız action'lar kaldı. */
 const APP_DIRS_WITHOUT_ROUTES = ["intakes"]
@@ -85,14 +96,29 @@ function hasRoute(dir: string): boolean {
   return collectRouteUrls(dir, "").length > 0
 }
 
+/** `/orders/sample` → `orders`; `/` → `` */
+function firstSegment(url: string): string {
+  return url.split("/")[1] ?? ""
+}
+
+/** `(app)` altındaki URL'ler — iç içe route group'lar (`(app)/(ops)/x`) düzleştirilmiş olarak. */
+function appGroupUrls(): string[] {
+  return collectRouteUrls(APP_GROUP_DIR, "")
+}
+
+function appGroupFirstSegments(): Set<string> {
+  return new Set(appGroupUrls().map(firstSegment))
+}
+
 describe("APP_ROUTE_SEGMENTS drift guard (#1158)", () => {
-  test("every routed src/app/(app) directory is listed", () => {
-    const missing = listDirs(APP_GROUP_DIR).filter(
-      (name) => !APP_DIRS_WITHOUT_ROUTES.includes(name) && !APP_ROUTE_SEGMENTS.has(name),
-    )
+  test("every routed src/app/(app) URL segment is listed", () => {
+    const missing = [...appGroupFirstSegments()]
+      .filter((segment) => !APP_ROUTE_SEGMENTS.has(segment))
+      .map((segment) => `/${segment}`)
+      .sort()
     expect(
       missing,
-      `Add these src/app/(app) segments to APP_ROUTE_SEGMENTS in src/lib/app-route-segments.ts — otherwise bakimx.com/<segment> returns 404 instead of moving to app.bakimx.com`,
+      `Add these first URL segments of src/app/(app) routes to APP_ROUTE_SEGMENTS in src/lib/app-route-segments.ts — otherwise bakimx.com/<segment> returns 404 instead of moving to app.bakimx.com`,
     ).toEqual([])
   })
 
@@ -106,12 +132,19 @@ describe("APP_ROUTE_SEGMENTS drift guard (#1158)", () => {
 
   test("every root-level src/app directory is classified as app or non-app", () => {
     const unclassified = listDirs(APP_ROOT).filter(
-      (name) => !isRouteGroup(name) && !APP_ROUTE_SEGMENTS.has(name) && !(name in ROOT_NON_APP),
+      (name) =>
+        !KNOWN_ROOT_GROUPS.includes(name) && !APP_ROUTE_SEGMENTS.has(name) && !(name in ROOT_NON_APP),
     )
     expect(
       unclassified,
-      `Classify these src/app directories: app surface → APP_ROUTE_SEGMENTS (src/lib/app-route-segments.ts); landing/public → src/lib/public-pages.ts + ROOT_NON_APP in this test`,
+      `Classify these src/app directories: app surface → APP_ROUTE_SEGMENTS (src/lib/app-route-segments.ts); landing/public → src/lib/public-pages.ts + ROOT_NON_APP in this test. A new root route group is not allowed: move its routes under (app) or (site), otherwise they render on bakimx.com without the middleware auth/sales/technician checks`,
     ).toEqual([])
+  })
+
+  test("known root route groups exist", () => {
+    for (const name of KNOWN_ROOT_GROUPS) {
+      expect(fs.existsSync(path.join(APP_ROOT, name)), `${name} no longer exists — drop it from KNOWN_ROOT_GROUPS`).toBe(true)
+    }
   })
 
   test("ROOT_NON_APP entries exist and are not app segments", () => {
@@ -122,21 +155,22 @@ describe("APP_ROUTE_SEGMENTS drift guard (#1158)", () => {
   })
 
   test("every APP_ROUTE_SEGMENTS entry is a directory with a route", () => {
+    const appSegments = appGroupFirstSegments()
     const stale = [...APP_ROUTE_SEGMENTS].filter((name) => {
-      const candidates = [path.join(APP_GROUP_DIR, name), path.join(APP_ROOT, name)]
-      return !candidates.some((dir) => fs.existsSync(dir) && hasRoute(dir))
+      if (appSegments.has(name)) return false
+      const rootDir = path.join(APP_ROOT, name)
+      return !(fs.existsSync(rootDir) && hasRoute(rootDir))
     })
     expect(stale, "These APP_ROUTE_SEGMENTS entries have no routed directory — remove them").toEqual([])
   })
 
   test("every app route URL is a known app path and not a public page", () => {
-    const appDirs = [
-      ...listDirs(APP_GROUP_DIR).map((name) => path.join(APP_GROUP_DIR, name)),
+    const urls = [
+      ...appGroupUrls(),
       ...listDirs(APP_ROOT)
         .filter((name) => APP_ROUTE_SEGMENTS.has(name))
-        .map((name) => path.join(APP_ROOT, name)),
+        .flatMap((name) => collectRouteUrls(path.join(APP_ROOT, name), `/${name}`)),
     ]
-    const urls = appDirs.flatMap((dir) => collectRouteUrls(dir, `/${path.basename(dir)}`))
     expect(urls.length).toBeGreaterThan(0)
     expect(urls.filter((url) => !isKnownAppPath(url))).toEqual([])
     expect(urls.filter((url) => isPublicPage(url))).toEqual([])
