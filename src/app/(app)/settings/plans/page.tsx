@@ -16,7 +16,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, branchSlots, addonCancel } =
+  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, maxFirstPurchaseBranchSlots, branchSlots, addonCancel } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -72,6 +72,7 @@ export default async function SettingsPlansPage({
           paidBranchSlots={paidBranchSlots}
           offerableAddonKeys={offerableAddonKeys}
           trialOpenAddonKeys={trialOpenAddonKeys}
+          maxBranchSlots={maxFirstPurchaseBranchSlots}
           branchSlots={branchSlots}
           addonCancel={addonCancel}
         />

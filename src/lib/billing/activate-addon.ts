@@ -21,9 +21,10 @@ type Result =
  * satırları sıralı id ile kilitlenir (`account-lock.ts`, kilit sırası sabit).
  * Ek özellik siparişi (#829) ve ek özellik taşıyan paket siparişi (#1049) paylaşır.
  *
- * `branchSlotsDelta > 0` (yalnız ek özellik siparişi, #1087): hak sütunları kilitli
- * hesap satırından, aynı güncellemede okunup artırılır. Paket yenilemesi bunu
- * vermez — yenileme hak eklemez, yalnız mevcut ücretli hakları tahsil eder.
+ * `branchSlotsDelta > 0` (ek özellik siparişi, #1087; ve ilk satın alma, #1121 —
+ * paket siparişinin `billingSnapshot.addedBranchSlots` işareti): hak sütunları
+ * kilitli hesap satırından, aynı güncellemede okunup artırılır. İşaretsiz paket
+ * yenilemesi bunu vermez — yenileme hak eklemez, yalnız mevcut ücretli hakları tahsil eder.
  */
 export async function applyAddonEntitlementsTx(
   tx: Prisma.TransactionClient,

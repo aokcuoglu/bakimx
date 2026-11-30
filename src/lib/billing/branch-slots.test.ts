@@ -7,6 +7,8 @@ import {
   maxPurchasableBranchSlots,
   clampPaidBranchSlots,
   evaluateBranchSlots,
+  evaluateFirstPurchaseBranchSlots,
+  getOrderAddedBranchSlots,
   MAX_EXTRA_BRANCH_SLOTS,
   TRIAL_BRANCH_SLOTS,
 } from "./branch-slots"
@@ -103,5 +105,59 @@ describe("branchPurchaseAvailability (#1087)", () => {
     expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false, canPurchase: false })).toBe("needsPackage")
     expect(branchPurchaseAvailability({ ...ok, canPurchase: false, maxPurchasable: 0 })).toBe("noPermission")
     expect(branchPurchaseAvailability({ ...ok, maxPurchasable: 0 })).toBe("maxReached")
+  })
+})
+
+describe("getOrderAddedBranchSlots (#1121)", () => {
+  test("işaretsiz / bozuk değer 0 (eski sipariş = yenileme davranışı)", () => {
+    expect(getOrderAddedBranchSlots(null)).toBe(0)
+    expect(getOrderAddedBranchSlots(undefined)).toBe(0)
+    expect(getOrderAddedBranchSlots([{ addedBranchSlots: 2 }])).toBe(0)
+    expect(getOrderAddedBranchSlots("addedBranchSlots")).toBe(0)
+    expect(getOrderAddedBranchSlots({})).toBe(0)
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: 0 })).toBe(0)
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: -2 })).toBe(0)
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: 1.5 })).toBe(0)
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: "3" })).toBe(0)
+  })
+
+  test("geçerli adet okunur, tavana çekilir", () => {
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: 1 })).toBe(1)
+    expect(getOrderAddedBranchSlots({ addedBranchSlots: 25 })).toBe(MAX_EXTRA_BRANCH_SLOTS)
+  })
+})
+
+describe("evaluateFirstPurchaseBranchSlots (#1121)", () => {
+  const base = { isAccountWorkshop: true, periodOpen: false, extraBranchSlots: 0, requested: 0 }
+
+  test("seçim yoksa her durumda geçer", () => {
+    expect(evaluateFirstPurchaseBranchSlots(base)).toEqual({ ok: true, added: 0, max: MAX_EXTRA_BRANCH_SLOTS })
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, isAccountWorkshop: false })).toEqual({ ok: true, added: 0, max: 0 })
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, periodOpen: true })).toEqual({ ok: true, added: 0, max: 0 })
+  })
+
+  test("şubeden seçilemez", () => {
+    const r = evaluateFirstPurchaseBranchSlots({ ...base, isAccountWorkshop: false, requested: 1 })
+    expect(r).toMatchObject({ ok: false, error: "Ek şube hakkı ana şubeden satın alınır." })
+  })
+
+  test("açık dönemde seçilemez (Ayarlar → Paketler'den orantılı alınır)", () => {
+    const r = evaluateFirstPurchaseBranchSlots({ ...base, periodOpen: true, requested: 2 })
+    expect(r).toMatchObject({ ok: false, error: "Ek şube hakkını açık dönemde Ayarlar → Paketler’den satın alın." })
+  })
+
+  test("tavan tanımlı hakka göre: tam sınır geçer, aşan reddedilir", () => {
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 17, requested: 3 })).toEqual({ ok: true, added: 3, max: 3 })
+    const over = evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 17, requested: 4 })
+    expect(over).toMatchObject({
+      ok: false,
+      error: `En fazla ${MAX_EXTRA_BRANCH_SLOTS} ek şube hakkı alınabilir; şu an en çok 3 adet ekleyebilirsiniz.`,
+    })
+  })
+
+  test("max hesabın alabileceği adettir; tavandaki hesapta 0", () => {
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 5 }).max).toBe(15)
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: MAX_EXTRA_BRANCH_SLOTS }).max).toBe(0)
+    expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 2, requested: 2 })).toEqual({ ok: true, added: 2, max: 18 })
   })
 })
