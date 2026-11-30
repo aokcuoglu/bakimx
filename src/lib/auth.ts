@@ -144,7 +144,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         userId: user.id,
         workshopId: sessionWorkshopId,
         isActive: true,
-        workshop: { kind: "customer" },
+        // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
+        workshop: { kind: "customer", closedAt: null },
       },
       select: {
         role: true,
@@ -209,6 +210,8 @@ export async function getCurrentUserWithWorkshop() {
   if (!workshop) {
     throw new Error("Workshop not found — hesabınızla ilişkili bir iş yeri bulunamadı")
   }
+  // #1176: kapatma üyelikleri pasifler; bu, kapatma anında açık kalmış oturuma karşı ikinci savunma hattı.
+  if (workshop.closedAt) throw new Error("Bu şube kapatılmış.")
   return { user, workshop }
 }
 

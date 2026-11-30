@@ -147,6 +147,7 @@ export async function sweepTrialWarnings(): Promise<LifecycleSweepResult> {
       NOT: { planTier: "lite", liteFreeGrantedAt: { not: null } },
       subscriptionStatus: "trialing",
       approvalStatus: "approved",
+      closedAt: null,
       trialEndsAt: { not: null, gt: notTooOld },
     },
     select: {
@@ -222,6 +223,7 @@ export async function sweepSubscriptionWarnings(): Promise<LifecycleSweepResult>
       NOT: { planTier: "lite", liteFreeGrantedAt: { not: null } },
       subscriptionStatus: "active",
       currentPeriodEnd: { not: null, gt: notTooOld },
+      closedAt: null,
     },
     select: {
       id: true,

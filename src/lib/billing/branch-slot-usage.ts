@@ -56,7 +56,7 @@ export async function getBranchSlotUsage(
     ? pendingBranchSlotCancelNotice({ isAccountWorkshop: account.isAccountWorkshop, ...row, now: new Date() })
     : null
   const state = evaluateBranchSlots({
-    customerWorkshopCount: account.workshopIds.length,
+    customerWorkshopCount: account.openWorkshopIds.length,
     extraBranchSlots: extra,
     isTrialing: row?.subscriptionStatus === "trialing",
     pendingCancelledSlots: pendingCancel,

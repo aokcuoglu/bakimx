@@ -298,7 +298,7 @@ export async function cancelBranchSlotsAtPeriodEnd(input: { quantity: number }):
         where: { workshopId: workshop.id, status: "pending_payment" },
       })
       const used = account.isAccountWorkshop
-        ? Math.max(0, (await resolveBillingAccount(row, tx)).workshopIds.length - 1)
+        ? Math.max(0, (await resolveBillingAccount(row, tx)).openWorkshopIds.length - 1)
         : 0
       const eligibility = evaluateBranchSlotCancelEligibility({
         isAccountWorkshop: account.isAccountWorkshop,

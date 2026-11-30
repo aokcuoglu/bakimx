@@ -22,6 +22,8 @@ export const getAppData = cache(async function getAppData() {
   const workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
   })
+  // #1176: kapatılmış şubede sayfa açılmaz (üyelik pasifleme sonrası ikinci savunma hattı).
+  if (workshop?.closedAt) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
 
   return { user, workshop }
 })

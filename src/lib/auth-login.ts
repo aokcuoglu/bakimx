@@ -35,6 +35,20 @@ export const TOO_MANY_ATTEMPTS_MESSAGE =
   "Çok fazla deneme yapıldı. Lütfen bir dakika sonra tekrar deneyin."
 export const ACCOUNT_REJECTED_MESSAGE =
   "Başvurunuz onaylanmadı. Lütfen destek ile iletişime geçin."
+export const BRANCH_CLOSED_MESSAGE =
+  "Bağlı olduğunuz şube kapatılmış. Erişim için iş yeri sahibinizle görüşün."
+
+const LOGIN_WORKSHOP_SELECT = {
+  id: true,
+  approvalStatus: true,
+  // Plan alanları: giriş sonrası hedefi belirlemek için (paywall → /checkout).
+  planTier: true,
+  liteFreeGrantedAt: true,
+  subscriptionStatus: true,
+  trialEndsAt: true,
+  currentPeriodEnd: true,
+  closedAt: true,
+} as const
 
 /**
  * Tek atölye wifi'sinden giren 6 usta AYNI IP'yi paylaşır. IP kovası 8'de
@@ -129,9 +143,11 @@ export async function resolveWorkshopIdByLoginCode(loginCode: string): Promise<s
   if (!isValidWorkshopCode(code)) return null
   const workshop = await prisma.workshop.findUnique({
     where: { loginCode: code },
-    select: { id: true },
+    select: { id: true, closedAt: true },
   })
-  return workshop?.id ?? null
+  // #1176: kapatılmış şubenin kodu bilinmeyen kod gibi davranır.
+  if (!workshop || workshop.closedAt) return null
+  return workshop.id
 }
 
 /**
@@ -185,24 +201,37 @@ export async function verifyCredentials({
   // Soft-disabled seats cannot sign in. Placed after the password check so it
   // reveals nothing about account existence (reached only on correct creds).
   if (!user.isActive) {
-    return { ok: false, error: INVALID_CREDENTIALS_MESSAGE }
+    // #1176: şube kapatma, başka açık şubesi olmayan kullanıcıyı pasifler. Doğru
+    // şifreden SONRA ev şubesi kapalıysa nedeni söylenir; diğer pasifler jenerik kalır.
+    const home = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { closedAt: true },
+    })
+    return { ok: false, error: home?.closedAt ? BRANCH_CLOSED_MESSAGE : INVALID_CREDENTIALS_MESSAGE }
   }
 
-  const workshop = await prisma.workshop.findUnique({
+  let workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
-    select: {
-      id: true,
-      approvalStatus: true,
-      // Plan alanları: giriş sonrası hedefi belirlemek için (paywall → /checkout).
-      planTier: true,
-      liteFreeGrantedAt: true,
-      subscriptionStatus: true,
-      trialEndsAt: true,
-      currentPeriodEnd: true,
-    },
+    select: LOGIN_WORKSHOP_SELECT,
   })
   if (!workshop) {
     return { ok: false, error: NO_WORKSHOP_MESSAGE }
+  }
+
+  // #1176: ev atölyesi kapatılmışsa (kapatma sırasında araya giren bir şube
+  // geçişi onu yeniden ev yapmış olabilir) açık bir üyeliğe düşülür; yoksa net ret.
+  let sessionWorkshopId = user.workshopId
+  let role = user.role
+  if (workshop.closedAt) {
+    const membership = await prisma.workshopMembership.findFirst({
+      where: { userId: user.id, isActive: true, workshop: { kind: "customer", closedAt: null } },
+      orderBy: { createdAt: "asc" },
+      select: { role: true, workshop: { select: LOGIN_WORKSHOP_SELECT } },
+    })
+    if (!membership) return { ok: false, error: BRANCH_CLOSED_MESSAGE }
+    workshop = membership.workshop
+    sessionWorkshopId = membership.workshop.id
+    role = membership.role
   }
 
   // Rejected accounts are suspended and cannot sign in. (Reached only after a
@@ -223,8 +252,8 @@ export async function verifyCredentials({
   return {
     ok: true,
     userId: user.id,
-    workshopId: user.workshopId,
-    role: user.role,
+    workshopId: sessionWorkshopId,
+    role,
     mustChangePassword: user.mustChangePassword,
     planExpiredReason: isPlanExpiredLock(lockReason) ? lockReason : null,
   }

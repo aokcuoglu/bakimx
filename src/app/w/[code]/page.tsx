@@ -26,10 +26,12 @@ export default async function WorkshopLoginPage({
       id: true,
       name: true,
       logoUrl: true,
+      closedAt: true,
     },
   })
 
-  if (!workshop) {
+  // #1176: kapatılmış şubenin giriş sayfası bilinmeyen kodla aynı yanıtı verir.
+  if (!workshop || workshop.closedAt) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
         <div className="text-center">
