@@ -11,6 +11,7 @@ import {
   branchPurchaseAvailability,
   evaluateBranchSlots,
   pendingBranchSlotCancellation,
+  pendingBranchSlotCancelNotice,
 } from "@/lib/billing/branch-slots"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { actorCan } from "@/lib/roles"
@@ -126,7 +127,18 @@ export async function POST(request: Request) {
             // Dönem sonunda kapanacak ücretli haklarla yeni şube açılmaz (#1122).
             pendingCancelledSlots: pendingBranchSlotCancellation(account),
           })
-          if (!slots.canCreate) throw new BranchSlotsExhaustedError(slots.used, slots.limit)
+          if (!slots.canCreate) {
+            // Bekleyen iptal varsa hata satın almaya değil Ayarlar → Paketler'e yönlendirir (#1175).
+            // Şubede iptal yönetilemez: eski kod ve metin korunur.
+            const isAccountWorkshop = accountWorkshopId === source.id
+            throw new BranchSlotsExhaustedError(
+              slots.used,
+              slots.limit,
+              isAccountWorkshop
+                ? pendingBranchSlotCancelNotice({ isAccountWorkshop, ...account, now: new Date() })
+                : null,
+            )
+          }
 
           const branch = await tx.workshop.create({
             data: {
@@ -212,14 +224,18 @@ export async function POST(request: Request) {
     )
   } catch (error) {
     if (error instanceof BranchSlotsExhaustedError) {
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+      return NextResponse.json(
+        { error: error.message, code: error.code, resumable: error.resumable },
+        { status: 409 },
+      )
     }
     return apiErrorResponse(error)
   }
 }
 
 /**
- * Şube sihirbazının ön kontrolü: kullanılan/limit ve hak bittiğinde satın alma yolu.
+ * Şube sihirbazının ön kontrolü: kullanılan/limit, hak bittiğinde satın alma yolu ve
+ * bekleyen ek şube iptali (#1175).
  * Salt okunur; atölye ve hesap oturumdan çözülür, istemci id'si almaz.
  */
 export async function GET() {
@@ -233,13 +249,24 @@ export async function GET() {
       hasPaidPeriod: usage.hasPaidPeriod,
       canPurchase: actorCan(user, "billing.manage"),
       maxPurchasable: usage.maxPurchasable,
+      // Bekleyen ek şube iptali varken satın alma önerilmez; sunucu onu reddeder (#1175).
+      pendingCancel: usage.pendingCancel,
     })
+    const notice = usage.pendingCancelNotice
     return NextResponse.json({
       used: usage.used,
       limit: usage.limit,
       remaining: usage.remaining,
       canCreate: usage.canCreate,
       purchase,
+      pendingCancel: notice
+        ? {
+            quantity: notice.quantity,
+            effectiveAt: notice.effectiveAt.toISOString(),
+            resumable: notice.resumable,
+            applying: notice.applying,
+          }
+        : null,
     })
   } catch (error) {
     return apiErrorResponse(error)
