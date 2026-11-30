@@ -3,6 +3,9 @@ import {
   formatAddonMinor,
   addonFeaturesFor,
   computeAddonProrationMinor,
+  currentPaidAddonKeys,
+  currentRenewalAddonInputs,
+  effectiveRenewalAddonInputs,
   describeBillingOrder,
   pendingOrderActivationSubject,
   evaluateAddonOrderEligibility,
@@ -23,6 +26,7 @@ import {
   evaluatePackageAddonSelection,
   packageOrderAddonKeys,
 } from "@/lib/billing/addon-pricing"
+import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 
 const now = new Date("2026-01-01T00:00:00Z")
 const day = 86_400_000
@@ -479,4 +483,54 @@ test("bekleyen sipariş metni ek özellikleri de anar (#1053)", () => {
   expect(pendingOrderActivationSubject({ type: "new_purchase", addonLines: [line] })).toBe("paketiniz ve ek özellikleriniz")
   expect(pendingOrderActivationSubject({ type: "addon", addonLines: [line] })).toBe("ek özelliğiniz")
   expect(pendingOrderActivationSubject({})).toBe("paketiniz")
+})
+
+describe("yenileme ve admin MRR'ının ortak girdileri (#1181)", () => {
+  const future = new Date("2099-01-01T00:00:00.000Z").toISOString()
+  const cancellation = (key: string, quantity = 1) => ({
+    key,
+    quantity,
+    effectiveAt: future,
+    requestedAt: now.toISOString(),
+    requestedByUserId: null,
+  })
+
+  test("currentPaidAddonKeys: özellik süzgeci uygulanır, iptal girdisine bakılmaz", () => {
+    const all = addonFeaturesFor(["vinLookup", "ocrIntake", "multiBranch"])
+    expect(currentPaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake", "bogus"], addons: all })).toEqual([
+      "vinLookup",
+      "ocrIntake",
+    ])
+    // vinLookup yalnız vinLookup + partsCatalog birlikte açıkken kalır.
+    expect(currentPaidAddonKeys({ paidAddons: ["vinLookup", "ocrIntake"], addons: ["vinLookup", "ocrIntake"] })).toEqual([
+      "ocrIntake",
+    ])
+    expect(currentPaidAddonKeys({ paidAddons: ["vinLookup"], addons: ["vinLookup", "partsCatalog"] })).toEqual(["vinLookup"])
+    expect(currentPaidAddonKeys({ paidAddons: ["ocrIntake"], addons: [] })).toEqual([])
+    expect(currentPaidAddonKeys({ paidAddons: [], addons: all })).toEqual([])
+  })
+
+  const row = {
+    paidAddons: ["vinLookup", "ocrIntake", "multiBranch"],
+    addons: [...addonFeaturesFor(["vinLookup", "ocrIntake", "multiBranch"])],
+    paidBranchSlots: 3,
+    extraBranchSlots: 2,
+    addonCancellations: [cancellation("vinLookup"), cancellation("multiBranch", 1)],
+  }
+
+  test("effectiveRenewalAddonInputs: yenilemenin iki çağrısıyla birebir aynı", () => {
+    for (const w of [row, { ...row, addonCancellations: null }, { ...row, addons: ["ocrIntake"] }, { ...row, addonCancellations: "x" }]) {
+      expect(effectiveRenewalAddonInputs(w)).toEqual({
+        keys: effectivePaidAddonKeys(w),
+        paidBranchSlots: effectivePaidBranchSlots(w),
+      })
+    }
+    expect(effectiveRenewalAddonInputs(row)).toEqual({ keys: ["ocrIntake"], paidBranchSlots: 1 })
+  })
+
+  test("currentRenewalAddonInputs: bekleyen iptalleri yok sayar, süzgeç ve limit uygulanır", () => {
+    expect(currentRenewalAddonInputs(row)).toEqual({ keys: ["vinLookup", "ocrIntake", "multiBranch"], paidBranchSlots: 2 })
+    expect(currentRenewalAddonInputs(row)).toEqual(effectiveRenewalAddonInputs({ ...row, addonCancellations: null }))
+    expect(currentRenewalAddonInputs({ ...row, addons: ["ocrIntake"] })).toEqual({ keys: ["ocrIntake"], paidBranchSlots: 0 })
+  })
 })

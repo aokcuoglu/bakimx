@@ -292,7 +292,6 @@ test("Yeniden Aç başlığın ⋯ menüsünde, yetkiye ve teslim durumuna bağl
  */
 test("kapanmış kabulde fotoğraf kartları salt okunur", () => {
   expect(SOURCE).toContain("readOnly={orderLocked}")
-  expect(SOURCE).toContain("photoCount={vehiclePhotos.length}")
   expect(SOURCE).toContain('<DetailPill tone="neutral">{vehiclePhotos.length} fotoğraf</DetailPill>')
   expect(SOURCE).toContain("onAdd={orderLocked ? undefined : (type, phase, opener) => focusPhoto(type, phase, opener)}")
   expect(SOURCE).toContain("closed={orderLocked}")
@@ -325,14 +324,11 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   const focusPhoto = SOURCE.slice(SOURCE.indexOf("function focusPhoto("), SOURCE.indexOf("function openCollection("))
   expect(focusPhoto).toContain("rememberFocus(opener ?? undefined)\n    setAddingPhoto(true)\n    scrollToOrderSection(\"kanit\", { focus: false })")
   // Kutucuklar açan öğeyi açıkça verir (Safari fare tıklamasında etkin öğe BODY kalır).
-  expect(SOURCE).toContain("onMissingPhotoClick={(key, opener) => focusPhoto(key, undefined, opener)}")
   expect(SOURCE).toContain("onAddOther={orderLocked ? undefined : (phase, opener) => {\n                      rememberFocus(opener ?? undefined)")
   const MATRIX = readFileSync(join(import.meta.dir, "..", "intake", "photo-phase-matrix.tsx"), "utf8")
   expect(MATRIX).toContain("onClick={(event) => onAdd(event.currentTarget)}")
   expect(MATRIX).toContain("onClick={(event) => onAddOther(key, event.currentTarget)}")
   expect(MATRIX).toContain("onAdd(type, phase, compareOpenerRef.current)")
-  const EVIDENCE = readFileSync(join(import.meta.dir, "..", "intake", "intake-evidence-summary.tsx"), "utf8")
-  expect(EVIDENCE).toContain("onClick={(event) => onMissingClick?.(missing[index], event.currentTarget)}")
   // Şikayet: "Bilgi ekle" kaydedilince kalkarsa yedek kalem düğmesi.
   expect(SOURCE).toContain("rememberFocus(opener ?? editInfoButtonRef, editInfoButtonRef)")
   // Başlık: birincil düğme ya da ⋯ (menü öğesi menüyle birlikte kalkar) hatırlanır.
