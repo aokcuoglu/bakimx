@@ -28,7 +28,8 @@ export default async function AdminHomePage() {
     { icon: Clock, value: workshops.pending, label: "onay bekliyor", href: "/admin/workshops?approval=pending", tone: "text-warning-strong" },
     { icon: Sparkles, value: workshops.planRequests, label: "paket talebi", href: "/admin/workshops", tone: "text-primary" },
     { icon: Landmark, value: billing.orderRows.length, label: "bekleyen havale", href: "/admin/billing", tone: "text-primary" },
-    { icon: Building2, value: workshops.total, label: "toplam iş yeri", href: "/admin/workshops", tone: "text-muted-foreground" },
+    { icon: Building2, value: workshops.total, label: "açık iş yeri", href: "/admin/workshops", tone: "text-muted-foreground" },
+    { icon: Building2, value: workshops.closed, label: "kapalı şube", href: "/admin/workshops", tone: "text-muted-foreground" },
     { icon: PhoneIncoming, value: newDemoCount, label: "yeni demo talebi", href: "/admin/leads", tone: "text-primary" },
     { icon: LifeBuoy, value: newSupportCount, label: "yeni destek talebi", href: "/admin/leads", tone: "text-primary" },
   ]

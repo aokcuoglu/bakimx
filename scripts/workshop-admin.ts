@@ -6,6 +6,7 @@ import { diffAddons, workshopAddonsSchema, type AddonsDiff } from "../src/lib/va
 import { planAddonFanOut, resolveAddonTargets, type AddonTargetClient } from "../src/lib/admin/addon-targets"
 import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
+import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
 import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
@@ -171,6 +172,7 @@ async function list() {
       requestedPlanTier: true,
       extraSeats: true,
       createdAt: true,
+      closedAt: true,
       users: { select: { email: true }, take: 1, orderBy: { createdAt: "asc" } },
     },
   })
@@ -189,8 +191,9 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
+    const closed = w.closedAt ? `  [KAPALI ${w.closedAt.toISOString().slice(0, 10)}]` : ""
     console.log(
-      `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}`
+      `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )
   }
 }
@@ -283,11 +286,13 @@ async function resolveAccount(id: string) {
   const rows = self.organizationId
     ? await prisma.workshop.findMany({
         where: { organizationId: self.organizationId, kind: "customer" },
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, closedAt: true },
       })
     : []
   const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
-  return { accountId, customerCount: rows.length || 1 }
+  // #1191: kullanılan şube hakkı yalnız açık şubelerden; kapalılar ayrı sayılır.
+  const counts = rows.length > 0 ? splitBranchCounts(rows) : { open: 1, closed: 0 }
+  return { accountId, openCount: counts.open, closedCount: counts.closed }
 }
 
 async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
@@ -305,7 +310,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
-  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; kapalı şube: ${account.closedCount})`
   if (!apply) {
     // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
     const preview = pruneBranchSlotCancellation(

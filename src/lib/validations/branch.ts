@@ -32,3 +32,11 @@ export const closeBranchSchema = z.object({
 }).strict()
 
 export type CloseBranchInput = z.infer<typeof closeBranchSchema>
+
+/** Admin yeniden açma (#1191): kapatmada pasiflenen üyelik/kullanıcılar geri açılsın mı. */
+export const reopenBranchSchema = z.object({
+  workshopId: z.string().min(1),
+  restoreAccess: z.boolean(),
+}).strict()
+
+export type ReopenBranchInput = z.infer<typeof reopenBranchSchema>

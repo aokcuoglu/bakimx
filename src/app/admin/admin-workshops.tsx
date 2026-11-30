@@ -27,6 +27,8 @@ export interface AdminWorkshopRow {
   /** Süresiz eski Lite hakkı (`hasLifetimeLite`). */
   lifetimeLite: boolean
   createdAt: string
+  /** Kapatılmış şube (#1191); açıksa null. */
+  closedAt: string | null
   acquisitionSource: keyof typeof ACQUISITION_SOURCE_LABELS
   acquisitionAdvisorId: string | null
 }
@@ -62,6 +64,7 @@ function Row({ w, canManage }: { w: AdminWorkshopRow; canManage: boolean }) {
             <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[w.subscriptionStatus] ?? "bg-muted")}>
               {SUB_LABELS[w.subscriptionStatus] ?? w.subscriptionStatus}
             </Badge>
+            {w.closedAt && <Badge variant="secondary" className="text-[11px]">Kapalı</Badge>}
             {isIndefiniteAccess(w) && <IndefiniteAccessBadge />}
             <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
               {planLabel(w.planTier)}
