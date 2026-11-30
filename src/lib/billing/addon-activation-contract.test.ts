@@ -113,3 +113,16 @@ test("paket siparişi: vadesi gelmiş iptal fiyatlamadan önce uygulanır, sipar
   expect(recheck).toBeGreaterThan(lock)
   expect(body.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
 })
+
+test("ek şube siparişi bekleyen iptali hesap kilidi altında yeniden denetler (#1122)", () => {
+  const src = read("src/app/(app)/billing/addon-actions.ts")
+  const body = src.slice(src.indexOf("export async function createAddonOrder("), src.indexOf("export type AddonCancelResult"))
+  const tx = body.indexOf("prisma.$transaction(")
+  const lock = body.indexOf("lockAccountOfWorkshopTx(tx, workshop.id)", tx)
+  expect(lock).toBeGreaterThan(tx)
+  const recheck = body.indexOf('reason === "branch_cancel_pending"', lock)
+  expect(recheck).toBeGreaterThan(lock)
+  expect(body.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
+  expect(body).toContain("extraBranchSlots: workshop.extraBranchSlots")
+  expect(body).toContain("quantity: item.quantity")
+})

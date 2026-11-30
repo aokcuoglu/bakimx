@@ -101,7 +101,26 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
   for (let attempt = 0; attempt < 5; attempt++) {
     const reference = generateOrderReference()
     try {
-      await prisma.$transaction(async (tx) => {
+      const blocked = await prisma.$transaction(async (tx) => {
+        // #1122: bekleyen ek şube iptali, hesap satırı kilidi altında taze okunan değerle
+        // yeniden denetlenir; iptal isteği ile sipariş aynı anda gelirse biri ötekini görür.
+        await lockAccountOfWorkshopTx(tx, workshop.id)
+        const fresh = await tx.workshop.findUnique({
+          where: { id: workshop.id },
+          select: { addons: true, extraBranchSlots: true, paidBranchSlots: true, addonCancellations: true },
+        })
+        const freshPending = fresh ? pendingBranchSlotCancellation(fresh) : 0
+        const recheck = evaluateAddonOrderEligibility({
+          isAccountWorkshop: account.isAccountWorkshop,
+          subscriptionStatus: workshop.subscriptionStatus,
+          currentPeriodEnd: periodEnd,
+          now,
+          extraBranchSlots: fresh?.extraBranchSlots ?? workshop.extraBranchSlots,
+          pendingBranchSlotCancellation: freshPending,
+          items: data.items.map((item) => ({ key: item.key, quantity: item.quantity, owned: false })),
+          pending: null,
+        })
+        if (!recheck.ok && recheck.reason === "branch_cancel_pending") return recheck.error
         await tx.workshop.update({
           where: { id: workshop.id },
           data: {
@@ -126,7 +145,9 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
             addonLines,
           },
         })
+        return null
       })
+      if (blocked) return { ok: false, error: blocked }
 
       await AuditLogAction(
         workshop.id,

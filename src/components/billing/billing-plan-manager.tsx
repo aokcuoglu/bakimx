@@ -276,7 +276,7 @@ export function BillingPlanManager({
             onPurchaseAddon={setAddonDialogKey}
             addonCancel={addonCancel}
             onCancelAddon={setCancelDialogKey}
-            onCancelBranchSlots={() => setBranchCancelOpen(true)}
+            onCancelBranchSlots={currentPeriodEnd ? () => setBranchCancelOpen(true) : undefined}
             onSelectPlan={choosePlan}
             onManagePlan={() => openManage()}
             onRequestCycleChange={(next) => openManage(next)}

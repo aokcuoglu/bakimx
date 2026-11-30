@@ -4,6 +4,7 @@ import {
   applyPurchasedBranchSlots,
   branchPurchaseAvailability,
   BranchSlotsExhaustedError,
+  branchRowActions,
   buildBranchSlotCancelView,
   currentPaidBranchSlots,
   effectivePaidBranchSlots,
@@ -316,5 +317,27 @@ describe("buildBranchSlotCancelView (#1122)", () => {
     const v = buildBranchSlotCancelView({ ...base, addonCancellations: cancelJson(5) })
     expect(v.cancellable).toBe(0)
     expect(v.pending).toEqual({ quantity: 2, effectiveAt: periodEnd, resumable: true })
+  })
+})
+
+describe("branchRowActions (#1122)", () => {
+  const base = {
+    rowActive: true,
+    addUnitsPurchasable: true,
+    canPurchaseHandler: true,
+    canCancelHandler: true,
+    maxPurchasable: 5,
+    cancellable: 2,
+    hasPendingCancel: false,
+  }
+  test("ikisi de görünür", () => {
+    expect(branchRowActions(base)).toEqual({ add: true, cancel: true })
+  })
+  test("20 hak tavanında yalnız ekleme gizlenir, iptal kalır", () => {
+    expect(branchRowActions({ ...base, maxPurchasable: 0 })).toEqual({ add: false, cancel: true })
+  })
+  test("iptal edilebilir hak yoksa iptal gizli; bekleyen iptal varken ikisi de gizli", () => {
+    expect(branchRowActions({ ...base, cancellable: 0 })).toEqual({ add: true, cancel: false })
+    expect(branchRowActions({ ...base, hasPendingCancel: true })).toEqual({ add: false, cancel: false })
   })
 })

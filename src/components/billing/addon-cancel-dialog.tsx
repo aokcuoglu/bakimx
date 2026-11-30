@@ -29,7 +29,8 @@ export function addonCancelBadge(
   state: AddonCancelState | undefined,
   key: string,
 ): { label: string; variant: "outline" } | undefined {
-  return state?.pending.some((p) => p.key === key) ? { label: "İptal edilecek", variant: "outline" } : undefined
+  const pending = key === "multiBranch" ? state?.branchSlots.pending != null : state?.pending.some((p) => p.key === key)
+  return pending ? { label: "İptal edilecek", variant: "outline" } : undefined
 }
 
 /**

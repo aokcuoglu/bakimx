@@ -329,6 +329,26 @@ export function buildBranchSlotCancelView(i: {
   return { cancellable: maxCancellableBranchSlots({ paid, extraBranchSlots: i.extraBranchSlots, used: i.usedBranchSlots }), pending: null }
 }
 
+/**
+ * Ek şube satırının eylemleri (#1122). "Hak iptal et" satın alma tavanından
+ * bağımsızdır: 20 hak tavanındaki hesap da iptal edebilmelidir.
+ */
+export function branchRowActions(i: {
+  rowActive: boolean
+  addUnitsPurchasable: boolean
+  canPurchaseHandler: boolean
+  canCancelHandler: boolean
+  maxPurchasable: number
+  cancellable: number
+  hasPendingCancel: boolean
+}): { add: boolean; cancel: boolean } {
+  if (!i.rowActive || i.hasPendingCancel) return { add: false, cancel: false }
+  return {
+    add: i.addUnitsPurchasable && i.canPurchaseHandler && i.maxPurchasable > 0,
+    cancel: i.canCancelHandler && i.cancellable > 0,
+  }
+}
+
 export class BranchSlotsExhaustedError extends Error {
   readonly code = "branch_slots_exhausted"
   constructor(
