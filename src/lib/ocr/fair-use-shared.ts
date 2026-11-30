@@ -22,8 +22,16 @@ export type OcrFairUseSummary = {
   /** 0–100, `usagePercent` ile aynı yuvarlama — yalnız çubuk genişliği için. */
   pct: number
   exceeded: boolean
+  /** Sınıra dahil admin ek hakkı (#1113): `limit - ADDON_OCR_FAIR_USE_LIMIT`, en az 0. */
+  extra: number
   /** Sayacın sıfırlandığı an: sonraki İstanbul ayının 1'i 00:00. */
   renewsAt: Date
+}
+
+/** Hesap atölyesi satırındaki ek hak alanları (#1113). */
+export type OcrExtraScansGrant = {
+  ocrExtraScans: number
+  ocrExtraScansMonth: Date | null
 }
 
 export type OcrFairUseDecision = {
@@ -36,6 +44,28 @@ export type OcrFairUseDecision = {
 /** Sayım penceresi: `now`'ın düştüğü İstanbul ayı. */
 export function ocrFairUseWindow(now: Date = new Date()): { monthStart: Date; renewsAt: Date } {
   return { monthStart: istanbulMonthStart(now), renewsAt: istanbulMonthStart(now, 1) }
+}
+
+/**
+ * Admin'in verdiği ek tarama hakkının (#1113) `now` anındaki geçerli miktarı.
+ * Hak yalnız verildiği İstanbul ayında sayılır; ay dönünce (cron olmadan, okuma
+ * anında) 0'a düşer. Ayı olmayan ya da negatif değer 0'dır.
+ */
+export function activeOcrExtraScans(grant: OcrExtraScansGrant, now: Date = new Date()): number {
+  if (!grant.ocrExtraScansMonth) return 0
+  if (grant.ocrExtraScansMonth.getTime() !== istanbulMonthStart(now).getTime()) return 0
+  return Math.max(0, grant.ocrExtraScans)
+}
+
+/** Etkin aylık sınır: ticari sabit + bu ay geçerli ek hak (#1113). */
+export function effectiveOcrFairUseLimit(grant: OcrExtraScansGrant, now: Date = new Date()): number {
+  return ADDON_OCR_FAIR_USE_LIMIT + activeOcrExtraScans(grant, now)
+}
+
+/** Ek hak tanımlıysa bilgi notu (#1113); yoksa `null`. */
+export function ocrFairUseExtraNote(extra: number): string | null {
+  if (extra <= 0) return null
+  return `Bu ay için ${formatNumber(extra)} ek tarama hakkı tanımlı.`
 }
 
 /**
@@ -58,6 +88,7 @@ export function summarizeOcrFairUse(
     remaining: Math.max(0, limit - safeUsed),
     pct: usagePercent(safeUsed, limit),
     exceeded: safeUsed >= limit,
+    extra: Math.max(0, limit - ADDON_OCR_FAIR_USE_LIMIT),
     renewsAt: ocrFairUseWindow(now).renewsAt,
   }
 }

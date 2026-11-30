@@ -32,3 +32,14 @@ export function modelForBody(body: BodyType): Vehicle3DModel | null {
   if (body === "unsupported") return null
   return body === "suv" ? "suv" : "sedan"
 }
+
+/**
+ * Canvas heights of the 3D viewer. Kept here (not in the viewer) so the lazy-load placeholder in
+ * vehicle-damage-map can match them without pulling three.js into its bundle. `large` is for the
+ * editing surfaces (order detail, intake wizard), where the car itself is the zone picker (#1164).
+ */
+export const VIEWER_HEIGHT = {
+  default: "h-[320px] sm:h-[400px]",
+  large: "h-[340px] sm:h-[440px] lg:h-[500px]",
+} as const
+export type ViewerSize = keyof typeof VIEWER_HEIGHT

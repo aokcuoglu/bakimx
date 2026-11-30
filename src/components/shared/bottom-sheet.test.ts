@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 
 const read = (p: string) => readFileSync(p, "utf8")
 
@@ -49,9 +50,25 @@ describe("klavyeye duyarlı alt sayfa (#1092)", () => {
     expect(sheet).toContain('size = "auto"')
   })
 
+  test('sheetSize="auto" yalnız izinli listedeki kısa seçim pencerelerinde', () => {
+    const allowed = ["getirbakim-source-dialog.tsx"]
+    const holders: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (/\.tsx$/.test(entry.name) && readFileSync(full, "utf8").includes('sheetSize="auto"')) holders.push(entry.name)
+      }
+    }
+    walk(join(process.cwd(), "src"))
+    expect(holders.sort()).toEqual(allowed)
+  })
+
   test("klavye açan formlar tam boy açılır: FormSurface ve Parça/İşçilik ekleme", () => {
     const surface = read("src/components/shared/form-surface.tsx")
-    expect(surface).toMatch(/<BottomSheet[\s\S]*?size="full"/)
+    // #1149: boy `sheetSize` ile seçilir; VARSAYILAN tam boydur (alan formları değişmedi).
+    expect(surface).toContain('sheetSize = "full"')
+    expect(surface).toMatch(/<BottomSheet[\s\S]*?size=\{sheetSize\}/)
     const grid = read("src/components/orders/parts-labor-grid.tsx")
     const add = grid.slice(grid.lastIndexOf("<BottomSheet"), grid.lastIndexOf("<BottomSheet") + 400)
     expect(add).toContain('size="full"')
@@ -71,6 +88,7 @@ describe("alt sayfa odak kipi (#1099)", () => {
   const grid = read("src/components/orders/parts-labor-grid.tsx")
   const search = read("src/components/parts/part-search-input.tsx")
   const vin = read("src/components/parts/vin-link-prompt.tsx")
+  const partForm = read("src/components/parts/part-add-form.tsx")
 
   test("klavye durumu bağlamla içeriğe iner; açıklama ekran okuyucuya kalır, footer safe-area'sız sıkışır", () => {
     expect(sheet).toContain("export function useBottomSheetKeyboard(): boolean | null")
@@ -87,7 +105,7 @@ describe("alt sayfa odak kipi (#1099)", () => {
   test("Parça ekle: VIN uyarısı tek satırlık kart, kip geçişi ve kart klavyede gizlenir", () => {
     expect(grid).toContain('<VinLinkPrompt vehicle={vehicle} variant="card" />')
     expect(grid).not.toContain("Araç katalogla eşleşmediği için araca özel parça araması sınırlı")
-    expect(grid.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(2)
+    expect(grid.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(1)
     expect(vin).toContain("export function CatalogUnlinkedCard")
     // Tonlu zemin + -strong ikincil metin aynı literal'de (theme-tokens kapısı).
     expect(vin).toContain("bg-warning/10 px-3 py-2 text-xs text-muted-foreground-strong")
@@ -97,5 +115,19 @@ describe("alt sayfa odak kipi (#1099)", () => {
     expect(search).toContain('const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const')
     expect(search).toContain("collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}")
     expect(read("src/components/ui/autocomplete.tsx")).toContain("collisionAvoidance={collisionAvoidance}")
+  })
+
+  test("PartAddForm (telefon alt sayfası yüzeyi): kip anahtarı, Ada göre ara ve VIN notu klavyede gizlenir", () => {
+    // Kip anahtarı + "Ada göre ara" tetikleyicisi + VIN/katalog notları: her biri sarmalanır.
+    expect(partForm.match(/<HideOnSheetKeyboard>/g)?.length).toBeGreaterThanOrEqual(4)
+    expect(partForm).toMatch(/<HideOnSheetKeyboard>\s*<ToggleGroup/)
+    expect(partForm).toMatch(/<HideOnSheetKeyboard>\s*<CollapsibleTrigger asChild>/)
+    expect(partForm).toContain('<VinLinkPrompt vehicle={vehicle} variant="card" />')
+    expect(partForm).toContain("<CatalogLockedNote showUpsell />")
+  })
+
+  test("PartAddForm: marka listesi alt sayfada yukarı dönmez (SHEET_COLLISION)", () => {
+    expect(partForm).toContain('collisionAvoidance={surface === "sheet" ? SHEET_COLLISION : undefined}')
+    expect(partForm).toContain("SHEET_COLLISION")
   })
 })

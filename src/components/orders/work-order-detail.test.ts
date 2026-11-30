@@ -151,7 +151,7 @@ test("düzenleme aksiyonu order.edit yetkisine bağlıdır", () => {
  */
 test("hızlı butonlar başlığın altında, asıl pencereleri açar", () => {
   const afterHeader = SOURCE.slice(SOURCE.indexOf("actions={headerActions}"))
-  expect(afterHeader.indexOf("<OrderQuickActions")).toBeLessThan(afterHeader.indexOf("{error && ("))
+  expect(afterHeader.indexOf("<OrderQuickRow")).toBeLessThan(afterHeader.indexOf("{error && ("))
   expect(SOURCE).toContain("orderQuickActions({ orderLocked, canCashbox, collectionsLocked })")
   expect(SOURCE).toContain("collectionsLocked={collectionsLocked}")
   expect(SOURCE).toContain("addingType={partsAddType} onAddingTypeChange={setPartsAddType}")
@@ -347,16 +347,11 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   expect(QUICK).toContain("onClick={(event) => onAction(action, event.currentTarget)}")
   // Paylaşılan pencereler dışarıdan gelen işleyiciyi içeriklerine verir.
   const GRID = readFileSync(join(import.meta.dir, "parts-labor-grid.tsx"), "utf8")
-  // #1070: Dış Alım'a geçişte açıcı tüketilmez, işleyici dış alım formuna da geçer.
-  // #1079: diyalog ve alt sayfa yüzeyi aynı işleyiciyi (handleAddCloseAutoFocus) paylaşır.
+  // #1079 / #1148: diyalog yüzeyi dışarıdan gelen işleyiciyi içeriğine verir; Parça ekle
+  // formu da aynı işleyiciyle açana döner.
   const addDialog = GRID.slice(GRID.indexOf('className="sm:max-w-2xl"'), GRID.indexOf('className="sm:max-w-2xl"') + 200)
-  expect(addDialog).toContain("onCloseAutoFocus={handleAddCloseAutoFocus}")
-  expect(GRID).toContain("onAddDialogCloseAutoFocus?.(event)")
-  // #1091: dış alım formu kendi işleyicisiyle kapanır; Parça Ekle'ye geri dönüş
-  // dışında aynı dışarıdan gelen işleyiciye düşer.
-  expect(GRID).toContain("onCloseAutoFocus={handlePurchaseCloseAutoFocus}")
-  const purchaseClose = GRID.slice(GRID.indexOf("const handlePurchaseCloseAutoFocus"), GRID.indexOf("const closePurchase"))
-  expect(purchaseClose).toContain("onAddDialogCloseAutoFocus?.(event)")
+  expect(addDialog).toContain("onCloseAutoFocus={onAddDialogCloseAutoFocus}")
+  expect(GRID).toContain("onCloseAutoFocus={onAddDialogCloseAutoFocus}")
   const MODAL = readFileSync(join(import.meta.dir, "..", "cashbox", "collection-quick-modal.tsx"), "utf8")
   expect(MODAL).toContain("onCloseAutoFocus={onCloseAutoFocus}>")
   expect(PANEL).toContain("onCloseAutoFocus={onCollectionModalCloseAutoFocus}")

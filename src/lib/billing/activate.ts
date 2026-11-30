@@ -11,6 +11,7 @@ import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
 import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
+import { getOrderAddedBranchSlots } from "@/lib/billing/branch-slots"
 
 export type SeatAdjustmentResult = {
   limit: number
@@ -65,6 +66,12 @@ export async function activateBillingOrder(
 
   const addonLines = parseAddonOrderLines(order.addonLines)
   const split = getOrderAmountSplit(order)
+  // #1121: ilk satın almada (deneme / dönemi bitmiş hesap) seçilen ek şube adedi
+  // siparişin `billingSnapshot`'ında işaretlidir; sipariş tipinden bağımsız uygulanır
+  // (dönemi bitmiş aynı paket "renewal" olarak açılır). Kalem adedini aşamaz.
+  const branchLine = addonLines.find((l) => l.key === "multiBranch")
+  const addedBranchSlots = branchLine ? Math.min(branchLine.quantity, getOrderAddedBranchSlots(order.billingSnapshot)) : 0
+  let slotsClamped = false
 
   let seatAdjustment: SeatAdjustmentResult = {
     limit: getSeatLimit(order.planTier, workshop?.extraSeats ?? 0),
@@ -160,18 +167,26 @@ export async function activateBillingOrder(
         // Satır kilitli: paidAddons'u kilit altında taze oku (eşzamanlı ek özellik aktivasyonu).
         const account = await tx.workshop.findUnique({
           where: { id: order.workshopId },
-          select: { id: true, organizationId: true, paidAddons: true, extraBranchSlots: true },
+          select: { id: true, organizationId: true, paidAddons: true },
         })
         if (!account) throw new Error("WORKSHOP_MISSING")
-        await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key))
-        // Paket siparişi (yenileme / yeni alım / yükseltme) ek şube hakkı eklemez; kalem adedi sipariş
-        // anında dondurulmuştur. Bu arada admin limiti ya da ek özelliği değiştirdiyse ücretli hak sayısı
-        // kilit altındaki taze limite göre ödenen adede eşitlenir (#1087).
-        const branchLine = addonLines.find((l) => l.key === "multiBranch")
+        // #1121: siparişte işaretli eklenen hak (`addedBranchSlots`) tanımlı limite eklenir;
+        // işaretsiz paket siparişi (yenileme / yükseltme) hak eklemez, delta 0'dır (#1087).
+        slotsClamped = (
+          await applyAddonEntitlementsTx(tx, account, addonLines.map((l) => l.key), { branchSlotsDelta: addedBranchSlots })
+        ).slotsClamped
+        // Ücretli hak sayısı ödenen kalem adedine eşitlenir, kilit altındaki TAZE limiti
+        // aşmadan: eklenen hak yukarıda limite yazıldı; bu arada admin limiti ya da ek
+        // özelliği değiştirdiyse yine taze limit esas alınır (#1087).
         if (branchLine) {
+          const slots = await tx.workshop.findUnique({
+            where: { id: account.id },
+            select: { extraBranchSlots: true },
+          })
+          if (!slots) throw new Error("WORKSHOP_MISSING")
           await tx.workshop.update({
             where: { id: account.id },
-            data: { paidBranchSlots: Math.min(account.extraBranchSlots, branchLine.quantity) },
+            data: { paidBranchSlots: Math.min(slots.extraBranchSlots, branchLine.quantity) },
           })
         }
       }
@@ -208,6 +223,8 @@ export async function activateBillingOrder(
       amountMinor: order.amountMinor,
       actor: opts.actor,
       seatAdjustment,
+      addedBranchSlots,
+      slotsClamped,
     })
   )
   if (

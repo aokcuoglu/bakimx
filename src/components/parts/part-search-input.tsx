@@ -27,6 +27,7 @@ import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
 import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bakimx-client"
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
+import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -42,7 +43,7 @@ import {
 } from "@/lib/parts/suggestions"
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
-const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
+export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
 
 /**
  * "Parça adı" alanı: serbest metin + üç kaynakta canlı arama — araç kataloğa
@@ -84,6 +85,7 @@ export function PartSearchInput({
   onSelectStockPart,
   onSelectBakimxProduct,
   onSelectGetirbakimProduct,
+  askGetirbakimSource = false,
 }: {
   value: string
   /** Seçili parçanın numarası — input içinde öndeki mono çip olarak gösterilir. */
@@ -118,8 +120,18 @@ export function PartSearchInput({
    * kalemi yazamayan çağıran (ör. parça talebi) ürün de göstermemeli.
    */
   onSelectBakimxProduct?: (p: BakimxProductSummary) => void
-  /** GetirBakım ürünü seçildi. Verilmezse satırlar tıklanamaz. */
-  onSelectGetirbakimProduct?: (p: GetirbakimProduct) => void
+  /**
+   * GetirBakım ürünü seçildi. Verilmezse satırlar tıklanamaz. `stockPart`: aynı
+   * parça numaralı atölye stok kartı (birleşik satır, #1149) ya da null.
+   */
+  onSelectGetirbakimProduct?: (p: GetirbakimProduct, stockPart: StockPartLite | null) => void
+  /**
+   * Stokta olmayan (`UNAVAILABLE`) GetirBakım satırları da seçilebilsin (#1149):
+   * atölyenin kendi stoğunda olabilir. Varsayılan KAPALI — satırı doğrudan
+   * GetirBakım kalemi olarak yazan çağıranlar (composer, parça formu) bunu
+   * vermez; kaynak sorusunu soran yalnız `PartAddForm`.
+   */
+  askGetirbakimSource?: boolean
   /** Serbest-metin adı kalıcılaştır (yalnız katalogsuz modda blur'da; katalogda seçim kalıcılaştırır). */
   onCommit?: () => void
   /** Parça seçimini (ad/SKU/marka/kategori) temizler; showClear ile gösterilir. */
@@ -325,7 +337,12 @@ export function PartSearchInput({
   // GetirBakım: vitrin arama kutusu gibi (#755) — daha geniş grup, araca
   // uyanlar önce ve rozetli (sıralama buildPartSuggestions'ta), uymayanlar da
   // listede kalır.
-  const { products: getirbakimResults } = useGetirbakimSearch({
+  const {
+    products: getirbakimResults,
+    locked: getirbakimLocked,
+    searching: getirbakimSearching,
+    unavailable: getirbakimUnavailable,
+  } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
@@ -336,7 +353,13 @@ export function PartSearchInput({
   // Varsayılan kapalı — her parça aranabilir kalır. Araç kataloğa bağlı
   // değilken süzgeç anlamsız; gizli bir süzgeç listeyi boşaltmasın.
   const [onlyFits, setOnlyFits] = useState(false)
-  const allSuggestions = buildPartSuggestions(results, bakimxResults, stockResults, getirbakimResults)
+  const allSuggestions = buildPartSuggestions(
+    results,
+    bakimxResults,
+    stockResults,
+    getirbakimResults,
+    askGetirbakimSource,
+  )
   const fittingCount = allSuggestions.filter(suggestionMatchesVehicle).length
   const fitFilterActive = onlyFits && vehicleTypeId != null
   const suggestions = fitFilterActive ? allSuggestions.filter(suggestionMatchesVehicle) : allSuggestions
@@ -519,13 +542,15 @@ export function PartSearchInput({
               <AutocompleteItem
                 key={suggestionKey(s)}
                 value={s}
-                disabled={!onSelectGetirbakimProduct || !isGetirbakimSelectable(s.product)}
+                disabled={!onSelectGetirbakimProduct || !(askGetirbakimSource || isGetirbakimSelectable(s.product))}
                 onClick={() => {
-                  if (isGetirbakimSelectable(s.product)) onSelectGetirbakimProduct?.(s.product)
+                  if (askGetirbakimSource || isGetirbakimSelectable(s.product)) {
+                    onSelectGetirbakimProduct?.(s.product, s.stockPart)
+                  }
                 }}
                 className="block p-0 data-disabled:opacity-70"
               >
-                <GetirbakimProductRow product={s.product} />
+                <GetirbakimProductRow product={s.product} ownStock={s.stockPart} />
               </AutocompleteItem>
             ) : s.kind === "bakimx" ? (
               // BAK-35 — BakımX kataloğu: araca bağlı değil ama satılabilirliği ve
@@ -644,6 +669,9 @@ export function PartSearchInput({
               </AutocompleteItem>
             ) })())}
           </AutocompleteList>
+          {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
+            <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
           {renderCreateActions(query)}
         </AutocompleteContent>
       )}

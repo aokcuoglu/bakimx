@@ -173,7 +173,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
             {marks.length === 0 && inspectionStatus !== "no_visible_damage" && <Button type="button" variant="outline" disabled={metadataBusy} onClick={() => { if (modalMetadata) setInspectionConfirmOpen(true); else void updateInspection({inspectionStatus:"no_visible_damage"}) }}>Hasar yok olarak işaretle</Button>}
           </div>}
         </div>
-        <VehicleDamageMap showSummary={false} damageMarks={marks} photos={photos} bodyType={bodyType} inspectionStatus={inspectionStatus} inspectedAt={inspectedAt} onZoneClick={readOnly ? undefined : chooseZone} onEditMark={readOnly ? undefined : editMark} onRemoveMark={readOnly ? undefined : setRemoveId} vehicle={vehicle} />
+        <VehicleDamageMap showSummary={false} layout="stacked" damageMarks={marks} photos={photos} bodyType={bodyType} inspectionStatus={inspectionStatus} inspectedAt={inspectedAt} onZoneClick={readOnly ? undefined : chooseZone} onEditMark={readOnly ? undefined : editMark} onRemoveMark={readOnly ? undefined : setRemoveId} vehicle={vehicle} />
       </>}
 
       <Dialog open={metadataOpen} onOpenChange={(open) => { if (!metadataBusy) setMetadataOpen(open) }}>

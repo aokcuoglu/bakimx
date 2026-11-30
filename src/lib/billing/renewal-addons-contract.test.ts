@@ -78,3 +78,28 @@ test("ek özellik siparişi uygunluğa adet ve ek şube hakkını geçirir (#108
   expect(block).toContain("extraBranchSlots: workshop.extraBranchSlots")
   expect(block).toContain("quantity: item.quantity")
 })
+
+test("ilk satın almada ek şube adedi fiyatlanmadan önce doğrulanır ve siparişe işaretlenir (#1121)", () => {
+  const src = read("src/app/(app)/billing/actions.ts")
+  const evalAt = src.indexOf("evaluateFirstPurchaseBranchSlots(")
+  expect(evalAt).toBeGreaterThan(-1)
+  expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
+  expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
+  // Tek `multiBranch` kalemi: yenilenen ücretli hak + eklenen hak.
+  expect(src).toContain("paidBranchSlots: paidBranchSlotsAtPricing + branchSelection.added")
+  // Aktivasyonun okuduğu işaret sipariş anında yazılır.
+  const snapshot = src.slice(src.indexOf("const billingSnapshot = {"), src.indexOf("for (let attempt"))
+  expect(snapshot).toContain("addedBranchSlots: branchSelection.added")
+  // Kilit altında ücretli hak ve tavan yeniden doğrulanır.
+  const lock = src.indexOf("FOR UPDATE`")
+  const recheck = src.indexOf("effectivePaidBranchSlots(fresh) !== paidBranchSlotsAtPricing")
+  expect(recheck).toBeGreaterThan(lock)
+  expect(src.indexOf("tx.billingOrder.create(")).toBeGreaterThan(recheck)
+  // İstemciden yalnız adet gelir.
+  expect(read("src/lib/validations/billing.ts")).toContain("branchSlots: z")
+  // Aktivasyon işareti okur ve hak eklemesini talep (claim) ile aynı işlemde yapar.
+  const activate = read("src/lib/billing/activate.ts")
+  expect(activate).toContain("getOrderAddedBranchSlots(order.billingSnapshot)")
+  expect(activate).toContain("branchSlotsDelta: addedBranchSlots")
+  expect(activate.indexOf("branchSlotsDelta: addedBranchSlots")).toBeGreaterThan(activate.indexOf("ALREADY_PROCESSED"))
+})

@@ -6,9 +6,13 @@ import type { PlanState } from "@/lib/plan"
 import { PHOTO_UPLOAD_POLICY } from "@/lib/plans-catalog"
 import { summarizeSeatUsage, usagePercent } from "@/lib/billing/usage"
 import type { WorkshopQuotaUsage } from "@/lib/rapidapi-quota"
-import { ocrFairUseWarningThreshold, type OcrFairUseSummary } from "@/lib/ocr/fair-use-shared"
+import { ocrFairUseExtraNote, ocrFairUseWarningThreshold, type OcrFairUseSummary } from "@/lib/ocr/fair-use-shared"
 import { formatNumber } from "@/lib/format"
 import { formatTrLongDate } from "@/lib/format-date"
+import { SETTINGS_TAB_REDIRECTS } from "@/lib/settings-nav"
+
+/** Koltuk kartındaki "Üyeleri yönet" hedefi: üye yönetimi ekip sayfasındadır, paket diyaloğunda değil (#1150). */
+export const MANAGE_MEMBERS_HREF = SETTINGS_TAB_REDIRECTS.team
 
 type SeatUsage = { activeUsers: number; pendingInvites: number; used: number }
 
@@ -61,6 +65,18 @@ export function creditsMissingHint(isAccountWorkshop: boolean): string {
     : "Şaseden parça ek özelliktir; ana şubeden satın alınır."
 }
 
+/** Ruhsat okuma hücresinin bilgi metni; admin ek hakkı varsa notu eklenir (#1113). */
+export function ocrFairUseDescription(ocr: Pick<OcrFairUseSummary, "limit" | "extra">): string {
+  const base = `Ruhsat okuma adil kullanım sınırı aylık ${formatNumber(ocr.limit)} taramadır; hesabın tüm şubeleri aynı hakkı paylaşır. Aynı görselin yeniden okunması sayılmaz. Her ayın 1’inde yenilenir.`
+  const extraNote = ocrFairUseExtraNote(ocr.extra)
+  return extraNote ? `${base} ${extraNote}` : base
+}
+
+/** Sayacın altındaki ek hak satırı (#1113); ek hak yoksa `null`. */
+export function ocrFairUseExtraLine(extra: number): string | null {
+  return extra > 0 ? `Sınıra ${formatNumber(extra)} ek tarama dahil; ayın 1’inde sıfırlanır` : null
+}
+
 /** Ruhsat OCR adil kullanım hücresi (#1051): yalnız özellik açık atölyede çizilir. */
 function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boolean }) {
   const renews = formatTrLongDate(ocr.renewsAt)
@@ -68,12 +84,14 @@ function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boole
   const shown = Math.min(ocr.used, ocr.limit)
   // Uyarı kararı yuvarlanmış yüzdeyle değil kesin sayıyla (799/1000 henüz uyarı değil).
   const nearLimit = ocr.used >= ocrFairUseWarningThreshold(ocr.limit)
+  const extraLine = ocrFairUseExtraLine(ocr.extra)
   return (
     <div className="flex min-w-0 flex-col">
-      <UsageHeading title="Ruhsat okuma" icon={ScanLine} description={`Ruhsat okuma adil kullanım sınırı aylık ${formatNumber(ocr.limit)} taramadır; hesabın tüm şubeleri aynı hakkı paylaşır. Aynı görselin yeniden okunması sayılmaz. Her ayın 1’inde yenilenir.`} />
+      <UsageHeading title="Ruhsat okuma" icon={ScanLine} description={ocrFairUseDescription(ocr)} />
       <div className="mt-4">
         <p className="text-sm font-semibold tabular-nums">{formatNumber(shown)} <span className="font-normal text-muted-foreground">/ {formatNumber(ocr.limit)}</span></p>
         <Meter label="Aylık ruhsat okuma kullanımı" used={shown} limit={ocr.limit} />
+        {extraLine && <p className="mt-1.5 text-xs text-muted-foreground">{extraLine}</p>}
         {shared && <p className="mt-1.5 text-xs text-muted-foreground">Hesap genelinde, tüm şubeler için</p>}
       </div>
       {/* Diğer hücrelerin düğme satırıyla aynı hizada duran alt satır (bağlantı yok). */}
@@ -90,7 +108,7 @@ function OcrFairUseCell({ ocr, shared }: { ocr: OcrFairUseSummary; shared: boole
   )
 }
 
-export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, isAccountWorkshop = true, onManageSeats }: {
+export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, canPurchase, isAccountWorkshop = true }: {
   plan: PlanState
   seatUsage: SeatUsage
   extraSeats: number
@@ -99,7 +117,6 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
   ocr?: OcrFairUseSummary
   canPurchase: boolean
   isAccountWorkshop?: boolean
-  onManageSeats: () => void
 }) {
   const shared = quota.workshopCount > 1
   const seats = summarizeSeatUsage({ ...seatUsage, includedSeats: plan.includedSeats, extraSeats })
@@ -112,7 +129,7 @@ export function BillingUsagePanel({ plan, seatUsage, extraSeats, quota, ocr, can
             <p className="text-sm font-semibold tabular-nums">{seats.used.toLocaleString("tr-TR")} <span className="font-normal text-muted-foreground">/ {seats.limit.toLocaleString("tr-TR")}</span></p>
             <Meter label="Koltuk kullanımı" used={seats.used} limit={seats.limit} />
           </div>
-          <div className="mt-auto pt-5"><Button type="button" variant="outline" size="sm" onClick={onManageSeats}>Üyeleri yönet</Button></div>
+          <div className="mt-auto pt-5"><Button asChild variant="outline" size="sm"><Link href={MANAGE_MEMBERS_HREF}>Üyeleri yönet</Link></Button></div>
         </div>
         <div className="flex min-w-0 flex-col">
           <UsageHeading title="Kullanımlar" icon={Camera} description="Fotoğraf hakkı her araç kabulü için ayrıdır. Silinmiş fotoğraflar aktif kullanıma dahil edilmez." />

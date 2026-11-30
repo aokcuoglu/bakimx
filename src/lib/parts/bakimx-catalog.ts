@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { bakimxProductSearchTerms } from "./bakimx-search-key"
+import { bakimxBrandCodeIdsQuery } from "./brand-code-sql"
 import { normalizePartNo } from "./suggestions"
 import { resolveWorkshopPrice } from "./bakimx-price"
 
@@ -209,6 +210,44 @@ export async function searchBakimxProducts(
     take: limit,
   })
 
+  return rows.map((row) => toBakimxProductSummary(row, discountBps))
+}
+
+/**
+ * Atölyeye görünen ürünü olan aktif markalar — Parça ekle formunun Marka listesi
+ * (#1148). Yalnız `id` + ad döner (public DTO'dan da dar); ürün sayısı/maliyet yok.
+ */
+export async function listBakimxBrandOptions(
+  vehicleTypeId?: number | null,
+): Promise<Array<{ id: string; name: string }>> {
+  return prisma.bakimxProductBrand.findMany({
+    where: { isActive: true, products: { some: visibleProductFilter(vehicleTypeId) } },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  })
+}
+
+/**
+ * Marka + kod adayları (#1148): markası ve SKU/OEM kodu DB'de KATLANMIŞ eşitlikle
+ * (aksan/ayraç/harf duyarsız, `pickCodeMatch` ile aynı anahtar) daraltılır; görünürlük
+ * süzgeci (aktif, araç uyumu) ürün satırları okunurken uygulanır.
+ */
+export async function findBakimxProductsByBrandAndCode(
+  brandName: string,
+  code: string,
+  vehicleTypeId?: number | null,
+  workshopId?: string | null,
+): Promise<BakimxProductSummary[]> {
+  const idsQuery = bakimxBrandCodeIdsQuery(brandName, code)
+  if (!idsQuery) return []
+  const ids = (await prisma.$queryRaw<Array<{ id: string }>>(idsQuery)).map((r) => r.id)
+  if (ids.length === 0) return []
+  const discountBps = await resolveWorkshopDiscountBps(workshopId)
+  const rows = await prisma.bakimxProduct.findMany({
+    where: { AND: [visibleProductFilter(vehicleTypeId), { id: { in: ids } }] },
+    select: BAKIMX_PRODUCT_SUMMARY_SELECT,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  })
   return rows.map((row) => toBakimxProductSummary(row, discountBps))
 }
 

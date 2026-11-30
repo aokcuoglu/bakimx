@@ -26,7 +26,7 @@ import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
 import { AddonCancelDialog } from "@/components/billing/addon-cancel-dialog"
 import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
-import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect } from "@/components/billing/addon-select"
+import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
@@ -76,6 +76,7 @@ export function BillingPlanManager({
   paidBranchSlots = 0,
   offerableAddonKeys = [],
   trialOpenAddonKeys = [],
+  maxBranchSlots = 0,
   branchSlots,
   addonViews,
   initialAddon,
@@ -116,6 +117,8 @@ export function BillingPlanManager({
   offerableAddonKeys?: readonly AddonOrderKey[]
   /** Sunulanlardan denemede şu an açık olanlar (#1053). */
   trialOpenAddonKeys?: readonly AddonOrderKey[]
+  /** Paket satın alımında eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
+  maxBranchSlots?: number
   /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir). */
   branchSlots?: BranchSlotsView
   /** Ek özellik satırlarının atölyedeki durumu (yalnız ayarlar görünümü). */
@@ -152,16 +155,19 @@ export function BillingPlanManager({
       taxNumber: defaultTaxNumber,
       taxOffice: defaultTaxOffice,
       addons: [],
+      branchSlots: 0,
     },
   })
   const tier = useWatch({ control: form.control, name: "tier" })
   const cycle = useWatch({ control: form.control, name: "cycle" })
   const method = useWatch({ control: form.control, name: "method" })
   const selectedAddons = useWatch({ control: form.control, name: "addons" })
+  const selectedBranchSlots = useWatch({ control: form.control, name: "branchSlots" })
   const pkg = getPlanPackage(tier)
   const catalogAmount = getPlanPriceMinor(tier, cycle)
   const discountedAmount = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
-  const renewalLines = renewalAddonLines([...paidAddonKeys, ...(selectedAddons ?? [])], cycle, paidBranchSlots)
+  // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
+  const renewalLines = renewalAddonLines([...paidAddonKeys, ...(selectedAddons ?? [])], cycle, paidBranchSlots + (selectedBranchSlots ?? 0))
   const payableAmount = discountedAmount + sumAddonLines(renewalLines)
   const excessSeats = Math.max(0, seatUsage.used - getSeatLimit(tier, extraSeats))
   const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
@@ -284,7 +290,6 @@ export function BillingPlanManager({
           ocr={usage.ocr}
           canPurchase={canPurchase}
           isAccountWorkshop={isAccountWorkshop}
-          onManageSeats={() => openManage()}
         />
       )}
 
@@ -328,6 +333,7 @@ export function BillingPlanManager({
             form.setValue("taxNumber", draft.taxNumber)
             form.setValue("taxOffice", draft.taxOffice)
             form.setValue("addons", [])
+            form.setValue("branchSlots", 0)
             setManageOpen(false)
             setDone(null)
             setError("")
@@ -340,6 +346,7 @@ export function BillingPlanManager({
               taxNumber: draft.taxNumber,
               taxOffice: draft.taxOffice,
               addons: [],
+              branchSlots: 0,
             })
           }}
         />
@@ -449,6 +456,18 @@ export function BillingPlanManager({
                             <FormDescription className="text-xs">{ADDON_SELECT_DESCRIPTION}</FormDescription>
                             <FormControl>
                               <AddonSelect aria-labelledby="plan-addons-label" keys={offerableAddonKeys} value={field.value ?? []} onChange={field.onChange} cycle={cycle} trialOpenKeys={trialOpenAddonKeys} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                      )}
+                      {canPurchase && !hasPendingOrder && maxBranchSlots > 0 && (
+                        <FormField control={form.control} name="branchSlots" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Ek şube hakkı (isteğe bağlı)</FormLabel>
+                            <FormDescription className="text-xs">Eklediğiniz şube hakları paketle aynı dönemde başlar ve birlikte yenilenir.</FormDescription>
+                            <FormControl>
+                              <BranchSlotSelect value={field.value ?? 0} max={maxBranchSlots} onChange={field.onChange} cycle={cycle} />
                             </FormControl>
                             <FormMessage />
                           </FormItem>

@@ -4,11 +4,14 @@ import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
-import { effectivePaidAddonKeys, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
+import { canSwitchToAccountWorkshop } from "@/lib/billing/account-switch"
+import { findActiveMembership } from "@/lib/membership"
+import { effectivePaidAddonKeys, isAddonPeriodOpen, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
 import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
-import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
-import { getPlanState, type PlanTier } from "@/lib/plan"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
+import { effectiveOcrFairUseLimit } from "@/lib/ocr/fair-use-shared"
+import { ADDON_OCR_FAIR_USE_LIMIT, getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getSeatUsage } from "@/lib/rbac"
 import { actorCan } from "@/lib/roles"
@@ -29,10 +32,32 @@ export async function getAccountBillingContext() {
     resolveBillingAccount(workshop),
   ])
   // #1050: şubede paket/ek özellik satın alınmaz; ana şube adı bilgi notu için okunur.
-  const accountWorkshopName = account.isAccountWorkshop
-    ? null
-    : ((await prisma.workshop.findUnique({ where: { id: account.accountWorkshopId }, select: { name: true } }))?.name ??
-      "ana şube")
+  const [accountWorkshop, accountMembership] = account.isAccountWorkshop
+    ? [null, null]
+    : await Promise.all([
+        prisma.workshop.findUnique({
+          where: { id: account.accountWorkshopId },
+          select: { name: true, ocrExtraScans: true, ocrExtraScansMonth: true },
+        }),
+        findActiveMembership(user.id, account.accountWorkshopId),
+      ])
+  const accountWorkshopName = account.isAccountWorkshop ? null : (accountWorkshop?.name ?? "ana şube")
+  // #1113: ek ruhsat okuma hakkı hesap satırında; şubede hesap satırı yoksa ticari sabit.
+  const ocrFairUseLimit = account.isAccountWorkshop
+    ? effectiveOcrFairUseLimit(workshop)
+    : accountWorkshop
+      ? effectiveOcrFairUseLimit(accountWorkshop)
+      : ADDON_OCR_FAIR_USE_LIMIT
+  // #1132: ana şubede aktif üyelik sunucuda doğrulanırsa şube notunda geçiş düğmesi çıkar.
+  const accountSwitch =
+    !account.isAccountWorkshop &&
+    canSwitchToAccountWorkshop({
+      isAccountWorkshop: account.isAccountWorkshop,
+      isImpersonating: Boolean(user.impersonatorAdminId),
+      membership: accountMembership,
+    })
+      ? { workshopId: account.accountWorkshopId }
+      : null
   const slotUsage = await getBranchSlotUsage(workshop, account)
   const plan = getPlanState(workshop)
   const ownedTier = workshop.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
@@ -55,8 +80,12 @@ export async function getAccountBillingContext() {
     isAccountWorkshop: account.isAccountWorkshop,
     /** Hesabın müşteri şubeleri — hesap geneli sayaçlar için (ruhsat OCR adil kullanımı, #1051). */
     accountWorkshopIds: account.workshopIds,
+    /** Ruhsat OCR etkin aylık sınırı: ticari sabit + hesabın bu ayki ek hakkı (#1113). */
+    ocrFairUseLimit,
     /** Şubedeyken hesap (ana şube) atölyesinin adı; hesap atölyesinde null (#1050). */
     accountWorkshopName,
+    /** Şubede ve ana şubede aktif üyelik varken geçiş hedefi; aksi halde null (#1132). */
+    accountSwitch,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
     paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
     /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
@@ -65,6 +94,13 @@ export async function getAccountBillingContext() {
     offerableAddonKeys,
     /** Sunulanlardan denemede şu an açık olanlar (#1053). */
     trialOpenAddonKeys: trialOpenAddonKeys(offerableAddonKeys, plan),
+    /** Paket satın alımında eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
+    maxFirstPurchaseBranchSlots: evaluateFirstPurchaseBranchSlots({
+      isAccountWorkshop: account.isAccountWorkshop,
+      periodOpen: isAddonPeriodOpen(workshop, now),
+      extraBranchSlots: workshop.extraBranchSlots,
+      requested: 0,
+    }).max,
     /** Dönem sonu iptal edilebilir / iptali bekleyen ek özellikler; yalnız hesap atölyesinde (#1052). */
     addonCancel: buildAddonCancelState({
       isAccountWorkshop: account.isAccountWorkshop,

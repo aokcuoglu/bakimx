@@ -15,6 +15,7 @@ import {
 } from "@/lib/orders/parts-request-guard"
 import { purchaseDeleteDecision } from "@/lib/orders/purchase-delete"
 import { actorCan } from "@/lib/roles"
+import { resolvePurchaseSellPrice } from "@/lib/parts/purchase-sell-price"
 import { recalcOrderPayment } from "@/lib/cashbox/recalc"
 import { reserveStockInTx, returnStockInTx, getActiveWorkshopPart } from "@/lib/parts/stock-movement"
 import { getVisibleBakimxProduct } from "@/lib/parts/bakimx-catalog"
@@ -314,8 +315,8 @@ export async function addOrderItemAction(formData: FormData) {
 /**
  * Teknisyenin dışarıdan (firmadan) satın aldığı parçayı doğrudan iş emrine kalem
  * olarak ekler (source=purchase). Alış fiyatı/tedarikçi/tarih/alan teknisyen +
- * parça kutusu fotoğrafı kaydedilir; satış unitPrice'ı alış fiyatından otomatik
- * doldurulur (masa sonradan bağımsız düzenler). Stok hareketi YOKtur (partId yok).
+ * parça kutusu fotoğrafı kaydedilir; satış unitPrice'ı verilmezse alış fiyatından
+ * otomatik doldurulur (masa sonradan bağımsız düzenler). Stok hareketi YOKtur (partId yok).
  *
  * Not: fotoğraf 8MB'a kadar olabildiğinden bu action server-action body limitine
  * takılmamak için /api/orders/purchases route'undan çağrılır (fetch + FormData).
@@ -335,6 +336,7 @@ export async function addPurchaseItemAction(formData: FormData) {
     purchasePriceKurus: formData.get("purchasePriceKurus")
       ? Number(formData.get("purchasePriceKurus"))
       : undefined,
+    unitPrice: (formData.get("unitPrice") as string) || undefined,
     supplierName: (formData.get("supplierName") as string) || undefined,
     supplierId: (formData.get("supplierId") as string) || undefined,
     purchasedById: (formData.get("purchasedById") as string) || undefined,
@@ -421,7 +423,11 @@ export async function addPurchaseItemAction(formData: FormData) {
           quantity: parsed.data.quantity,
           // Satış fiyatı alıştan otomatik dolar; totalPrice null → recalc/totals.ts
           // unitPrice×quantity kullanır.
-          unitPrice: purchasePriceKurus,
+          unitPrice: resolvePurchaseSellPrice(
+            parsed.data.unitPrice,
+            purchasePriceKurus,
+            actorCan(user, "order.edit"),
+          ),
           totalPrice: null,
           // Katalog eşleşmesi (BAK-84): parça numarası araç kataloğunda çıktıysa
           // kalem TecDoc parçasına bağlanır. Stok/BakımX eşleşmesinde bu alanlar

@@ -12,7 +12,8 @@ import { groupPurchasePhotos } from "@/lib/photos/purchase-photos"
 import { OrderItemsChecklist } from "@/components/technician/order-items-checklist"
 import { OrderChecklist, useChecklistState } from "@/components/technician/order-checklist"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
-import type { SupplierInfo, TechnicianInfo } from "@/components/technician/purchase-form-sheet"
+import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
+import type { PartPurchaseContext } from "@/components/parts/part-add-form"
 import { fuelTypeLabel } from "@/lib/constants"
 import { holdWorkAction, completeWorkAction, startWorkWithTimerAction } from "@/app/(app)/technician/actions"
 import { LaborSessionCard, StopLaborButton } from "@/components/technician/labor-session-card"
@@ -71,7 +72,7 @@ export function TechnicianOrderDetail({
   permissions,
 }: {
   order: OrderData
-  technicians: TechnicianInfo[]
+  technicians: PartPurchaseContext["technicians"]
   suppliers: SupplierInfo[]
   /** İşçilik kataloğu — paylaşılan kalem düzenleyicisinin autocomplete kaynağı. */
   laborCatalog: LaborCatalogRow[]
@@ -172,7 +173,6 @@ export function TechnicianOrderDetail({
   function handleTile(tile: WorkTileKey) {
     if (tile === "part") setAddingType("parca")
     else if (tile === "labor") setAddingType("iscilik")
-    else if (tile === "purchase") setSheet({ kind: "purchase", item: null })
     else if (tile === "externalLabor") setSheet({ kind: "externalLabor", item: null })
     else if (tile === "photo") setSheet({ kind: "photo" })
     else setSheet({ kind: "note" })
@@ -388,6 +388,11 @@ export function TechnicianOrderDetail({
             addingType={addingType}
             onAddingTypeChange={setAddingType}
             editRequest={editRequest}
+            purchase={
+              permissions.canPurchase
+                ? { suppliers, technicians, defaultTechnicianId: order.assignedTechnicianId }
+                : null
+            }
           />
 
           <PurchaseCards
@@ -463,8 +468,6 @@ export function TechnicianOrderDetail({
         existingPhotoTypes={order.photos.map((p) => p.type)}
         vehicle={pickerVehicle}
         suppliers={suppliers}
-        technicians={technicians}
-        defaultTechnicianId={order.assignedTechnicianId}
       />
 
       {isMobile ? (

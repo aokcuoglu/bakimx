@@ -4,6 +4,8 @@ import {
   branchSlotsSchema,
   diffAddons,
   extraVinQuotaSchema,
+  ocrExtraScansFormSchema,
+  ocrExtraScansSchema,
   togglesFromAddons,
   workshopAddonsSchema,
 } from "@/lib/validations/workshop-addons"
@@ -54,5 +56,45 @@ describe("branchSlotsSchema (#1050)", () => {
   test("0–20 tam sayı kabul, dışı red", () => {
     for (const ok of [0, 1, 20]) expect(branchSlotsSchema.safeParse(ok).success).toBe(true)
     for (const bad of [-1, 21, 1.5, "2", null]) expect(branchSlotsSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
+describe("ocrExtraScansSchema (#1113)", () => {
+  test("0..10.000 tam sayı ve sayı dizgesini kabul eder", () => {
+    expect(ocrExtraScansSchema.parse(0)).toBe(0)
+    expect(ocrExtraScansSchema.parse("500")).toBe(500)
+    expect(ocrExtraScansSchema.parse(10_000)).toBe(10_000)
+  })
+
+  test("negatif, kesirli, üst sınır aşımı ve boş girdi reddedilir", () => {
+    const message = (value: unknown) => {
+      const r = ocrExtraScansSchema.safeParse(value)
+      return r.success ? null : r.error.issues[0]?.message
+    }
+    expect(message(-1)).toBe("Ek tarama hakkı negatif olamaz.")
+    expect(message(10_001)).toBe("Ek tarama hakkı en fazla 10.000 olabilir.")
+    expect(message("abc")).toBe("Ek tarama hakkı sayı olmalıdır.")
+    expect(ocrExtraScansSchema.safeParse(1.5).success).toBe(false)
+    for (const empty of [null, undefined, "", "  ", []]) {
+      expect(ocrExtraScansSchema.safeParse(empty).success).toBe(false)
+    }
+  })
+
+  test("form şeması sayıyı ve sınırları doğrular", () => {
+    expect(ocrExtraScansFormSchema.parse({ ocrExtraScans: 250 })).toEqual({ ocrExtraScans: 250 })
+    expect(ocrExtraScansFormSchema.parse({ ocrExtraScans: 10_000 })).toEqual({ ocrExtraScans: 10_000 })
+    expect(ocrExtraScansFormSchema.safeParse({ ocrExtraScans: 10_001 }).success).toBe(false)
+    expect(ocrExtraScansFormSchema.safeParse({ ocrExtraScans: -1 }).success).toBe(false)
+  })
+
+  test("form şeması: boşaltılmış kutu sessizce 0 olmaz, 'Bir sayı girin.' der", () => {
+    const message = (value: unknown) => {
+      const r = ocrExtraScansFormSchema.safeParse({ ocrExtraScans: value })
+      return r.success ? null : r.error.issues[0]?.message
+    }
+    expect(message(undefined)).toBe("Bir sayı girin.")
+    expect(message(Number.NaN)).toBe("Bir sayı girin.")
+    expect(message("")).toBe("Bir sayı girin.")
+    expect(ocrExtraScansFormSchema.safeParse({}).success).toBe(false)
   })
 })

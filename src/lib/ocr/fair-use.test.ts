@@ -4,18 +4,24 @@ import { join, relative } from "node:path"
 import type { Prisma } from "@prisma/client"
 import {
   OCR_FAIR_USE_EXCEEDED_CODE,
+  activeOcrExtraScans,
   countOcrFairUseScans,
   decideOcrFairUse,
+  effectiveOcrFairUseLimit,
   ocrFairUseExceededMessage,
+  ocrFairUseExtraNote,
   ocrFairUseNotice,
   ocrFairUseWarningThreshold,
   ocrFairUseScope,
   ocrFairUseWindow,
+  resolveOcrFairUseLimit,
   summarizeOcrFairUse,
   type OcrFairUseClient,
+  type OcrFairUseLimitClient,
 } from "@/lib/ocr/fair-use"
 import { ADDON_OCR_FAIR_USE_LIMIT } from "@/lib/plan"
 import { ADDON_CATALOG } from "@/lib/plans-catalog"
+import { istanbulMonthStart } from "@/lib/istanbul-time"
 
 const NOV = new Date("2026-11-15T09:00:00Z")
 
@@ -178,6 +184,137 @@ test("satış metni sınırı sabitten üretir (gösterim ve uygulama ayrışmas
   expect(ocr?.includedUsage).toBe("Adil kullanım: 1.000 tarama/ay")
 })
 
+// ——— Ek tarama hakkı (#1113) ———
+
+const NOV_MONTH = istanbulMonthStart(NOV)
+const OCT_MONTH = istanbulMonthStart(NOV, -1)
+
+describe("activeOcrExtraScans — yalnız verildiği İstanbul ayında geçerli (#1113)", () => {
+  test("aynı ay: miktar döner", () => {
+    expect(activeOcrExtraScans({ ocrExtraScans: 500, ocrExtraScansMonth: NOV_MONTH }, NOV)).toBe(500)
+  })
+
+  test("önceki ayın hakkı düşer", () => {
+    expect(activeOcrExtraScans({ ocrExtraScans: 500, ocrExtraScansMonth: OCT_MONTH }, NOV)).toBe(0)
+  })
+
+  test("ayı olmayan hak sayılmaz", () => {
+    expect(activeOcrExtraScans({ ocrExtraScans: 500, ocrExtraScansMonth: null }, NOV)).toBe(0)
+  })
+
+  test("negatif değer 0'a sıkıştırılır", () => {
+    expect(activeOcrExtraScans({ ocrExtraScans: -20, ocrExtraScansMonth: NOV_MONTH }, NOV)).toBe(0)
+  })
+
+  test("sınır: TR 30 Kasım 23:59:59 hâlâ geçerli, TR 1 Aralık 00:00'da düşer", () => {
+    const grant = { ocrExtraScans: 300, ocrExtraScansMonth: NOV_MONTH }
+    expect(activeOcrExtraScans(grant, new Date("2026-11-30T20:59:59Z"))).toBe(300)
+    expect(activeOcrExtraScans(grant, new Date("2026-11-30T21:00:00Z"))).toBe(0)
+  })
+})
+
+describe("effectiveOcrFairUseLimit (#1113)", () => {
+  test("ticari sabit + bu ay geçerli ek hak", () => {
+    expect(effectiveOcrFairUseLimit({ ocrExtraScans: 500, ocrExtraScansMonth: NOV_MONTH }, NOV)).toBe(1500)
+    expect(effectiveOcrFairUseLimit({ ocrExtraScans: 500, ocrExtraScansMonth: OCT_MONTH }, NOV)).toBe(
+      ADDON_OCR_FAIR_USE_LIMIT,
+    )
+    expect(effectiveOcrFairUseLimit({ ocrExtraScans: 0, ocrExtraScansMonth: null }, NOV)).toBe(ADDON_OCR_FAIR_USE_LIMIT)
+  })
+
+  test("kapı etkin sınırla karar verir: 1000 izin, 1500 ret", () => {
+    expect(decideOcrFairUse(1000, 1500, 1, NOV).allowed).toBe(true)
+    expect(decideOcrFairUse(1499, 1500, 1, NOV).allowed).toBe(true)
+    expect(decideOcrFairUse(1500, 1500, 1, NOV).allowed).toBe(false)
+  })
+
+  test("eşik uyarıları etkin sınıra göre: 1200, 1350, 1500", () => {
+    const hits: number[] = []
+    for (let used = 1; used <= 1501; used++) {
+      if (ocrFairUseNotice(used, 1500, 1, NOV) !== null) hits.push(used)
+    }
+    expect(hits).toEqual([1200, 1350, 1500])
+    // Ticari sabitte (1000) ek hak varken uyarı çıkmaz.
+    expect(decideOcrFairUse(999, 1500, 1, NOV).notice).toBeNull()
+  })
+
+  test("ret metni etkin sınırı yazar", () => {
+    expect(ocrFairUseExceededMessage(1500, ocrFairUseWindow(NOV).renewsAt)).toContain("(1.500 tarama)")
+  })
+
+  test("özet ek hakkı sınırdan türetir", () => {
+    expect(summarizeOcrFairUse(1200, 1500, NOV)).toMatchObject({ limit: 1500, extra: 500, remaining: 300, exceeded: false })
+    expect(summarizeOcrFairUse(10, 1000, NOV).extra).toBe(0)
+    expect(summarizeOcrFairUse(10, 800, NOV).extra).toBe(0)
+  })
+
+  test("ek hak notu yalnız ek hak varken", () => {
+    expect(ocrFairUseExtraNote(0)).toBeNull()
+    expect(ocrFairUseExtraNote(2500)).toBe("Bu ay için 2.500 ek tarama hakkı tanımlı.")
+  })
+})
+
+describe("resolveOcrFairUseLimit — hesap satırından okur (#1113)", () => {
+  function fakeDb(row: { ocrExtraScans: number; ocrExtraScansMonth: Date | null } | null) {
+    const calls: string[] = []
+    const db: OcrFairUseLimitClient = {
+      workshop: {
+        findUnique: async (args) => {
+          calls.push(args.where.id)
+          return row
+        },
+      },
+    }
+    return { db, calls }
+  }
+
+  test("hesap atölyesi: sorgu atmadan kendi satırını kullanır", async () => {
+    const { db, calls } = fakeDb(null)
+    const limit = await resolveOcrFairUseLimit(
+      { id: "acc", ocrExtraScans: 200, ocrExtraScansMonth: NOV_MONTH },
+      { accountWorkshopId: "acc", isAccountWorkshop: true },
+      db,
+      NOV,
+    )
+    expect(limit).toBe(1200)
+    expect(calls).toHaveLength(0)
+  })
+
+  test("şube: kendi alanlarını değil hesap satırını okur", async () => {
+    const { db, calls } = fakeDb({ ocrExtraScans: 700, ocrExtraScansMonth: NOV_MONTH })
+    const limit = await resolveOcrFairUseLimit(
+      { id: "branch", ocrExtraScans: 9999, ocrExtraScansMonth: NOV_MONTH },
+      { accountWorkshopId: "acc", isAccountWorkshop: false },
+      db,
+      NOV,
+    )
+    expect(limit).toBe(1700)
+    expect(calls).toEqual(["acc"])
+  })
+
+  test("şube: hesap satırı yoksa ticari sabit", async () => {
+    const { db } = fakeDb(null)
+    const limit = await resolveOcrFairUseLimit(
+      { id: "branch", ocrExtraScans: 0, ocrExtraScansMonth: null },
+      { accountWorkshopId: "acc", isAccountWorkshop: false },
+      db,
+      NOV,
+    )
+    expect(limit).toBe(ADDON_OCR_FAIR_USE_LIMIT)
+  })
+
+  test("şube: hesabın geçen ayki hakkı sayılmaz", async () => {
+    const { db } = fakeDb({ ocrExtraScans: 700, ocrExtraScansMonth: OCT_MONTH })
+    const limit = await resolveOcrFairUseLimit(
+      { id: "branch", ocrExtraScans: 0, ocrExtraScansMonth: null },
+      { accountWorkshopId: "acc", isAccountWorkshop: false },
+      db,
+      NOV,
+    )
+    expect(limit).toBe(ADDON_OCR_FAIR_USE_LIMIT)
+  })
+})
+
 // ——— Kaynak kapısı (#1051) ———
 
 const SRC = join(import.meta.dir, "..", "..")
@@ -260,6 +397,18 @@ test("ruhsat rotası sayımı yalnız cache yokken, normalize ve sağlayıcı ç
   expect(source).toContain("...(fairUseNotice ? { notice: fairUseNotice } : {})")
   // Kapsam yalnız oturum atölyesinden çözülür, istek gövdesinden değil.
   expect(source).toContain("resolveBillingAccount(workshop)")
+  // #1113: kapı ticari sabit değil, hesabın etkin sınırıyla karar verir.
+  expect(source).toContain("resolveOcrFairUseLimit(")
+  expect(source).not.toContain("ADDON_OCR_FAIR_USE_LIMIT")
+  expect(source.indexOf("resolveOcrFairUseLimit(")).toBeGreaterThan(guard)
+  expect(source.indexOf("resolveOcrFairUseLimit(")).toBeLessThan(decide)
+})
+
+test("faturalama sayacı kapıyla aynı etkin sınırı kullanır (#1113)", () => {
+  const page = readFileSync(join(SRC, "app", "(app)", "settings", "billing", "page.tsx"), "utf8")
+  expect(page).toContain("summarizeOcrFairUse(ocrScans, ocrFairUseLimit)")
+  const context = readFileSync(join(SRC, "lib", "billing", "account-context.ts"), "utf8")
+  expect(context).toContain("effectiveOcrFairUseLimit(")
 })
 
 const RUHSAT_SURFACES = [

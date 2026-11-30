@@ -12,6 +12,7 @@ const SURFACE = read("order-detail-surface.tsx")
 const NAV = read("order-section-nav.tsx")
 const SUMMARY = read("order-status-summary.tsx")
 const CSS = read("order-detail.module.css")
+const ACTION_BAR = read("order-action-bar.tsx")
 
 /** Bir CSS kuralının gövdesi (seçiciden ilk `}`e). */
 const rule = (css: string, selector: string) => {
@@ -51,7 +52,7 @@ test("Kanıt bölümü Fotoğraflar'ı taşır, kaydırma hedefi yapışkan barl
   expect(start).toBeGreaterThan(0)
   const kanit = DETAIL.slice(start, DETAIL.indexOf("data-section=", start + 40))
   expect(kanit).toContain('title="Fotoğraflar"')
-  expect(kanit).toContain('title="Hasar"')
+  expect(kanit).toContain('title="Araç Görselleri"')
   expect(CSS).toMatch(/\.section \{[^}]*scroll-margin-top:calc\(var\(--app-sticky-top/)
 })
 
@@ -107,8 +108,8 @@ test("#911: iki kolon içerik genişliğine bağlı, ray yapışkan ve kendi iç
     expect(block).not.toContain("max-height")
     expect(block).not.toContain("overflow-y")
   }
-  // Tek kolonda çipler ve özet kartı, iki kolonda Durum kartı.
-  expect(twoColumn).toContain(".inline, .chips, .summary { display:none; }")
+  // Tek kolonda işlem şeridi (çipler + hızlı işlemler, #1143) ve özet kartı, iki kolonda Durum kartı.
+  expect(twoColumn).toContain(".inline, .bar, .summary { display:none; }")
   expect(twoColumn).toMatch(/\.rail \{ display:flex;/)
   expect(rule(CSS, ".rail")).toContain("display:none")
 })
@@ -169,8 +170,8 @@ test("#911: her bölümün ilk bloğu adlı bölge; odak halkası yalnız klavye
   expect(CSS).toMatch(/\.section:focus-visible \{ outline:2px solid var\(--ring\)/)
 })
 
-test("#911: hasar yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
-  expect(DETAIL).toContain('placeholderClassName="min-h-[760px] sm:min-h-[640px]"')
+test("#911/#1164: araç görselleri yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
+  expect(DETAIL).toContain('placeholderClassName="min-h-[770px]"')
 })
 
 test("#911: çip şeridi iki kolonda ölçülmez, dokunulan çip tutulur, hareket azaltmaya uyar", () => {
@@ -182,8 +183,69 @@ test("#911: çip şeridi iki kolonda ölçülmez, dokunulan çip tutulur, hareke
   expect(NAV).not.toContain('behavior: "smooth"')
 })
 
-test("#911: boş şikâyet boş paragraf değil, açıklama gösterir", () => {
-  expect(SUMMARY).toContain("Şikayet girilmedi")
+test("#1143: şikâyet yalnız Özet bölümünde; boşsa açıklama gösterir", () => {
+  // Telefon özet kartı şikâyeti tekrar etmez (üstte kırpılmış kopya + altta tam metin vardı).
+  expect(SUMMARY).not.toContain("Müşteri şikayeti")
+  expect(SUMMARY).not.toContain("complaint")
+  expect(DETAIL).not.toContain("complaint={order.intake.customerComplaint}")
+  // Tutar ve adım yoksa boş kart çizilmez.
+  expect(SUMMARY).toContain("if (!money && !stepBlock) return null")
+  const ozet = DETAIL.slice(DETAIL.indexOf('id="ozet"'))
+  expect(ozet.indexOf("Müşteri şikayeti")).toBeGreaterThan(0)
+  expect(ozet).toContain("Şikayet girilmedi")
+})
+
+/**
+ * #1143 — tek kolonda hızlı işlemler ve bölüm çipleri tek yapışkan şeritte:
+ * üstte VE altta yapışkan (sayfanın her yerinde görünür); bölüm kaydırması
+ * şeridin ölçülen yüksekliğini (`--chips-h`) hesaba katar.
+ */
+test("#1143: hızlı işlemler + çipler tek yapışkan şeritte", () => {
+  const bar = rule(CSS, ".bar")
+  expect(bar).toContain("position:sticky")
+  expect(bar).toContain("top:var(--app-sticky-top,58px)")
+  expect(bar).toContain("bottom:0")
+  // Çipler artık kendi başına yapışkan değil; şeridin içinde.
+  expect(rule(CSS, ".chips")).not.toContain("position:sticky")
+  expect(rule(CSS, ".quickRow")).toContain("display:none")
+  expect(rule(CSS, ".section")).toContain("var(--chips-h,")
+  expect(ACTION_BAR).toContain('<OrderQuickActions actions={actions} onAction={onAction} layout="dock" />')
+  expect(ACTION_BAR).toContain("<OrderSectionNav rootRef={rootRef} onNavigate={onNavigate} />")
+  expect(ACTION_BAR).toContain('root.style.setProperty("--chips-h"')
+  expect(ACTION_BAR).toContain("new ResizeObserver(write)")
+  expect(DETAIL).toContain("<OrderActionBar")
+  expect(DETAIL).not.toContain("<OrderSectionNav")
+  // Başlık altındaki satır iki kolonda kalır, #1154'ten beri yapışkan.
+  expect(DETAIL).toContain("<OrderQuickRow rootRef={pageRef} actions={quickActions} onAction={handleQuickAction} />")
+})
+
+/**
+ * #1154 — iki kolonda hızlı işlem satırı `.bar` dilinde üst barın altına yapışır;
+ * ray satırın altından başlar, bölüm kaydırma hedefi satırın yüksekliğini sayar.
+ */
+test("#1154: iki kolonda yapışkan hızlı işlem satırı, ray ve kaydırma hedefi satırın altında", () => {
+  const twoColumn = CSS.slice(CSS.indexOf("@container detail (min-width:780px) {\n  .layout"))
+  const row = CSS.slice(CSS.indexOf("@container detail (min-width:780px) {\n  .quickRow"))
+  const quick = row.slice(0, row.indexOf("}\n}") + 1)
+  expect(quick).toContain("display:block")
+  expect(quick).toContain("position:sticky")
+  expect(quick).toContain("top:var(--app-sticky-top,58px)")
+  expect(quick).toContain("backdrop-filter")
+  expect(quick).not.toContain("bottom:")
+  // Bölüm kaydırma hedefi: tek kolondaki --chips-h yerine satırın ölçülen yüksekliği.
+  expect(twoColumn).toContain("--chips-h:var(--quick-h,")
+  // Ray satırın altından başlar; uzun ray yine ulaşılabilir (alt kenar kenetlemesi, taban yok).
+  const rail = twoColumn.slice(twoColumn.indexOf(".rail {"), twoColumn.indexOf("\n", twoColumn.indexOf(".rail {")))
+  expect(rail).toContain("top:min(")
+  expect(rail).not.toContain("max(")
+  expect(rail).toContain("var(--quick-h,0px)")
+  expect(twoColumn).toContain("--chips-h:var(--quick-h,0px)")
+  // İşlem yoksa boş şerit çizilmez ve --quick-h yazılmaz.
+  expect(ACTION_BAR).toContain("if (!hasActions) return null")
+  expect(rail).toContain("var(--rail-h,0px)")
+  expect(ACTION_BAR).toContain("export function OrderQuickRow")
+  expect(ACTION_BAR).toContain('root.style.setProperty("--quick-h"')
+  expect(ACTION_BAR).toContain("<OrderQuickActions actions={actions} onAction={onAction} />")
 })
 
 /**
@@ -260,4 +322,15 @@ test("#913: başlık blokları arası tek 24px adım", () => {
   // Bölüm yığını ve kolon aralığı değişmez.
   expect(rule(CSS, ".stack")).toContain("gap:28px")
   expect(rule(CSS, ".layout")).toContain("gap:28px")
+})
+
+test("#1146: Eksikler bölümü hızlı işlem şeridinin hemen altında, bölümlerden önce", () => {
+  const bar = DETAIL.indexOf("<OrderActionBar")
+  const checklist = DETAIL.indexOf("<OrderChecklist")
+  const layout = DETAIL.indexOf("<div className={detail.layout}>")
+  expect(bar).toBeGreaterThan(-1)
+  expect(checklist).toBeGreaterThan(bar)
+  expect(layout).toBeGreaterThan(checklist)
+  // Satır kuralları saf modülde; bileşen yalnız girdileri toplar.
+  expect(DETAIL).toContain("orderChecklist({")
 })

@@ -23,6 +23,17 @@ import {
 export async function searchGetirbakimProducts(
   input: GetirbakimSearchInput,
 ): Promise<GetirbakimProduct[]> {
+  return (await searchGetirbakimProductsOutcome(input)).products
+}
+
+/**
+ * `searchGetirbakimProducts` + "sonuç alınabildi mi" bilgisi (#1155). `ok:false`
+ * = sağlayıcıya ulaşılamadı (401/5xx/zaman aşımı/bozuk gövde); yüzey bunu
+ * "bu terim yok"tan ayırıp kısa bir not gösterir. Önbellek isabeti hep `ok`.
+ */
+export async function searchGetirbakimProductsOutcome(
+  input: GetirbakimSearchInput,
+): Promise<{ products: GetirbakimProduct[]; ok: boolean }> {
   const limit = clampGetirbakimLimit(input.limit)
   const oem = input.oem?.trim() || null
   const q = input.q?.trim() || null
@@ -30,11 +41,13 @@ export async function searchGetirbakimProducts(
 
   // Eşik altı serbest metin dışarı ÇIKMAZ. OEM sorgusu eşiğe tabi değil: kısa
   // ama geçerli parça kodları var ("OC90"), onları kesmek aramayı bozardı.
-  if (!oem && (!q || q.length < GETIRBAKIM_MIN_SEARCH_LEN)) return []
+  if (!oem && (!q || q.length < GETIRBAKIM_MIN_SEARCH_LEN)) {
+    return { products: [], ok: true }
+  }
 
   const key = getirbakimCacheKey({ q, oem, limit, vehicleTypeId })
   const cached = readGetirbakimCache(key)
-  if (cached) return cached
+  if (cached) return { products: cached, ok: true }
 
   const { products, ok } = await getGetirbakimProvider().searchOutcome({ q, oem, limit, vehicleTypeId })
 
@@ -43,7 +56,7 @@ export async function searchGetirbakimProducts(
   // aşımı, hata) YAZILMAZ: yazılsaydı GetirBakım bir kez yavaş kaldığında terim
   // TTL boyunca "ürün yok" görünürdü (#739).
   if (ok) writeGetirbakimCache(key, products)
-  return products
+  return { products, ok }
 }
 
 function matchesResolvedId(product: GetirbakimProduct, id: string): boolean {

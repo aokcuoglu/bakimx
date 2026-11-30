@@ -99,3 +99,73 @@ describe("public landing routes", () => {
     expect(response.headers.get("location")).toBe("https://bakimx.com/register/sales/opaque-token")
   })
 })
+
+describe("landing host (bakimx.com) routing — #1158", () => {
+  const onHost = (url: string, host: string) =>
+    middleware(new NextRequest(url, { headers: { host } }))
+  const onLanding = (path: string) => onHost(`https://bakimx.com${path}`, "bakimx.com")
+
+  test.each(["/pricing", "/features", "/xyz", "/intakes", "/admin-login-old", "/ordersxyz"])(
+    "unknown path %s falls through to not-found instead of redirecting",
+    async (path) => {
+      const response = await onLanding(path)
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get("location")).toBeNull()
+      expect(response.headers.get("x-middleware-next")).toBe("1")
+    },
+  )
+
+  test.each([
+    "/dashboard",
+    "/orders/abc?tab=parts",
+    "/customers",
+    "/settings/profile",
+    "/admin/sales",
+    "/technician",
+    "/onboarding",
+    "/checkout",
+  ])("known app path %s moves to the app host with 301", async (path) => {
+    const response = await onLanding(path)
+
+    expect(response.status).toBe(301)
+    expect(response.headers.get("location")).toBe(`https://app.bakimx.com${path}`)
+  })
+
+  test.each([
+    "/",
+    "/fiyatlar",
+    "/blog/x",
+    "/s/tok",
+    "/p/tok",
+    "/w/kod",
+    "/destek/tok",
+    "/invite/tok",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/llms.txt",
+    "/opengraph-image",
+  ])("public page %s is served on the landing host", async (path) => {
+    const response = await onLanding(path)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+  })
+
+  test("legacy /app redirects stay unchanged", async () => {
+    const root = await onLanding("/app")
+    expect(root.status).toBe(301)
+    expect(root.headers.get("location")).toBe("https://app.bakimx.com/dashboard")
+
+    const nested = await onLanding("/app/orders/1?x=1")
+    expect(nested.status).toBe(301)
+    expect(nested.headers.get("location")).toBe("https://app.bakimx.com/orders/1?x=1")
+  })
+
+  test("www moves to the apex with 301, unknown paths included", async () => {
+    const response = await onHost("https://www.bakimx.com/pricing", "www.bakimx.com")
+
+    expect(response.status).toBe(301)
+    expect(response.headers.get("location")).toBe("https://bakimx.com/pricing")
+  })
+})

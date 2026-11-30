@@ -106,14 +106,15 @@ import { compressImagesForUpload } from "@/lib/image/compress-image"
 import { cn } from "@/lib/utils"
 import { istanbulDateTimeInputValue } from "@/lib/istanbul-time"
 import { DeferUntilVisible } from "@/components/shared/defer-until-visible"
-import { OrderSectionNav } from "@/components/orders/order-section-nav"
+import { OrderActionBar, OrderQuickRow } from "@/components/orders/order-action-bar"
 import { OrderMobileSummary, OrderStatusCard } from "@/components/orders/order-status-summary"
 import { useOrderSectionScroll } from "@/components/orders/use-order-section-scroll"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { orderNextStep } from "@/lib/orders/next-step"
+import { orderChecklist, type OrderChecklistAction } from "@/lib/orders/order-checklist"
+import { OrderChecklist } from "@/components/orders/order-checklist"
 import { orderTotalsChain, totalsChainText } from "@/lib/orders/totals-chain"
 import { urlWithout, type OrderSectionId } from "@/lib/orders/detail-sections"
-import { OrderQuickActions } from "@/components/orders/order-quick-actions"
 import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
@@ -880,11 +881,56 @@ export function WorkOrderDetail({
     : null
   const [collectionModalOpen, setCollectionModalOpen] = useState(false)
 
+  // "Eksikler" (#1146): emirde ne kaldı. Satır kuralları saf modülde; burada
+  // yalnız girdiler toplanır ve eylemler mevcut akışlara bağlanır.
+  const checklist = orderChecklist({
+    status: order.status,
+    canTeam,
+    assigned: Boolean(order.assignedTechnicianId),
+    complaint: order.intake.customerComplaint,
+    canUsePhotoChecklist,
+    missingRequiredPhotos: missingRequired.map(([, type]) => type.label),
+    itemCount: order.items.length,
+    unpricedNames: unpricedItems.map((item) => item.name),
+    partsRequestCount: order.partsRequests.length,
+    undecidedNames: undecidedRequests.map((request) => request.partName),
+    approval: approvalStatus,
+    remaining: canCashbox && order.totals.hasAnyPrice ? order.remainingAmount : null,
+  })
+
   // Ödeme kartındaki "Tahsilat al" ve hızlı işlem aynı pencereyi açar; kart
   // zaten ekranda olduğu için buradan kaydırılmaz, adrese dokunulmaz.
   function openCollection(opener: HTMLElement) {
     rememberFocus(opener)
     setCollectionModalOpen(true)
+  }
+
+  function handleChecklistAction(action: OrderChecklistAction, opener: HTMLElement) {
+    switch (action) {
+      case "complaint":
+        if (canOpenInfoEditor) startEditInfo(opener)
+        else scrollToOrderSection("ozet")
+        return
+      case "photo":
+        focusPhoto(missingRequired[0]?.[0], undefined, opener)
+        return
+      case "addItem":
+        handleQuickAction("parca", opener)
+        return
+      case "items":
+        scrollToOrderSection("kalemler")
+        return
+      case "approval":
+        scrollToOrderSection("kanit")
+        return
+      case "collect":
+        if (quickActions.includes("tahsilat")) openCollection(opener)
+        else scrollToOrderSection("odeme")
+        return
+      case "assign":
+        // Usta satırı atama bileşenini kendisi çizer (assignSlot); buraya gelmez.
+        return
+    }
   }
 
   function handleQuickAction(action: OrderQuickAction, opener: HTMLElement) {
@@ -1082,7 +1128,8 @@ export function WorkOrderDetail({
         rememberOpener={rememberFocus}
       />
 
-      <OrderQuickActions actions={quickActions} onAction={handleQuickAction} />
+      {/* İki kolonda başlığın altında, kaydırınca yapışkan (#1154); tek kolonda yapışkan işlem şeridinde (#1143). */}
+      <OrderQuickRow rootRef={pageRef} actions={quickActions} onAction={handleQuickAction} />
 
       {error && (
         <Alert variant="destructive">
@@ -1157,12 +1204,11 @@ export function WorkOrderDetail({
       )}
 
       {/* #911 — tek sayfa + yan ray. Telefon özet kartı başlığın altında (para
-          raydaki Ödeme Özeti kartında, #912); bölüm çipleri üst barın altında
-          yapışkan (iki kolonda gizli).
+          raydaki Ödeme Özeti kartında, #912; şikâyet yalnız Özet bölümünde, #1143);
+          hızlı işlemler + bölüm çipleri tek yapışkan şeritte (#1143, iki kolonda gizli).
           Bloklar `data-section` taşır; tek kolonda ray kartları `order` ile
           ilgili bölümün içine girer (order-detail.module.css). */}
       <OrderMobileSummary
-        complaint={order.intake.customerComplaint}
         money={mobileMoney}
         nextStep={nextStep}
         status={order.status}
@@ -1171,7 +1217,30 @@ export function WorkOrderDetail({
         onNavigate={scrollToOrderSection}
       />
 
-      <OrderSectionNav rootRef={pageRef} onNavigate={scrollToOrderSection} />
+      <OrderActionBar
+        rootRef={pageRef}
+        actions={quickActions}
+        onAction={handleQuickAction}
+        onNavigate={scrollToOrderSection}
+      />
+
+      {checklist && (
+        <OrderChecklist
+          items={checklist}
+          onAction={handleChecklistAction}
+          assignSlot={
+            canTeam ? (
+              <TechnicianAssign
+                orderId={order.id}
+                assignedTechnicianId={order.assignedTechnicianId}
+                assignedTechnicianName={order.assignedTechnicianName}
+                technicians={technicians ?? []}
+                locked={orderLocked}
+              />
+            ) : undefined
+          }
+        />
+      )}
 
       <div className={detail.layout}>
         <div className={detail.main}>
@@ -1203,7 +1272,12 @@ export function WorkOrderDetail({
             >
               <div className={detail.block}>
                 <p className={detail.fieldLabel}>Müşteri şikayeti</p>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
+                {/* Şikâyetin tek yeri (#1143): boşsa boş paragraf değil açıklama. */}
+                {order.intake.customerComplaint.trim() ? (
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{order.intake.customerComplaint}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Şikayet girilmedi</p>
+                )}
               </div>
               {order.intake.internalNote && (
                 <div className={detail.block}>
@@ -1418,7 +1492,7 @@ export function WorkOrderDetail({
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Hasar detayı görselleri alttaki Hasar bölümünden eklenir.
+                      Hasar detayı görselleri alttaki Araç Görselleri bölümünden eklenir.
                     </p>
                   </div>}
                   {canUsePhotoChecklist && <div className="space-y-1.5">
@@ -1520,14 +1594,14 @@ export function WorkOrderDetail({
               )}
             </DetailPanel>
 
-            {/* Hasar */}
+            {/* Araç Görselleri — 3B araç / açılım şeması ve hasar kayıtları (#1164) */}
             {canUseDamageMap ? (
-              <DetailPanel title="Hasar">
+              <DetailPanel title="Araç Görselleri">
                 <div className={detail.block}>
                   {/* 3B görüntüleyici ve hasar kayıtları ağır: görünür alana yaklaşınca bağlanır (#911). */}
-                  {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #911: 390px'te ~755-770px,
-                      640px+ 580-680px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
-                  <DeferUntilVisible label="Hasar kaydı yükleniyor" placeholderClassName="min-h-[760px] sm:min-h-[640px]">
+                  {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #1164, tek sütun büyük görüntüleyici:
+                      390px'te ~770px, 1440px'te ~770px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
+                  <DeferUntilVisible label="Araç görselleri yükleniyor" placeholderClassName="min-h-[770px]">
                     <DamageCapture reloadKey={JSON.stringify([intake.damageMarks,intake.photos])} intakeFormId={intake.id} vehicle={intake.vehicle} readOnly={orderLocked} modalMetadata />
                   </DeferUntilVisible>
                 </div>
