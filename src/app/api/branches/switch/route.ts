@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { requireAuth } from "@/lib/auth"
+import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { activateWorkshopForUser, findActiveMembership } from "@/lib/membership"
 import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
@@ -56,10 +58,15 @@ export async function POST(request: Request) {
       )
     }
 
-    await activateWorkshopForUser({
-      userId: user.id,
-      workshopId,
-      role: membership.role,
+    // Kapalı şubeye geçiş engellenir (#1192); kapatma ile yarışta işlem içi kapı karar verir.
+    await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, workshopId)
+      await activateWorkshopForUser({
+        userId: user.id,
+        workshopId,
+        role: membership.role,
+        tx,
+      })
     })
     await establishSession(user.id, workshopId, membership.role)
 
