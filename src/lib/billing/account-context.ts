@@ -7,9 +7,9 @@ import { prisma } from "@/lib/db"
 import { canSwitchToAccountWorkshop } from "@/lib/billing/account-switch"
 import { findActiveMembership } from "@/lib/membership"
 import { effectivePaidAddonKeys, isAddonPeriodOpen, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
-import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
+import { buildAddonCancelState, EMPTY_ADDON_CANCEL_STATE } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
-import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
+import { buildBranchSlotCancelView, effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
 import { effectiveOcrFairUseLimit } from "@/lib/ocr/fair-use-shared"
 import { ADDON_OCR_FAIR_USE_LIMIT, getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
@@ -109,6 +109,18 @@ export async function getAccountBillingContext() {
       paidAddons: workshop.paidAddons,
       addons: workshop.addons,
       addonCancellations: workshop.addonCancellations,
+      branchSlots: account.isAccountWorkshop
+        ? buildBranchSlotCancelView({
+            subscriptionStatus: workshop.subscriptionStatus,
+            currentPeriodEnd: workshop.currentPeriodEnd,
+            addons: workshop.addons,
+            addonCancellations: workshop.addonCancellations,
+            extraBranchSlots: workshop.extraBranchSlots,
+            paidBranchSlots: workshop.paidBranchSlots,
+            usedBranchSlots: slotUsage.used,
+            now,
+          })
+        : EMPTY_ADDON_CANCEL_STATE.branchSlots,
       now,
     }),
     /** Şube hakkı durumu (kullanılan/limit/ücretli/tanımlı/alınabilir); şubede hesap değerleri. */
@@ -116,6 +128,7 @@ export async function getAccountBillingContext() {
       used: slotUsage.used,
       limit: slotUsage.limit,
       paid: slotUsage.paid,
+      pendingCancel: slotUsage.pendingCancel,
       granted: slotUsage.granted,
       maxPurchasable: slotUsage.maxPurchasable,
     },

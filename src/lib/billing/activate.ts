@@ -11,7 +11,7 @@ import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
 import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
-import { getOrderAddedBranchSlots } from "@/lib/billing/branch-slots"
+import { getOrderAddedBranchSlots, renewedPaidBranchSlots } from "@/lib/billing/branch-slots"
 
 export type SeatAdjustmentResult = {
   limit: number
@@ -181,12 +181,15 @@ export async function activateBillingOrder(
         if (branchLine) {
           const slots = await tx.workshop.findUnique({
             where: { id: account.id },
-            select: { extraBranchSlots: true },
+            select: { extraBranchSlots: true, paidBranchSlots: true, addonCancellations: true },
           })
           if (!slots) throw new Error("WORKSHOP_MISSING")
+          // #1122: bekleyen ek şube iptali varken yenileme kalemi ücretli hak eksi iptal
+          // adedidir; iptal edilecek hak dönem sonunda uygulanana kadar ücretli sayılmaya
+          // devam eder, yoksa aynı hak iki kez düşerdi.
           await tx.workshop.update({
             where: { id: account.id },
-            data: { paidBranchSlots: Math.min(slots.extraBranchSlots, branchLine.quantity) },
+            data: { paidBranchSlots: renewedPaidBranchSlots({ ...slots, paidQuantity: branchLine.quantity }) },
           })
         }
       }

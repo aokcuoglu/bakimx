@@ -6,7 +6,12 @@ import { activateWorkshopForUser, ensureMembership } from "@/lib/membership"
 import { ensureWorkshopOrganizationTx } from "@/lib/billing/branch-organization"
 import { isLoginCodeConflict, workshopCodeCandidate } from "@/lib/workshop-code"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { BranchSlotsExhaustedError, branchPurchaseAvailability, evaluateBranchSlots } from "@/lib/billing/branch-slots"
+import {
+  BranchSlotsExhaustedError,
+  branchPurchaseAvailability,
+  evaluateBranchSlots,
+  pendingBranchSlotCancellation,
+} from "@/lib/billing/branch-slots"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { actorCan } from "@/lib/roles"
 import { assertCan } from "@/lib/rbac"
@@ -105,6 +110,8 @@ export async function POST(request: Request) {
               bakimxDiscountBps: true,
               addons: true,
               extraBranchSlots: true,
+              paidBranchSlots: true,
+              addonCancellations: true,
             },
           })
           if (!account) throw new Error("WORKSHOP_MISSING")
@@ -116,6 +123,8 @@ export async function POST(request: Request) {
             customerWorkshopCount,
             extraBranchSlots: account.extraBranchSlots,
             isTrialing: account.subscriptionStatus === "trialing",
+            // Dönem sonunda kapanacak ücretli haklarla yeni şube açılmaz (#1122).
+            pendingCancelledSlots: pendingBranchSlotCancellation(account),
           })
           if (!slots.canCreate) throw new BranchSlotsExhaustedError(slots.used, slots.limit)
 

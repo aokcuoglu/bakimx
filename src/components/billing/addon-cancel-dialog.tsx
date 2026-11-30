@@ -29,7 +29,8 @@ export function addonCancelBadge(
   state: AddonCancelState | undefined,
   key: string,
 ): { label: string; variant: "outline" } | undefined {
-  return state?.pending.some((p) => p.key === key) ? { label: "İptal edilecek", variant: "outline" } : undefined
+  const pending = key === "multiBranch" ? state?.branchSlots.pending != null : state?.pending.some((p) => p.key === key)
+  return pending ? { label: "İptal edilecek", variant: "outline" } : undefined
 }
 
 /**
@@ -38,6 +39,8 @@ export function addonCancelBadge(
  */
 export function hasAddonCancelAction(state: AddonCancelState | undefined, key: string, canCancel: boolean): boolean {
   if (!state || !canCancel) return false
+  // Ek şube hakkı: yalnız bekleyen iptal geri alınabilirken; iptal düğmesi adetli, ayrı yoldan (#1122).
+  if (key === "multiBranch") return state.branchSlots.pending?.resumable === true
   const pending = state.pending.find((p) => p.key === key)
   if (pending) return pending.resumable
   return isSelfCancellableAddonKey(key) && state.cancellable.includes(key)
@@ -62,7 +65,7 @@ export function AddonCancelRowAction({
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const pending = state?.pending.find((p) => p.key === addonKey)
+  const pending = addonKey === "multiBranch" ? state?.branchSlots.pending : state?.pending.find((p) => p.key === addonKey)
   const name = addonName(addonKey)
 
   async function resume() {

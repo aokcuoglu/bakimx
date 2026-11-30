@@ -17,6 +17,8 @@ type W = {
   addons: string[]
   paidAddons: string[]
   addonCancellations: unknown
+  extraBranchSlots: number
+  paidBranchSlots: number
 }
 
 let workshops: W[] = []
@@ -81,6 +83,8 @@ function ws(id: string, createdAt: number, over: Partial<W> = {}): W {
     addons: [...VIN, ...OCR],
     paidAddons: [],
     addonCancellations: null,
+    extraBranchSlots: 0,
+    paidBranchSlots: 0,
     ...over,
   }
 }
@@ -171,6 +175,106 @@ describe("applyDueAddonCancellationsTx", () => {
     expect(res.removedKeys).toEqual([])
     expect(workshops[0].paidAddons).toEqual(["vinLookup", "ocrIntake"])
     expect(audits).toEqual([])
+  })
+})
+
+describe("ek şube hakkı iptali uygulaması (#1122)", () => {
+  const branchEntry = (quantity: number, effectiveAt: Date = inDays(-1)): AddonCancellationEntry => ({
+    ...entry("multiBranch", effectiveAt),
+    quantity,
+  })
+  /** w1 hesap; w2..w(n) şube. Hesap: 4 limit (3 ücretli + 1 tanımlı). */
+  function setup(opts: { used: number; cancel: AddonCancellationEntry; paid?: number; extra?: number }) {
+    workshops = [
+      ws("w1", 1, {
+        addons: [...VIN, "multiBranch"],
+        paidAddons: ["vinLookup", "multiBranch"],
+        extraBranchSlots: opts.extra ?? 4,
+        paidBranchSlots: opts.paid ?? 3,
+        addonCancellations: json(opts.cancel),
+      }),
+      ...Array.from({ length: opts.used }, (_, i) => ws(`b${i}`, 10 + i, { addons: [...VIN, "multiBranch"] })),
+    ]
+  }
+
+  test("limit ve ücretli hak birlikte Q düşer; özellik, paidAddons ve tanımlı hak değişmez; girdi listeden düşer", async () => {
+    setup({ used: 1, cancel: branchEntry(2) })
+    const res = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(res).toEqual({ removedKeys: [], removedBranchSlots: 2 })
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+    // tanımlı hak = limit - ücretli: önce 1, sonra 1
+    expect(workshops[0].paidAddons).toEqual(["vinLookup", "multiBranch"])
+    expect(workshops[0].addons).toContain("multiBranch")
+    expect(workshops[1].addons).toContain("multiBranch")
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(audits).toEqual([
+      {
+        action: "billing_addon_cancellation_applied",
+        meta: expect.objectContaining({
+          key: "multiBranch",
+          quantity: 2,
+          appliedQuantity: 2,
+          extraBranchSlots: { before: 4, after: 2 },
+          paidBranchSlots: { before: 3, after: 1 },
+          used: 1,
+          applied: true,
+          requestedByUserId: "u1",
+        }),
+      },
+    ])
+  })
+
+  test("ikinci çalıştırma bir şey yapmaz (çift düşüm yok)", async () => {
+    setup({ used: 0, cancel: branchEntry(2) })
+    await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    const again = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(again).toEqual({ removedKeys: [], removedBranchSlots: 0 })
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+    expect(audits).toHaveLength(1)
+  })
+
+  test("admin ücretli hakkı sonradan düşürdüyse yalnız kalan ücretli hak kapanır", async () => {
+    setup({ used: 0, cancel: branchEntry(3), paid: 1, extra: 4 })
+    const res = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(res.removedBranchSlots).toBe(1)
+    expect(workshops[0].extraBranchSlots).toBe(3)
+    expect(workshops[0].paidBranchSlots).toBe(0)
+  })
+
+  test("kullanım limiti aşacaksa adet kullanıma göre kırpılır; hiç kapanmazsa sayaçlar aynı kalır ve denetim applied:false", async () => {
+    setup({ used: 3, cancel: branchEntry(2) })
+    const res = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(res.removedBranchSlots).toBe(1)
+    expect(workshops[0].extraBranchSlots).toBe(3)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+
+    setup({ used: 4, cancel: branchEntry(2) })
+    audits = []
+    const none = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(none.removedBranchSlots).toBe(0)
+    expect(workshops[0].extraBranchSlots).toBe(4)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(workshops[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(audits[0]?.meta).toMatchObject({ appliedQuantity: 0, applied: false })
+  })
+
+  test("vadesi gelmemiş ek şube girdisi dokunulmadan kalır", async () => {
+    setup({ used: 0, cancel: branchEntry(2, inDays(4)) })
+    const res = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(res.removedBranchSlots).toBe(0)
+    expect(workshops[0].extraBranchSlots).toBe(4)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+  })
+
+  test("vadesi gelmiş hesap lisansı iptali ile birlikte: ikisi de uygulanır, sayaç anahtar sayısına eklenir", async () => {
+    setup({ used: 0, cancel: branchEntry(1) })
+    workshops[0].addonCancellations = json(branchEntry(1), entry("vinLookup", inDays(-1)))
+    const res = await applyDueAddonCancellationsTx(tx as never, "w1", now)
+    expect(res).toEqual({ removedKeys: ["vinLookup"], removedBranchSlots: 1 })
+    expect(workshops[0].paidAddons).toEqual(["multiBranch"])
+    expect(workshops[0].extraBranchSlots).toBe(3)
   })
 })
 
