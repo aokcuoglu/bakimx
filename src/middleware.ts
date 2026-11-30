@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server"
+import { isKnownAppPath } from "@/lib/app-route-segments"
+import { isPublicPage } from "@/lib/public-pages"
 import { getSession, sessionOptions } from "@/lib/session"
 import {
   AUTH_BOUNCE_COOKIE,
@@ -23,17 +25,9 @@ import type { NextRequest } from "next/server"
 const APP_ORIGIN = "https://app.bakimx.com"
 const LANDING_ORIGIN = "https://bakimx.com"
 
-// Pages served on the landing host. Everything else is app surface.
-// /admin-login: platform personelinin Google SSO kapısı (BAK-94). Oturum
-// AÇMADAN erişilebilmesi gerekir, yani public; konsolun kendisi (`/admin`)
-// yönetici olmayana 404 vermeye devam eder.
-const PUBLIC_EXACT = new Set(["/", "/login", "/admin-login", "/forgot-password", "/register", "/privacy", "/terms", "/kvkk", "/acik-riza", "/fiyatlar", "/oto-servis-programi", "/dijital-arac-kabul", "/is-emri-programi", "/karsilastir/defter-excel-oto-servis-programi", "/blog", "/contact-us", "/status", "/kilavuz", "/design", "/robots.txt", "/sitemap.xml", "/llms.txt", "/opengraph-image", "/twitter-image"])
-// /payment/result: TAMI 3DS/callback tarayıcıyı oturumsuz (public checkout) da
-// buraya 303'ler; sonuç DB'den okunur, tenant sızıntısı yok (bkz. result/page.tsx).
-// /w/<kod>: İş yeri özel giriş ekranı (BAK-38) — e-postasız kullanıcı için tenant seçimi.
-// /destek/<token>: canlı destek "sohbete dön" bağlantısı (BAK-99) — e-postadaki
-// bağlantı oturumsuz bir tarayıcıda açılır, auth kapısına takılırsa asla açılmaz.
-const PUBLIC_PREFIX = ["/s/", "/p/", "/w/", "/invite/", "/register/", "/demo", "/satin-al", "/payment", "/reset-password/", "/destek/", "/rehber/", "/blog/"]
+// Landing host routing (#1158): a public page (`@/lib/public-pages`) is served
+// here; a known app segment (`@/lib/app-route-segments`) is 301'd to the app
+// host; anything else falls through to Next's not-found page with HTTP 404.
 
 // API auth (host-agnostic — same container serves both hosts).
 const PUBLIC_API_PREFIX = ["/api/auth", "/api/checkout", "/api/demo-request", "/api/support-request", "/api/cron"]
@@ -45,10 +39,6 @@ const PROTECTED_API_PREFIX = [
   "/api/billing", "/api/communications", "/api/calendar",
   "/api/catalog",
 ]
-
-function isPublicPage(pathname: string): boolean {
-  return PUBLIC_EXACT.has(pathname) || PUBLIC_PREFIX.some((p) => pathname.startsWith(p))
-}
 
 /**
  * Zorla çıkış sinyali. (app)/layout.tsx, oturumu artık geçerli olmayan bir
@@ -227,7 +217,12 @@ export async function middleware(request: NextRequest) {
     return clearBounceIfPresent(request, NextResponse.next())
   }
   // app path requested on the landing host → move it to the app host
-  return NextResponse.redirect(`${APP_ORIGIN}${pathname}${search}`, 301)
+  if (isKnownAppPath(pathname)) {
+    return NextResponse.redirect(`${APP_ORIGIN}${pathname}${search}`, 301)
+  }
+  // #1158: unknown path → Next renders not-found.tsx with HTTP 404 (no redirect
+  // chain to /login, which Google reported as Soft 404 / redirected page).
+  return NextResponse.next()
 }
 
 export const config = {
