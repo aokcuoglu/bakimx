@@ -35,19 +35,18 @@ import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { clampPaidBranchSlots, currentPaidBranchSlots } from "@/lib/billing/branch-slots"
-import {
-  ADDON_CANCEL_ERRORS,
-  parseAddonCancellations,
-  serializeAddonCancellations,
-} from "@/lib/billing/addon-cancellation"
+import { parseAddonCancellations } from "@/lib/billing/addon-cancellation"
 import { addonCancellationsColumn } from "@/lib/billing/apply-addon-cancellations"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
-import {
-  buildAdminAddonCancellationRows,
-  pruneBranchSlotCancellation,
-} from "@/lib/billing/admin-addon-cancellations"
+import { pruneBranchSlotCancellation } from "@/lib/billing/admin-addon-cancellations"
 import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
+import { clearAddonCancellationTx } from "@/lib/admin/clear-addon-cancellation"
+import {
+  CANCELLATION_NOTICE_REASONS,
+  notifyAddonCancellationCleared,
+  type CancellationNoticeResult,
+} from "@/lib/admin/addon-cancellation-notice"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
@@ -504,7 +503,10 @@ export async function setWorkshopOcrExtraScans(workshopId: string, extraScans: u
  * denetim kaydı `due`/`periodExtended` ile taşır. Bekleyen bir ödeme varken
  * kaldırılamaz: sipariş, iptali bilerek fiyatlanmıştır.
  */
-export async function clearWorkshopAddonCancellation(workshopId: string, input: unknown): Promise<Result> {
+export async function clearWorkshopAddonCancellation(
+  workshopId: string,
+  input: unknown,
+): Promise<Result | { ok: true; notified: boolean; notifyReason?: string }> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
   const parsed = clearAddonCancellationSchema.safeParse(input)
@@ -521,73 +523,22 @@ export async function clearWorkshopAddonCancellation(workshopId: string, input: 
   if (!head) return { ok: false, error: "İş yeri bulunamadı." }
   await releaseExpiredAddonOrders({ workshopId: { in: (await resolveBillingAccount(head)).workshopIds } }, now)
 
-  const result = await prisma.$transaction(async (tx) => {
-    const self = await tx.workshop.findFirst({
-      where: { id: workshopId, kind: "customer" },
-      select: { id: true, organizationId: true },
-    })
-    if (!self) return { ok: false as const, error: "İş yeri bulunamadı." }
-    const { accountWorkshopId, workshopIds } = await resolveBillingAccount(self, tx)
-    await lockAccountThenBranchesTx(tx, accountWorkshopId)
-    const account = await tx.workshop.findUnique({
-      where: { id: accountWorkshopId },
-      select: {
-        addonCancellations: true,
-        currentPeriodEnd: true,
-        paidAddons: true,
-        addons: true,
-        extraBranchSlots: true,
-        paidBranchSlots: true,
-      },
-    })
-    if (!account) return { ok: false as const, error: "İş yeri bulunamadı." }
-    const entries = parseAddonCancellations(account.addonCancellations)
-    const entry = entries.find((e) => e.key === key)
-    if (!entry) return { ok: false as const, error: ADDON_CANCEL_ERRORS.not_cancelled }
-    const pendingOrders = await tx.billingOrder.count({
-      where: { workshopId: { in: workshopIds }, status: "pending_payment" },
-    })
-    if (pendingOrders > 0) {
-      return { ok: false as const, error: "Bekleyen bir ödeme varken iptal kaldırılamaz; önce siparişi sonuçlandırın." }
-    }
-    const row = buildAdminAddonCancellationRows({
-      addonCancellations: account.addonCancellations,
-      paidAddons: account.paidAddons,
-      addons: account.addons,
-      extraBranchSlots: account.extraBranchSlots,
-      paidBranchSlots: account.paidBranchSlots,
-      currentPeriodEnd: account.currentPeriodEnd,
-      now,
-    }).find((r) => r.key === key)
-    await tx.workshop.update({
-      where: { id: accountWorkshopId },
-      data: { addonCancellations: addonCancellationsColumn(entries.filter((e) => e !== entry)) },
-    })
-    // `AuditLogAction` transaction dışında yazar; yazım ile kayıt atomik kalsın.
-    await tx.auditLog.create({
-      data: {
-        workshopId: accountWorkshopId,
-        actorUserId: ctx.user.id,
-        entityType: "Workshop",
-        entityId: accountWorkshopId,
-        action: "admin_addon_cancellation_cleared",
-        metadataJson: JSON.stringify({
-          ...serializeAddonCancellations([entry])[0],
-          state: row?.state ?? null,
-          effectiveQuantity: row?.effectiveQuantity ?? null,
-          due: entry.effectiveAt.getTime() <= now.getTime(),
-          periodExtended: row?.periodExtended ?? false,
-          currentPeriodEnd: account.currentPeriodEnd?.toISOString() ?? null,
-          targetWorkshopId: workshopId,
-        }),
-      },
-    })
-    return { ok: true as const, accountWorkshopId }
-  })
+  const result = await prisma.$transaction((tx) =>
+    clearAddonCancellationTx(tx, { workshopId, key, actorUserId: ctx.user.id, source: "admin", now }),
+  )
   if (!result.ok) return result
   revalidatePath(`/admin/workshops/${result.accountWorkshopId}`, "page")
   if (result.accountWorkshopId !== workshopId) revalidatePath(`/admin/workshops/${workshopId}`, "page")
-  return { ok: true }
+  // Geçersiz (moot) satır temizliği kiracıyı ilgilendirmez; geçerli iptalin kaldırılması bildirilir (#1194).
+  // İşlem kaydedildikten SONRA, en-iyi-çaba: gönderim hatası eylemi bozmaz.
+  if (result.row.state === "moot") return { ok: true, notified: false }
+  const notice = await notifyAddonCancellationCleared(prisma, {
+    accountWorkshopId: result.accountWorkshopId,
+    row: result.row,
+  }).catch((): CancellationNoticeResult => ({ notified: false, reason: "send_failed" }))
+  return notice.notified
+    ? { ok: true, notified: true }
+    : { ok: true, notified: false, notifyReason: CANCELLATION_NOTICE_REASONS[notice.reason] }
 }
 
 /** Update the workflow status of a public demo request lead.

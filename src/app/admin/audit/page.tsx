@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { FilterSelect } from "@/components/shared/filter-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auditActionLabel } from "@/lib/admin/activity-labels"
+import { collectAuditMetadataRefs, type AuditNames } from "@/lib/admin/audit-metadata"
 import { AuditLogDetailDialog } from "./audit-log-detail-dialog"
 import { formatTrDate } from "@/lib/format-date"
 
@@ -97,6 +98,41 @@ export default async function AdminAuditPage({
     prisma.auditLog.findMany({ where: { workshop: { kind: "customer" } }, distinct: ["action"], orderBy: { action: "asc" }, select: { action: true } }),
   ])
 
+  // #1194: metadata'daki kullanıcı/atölye kimlikleri adla gösterilir — sayfa başına tek kullanıcı
+  // sorgusu; atölye adları zaten yüklü `workshops` listesinden gelir, listede olmayanlar (şube/iç) tek sorguyla.
+  const refs = logs.map((log) => collectAuditMetadataRefs(log.metadataJson))
+  const userIds = [...new Set(refs.flatMap((r) => r.userIds))]
+  const workshopNames = new Map(workshops.map((w) => [w.id, w.name]))
+  const missingWorkshopIds = [...new Set(refs.flatMap((r) => r.workshopIds))].filter((id) => !workshopNames.has(id))
+  const [refUsers, refWorkshops] = await Promise.all([
+    userIds.length > 0
+      ? prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, firstName: true, lastName: true, email: true, username: true },
+        })
+      : [],
+    missingWorkshopIds.length > 0
+      ? prisma.workshop.findMany({ where: { id: { in: missingWorkshopIds } }, select: { id: true, name: true } })
+      : [],
+  ])
+  for (const w of refWorkshops) workshopNames.set(w.id, w.name)
+  const userName = new Map(
+    refUsers.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || u.username || u.id]),
+  )
+  // Her satıra yalnız kendi kimliklerinin adları gider (istemciye tüm sözlük serileştirilmez).
+  const pick = (ids: string[], source: Map<string, string>): Record<string, string> => {
+    const out: Record<string, string> = {}
+    for (const id of ids) {
+      const name = source.get(id)
+      if (name) out[id] = name
+    }
+    return out
+  }
+  const namesFor = (index: number): AuditNames => ({
+    users: pick(refs[index].userIds, userName),
+    workshops: pick(refs[index].workshopIds, workshopNames),
+  })
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const knownActions = actions.map(({ action }) => action)
 
@@ -178,7 +214,7 @@ export default async function AdminAuditPage({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {logs.map((log) => (
+                {logs.map((log, index) => (
                   <TableRow key={log.id}>
                     <TableCell>
                       <AuditLogDetailDialog
@@ -192,6 +228,7 @@ export default async function AdminAuditPage({
                           timeZone: "Europe/Istanbul",
                         })}
                         entityLabel={entityLabel(log.entityType, log.entityId)}
+                        names={namesFor(index)}
                       />
                     </TableCell>
                     <TableCell>
