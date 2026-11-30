@@ -442,6 +442,17 @@ test("Radix overlay'leri ilk Escape'i açık Base UI popup'ına bırakıyor", ()
   }
 })
 
+// #1195 — toast'a dokunmak Dialog/Sheet'i kapatmaz ve Radix body kilidi toaster'a sızmaz.
+test("Dialog/Sheet toast etkileşiminde açık kalıyor, toaster dokunmaya açık", () => {
+  for (const file of ["dialog.tsx", "sheet.tsx"]) {
+    const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
+    expect(source).toContain("onInteractOutside={(event) => keepOpenOnToastInteraction(event, onInteractOutside)}")
+  }
+  const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
+  const block = css.match(/\n\[data-sonner-toaster\] \{[^}]*\}/)?.[0] ?? ""
+  expect(block).toContain("pointer-events: auto")
+})
+
 /**
  * Guard artık paylaşılan bileşende; call-site'a geri kopyalanması iki yazımın
  * ayrışmasına ve "burada var, şurada yok" borcuna dönüyordu. Item `onClick`

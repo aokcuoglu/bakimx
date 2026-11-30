@@ -280,7 +280,7 @@ function AddonList({
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="space-y-1">
-        <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
+        <h3 id={headingId} className="scroll-mt-20 text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
         <p className="text-xs leading-5 text-muted-foreground">
           {presentation === "public"
             ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."

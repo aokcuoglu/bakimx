@@ -335,6 +335,10 @@
    şart. Aynı sebeple `mobileOffset` prop'u da tek başına yetmez: o yalnız
    <600px'e uygulanır, alt nav ise 1024px'e kadar duruyor. */
 [data-sonner-toaster] {
+  /* Radix modal DismissableLayer body'ye `pointer-events: none` basar; toaster
+     body'nin doğrudan çocuğu olduğundan bunu miras alır ve dokunuşlar toast'ın
+     altına düşer. Açıkça `auto` ver (Dialog/Sheet açıkken de eylem düğmesi çalışsın). */
+  pointer-events: auto;
   /* <600px: sonner mobil offset'i kullanır */
   --mobile-offset-bottom: calc(78px + env(safe-area-inset-bottom)) !important;
   /* 600–1023px: masaüstü offset'i kullanılır ama alt nav hâlâ ekranda */
