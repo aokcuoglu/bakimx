@@ -37,10 +37,8 @@ test("iki ekran ortak bileşeni kullanır, uzun etiket geri gelmez", () => {
  * ikinci, capture'sız girdiyi de taşımalı.
  */
 const SRC = join(import.meta.dir, "..", "..")
-/** Geçiş bekleyen dosyalar — issue numarasıyla. */
-const CAMERA_ONLY_PENDING: Record<string, string> = {
-  "components/technician/technician-photo-upload.tsx": "#1161 Takip: teknisyen iş ekranı fotoğrafı",
-}
+/** Geçiş bekleyen dosyalar — issue numarasıyla. #1165'ten beri boş. */
+const CAMERA_ONLY_PENDING: Record<string, string> = {}
 
 test("capture'lı her dosya girdisinin yanında galeri girdisi var", () => {
   const glob = new Bun.Glob("**/*.tsx")
@@ -59,8 +57,12 @@ test("capture'lı her dosya girdisinin yanında galeri girdisi var", () => {
   expect(offenders).toEqual([])
 })
 
-test("Dış Alım kutu fotoğrafı ortak Kamera / Galeri düğmelerini kullanır", () => {
-  for (const src of [read("..", "parts", "part-box-capture.tsx"), read("..", "purchases", "purchase-detail-dialog.tsx")]) {
+test("Dış Alım ve teknisyen fotoğrafı ortak Kamera / Galeri düğmelerini kullanır", () => {
+  for (const src of [
+    read("..", "parts", "part-box-capture.tsx"),
+    read("..", "purchases", "purchase-detail-dialog.tsx"),
+    read("..", "technician", "technician-photo-upload.tsx"),
+  ]) {
     expect(src).toContain("<PhotoSourceButtons")
     expect(src).toContain('capture="environment"')
   }
