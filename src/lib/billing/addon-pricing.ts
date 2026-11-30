@@ -1,5 +1,10 @@
 import { CYCLE_DAYS, DAY_MS } from "@/lib/billing/proration"
-import { MAX_EXTRA_BRANCH_SLOTS, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
+import {
+  currentPaidBranchSlots,
+  effectivePaidBranchSlots,
+  MAX_EXTRA_BRANCH_SLOTS,
+  maxPurchasableBranchSlots,
+} from "@/lib/billing/branch-slots"
 import { hasFeature, normalizeAddons, type AddonFeature, type PlanTier } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
 import { parseAddonCancellations, pendingCancelledKeys, planDueCancellations, serializeAddonCancellations } from "@/lib/billing/addon-cancellation"
@@ -190,6 +195,19 @@ export function paidAddonKeysAfterFeatureChange(
 }
 
 /**
+ * Hesapta bugün ücretli olan anahtarlar (iptal girdisinden bağımsız): `paidAddons`
+ * içinde olup özellikleri hâlâ açık olanlar. `vinLookup` yalnız `addons`
+ * `vinLookup` ve `partsCatalog`'u birlikte taşıyorsa kalır. Yenileme
+ * (`effectivePaidAddonKeys`) ve admin ek özellik MRR'ı aynı süzgeci kullanır (#1181).
+ */
+export function currentPaidAddonKeys(workshop: {
+  paidAddons: readonly string[]
+  addons: readonly string[]
+}): AddonOrderKey[] {
+  return paidAddonKeysAfterFeatureChange(workshop.paidAddons.filter(isAddonOrderKey), normalizeAddons(workshop.addons))
+}
+
+/**
  * Yenilemede tahsil edilecek anahtarlar (#1049): `paidAddons` içinde olup
  * özellikleri hâlâ açık olanlar. Senkron öncesi admin tarafından kapatılmış
  * satın alınmış bir ek özellik tahsil edilmez / yeniden açılmaz. Sunucu ve
@@ -205,10 +223,43 @@ export function effectivePaidAddonKeys(workshop: {
   addonCancellations: unknown
 }): AddonOrderKey[] {
   const cancelled = new Set<string>(pendingCancelledKeys(workshop.addonCancellations))
-  return paidAddonKeysAfterFeatureChange(
-    workshop.paidAddons.filter(isAddonOrderKey),
-    normalizeAddons(workshop.addons),
-  ).filter((key) => !cancelled.has(key))
+  return currentPaidAddonKeys(workshop).filter((key) => !cancelled.has(key))
+}
+
+/**
+ * Yenilemenin ek özellik girdilerini okuyan hesap satırı (#1181). `addonCancellations`
+ * bilerek zorunlu: alanı seçmeyi unutan çağıran iptal edilmiş kalemi gelir sayardı.
+ */
+export type RenewalAddonRow = {
+  paidAddons: readonly string[]
+  addons: readonly string[]
+  paidBranchSlots: number
+  extraBranchSlots: number
+  /** Hesabın ham `addonCancellations` Json değeri; bozuk girdi yok sayılır. */
+  addonCancellations: unknown
+}
+
+/** `priceRenewalAddonLines`'a giren ek özellik anahtarları ve ücretli ek şube hakkı. */
+export type RenewalAddonInputs = { keys: AddonOrderKey[]; paidBranchSlots: number }
+
+/**
+ * Hesapta bugün ücretli olan ek özellik girdileri (iptaller düşülmeden): özellik
+ * süzgecinden geçmiş anahtarlar (`currentPaidAddonKeys`) ve `multiBranch` açık
+ * değilse 0, açıksa limite çekilmiş ücretli hak (`currentPaidBranchSlots`).
+ * Admin "Ek özellik MRR"ının (gerçekleşen) tek kaynağı (#1181).
+ */
+export function currentRenewalAddonInputs(workshop: RenewalAddonRow): RenewalAddonInputs {
+  return { keys: currentPaidAddonKeys(workshop), paidBranchSlots: currentPaidBranchSlots(workshop) }
+}
+
+/**
+ * Bir sonraki yenilemede tahsil edilecek ek özellik girdileri: dönem sonunda
+ * iptal edilecek anahtarlar ve hak düşülmüş hâli (`effectivePaidAddonKeys`,
+ * `effectivePaidBranchSlots`). Yenileme siparişi ve admin "İptaller sonrası"
+ * MRR'ı aynı girdiyi kullanır (#1181).
+ */
+export function effectiveRenewalAddonInputs(workshop: RenewalAddonRow): RenewalAddonInputs {
+  return { keys: effectivePaidAddonKeys(workshop), paidBranchSlots: effectivePaidBranchSlots(workshop) }
 }
 
 /**
