@@ -120,14 +120,19 @@ function SelectContent({
         sideOffset={sideOffset}
         {...props}
       >
-        <SelectScrollUpButton />
+        {/*
+          Radix kaydırma okları (ScrollUp/DownButton) bilinçli olarak YOK (#1172):
+          yukarı ok montajında odaklı kalemi `scrollIntoView` ile geri çeker —
+          dokunmatikte odak ilk kalemde kaldığından liste başa döner — aşağı ok da
+          parmak üstünden geçince 50 ms'lik otomatik kaydırma başlatır. İkisi
+          telefonda sonsuz bir salınım üretiyordu. Liste doğal kaydırılır.
+        */}
         <SelectPrimitive.Viewport
           data-position={position}
           className="w-full"
         >
           {children}
         </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )

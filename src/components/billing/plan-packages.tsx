@@ -30,6 +30,8 @@ import {
 } from "@/lib/plans-catalog"
 import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowView, type AddonRowViews } from "@/lib/billing/addon-row-state"
 import { ADDON_SECTION_ID, PLAN_SECTION_ID } from "@/lib/billing/addon-purchase"
+import { cn } from "@/lib/utils"
+import { branchRowActions } from "@/lib/billing/branch-slots"
 import { formatAddonMinor, isAddonOrderKey, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonLandingReason } from "@/lib/billing/addon-landing"
 import { FEATURE_CATALOG, addonContactMessage } from "@/lib/feature-catalog"
@@ -39,6 +41,7 @@ import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
 import { AddonCancelRowAction, addonCancelBadge, addonCancelCaption, hasAddonCancelAction } from "@/components/billing/addon-cancel-dialog"
+import { formatTrLongDate } from "@/lib/format-date"
 
 type BillingCycle = "monthly" | "yearly"
 
@@ -167,13 +170,28 @@ function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: bo
   }
 }
 
-export type BranchSlotsView = { used: number; limit: number; paid: number; granted: number; maxPurchasable: number }
+export type BranchSlotsView = {
+  used: number
+  limit: number
+  paid: number
+  granted: number
+  maxPurchasable: number
+  /** Dönem sonunda kapanacak ücretli hak (#1122); `limit` bunu zaten düşmüş sayar. */
+  pendingCancel?: number
+  /** Bekleyen iptalin kapanış tarihi. */
+  pendingCancelAt?: Date | string | null
+}
 
 function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
   if (!slots) return undefined
-  const lines = [`Kullanılan: ${slots.used} / ${slots.limit} şube hakkı`]
+  const pending = slots.pendingCancel ?? 0
+  const lines = [`Kullanılan: ${slots.used} / ${slots.limit + pending} şube hakkı`]
   if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
   if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
+  if (pending > 0) {
+    const when = slots.pendingCancelAt ? `${formatTrLongDate(slots.pendingCancelAt)} tarihinde` : "dönem sonunda"
+    lines.push(`${pending} ücretli hak ${when} kapanacak; yenilemede ücretlendirilmez.`)
+  }
   return lines
 }
 
@@ -202,10 +220,12 @@ function AddonRow({
   const badge = badgeOverride ?? addonBadge(addon, view)
   const note = isSettings ? addonStateNote(view, canPurchase, maxReached) : null
   const closed = addon.features.filter((f) => !view.openFeatures.includes(f))
+  // İki düğmeli satır (ek şube) telefonda eylemleri metnin ALTINA alır; metin tam genişlik kalır (#1122).
+  const stackActions = addon.unit === "extraBranch"
   return (
-    <li className="flex items-start gap-3 px-4 py-3">
+    <li className={cn("flex items-start gap-3 px-4 py-3", stackActions && "flex-wrap sm:flex-nowrap")}>
       <PlusCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
+      <div className={cn("min-w-0 flex-1", stackActions && "max-sm:min-w-[calc(100%-1.75rem)]")}>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-sm font-medium text-foreground">{addon.name}</span>
           <Badge variant={badge.variant} className={badge.className}>{badge.label}</Badge>
@@ -222,7 +242,9 @@ function AddonRow({
           </p>
         )}
       </div>
-      {action && <div className="shrink-0 self-start">{action}</div>}
+      {action && (
+        <div className={cn("shrink-0 self-start", stackActions && "max-sm:w-full max-sm:pl-7")}>{action}</div>
+      )}
     </li>
   )
 }
@@ -392,6 +414,7 @@ export function PlanPackages({
   branchSlots,
   addonCancel,
   onCancelAddon,
+  onCancelBranchSlots,
 }: {
   /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
   presentation?: "public" | "settings"
@@ -427,6 +450,8 @@ export function PlanPackages({
   addonCancel?: AddonCancelState
   /** "Dönem sonunda iptal et" tıklanınca onay penceresini açar. */
   onCancelAddon?: (key: SelfCancellableAddonKey) => void
+  /** "Şube hakkını iptal et" tıklanınca ek şube hakkı iptal penceresini açar (#1122). */
+  onCancelBranchSlots?: () => void
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
@@ -553,7 +578,9 @@ export function PlanPackages({
               canPurchase={canPurchase}
               notice={addonNotice}
               views={addonViews}
-              branchSlots={branchSlots}
+              branchSlots={
+                branchSlots && { ...branchSlots, pendingCancelAt: addonCancel?.branchSlots.pending?.effectiveAt ?? null }
+              }
               addonCaption={(addon) => addonCancelCaption(addonCancel, addon.key)}
               badgeFor={(addon) => addonCancelBadge(addonCancel, addon.key)}
               renderAction={(addon, view) => {
@@ -561,15 +588,36 @@ export function PlanPackages({
                   return <AddonCancelRowAction addonKey={addon.key} state={addonCancel} canManage={canPurchase} onCancel={onCancelAddon} />
                 }
                 if (!canPurchase) return null
-                if (view.state === "active" && view.addUnits === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
-                  if ((branchSlots?.maxPurchasable ?? 1) <= 0) return null
-                  const key = addon.key
-                  return (
-                    <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
-                      Ek şube hakkı ekle
-                      <span className="sr-only"> {addon.name}</span>
-                    </Button>
-                  )
+                if (addon.unit === "extraBranch" && isAddonOrderKey(addon.key)) {
+                  // Bekleyen iptal varken yeni hak alınmaz; önce iptal geri alınır (#1122).
+                  const actions = branchRowActions({
+                    rowActive: view.state === "active",
+                    addUnitsPurchasable: view.addUnits === "purchasable",
+                    canPurchaseHandler: !!onPurchaseAddon,
+                    canCancelHandler: !!onCancelBranchSlots,
+                    maxPurchasable: branchSlots?.maxPurchasable ?? 1,
+                    cancellable: addonCancel?.branchSlots.cancellable ?? 0,
+                    hasPendingCancel: !!addonCancel?.branchSlots.pending,
+                  })
+                  if (actions.add || actions.cancel) {
+                    const key = addon.key
+                    return (
+                      <div className="flex flex-col items-stretch gap-2">
+                        {actions.add && onPurchaseAddon && (
+                          <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
+                            Ek şube hakkı ekle
+                            <span className="sr-only"> {addon.name}</span>
+                          </Button>
+                        )}
+                        {actions.cancel && (
+                          <Button type="button" variant="outline" onClick={onCancelBranchSlots}>
+                            Şube hakkını iptal et
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  }
+                  if (view.state === "active") return null
                 }
                 if (view.state === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
                   const key = addon.key

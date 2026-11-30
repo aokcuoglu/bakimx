@@ -11,10 +11,12 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   addonName,
+  addonResumeDescription,
   isSelfCancellableAddonKey,
   type AddonCancelState,
   type SelfCancellableAddonKey,
 } from "@/lib/billing/addon-cancellation"
+import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { formatTrLongDate } from "@/lib/format-date"
 
 /** Dönem sonu iptali bekleyen satırın açıklaması (#1052). */
@@ -29,7 +31,8 @@ export function addonCancelBadge(
   state: AddonCancelState | undefined,
   key: string,
 ): { label: string; variant: "outline" } | undefined {
-  return state?.pending.some((p) => p.key === key) ? { label: "İptal edilecek", variant: "outline" } : undefined
+  const pending = key === "multiBranch" ? state?.branchSlots.pending != null : state?.pending.some((p) => p.key === key)
+  return pending ? { label: "İptal edilecek", variant: "outline" } : undefined
 }
 
 /**
@@ -38,6 +41,8 @@ export function addonCancelBadge(
  */
 export function hasAddonCancelAction(state: AddonCancelState | undefined, key: string, canCancel: boolean): boolean {
   if (!state || !canCancel) return false
+  // Ek şube hakkı: yalnız bekleyen iptal geri alınabilirken; iptal düğmesi adetli, ayrı yoldan (#1122).
+  if (key === "multiBranch") return state.branchSlots.pending?.resumable === true
   const pending = state.pending.find((p) => p.key === key)
   if (pending) return pending.resumable
   return isSelfCancellableAddonKey(key) && state.cancellable.includes(key)
@@ -62,7 +67,7 @@ export function AddonCancelRowAction({
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const pending = state?.pending.find((p) => p.key === addonKey)
+  const pending = addonKey === "multiBranch" ? state?.branchSlots.pending : state?.pending.find((p) => p.key === addonKey)
   const name = addonName(addonKey)
 
   async function resume() {
@@ -148,6 +153,86 @@ export function AddonCancelDialog({
             onClick={(event) => { event.preventDefault(); void confirm() }}
           >
             {busy ? "Kaydediliyor…" : "Dönem sonunda iptal et"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+/**
+ * "İptali geri al" onayı (#1180). Şube sihirbazı bekleyen ek şube iptalini
+ * buradan yerinde geri alır; yazım `resumeAddon` üzerinden (yetki, kilit,
+ * bekleyen ödeme kontrolü ve audit orada). Hatayı kalıcı gösteren çağıran
+ * `failureToast={false}` ile ikinci (geçici) bildirimi kapatır; odak yönetimini
+ * üstlenen çağıran `onCloseAutoFocus` verir.
+ */
+export function AddonResumeDialog({
+  addonKey,
+  quantity,
+  effectiveAt,
+  open,
+  onOpenChange,
+  onResumed,
+  onFailed,
+  failureToast = true,
+  onCloseAutoFocus,
+}: {
+  addonKey: AddonOrderKey
+  quantity: number
+  effectiveAt: Date | string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onResumed: () => void
+  onFailed: (error: string) => void
+  failureToast?: boolean
+  onCloseAutoFocus?: (event: Event) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const name = addonName(addonKey)
+
+  async function confirm() {
+    setBusy(true)
+    try {
+      const result = await resumeAddon({ key: addonKey })
+      if (result.ok) {
+        toast.success(`İptal geri alındı. ${name} yenilemeye dahil.`)
+        onOpenChange(false)
+        onResumed()
+      } else {
+        if (failureToast) toast.error(result.error)
+        onOpenChange(false)
+        onFailed(result.error)
+      }
+    } catch {
+      const message = "İptal geri alınamadı. Lütfen tekrar deneyin."
+      if (failureToast) toast.error(message)
+      onOpenChange(false)
+      onFailed(message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {addonKey === "multiBranch" ? "Ek şube hakkı iptali geri alınsın mı?" : `${name} iptali geri alınsın mı?`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {addonResumeDescription(addonKey, quantity, formatTrLongDate(effectiveAt))}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Vazgeç</AlertDialogCancel>
+          <AlertDialogAction
+            variant="foreground"
+            disabled={busy}
+            onClick={(event) => { event.preventDefault(); void confirm() }}
+          >
+            {busy ? "Geri alınıyor…" : "İptali geri al"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

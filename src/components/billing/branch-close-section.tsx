@@ -1,0 +1,199 @@
+"use client"
+
+import { useId, useRef, useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import { closeBranchAction } from "@/app/(app)/settings/plans/actions"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog"
+
+export type BranchCloseSectionRow = {
+  id: string
+  name: string
+  city: string
+  blockers: { inService: number; openAppointments: number }
+  warnings: { unpaidOrders: number; stockItems: number; lockedOutUsers: number }
+}
+
+function blockerLines(row: BranchCloseSectionRow): string[] {
+  const lines: string[] = []
+  if (row.blockers.inService > 0) lines.push(`Serviste ${row.blockers.inService} iş emri var — teslim edin ya da iptal edin.`)
+  if (row.blockers.openAppointments > 0) {
+    lines.push(`${row.blockers.openAppointments} açık randevu var — iptal edin ya da tamamlayın.`)
+  }
+  return lines
+}
+
+function warningLines(row: BranchCloseSectionRow): string[] {
+  const lines: string[] = []
+  if (row.warnings.unpaidOrders > 0) {
+    lines.push(
+      `${row.warnings.unpaidOrders} iş emrinin tahsilatı tamamlanmadı; şube kapanınca bu kayıtlara erişemezsiniz`,
+    )
+  }
+  if (row.warnings.stockItems > 0) lines.push(`Stokta ${row.warnings.stockItems} kalem var`)
+  if (row.warnings.lockedOutUsers > 0) lines.push(`${row.warnings.lockedOutUsers} kullanıcı artık giriş yapamayacak`)
+  return lines
+}
+
+/**
+ * Ana şubenin "Şubeler" bölümü (#1176): kullanılmayan şube yumuşak kapatılır,
+ * kullanılan şube hakkından düşer. Engeller (serviste iş emri, açık randevu)
+ * onayı kaldırır; sunucu aynı kuralı kilit altında yeniden uygular.
+ */
+export function BranchCloseSection({ branches }: { branches: BranchCloseSectionRow[] }) {
+  const router = useRouter()
+  const headingId = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const keepRef = useRef<HTMLButtonElement>(null)
+  // Başarıdan sonra tetikleyici satır listeden düşer; odak bölüm başlığına taşınır.
+  const focusHeadingOnClose = useRef(false)
+  // Ayrı `open`: kapanış animasyonu boyunca son seçilen şube çizilmeye devam eder.
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState<BranchCloseSectionRow | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  const blockers = selected ? blockerLines(selected) : []
+  const warnings = selected ? warningLines(selected) : []
+  const blocked = blockers.length > 0
+
+  function openFor(row: BranchCloseSectionRow) {
+    focusHeadingOnClose.current = false
+    setError(null)
+    setSelected(row)
+    setOpen(true)
+  }
+
+  function confirm() {
+    if (!selected || blocked) return
+    const branchId = selected.id
+    setError(null)
+    startTransition(async () => {
+      try {
+        const result = await closeBranchAction({ workshopId: branchId })
+        if (result.ok) {
+          toast.success("Şube kapatıldı.")
+          focusHeadingOnClose.current = true
+          setOpen(false)
+          router.refresh()
+        } else {
+          setError(result.error)
+        }
+      } catch {
+        setError("Şube kapatılamadı. Lütfen tekrar deneyin.")
+      }
+    })
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div className="space-y-1">
+        <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
+          Şubeler
+        </h3>
+        <p className="text-xs leading-5 text-muted-foreground">
+          Kapattığınız şube artık şube hakkınızdan sayılmaz; boşalan hakla yeni şube açabilirsiniz.
+        </p>
+      </div>
+      <ul className="divide-y rounded-xl bg-card shadow-[inset_0_0_0_1px_var(--border)]">
+        {branches.length === 0 && (
+          <li className="px-4 py-3 text-sm text-muted-foreground">Kapatılabilecek açık şubeniz yok.</li>
+        )}
+        {branches.map((row) => (
+          <li key={row.id} className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-foreground">{row.name}</p>
+              {row.city && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{row.city}</p>}
+            </div>
+            <Button variant="outline" className="shrink-0" onClick={() => openFor(row)}>
+              Şubeyi kapat<span className="sr-only"> {row.name}</span>
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!pending) setOpen(next)
+        }}
+      >
+        <DialogContent
+          className="gap-5 sm:max-w-md"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            keepRef.current?.focus()
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!focusHeadingOnClose.current) return
+            event.preventDefault()
+            headingRef.current?.focus()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{selected ? `${selected.name} kapatılsın mı?` : "Şube kapatılsın mı?"}</DialogTitle>
+            <DialogDescription>
+              Bu işlemi kendiniz geri alamazsınız; yeniden açmak için destek ekibine yazmanız gerekir.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 text-sm text-muted-foreground">
+            <p>
+              Şubenin kayıtları (iş emirleri, müşteriler, stok) silinmez ama şube kapalıyken görüntülenemez.
+            </p>
+            <p>
+              Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
+              başka şubesi olanlar orada çalışmaya devam eder. Bekleyen davetler iptal edilir.
+            </p>
+            <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
+          </div>
+
+          {blocked && (
+            <Alert variant="warning">
+              <AlertTitle>Şube şu an kapatılamaz</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc space-y-1 pl-4">
+                  {blockers.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {!blocked && warnings.length > 0 && (
+            <div className="space-y-1 text-sm">
+              <p className="font-medium text-foreground">Kapatmadan önce bilmeniz gerekenler:</p>
+              <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                {warnings.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          <DialogFooter>
+            <Button ref={keepRef} type="button" variant="outline" disabled={pending} onClick={() => setOpen(false)}>
+              {blocked ? "Tamam" : "Vazgeç"}
+            </Button>
+            {!blocked && (
+              <Button type="button" variant="destructive" disabled={pending} onClick={confirm}>
+                {pending ? "Kapatılıyor…" : "Şubeyi kapat"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}

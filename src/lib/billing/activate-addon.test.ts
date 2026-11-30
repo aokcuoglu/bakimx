@@ -205,6 +205,17 @@ describe("ödenmiş kalem bekleyen iptali geçersiz kılar (#1052)", () => {
     expect(workshops[0].addonCancellations).toEqual([entry("ocrIntake")])
   })
 
+  test("ek şube girdisi (#1122) ödenen multiBranch kalemiyle düşmez; vin/ocr yine geçersiz kılınır", async () => {
+    workshops[0].paidAddons = ["vinLookup", "ocrIntake", "multiBranch"]
+    workshops[0].addonCancellations = [entry("vinLookup"), entry("multiBranch"), entry("ocrIntake")]
+    await applyAddonEntitlementsTx(
+      tx as never,
+      { id: "w1", organizationId: "org", paidAddons: ["vinLookup", "ocrIntake", "multiBranch"] },
+      ["vinLookup", "multiBranch", "ocrIntake"],
+    )
+    expect(workshops[0].addonCancellations).toEqual([entry("multiBranch")])
+  })
+
   test("ek özellik siparişi aynı anahtarın son iptalini kaldırır (sütun NULL olur)", async () => {
     workshops[0].addonCancellations = [entry("vinLookup")]
     await activateAddonOrder(order(), opts)

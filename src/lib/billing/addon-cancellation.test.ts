@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  addonResumeDescription,
   ADDON_CANCEL_ERRORS,
   ADDON_CANCELLATION_KEYS,
   EMPTY_ADDON_CANCEL_STATE,
@@ -187,6 +188,28 @@ describe("vadesi gelmiş iptallerin etkisi", () => {
   })
 })
 
+describe("vadesi gelen ek şube girdisi (#1122)", () => {
+  test("multiBranch anahtarı ve özelliği kapatılmaz; girdi dueBranchSlots'ta ve listeden düşer", () => {
+    const branch = { ...entry("multiBranch", now), quantity: 2 }
+    const plan = planDueCancellations({
+      entries: [branch, entry("vinLookup", now)],
+      now,
+      paidAddons: ["multiBranch", "vinLookup"],
+    })
+    expect(plan.dueBranchSlots).toEqual(branch)
+    expect(plan.removeKeys).toEqual(["vinLookup"])
+    expect(plan.removeFeatures).not.toContain("multiBranch")
+    expect(plan.removedFeaturesByKey.multiBranch).toBeUndefined()
+    expect(plan.due).toHaveLength(2)
+    expect(plan.remaining).toEqual([])
+  })
+  test("vadesi gelmemiş ek şube girdisi dueBranchSlots olmaz", () => {
+    const plan = planDueCancellations({ entries: [entry("multiBranch")], now, paidAddons: ["multiBranch"] })
+    expect(plan.dueBranchSlots).toBeNull()
+    expect(plan.remaining).toHaveLength(1)
+  })
+})
+
 describe("ayarlar satırı durumu", () => {
   const base = {
     isAccountWorkshop: true,
@@ -194,11 +217,28 @@ describe("ayarlar satırı durumu", () => {
     currentPeriodEnd: periodEnd,
     ...paidVinOcr,
     addonCancellations: null,
+    branchSlots: { cancellable: 0, pending: null },
     now,
   }
 
-  test("ücretli iki ek özellik iptal edilebilir; şube hakkı listede yok", () => {
-    expect(buildAddonCancelState(base)).toEqual({ cancellable: ["vinLookup", "ocrIntake"], pending: [] })
+  test("ücretli iki ek özellik iptal edilebilir; şube hakkı bu listede yok", () => {
+    expect(buildAddonCancelState(base)).toEqual({
+      cancellable: ["vinLookup", "ocrIntake"],
+      pending: [],
+      branchSlots: { cancellable: 0, pending: null },
+    })
+  })
+
+  test("ek şube girdisi genel bekleyen listede yer almaz (satır 'İptal edilecek' rozeti almaz); ek şube durumu aynen taşınır (#1122)", () => {
+    const branchSlots = { cancellable: 0, pending: { quantity: 2, effectiveAt: periodEnd, resumable: true } }
+    const state = buildAddonCancelState({
+      ...base,
+      paidAddons: [...base.paidAddons, "multiBranch"],
+      addonCancellations: json({ ...entry("multiBranch"), quantity: 2 }),
+      branchSlots,
+    })
+    expect(state.pending).toEqual([])
+    expect(state.branchSlots).toBe(branchSlots)
   })
 
   test("iptali bekleyen anahtar düğme yerine bekleyen satır olur; geri alınabilirlik dönemden gelir", () => {
@@ -225,5 +265,26 @@ describe("ayarlar satırı durumu", () => {
   test("admin tanımlı (ödenmemiş) ek özellikte ve şubede düğme yok", () => {
     expect(buildAddonCancelState({ ...base, paidAddons: [] }).cancellable).toEqual([])
     expect(buildAddonCancelState({ ...base, isAccountWorkshop: false })).toEqual(EMPTY_ADDON_CANCEL_STATE)
+  })
+})
+
+describe("addonResumeDescription (#1180)", () => {
+  test("tek ek şube hakkında tekil", () => {
+    expect(addonResumeDescription("multiBranch", 1, "20 Aralık 2026")).toBe(
+      "1 ek şube hakkının iptali geri alınacak. Bu hak 20 Aralık 2026 tarihindeki yenilemeye dahil edilir ve ücretlendirilir; yeni şube açmak için hemen kullanılabilir. Şimdi ödeme alınmaz.",
+    )
+  })
+
+  test("birden çok ek şube hakkında çoğul", () => {
+    const text = addonResumeDescription("multiBranch", 3, "20 Aralık 2026")
+    expect(text).toStartWith("3 ek şube hakkının iptali geri alınacak. Bu haklar 20 Aralık 2026")
+    expect(text).toEndWith("Şimdi ödeme alınmaz.")
+  })
+
+  test("hesap lisansında adı ve tarihi verir, şimdi ödeme alınmadığını söyler", () => {
+    const text = addonResumeDescription("vinLookup", 1, "20 Aralık 2026")
+    expect(text).toContain("20 Aralık 2026 tarihindeki yenilemeye dahil edilir")
+    expect(text).not.toContain("ek şube")
+    expect(text).toEndWith("Şimdi ödeme alınmaz.")
   })
 })

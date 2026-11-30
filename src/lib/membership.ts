@@ -31,7 +31,8 @@ const MEMBERSHIP_WORKSHOP_SELECT = {
 /** Active memberships for the switcher, ordered by workshop name. */
 export async function listUserMemberships(userId: string): Promise<UserMembership[]> {
   const rows = await prisma.workshopMembership.findMany({
-    where: { userId, isActive: true, workshop: { kind: "customer" } },
+    // #1176: kapatılmış şube seçicide görünmez.
+    where: { userId, isActive: true, workshop: { kind: "customer", closedAt: null } },
     select: {
       workshopId: true,
       role: true,
@@ -45,7 +46,7 @@ export async function listUserMemberships(userId: string): Promise<UserMembershi
 
 export async function findActiveMembership(userId: string, workshopId: string) {
   return prisma.workshopMembership.findFirst({
-    where: { userId, workshopId, isActive: true },
+    where: { userId, workshopId, isActive: true, workshop: { closedAt: null } },
     select: {
       id: true,
       role: true,

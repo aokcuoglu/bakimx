@@ -1,13 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertTriangle } from "lucide-react"
 import { toast } from "sonner"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { BranchSlotsExhaustedPanel } from "@/components/branches/branch-slots-exhausted-panel"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import {
   BASE_RECOMMENDED_MODULES,
@@ -41,8 +39,8 @@ import {
   type SetupPreferenceId,
   type TeamSizeId,
 } from "@/lib/register-onboarding"
-import { addonPurchaseHref } from "@/lib/billing/addon-purchase"
-import type { BranchPurchaseAvailability } from "@/lib/billing/branch-slots"
+import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
+import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
 const STEPS = [
@@ -84,24 +82,16 @@ const MODULE_LABELS: Record<RegisterModuleId, string> = {
   service_passport: "Servis pasaportu",
 }
 
+/** Yenilemeden sonra forma dönülünce odağın gideceği ilk alan (adımın ilk kontrolü). */
+const FIRST_FIELD_SELECTOR =
+  'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), button:not(:disabled)'
+
+type RefreshFocus = "target" | "ifLost"
+
 const SETUP_LABELS: Record<SetupPreferenceId, string> = {
   self_service: "Kendim kuracağım",
   data_migration: "Veri aktarımı istiyorum",
   call_me: "Beni arayın",
-}
-
-type SlotPreflight = {
-  used: number
-  limit: number
-  canCreate: boolean
-  purchase: BranchPurchaseAvailability
-}
-
-const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available">, string> = {
-  notAccount: "Ana şubeden yönetilir. Ek şube hakkını ana şubenin yöneticisi satın alır.",
-  needsPackage: "Ek şube hakkı almak için önce ücretli Servis Paketi gerekir.",
-  noPermission: "Ek şube hakkını yalnızca yöneticiniz satın alabilir; lütfen onunla görüşün.",
-  maxReached: "En fazla 20 ek şube hakkı alınabilir.",
 }
 
 export function CreateBranchWizard({
@@ -115,26 +105,93 @@ export function CreateBranchWizard({
   const [submitting, setSubmitting] = useState(false)
   const [slots, setSlots] = useState<SlotPreflight | null>(null)
   const [preflightDone, setPreflightDone] = useState(false)
+  // Yenileme (geri alma / 409 sonrası) paneli söküp spinner göstermez (#1180).
+  const [refreshing, setRefreshing] = useState(false)
+  // Reddedilen yerinde geri almanın iletisi; panel sökülse de (yenileme başarısız)
+  // korunur ki aynı düğme yeniden sunulmasın (#1180).
+  const [resumeError, setResumeError] = useState<string | null>(null)
+  const preflightAbort = useRef<AbortController | null>(null)
+  // Yenileme bitince çalışacak iş (409 yolu) ve odağın nereye gideceği.
+  const afterRefresh = useRef<((next: SlotPreflight | null) => void) | null>(null)
+  const focusAfterRefresh = useRef<RefreshFocus | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const router = useRouter()
 
   // Hak durumu pencere her açıldığında okunur; başarısızlıkta sihirbaz yine çalışır
   // (sunucu 409 ile son sözü söyler), yani ön kontrol "açık kapı" yönünde hata verir.
-  useEffect(() => {
-    if (!open) return
+  // Efektten de çağrıldığı için burada eşzamanlı setState yok (React Compiler);
+  // yenileme bayrağını `refreshPreflight` kurar.
+  const runAfterRefresh = useCallback((next: SlotPreflight | null) => {
+    const after = afterRefresh.current
+    afterRefresh.current = null
+    after?.(next)
+  }, [])
+
+  const loadPreflight = useCallback(() => {
+    preflightAbort.current?.abort()
     const controller = new AbortController()
+    preflightAbort.current = controller
     fetch("/api/branches", { signal: controller.signal, cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<SlotPreflight>) : null))
       .then((body) => {
+        if (controller.signal.aborted) return
         setSlots(body)
         setPreflightDone(true)
+        runAfterRefresh(body)
       })
       .catch(() => {
         if (controller.signal.aborted) return
         setSlots(null)
         setPreflightDone(true)
+        runAfterRefresh(null)
       })
-    return () => controller.abort()
-  }, [open])
+      .finally(() => {
+        if (preflightAbort.current === controller) setRefreshing(false)
+      })
+  }, [runAfterRefresh])
+
+  useEffect(() => {
+    if (!open) return
+    loadPreflight()
+    return () => preflightAbort.current?.abort()
+  }, [open, loadPreflight])
+
+  // Yenileme bitince odak <body>'de kalmasın: panel görünüyorsa panele, form
+  // görünüyorsa adımın ilk alanına. "ifLost" yalnız odak kaybolduysa taşır
+  // (reddedilen geri almada odağı hata uyarısı alır).
+  useEffect(() => {
+    if (refreshing) return
+    const mode = focusAfterRefresh.current
+    if (!mode) return
+    focusAfterRefresh.current = null
+    const active = document.activeElement
+    const lost = !active || active === document.body || !active.isConnected
+    if (mode === "ifLost" && !lost) return
+    if (panelRef.current) {
+      panelRef.current.focus()
+      return
+    }
+    formRef.current?.querySelector<HTMLElement>(FIRST_FIELD_SELECTOR)?.focus()
+  }, [refreshing])
+
+  function refreshPreflight(focus: RefreshFocus, after?: (next: SlotPreflight | null) => void) {
+    afterRefresh.current = after ?? null
+    focusAfterRefresh.current = focus
+    setRefreshing(true)
+    loadPreflight()
+  }
+
+  function handleResumed() {
+    setResumeError(null)
+    router.refresh()
+    refreshPreflight("target")
+  }
+
+  function handleResumeFailed(message: string) {
+    setResumeError(message)
+    refreshPreflight("ifLost")
+  }
 
   const form = useForm<CreateBranchInput>({
     resolver: zodResolver(createBranchSchema),
@@ -164,6 +221,11 @@ export function CreateBranchWizard({
   }, [step])
 
   function resetAndClose() {
+    preflightAbort.current?.abort()
+    afterRefresh.current = null
+    focusAfterRefresh.current = null
+    setRefreshing(false)
+    setResumeError(null)
     setStep(0)
     setSlots(null)
     setPreflightDone(false)
@@ -195,6 +257,30 @@ export function CreateBranchWizard({
         workshop?: { name: string }
       }
       if (!res.ok) {
+        // Bekleyen ek şube iptali (#1175): satın alma reddedilir. Ön kontrol yeniden
+        // okunur ve sihirbaz "hak doldu" paneline geçer; geri alınabilir iptal orada
+        // yerinde geri alınır, girilen değerler ve adım korunur (#1180).
+        if (body.code === "branch_slots_cancel_pending") {
+          const message = body.error || "Şube hakkınız doldu."
+          refreshPreflight("target", (next) => {
+            if (next && !next.canCreate) {
+              toast.error(message)
+              return
+            }
+            // Ön kontrol hak var diyor (ya da okunamadı) ama sunucu reddetti: panel
+            // açılmaz, kullanıcı formda takılı kalmasın diye yol Paketler'dir.
+            toast.error(message, {
+              action: {
+                label: "Paketler’e git",
+                onClick: () => {
+                  resetAndClose()
+                  router.push(addonSectionHref())
+                },
+              },
+            })
+          })
+          return
+        }
         if (body.code === "branch_slots_exhausted") {
           toast.error(body.error || "Şube hakkınız doldu.", {
             action: {
@@ -247,31 +333,19 @@ export function CreateBranchWizard({
             <BrandSpinner size={40} label="Şube hakkı kontrol ediliyor…" />
           </div>
         ) : slots && exhausted ? (
-          <div className="space-y-4 py-5">
-            <Alert variant="warning">
-              <AlertTriangle />
-              <AlertDescription>
-                {slots.purchase === "available"
-                  ? "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
-                  : EXHAUSTED_NOTE[slots.purchase]}
-              </AlertDescription>
-            </Alert>
-            <DialogFooter className="gap-2 border-t border-border pt-4">
-              <Button type="button" variant="ghost" onClick={resetAndClose}>
-                Vazgeç
-              </Button>
-              {slots.purchase === "available" && (
-                <Button asChild variant="foreground">
-                  <Link href={addonPurchaseHref("multiBranch")} onClick={resetAndClose}>
-                    Ek şube hakkı satın al
-                  </Link>
-                </Button>
-              )}
-            </DialogFooter>
-          </div>
+          <BranchSlotsExhaustedPanel
+            slots={slots}
+            refreshing={refreshing}
+            resumeError={resumeError}
+            panelRef={panelRef}
+            onClose={resetAndClose}
+            onResumed={handleResumed}
+            onResumeFailed={handleResumeFailed}
+          />
         ) : (
         <Form {...form}>
           <form
+            ref={formRef}
             className="space-y-5 py-5"
             onSubmit={(event) => {
               event.preventDefault()
@@ -465,18 +539,18 @@ export function CreateBranchWizard({
                   <Button
                     type="button"
                     variant="ghost"
-                    disabled={submitting}
+                    disabled={submitting || refreshing}
                     onClick={() => setStep((s) => Math.max(0, s - 1))}
                   >
                     Geri
                   </Button>
                 ) : (
-                  <Button type="button" variant="ghost" disabled={submitting} onClick={resetAndClose}>
+                  <Button type="button" variant="ghost" disabled={submitting || refreshing} onClick={resetAndClose}>
                     Vazgeç
                   </Button>
                 )}
               </div>
-              <Button type="submit" variant="foreground" disabled={submitting}>
+              <Button type="submit" variant="foreground" disabled={submitting || refreshing}>
                 {step < STEPS.length - 1 ? "Devam" : submitting ? "Oluşturuluyor…" : "Şubeyi oluştur"}
               </Button>
             </DialogFooter>

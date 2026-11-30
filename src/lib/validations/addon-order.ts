@@ -1,6 +1,7 @@
 import { z } from "zod/v4"
 import { ADDON_ORDER_KEYS, isPerBranchAddon } from "@/lib/billing/addon-pricing"
-import { SELF_CANCELLABLE_ADDON_KEYS } from "@/lib/billing/addon-cancellation"
+import { ADDON_CANCELLATION_KEYS, SELF_CANCELLABLE_ADDON_KEYS } from "@/lib/billing/addon-cancellation"
+import { MAX_EXTRA_BRANCH_SLOTS } from "@/lib/billing/branch-slots"
 
 export const addonOrderSchema = z.object({
   items: z
@@ -29,3 +30,14 @@ export const addonCancelSchema = z.object({
   key: z.enum(SELF_CANCELLABLE_ADDON_KEYS, { error: "Bu ek özellik buradan iptal edilemez; destek ekibiyle görüşün." }),
 })
 export type AddonCancelValues = z.infer<typeof addonCancelSchema>
+
+/** Ek şube hakkı iptali (#1122): istemci yalnız adedi gönderir; üst sınır sunucuda kilit altında hesaplanır. */
+export const branchSlotCancelSchema = z.object({
+  quantity: z.number().int("Adet tam sayı olmalı").min(1, "En az 1 adet").max(MAX_EXTRA_BRANCH_SLOTS),
+})
+export type BranchSlotCancelValues = z.infer<typeof branchSlotCancelSchema>
+
+/** Bekleyen iptali geri alma: hesap lisansı ya da ek şube hakkı anahtarı. */
+export const addonResumeSchema = z.object({
+  key: z.enum(ADDON_CANCELLATION_KEYS, { error: "Geçersiz ek özellik" }),
+})

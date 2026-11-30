@@ -18,7 +18,11 @@ import type { AddonOrderKey } from "./addon-pricing"
 /** Girdi taşıyabilen anahtarlar (`ADDON_ORDER_KEYS` ile aynı küme; test eşitliği bekçiler). */
 export const ADDON_CANCELLATION_KEYS = ["vinLookup", "ocrIntake", "multiBranch"] as const satisfies readonly AddonOrderKey[]
 
-/** Bugün kullanıcının kendisinin iptal edebildiği anahtarlar. Ek şube iptali ayrı iştir. */
+/**
+ * "İptal et" ile tek tıkta iptal edilen hesap lisansı anahtarları. Ek şube hakkı
+ * (`multiBranch`) da self-servis iptal edilir ama adetlidir ve ayrı yoldan gider
+ * (#1122, `cancelBranchSlotsAtPeriodEnd` / `evaluateBranchSlotCancelEligibility`).
+ */
 export const SELF_CANCELLABLE_ADDON_KEYS = ["vinLookup", "ocrIntake"] as const satisfies readonly AddonOrderKey[]
 export type SelfCancellableAddonKey = (typeof SELF_CANCELLABLE_ADDON_KEYS)[number]
 
@@ -28,7 +32,11 @@ export function isSelfCancellableAddonKey(v: unknown): v is SelfCancellableAddon
 
 export type AddonCancellationEntry = {
   key: AddonOrderKey
-  /** Kapanacak adet. Hesap lisansında daima 1; ek şube iptali (sonraki iş) için ayrılmış. */
+  /**
+   * Kapanacak adet. Hesap lisansında daima 1; ek şube girdisinde (#1122) iptal
+   * edilecek ücretli hak sayısı — okunurken ücretli hakka çekilir
+   * (`pendingBranchSlotCancellation`).
+   */
   quantity: number
   effectiveAt: Date
   requestedAt: Date
@@ -85,7 +93,12 @@ export function serializeAddonCancellations(entries: readonly AddonCancellationE
   }))
 }
 
-/** İptali bekleyen (henüz uygulanmamış) anahtarlar; yenileme bunları tahsil etmez. */
+/**
+ * İptali bekleyen (henüz uygulanmamış) anahtarlar; yenileme bunları tahsil etmez.
+ * Ek şube girdisi de listelenir; o kalem anahtardan değil ücretli hak sayısından
+ * fiyatlandığı için (`priceRenewalAddonLines`) tahsilata etkisi yoktur, yenilemede
+ * yalnız iptal edilen adet düşülür (`effectivePaidBranchSlots`).
+ */
 export function pendingCancelledKeys(value: unknown): AddonOrderKey[] {
   return parseAddonCancellations(value).map((e) => e.key)
 }
@@ -107,6 +120,19 @@ function isEffectivelyPaid(key: string, paidAddons: readonly string[], addons: r
 
 export function addonName(key: string): string {
   return ADDON_CATALOG.find((a) => a.key === key)?.name ?? key
+}
+
+/**
+ * "İptali geri al" onayının açıklaması (#1180). `date` biçimlenmiş yenileme
+ * tarihidir (çağıran `formatTrLongDate` ile verir; bu modül saf kalır). Ek şube
+ * hakkında adet tekil/çoğul çekilir; geri alma anında ödeme alınmadığını söyler.
+ */
+export function addonResumeDescription(key: string, quantity: number, date: string): string {
+  if (key === "multiBranch") {
+    const subject = quantity === 1 ? "Bu hak" : "Bu haklar"
+    return `${quantity} ek şube hakkının iptali geri alınacak. ${subject} ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir; yeni şube açmak için hemen kullanılabilir. Şimdi ödeme alınmaz.`
+  }
+  return `${addonName(key)} iptali geri alınacak; ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir. Şimdi ödeme alınmaz.`
 }
 
 export const ADDON_CANCEL_ERRORS = {
@@ -204,10 +230,19 @@ export function evaluateAddonResumeEligibility(i: AddonResumeEligibilityInput): 
   return { ok: true, entry }
 }
 
+/** Şube başına satılan kalem mi (katalog birimi)? `isPerBranchAddon` döngü olmasın diye burada yerel. */
+function isPerBranchKey(key: string): boolean {
+  return ADDON_CATALOG.find((a) => a.key === key)?.unit === "extraBranch"
+}
+
 export type DueCancellationPlan = {
   /** Vadesi gelmiş girdiler (hepsi listeden düşer). */
   due: AddonCancellationEntry[]
-  /** `paidAddons`'tan çıkacak anahtarlar (vadesi gelmiş VE hâlâ satın alınmış). */
+  /**
+   * `paidAddons`'tan çıkacak anahtarlar (vadesi gelmiş VE hâlâ satın alınmış).
+   * Ek şube girdisi burada YOKTUR (#1122): o, anahtarı ve özelliği değil yalnız hak
+   * sayaçlarını düşürür (`dueBranchSlots`).
+   */
   removeKeys: AddonOrderKey[]
   /** Hesabın tüm atölyelerinin `addons`'undan çıkacak özellikler; kalan ücretli anahtarların özellikleri korunur. */
   removeFeatures: AddonFeature[]
@@ -215,6 +250,8 @@ export type DueCancellationPlan = {
   remaining: AddonCancellationEntry[]
   /** Girdi başına gerçekten kapanan özellikler (denetim kaydı); uygulanmayan anahtar boş liste. */
   removedFeaturesByKey: Partial<Record<AddonOrderKey, AddonFeature[]>>
+  /** Vadesi gelmiş ek şube girdisi (#1122): `extraBranchSlots`/`paidBranchSlots` düşer, özellik açık kalır. */
+  dueBranchSlots: AddonCancellationEntry | null
 }
 
 /**
@@ -229,17 +266,19 @@ export function planDueCancellations(i: {
 }): DueCancellationPlan {
   const due = i.entries.filter((e) => e.effectiveAt.getTime() <= i.now.getTime())
   const remaining = i.entries.filter((e) => e.effectiveAt.getTime() > i.now.getTime())
-  const removeKeys = [...new Set(due.map((e) => e.key))].filter((k) => i.paidAddons.includes(k))
+  const dueKeys = new Set(due.map((e) => e.key).filter((k) => !isPerBranchKey(k)))
+  const removeKeys = [...dueKeys].filter((k) => i.paidAddons.includes(k))
   const keptPaid = i.paidAddons.filter((k) => !(removeKeys as readonly string[]).includes(k))
   const kept = new Set<AddonFeature>(featuresOf(keptPaid))
   const removeFeatures = featuresOf(removeKeys).filter((f) => !kept.has(f))
   const removedFeaturesByKey: Partial<Record<AddonOrderKey, AddonFeature[]>> = {}
-  for (const key of new Set(due.map((e) => e.key))) {
+  for (const key of dueKeys) {
     removedFeaturesByKey[key] = (removeKeys as readonly string[]).includes(key)
       ? featuresOf([key]).filter((f) => !kept.has(f))
       : []
   }
-  return { due, removeKeys, removeFeatures, remaining, removedFeaturesByKey }
+  const dueBranchSlots = due.find((e) => isPerBranchKey(e.key)) ?? null
+  return { due, removeKeys, removeFeatures, remaining, removedFeaturesByKey, dueBranchSlots }
 }
 
 /** Vadesi gelmiş girdi var mı (cron ön süzgeci)? */
@@ -255,13 +294,27 @@ export type AddonCancellationView = {
   resumable: boolean
 }
 
+export type BranchSlotCancelView = {
+  /** Bugün dönem sonunda iptal edilebilecek en çok ücretli hak; bekleyen iptal varken 0. */
+  cancellable: number
+  /** Bekleyen ek şube iptali (adet ücretli hakka çekilmiş); yoksa null. */
+  pending: { quantity: number; effectiveAt: Date; resumable: boolean } | null
+}
+
 export type AddonCancelState = {
   /** "Dönem sonunda iptal et" gösterilecek anahtarlar. */
   cancellable: SelfCancellableAddonKey[]
+  /** Hesap lisansı anahtarlarının bekleyen iptalleri (ek şube girdisi `branchSlots`'ta). */
   pending: AddonCancellationView[]
+  /** Ek şube hakkı iptali (#1122). */
+  branchSlots: BranchSlotCancelView
 }
 
-export const EMPTY_ADDON_CANCEL_STATE: AddonCancelState = { cancellable: [], pending: [] }
+export const EMPTY_ADDON_CANCEL_STATE: AddonCancelState = {
+  cancellable: [],
+  pending: [],
+  branchSlots: { cancellable: 0, pending: null },
+}
 
 /**
  * Satırların iptal/geri alma eylemleri. Bekleyen sipariş burada ELENMEZ: düğme
@@ -274,6 +327,11 @@ export function buildAddonCancelState(i: {
   paidAddons: readonly string[]
   addons: readonly string[]
   addonCancellations: unknown
+  /**
+   * Ek şube satırının durumu (#1122, `buildBranchSlotCancelView`). Döngü olmasın
+   * diye (`branch-slots.ts` bu modülü içe aktarır) çağıran hesaplar.
+   */
+  branchSlots: BranchSlotCancelView
   now: Date
 }): AddonCancelState {
   if (!i.isAccountWorkshop) return EMPTY_ADDON_CANCEL_STATE
@@ -291,12 +349,16 @@ export function buildAddonCancelState(i: {
   )
   // Vadesi geçmiş (uygulanmayı bekleyen) ya da artık satın alınmamış girdi
   // "İptal edilecek" diye gösterilmez; ilk faturalama işlemi / cron onu temizler.
+  // Ek şube girdisi burada listelenmez: satır onu `branchSlots` ile adetli gösterir.
   const pending = parseAddonCancellations(i.addonCancellations)
-    .filter((entry) => entry.effectiveAt.getTime() > i.now.getTime() && i.paidAddons.includes(entry.key))
+    .filter(
+      (entry) =>
+        !isPerBranchKey(entry.key) && entry.effectiveAt.getTime() > i.now.getTime() && i.paidAddons.includes(entry.key),
+    )
     .map((entry) => ({
       key: entry.key,
       effectiveAt: entry.effectiveAt,
       resumable: evaluateAddonResumeEligibility({ ...base, key: entry.key, currentPeriodEnd: i.currentPeriodEnd }).ok,
     }))
-  return { cancellable, pending }
+  return { cancellable, pending, branchSlots: i.branchSlots }
 }
