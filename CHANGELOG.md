@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.20.0 hazırlandı.
+Henüz yok — v0.21.0 hazırlandı.
+
+## 0.21.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.21.0 | Parça ekle tek form, GetirBakım kaynak sorusu, iş emri Eksikler bölümü, ilk satın almada ek şube hakkı, telefonda galeriden fotoğraf | [v0.21.0](./docs/releases/v0.21.0.md) |
+
+0.21.0 öne çıkanlar: **Parça ekle tek forma indi**, Stoktan / Dışarıdan alındı seçimi ve Marka → Stok kodu aramasıyla (#1148). GetirBakım ürününde **"Parça nereden gelecek?"** sorusu var, stok ve GetirBakım'daki aynı parça tek satırda (#1149); GetirBakım'a ulaşılamazsa arama bunu söylüyor (#1155). İş emri detayına **Eksikler** bölümü (#1146) ve yapışkan işlem şeridi geldi (#1143, #1154). **İlk satın almada adetli ek şube hakkı** seçilebiliyor (#1121); admin hesaba **aylık ek ruhsat okuma hakkı** verebiliyor (#1113). Dış Alım ve teknisyen fotoğrafında telefonda **galeriden seçim** açıldı (#1161, #1165). Ana sitede bilinmeyen adresler **404** dönüyor (#1158). **1 geriye uyumlu migration.** Elle eklenecek env yok.
 
 ## 0.20.x
 

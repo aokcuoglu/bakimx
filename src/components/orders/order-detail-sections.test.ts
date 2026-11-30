@@ -52,7 +52,7 @@ test("Kanıt bölümü Fotoğraflar'ı taşır, kaydırma hedefi yapışkan barl
   expect(start).toBeGreaterThan(0)
   const kanit = DETAIL.slice(start, DETAIL.indexOf("data-section=", start + 40))
   expect(kanit).toContain('title="Fotoğraflar"')
-  expect(kanit).toContain('title="Hasar"')
+  expect(kanit).toContain('title="Araç Görselleri"')
   expect(CSS).toMatch(/\.section \{[^}]*scroll-margin-top:calc\(var\(--app-sticky-top/)
 })
 
@@ -170,8 +170,8 @@ test("#911: her bölümün ilk bloğu adlı bölge; odak halkası yalnız klavye
   expect(CSS).toMatch(/\.section:focus-visible \{ outline:2px solid var\(--ring\)/)
 })
 
-test("#911: hasar yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
-  expect(DETAIL).toContain('placeholderClassName="min-h-[760px] sm:min-h-[640px]"')
+test("#911/#1164: araç görselleri yer tutucusu yüklenmiş blok boyunda (derin bağlantı kaymasın)", () => {
+  expect(DETAIL).toContain('placeholderClassName="min-h-[770px]"')
 })
 
 test("#911: çip şeridi iki kolonda ölçülmez, dokunulan çip tutulur, hareket azaltmaya uyar", () => {

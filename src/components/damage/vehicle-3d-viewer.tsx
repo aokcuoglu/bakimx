@@ -8,7 +8,9 @@ import { RotateCcw } from "lucide-react"
 import { VEHICLE_ZONES } from "@/lib/constants"
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
-import { VEHICLE_3D_MODELS, type Vehicle3DModel } from "./vehicle-3d-models"
+import { cn } from "@/lib/utils"
+import { HOME_DIRECTION, homeFitDistance, silhouettePoints } from "./vehicle-3d-framing"
+import { VEHICLE_3D_MODELS, VIEWER_HEIGHT, type Vehicle3DModel, type ViewerSize } from "./vehicle-3d-models"
 
 type ZoneId = keyof typeof VEHICLE_ZONES
 export type Vehicle3DViewerProps = {
@@ -16,6 +18,7 @@ export type Vehicle3DViewerProps = {
   /** Permanent damage numbers per zone, used for the tint and the number callouts. */
   marks: Partial<Record<string, number[]>>
   onZoneClick?: (zone: string) => void
+  size?: ViewerSize
 }
 
 // WebGL cannot read CSS custom properties; these mirror the warning / primary theme tones.
@@ -26,6 +29,10 @@ const TINTED_ROLES = new Set(["paint", "glass", "lens", "lens_red", "rim"])
 const isZone = (name: string): name is ZoneId => name in VEHICLE_ZONES
 /** A pointer that travelled further than this between down and up was a rotate, not a tap. */
 const TAP_TOLERANCE_PX = 6
+/** A fingertip wobbles more than a mouse; a touch within this many CSS px is still a tap. */
+const TOUCH_TAP_TOLERANCE_PX = 12
+/** A click this soon after a touch tap is the browser's synthesized echo of that same tap. */
+const TOUCH_CLICK_ECHO_MS = 800
 
 type ZoneAnchor = { center: THREE.Vector3; facing: THREE.Vector3 }
 
@@ -72,10 +79,10 @@ function placeAnchor(triangles: Triangle[]): ZoneAnchor | null {
 }
 
 
-function CarModel({ model, marks, onZoneClick, hovered, setHovered, onReady }: Vehicle3DViewerProps & { hovered: ZoneId | null; setHovered: (zone: ZoneId | null) => void; onReady: (anchors: Map<ZoneId, ZoneAnchor>, radius: number) => void }) {
+function CarModel({ model, marks, onZoneClick, hovered, setHovered, multiTouch, onReady }: Vehicle3DViewerProps & { hovered: ZoneId | null; setHovered: (zone: ZoneId | null) => void; multiTouch: RefObject<boolean>; onReady: (anchors: Map<ZoneId, ZoneAnchor>, silhouette: THREE.Vector3[]) => void }) {
   const { scene } = useGLTF(VEHICLE_3D_MODELS[model].url, false, true)
   // Every zone gets its own material copies so tinting one panel never bleeds into another.
-  const { root, zones, ground, radius } = useMemo(() => {
+  const { root, zones, ground, silhouette } = useMemo(() => {
     const root = scene.clone(true)
     type ZoneEntry = { meshes: THREE.Mesh[]; base: Map<THREE.Material, THREE.Color>; center: THREE.Vector3; facing: THREE.Vector3 }
     const zones = new Map<ZoneId, ZoneEntry>()
@@ -101,10 +108,10 @@ function CarModel({ model, marks, onZoneClick, hovered, setHovered, onReady }: V
       else new THREE.Box3().setFromObject(entry.meshes[0].parent ?? entry.meshes[0]).getCenter(entry.center)
     }
     const box = new THREE.Box3().setFromObject(root)
-    return { root, zones, ground: box.min.y, radius: box.getBoundingSphere(new THREE.Sphere()).radius }
+    return { root, zones, ground: box.min.y, silhouette: silhouettePoints(root) }
   }, [scene])
 
-  useEffect(() => onReady(zones, radius), [onReady, zones, radius])
+  useEffect(() => onReady(zones, silhouette), [onReady, zones, silhouette])
 
   useEffect(() => {
     for (const [zone, entry] of zones) {
@@ -124,13 +131,42 @@ function CarModel({ model, marks, onZoneClick, hovered, setHovered, onReady }: V
     return obj.parent && isZone(obj.parent.name) ? obj.parent.name : isZone(obj.name) ? obj.name : null
   }
 
+  // Touch taps are recognised from pointerdown/up, not from `click` (#1164): a phone only
+  // synthesizes that click when nothing on the page changed during the touch, and iOS Safari drops
+  // it outright — the panel could not be picked on a phone. The viewer cancels the echo click
+  // itself (touchend preventDefault), so the dialog the tap opens never receives it.
+  const touchTap = useRef<{ pointerId: number; x: number; y: number; zone: ZoneId } | null>(null)
+  const lastTouchTap = useRef(0)
+
   return <>
     <primitive
       object={root}
-      onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); const zone = zoneOf(e); if (zone !== hovered) setHovered(zone) }}
+      onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation()
+        // Hover is a mouse affordance; on touch it would leave a stuck tint after the finger lifts.
+        if (e.pointerType !== "mouse") return
+        const zone = zoneOf(e)
+        if (zone !== hovered) setHovered(zone)
+      }}
       onPointerOut={() => setHovered(null)}
+      onPointerDown={(e: ThreeEvent<PointerEvent>) => {
+        const zone = e.pointerType === "mouse" ? null : zoneOf(e)
+        // Only the first finger can tap; a second one (anywhere on the canvas) makes it a pinch.
+        touchTap.current = zone && e.isPrimary ? { pointerId: e.pointerId, x: e.clientX, y: e.clientY, zone } : null
+      }}
+      onPointerUp={(e: ThreeEvent<PointerEvent>) => {
+        const start = touchTap.current
+        touchTap.current = null
+        if (!start || start.pointerId !== e.pointerId || multiTouch.current || !onZoneClick) return
+        e.stopPropagation()
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TOUCH_TAP_TOLERANCE_PX || zoneOf(e) !== start.zone) return
+        lastTouchTap.current = performance.now()
+        onZoneClick(start.zone)
+      }}
+      onPointerCancel={() => { touchTap.current = null }}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation()
+        if (performance.now() - lastTouchTap.current < TOUCH_CLICK_ECHO_MS) return
         const zone = zoneOf(e)
         if (zone && onZoneClick && e.delta <= TAP_TOLERANCE_PX) onZoneClick(zone)
       }}
@@ -163,48 +199,62 @@ function BadgeProjector({ anchors, badges }: { anchors: Map<ZoneId, ZoneAnchor>;
   return null
 }
 
-/** Front three-quarter view, matching how a workshop first walks up to the car. */
-const HOME_DIRECTION = new THREE.Vector3(3.3, 1.45, 3.7).normalize()
-
 type Orbit = { target: THREE.Vector3; update: () => void; minDistance: number; maxDistance: number }
+
 /** Puts the camera on the home direction at a distance that fits the car into the canvas aspect. */
-function frameCar(camera: THREE.PerspectiveCamera, orbit: Orbit | null, radius: number, width: number, height: number) {
-  const vertical = THREE.MathUtils.degToRad(camera.fov) / 2
-  const horizontal = Math.atan(Math.tan(vertical) * (width / height))
-  const distance = (radius / Math.sin(Math.min(vertical, horizontal))) * 0.82
+function frameCar(camera: THREE.PerspectiveCamera, orbit: Orbit | null, silhouette: readonly THREE.Vector3[], width: number, height: number) {
+  camera.aspect = width / height
+  camera.updateProjectionMatrix()
+  const distance = homeFitDistance(silhouette, camera.fov, camera.aspect)
   camera.position.copy(HOME_DIRECTION).multiplyScalar(distance)
   if (!orbit) return
-  orbit.minDistance = distance * 0.55
-  orbit.maxDistance = distance * 1.6
+  // The home view is framed tightly, so leave room to pull back for the long side profile.
+  orbit.minDistance = distance * 0.5
+  orbit.maxDistance = distance * 1.9
   orbit.target.set(0, 0, 0)
   orbit.update()
 }
 
 /** Keeps the whole car in frame for any canvas aspect; re-runs on resize and on "reset view". */
-function FitCamera({ signal, radius }: { signal: number; radius: number }) {
+function FitCamera({ signal, silhouette }: { signal: number; silhouette: readonly THREE.Vector3[] }) {
   const { camera, controls, size } = useThree()
   useEffect(() => {
-    if (camera instanceof THREE.PerspectiveCamera) frameCar(camera, controls as unknown as Orbit | null, radius, size.width, size.height)
-  }, [signal, radius, camera, controls, size.width, size.height])
+    if (camera instanceof THREE.PerspectiveCamera) frameCar(camera, controls as unknown as Orbit | null, silhouette, size.width, size.height)
+  }, [signal, silhouette, camera, controls, size.width, size.height])
   return null
 }
 
 export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
   const [hovered, setHovered] = useState<ZoneId | null>(null)
   const [reset, setReset] = useState(0)
-  const [scene, setScene] = useState<{ anchors: Map<ZoneId, ZoneAnchor>; radius: number } | null>(null)
-  const onReady = useCallback((anchors: Map<ZoneId, ZoneAnchor>, radius: number) => setScene({ anchors, radius }), [])
+  const [scene, setScene] = useState<{ anchors: Map<ZoneId, ZoneAnchor>; silhouette: THREE.Vector3[] } | null>(null)
+  const onReady = useCallback((anchors: Map<ZoneId, ZoneAnchor>, silhouette: THREE.Vector3[]) => setScene({ anchors, silhouette }), [])
   const badges = useRef(new Map<string, HTMLDivElement>())
   const wrapper = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  /** True once a second finger joins the current touch gesture; reset when a new gesture starts. */
+  const multiTouch = useRef(false)
   const credit = VEHICLE_3D_MODELS[props.model].credit
 
   useEffect(() => {
     if (wrapper.current) wrapper.current.style.cursor = hovered && props.onZoneClick ? "pointer" : "grab"
   }, [hovered, props.onZoneClick])
 
+  // Taps on the canvas are handled from pointer events (see CarModel). Cancelling touchend stops
+  // the browser's echo click, which would otherwise land on the dialog the tap just opened.
+  useEffect(() => {
+    const el = canvas.current
+    if (!el || !props.onZoneClick) return
+    const swallowEchoClick = (event: TouchEvent) => { if (event.cancelable) event.preventDefault() }
+    const trackFingers = (event: TouchEvent) => { multiTouch.current = event.touches.length > 1 }
+    el.addEventListener("touchend", swallowEchoClick, { passive: false })
+    el.addEventListener("touchstart", trackFingers, { passive: true })
+    return () => { el.removeEventListener("touchend", swallowEchoClick); el.removeEventListener("touchstart", trackFingers) }
+  }, [props.onZoneClick])
+
   return <div className="space-y-1.5">
-    <div ref={wrapper} className="relative h-[320px] w-full touch-none overflow-hidden rounded-md bg-muted sm:h-[400px]">
-      <Canvas dpr={[1, 2]} camera={{ position: [6, 2.6, 6.7], fov: 30, near: 0.1, far: 50 }} gl={{ antialias: true, preserveDrawingBuffer: false }} aria-label="3B araç hasar modeli">
+    <div ref={wrapper} className={cn("relative w-full touch-none select-none overflow-hidden rounded-md bg-muted", VIEWER_HEIGHT[props.size ?? "default"])}>
+      <Canvas ref={canvas} dpr={[1, 2]} camera={{ position: [6, 2.6, 6.7], fov: 30, near: 0.1, far: 50 }} gl={{ antialias: true, preserveDrawingBuffer: false }} aria-label="3B araç hasar modeli">
         <ambientLight intensity={0.35} />
         <directionalLight position={[5, 8, 4]} intensity={1.1} />
         <Environment resolution={256}>
@@ -214,10 +264,10 @@ export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
           <Lightformer form="rect" intensity={0.8} position={[0, 2, 6]} scale={[8, 2, 1]} />
         </Environment>
         <Suspense fallback={null}>
-          <CarModel {...props} hovered={hovered} setHovered={setHovered} onReady={onReady} />
+          <CarModel {...props} hovered={hovered} setHovered={setHovered} multiTouch={multiTouch} onReady={onReady} />
         </Suspense>
         <OrbitControls makeDefault enablePan={false} enableDamping minPolarAngle={0.25} maxPolarAngle={Math.PI / 2 - 0.04} />
-        {scene && <FitCamera signal={reset} radius={scene.radius} />}
+        {scene && <FitCamera signal={reset} silhouette={scene.silhouette} />}
         {scene && <BadgeProjector anchors={scene.anchors} badges={badges} />}
       </Canvas>
       {Object.entries(props.marks).filter(([, numbers]) => numbers?.length).map(([zone, numbers]) => (
@@ -232,7 +282,7 @@ export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
       <Button type="button" variant="outline" size="icon" className="absolute right-3 top-3" aria-label="Görünümü sıfırla" onClick={() => setReset((n) => n + 1)}><RotateCcw /></Button>
     </div>
     <p className="text-xs text-muted-foreground">
-      Döndürmek için sürükleyin, yakınlaştırmak için kaydırın; hasar eklemek için panele dokunun.{" "}
+      Döndürmek için sürükleyin, yakınlaştırmak için kaydırın ya da iki parmakla sıkıştırın; hasar eklemek için panele dokunun.{" "}
       <a href={credit.source} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">3B model: {credit.author}</a> (<a href={credit.licenseUrl} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">CC BY 4.0</a>, uyarlandı).
     </p>
   </div>
