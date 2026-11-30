@@ -32,8 +32,8 @@ const noopSubscribe = () => () => {}
 
 export type DamagePhoto = { id: string; label: string; fileUrl: string | null }
 export type DamageRecord = { id: string; number?: number; zone: string; damageType: string; severity: string; note: string | null; photoIds?: string[] }
-type Props = { damageMarks: DamageRecord[]; bodyType?: BodyType; photos?: DamagePhoto[]; photosVisible?: boolean; onZoneClick?: (zone: string) => void; onEditMark?: (mark: DamageRecord) => void; onRemoveMark?: (id: string) => void; vehicle?: { plate: string; brand: string; model: string } | null; inspectionStatus?: string; inspectedAt?: string | null; /** Araç ve kontrol durumu satırları; başlığı kendisi çizen çağıranlar kapatır. */ showSummary?: boolean; /** `stacked`: araç tam genişlik ve büyük, kayıtlar altında — düzenleme yüzeyleri için (#1164). */ layout?: "split" | "stacked" }
-export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [], photosVisible = true, onZoneClick, onEditMark, onRemoveMark, vehicle, inspectionStatus, inspectedAt, showSummary = true, layout = "split" }: Props) {
+type Props = { damageMarks: DamageRecord[]; bodyType?: BodyType; photos?: DamagePhoto[]; photosVisible?: boolean; onZoneClick?: (zone: string) => void; onEditMark?: (mark: DamageRecord) => void; onRemoveMark?: (id: string) => void; vehicle?: { plate: string; brand: string; model: string } | null; inspectionStatus?: string; inspectedAt?: string | null; /** Araç ve kontrol durumu satırları; başlığı kendisi çizen çağıranlar kapatır. */ showSummary?: boolean; /** `stacked`: araç tam genişlik ve büyük, kayıtlar altında — düzenleme yüzeyleri için (#1164). */ layout?: "split" | "stacked"; /** Hasar penceresi açık olan bölge: 3B'de ve şemada mavi kalır (#1182). */ activeZone?: string | null }
+export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [], photosVisible = true, onZoneClick, onEditMark, onRemoveMark, vehicle, inspectionStatus, inspectedAt, showSummary = true, layout = "split", activeZone = null }: Props) {
   const stacked = layout === "stacked"
   const [activePhotos,setActivePhotos] = useState<DamagePhoto[]>([])
   const [photoIndex,setPhotoIndex] = useState(0)
@@ -54,13 +54,13 @@ export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [],
             <ToggleGroupItem value="3d">3B</ToggleGroupItem>
             <ToggleGroupItem value="plan">Açılım</ToggleGroupItem>
           </ToggleGroup>}
-          {show3d && <div className="print:hidden">{stacked ? <Vehicle3DViewerLarge model={model} marks={marksByZone} onZoneClick={onZoneClick} size="large" /> : <Vehicle3DViewer model={model} marks={marksByZone} onZoneClick={onZoneClick} />}</div>}
+          {show3d && <div className="print:hidden">{stacked ? <Vehicle3DViewerLarge model={model} marks={marksByZone} onZoneClick={onZoneClick} activeZone={activeZone} size="large" /> : <Vehicle3DViewer model={model} marks={marksByZone} onZoneClick={onZoneClick} activeZone={activeZone} />}</div>}
           <div className={cn("rounded-md bg-card print:border p-3 sm:p-4", show3d && "hidden print:block")}>
             <svg viewBox={geometry.viewBox} role={onZoneClick ? "group" : "img"} aria-label="Araç hasar şeması" className={cn("mx-auto block h-auto w-full", stacked ? "max-w-[480px]" : "max-w-[380px]")} strokeLinejoin="round">
               {geometry.labels.map(l => <text key={l.text} x={l.x} y={l.y} transform={l.rotate ? `rotate(${l.rotate} ${l.x} ${l.y})` : undefined} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} letterSpacing="0.12em" className="fill-muted-foreground">{l.text}</text>)}
               {geometry.panels.map(p => {
                 const damaged = damageMarks.some(m => m.zone === p.id)
-                const shape = <path d={p.path} strokeWidth={1.2} className={cn("transition-colors", damaged ? "fill-warning/40 stroke-warning-strong" : cn("stroke-foreground/55", p.tire ? "fill-foreground/80" : p.glass ? "fill-muted" : "fill-card"), onZoneClick && cn("cursor-pointer group-focus-visible/button:stroke-ring group-focus-visible/button:stroke-[3]", p.tire ? "hover:fill-foreground/60" : "hover:fill-primary/15"))} />
+                const shape = <path d={p.path} strokeWidth={1.2} className={cn("transition-colors", activeZone === p.id ? "fill-primary/30 stroke-primary" : damaged ? "fill-warning/40 stroke-warning-strong" : cn("stroke-foreground/55", p.tire ? "fill-foreground/80" : p.glass ? "fill-muted" : "fill-card"), onZoneClick && cn("cursor-pointer group-focus-visible/button:stroke-ring group-focus-visible/button:stroke-[3]", p.tire ? "hover:fill-foreground/60" : "hover:fill-primary/15"))} />
                 if (!onZoneClick) return <g key={p.id}>{shape}</g>
                 return <Button asChild variant="ghost" size="inline" key={p.id}><g role="button" tabIndex={0} aria-label={`${VEHICLE_ZONES[p.id as keyof typeof VEHICLE_ZONES]} — hasar ekle`} onClick={()=>onZoneClick(p.id)} onKeyDown={event=>{if(event.key === "Enter" || event.key === " "){event.preventDefault();onZoneClick(p.id)}}}>{shape}</g></Button>
               })}
