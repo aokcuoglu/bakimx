@@ -4,9 +4,11 @@ import {
   cancelPendingNote,
   exhaustedNote,
   exhaustedPanelActions,
+  resumeFailedNote,
   type PendingCancelPreflight,
   type SlotPreflight,
 } from "./branch-slot-preflight"
+import { ADDON_CANCEL_ERRORS } from "@/lib/billing/addon-cancellation"
 import { formatTrLongDate } from "@/lib/format-date"
 
 const EFFECTIVE_AT = "2026-12-20T09:00:00.000Z"
@@ -80,9 +82,16 @@ describe("cancelPendingNote", () => {
 
   test("geri alınabilirse yerinde geri almayı anlatır, Paketler'e göndermez (#1180)", () => {
     const note = cancelPendingNote(pending())
-    expect(note).toContain("2 ek şube hakkınız")
-    expect(note).toContain("İptali geri alırsanız")
+    expect(note).toBe(
+      "Dönem sonunda iptal edilecek 2 ek şube hakkınız var; bu haklarla yeni şube açılamaz. İptali geri alırsanız haklar yenilemeye dahil olur ve yeni şube açabilirsiniz.",
+    )
     expect(note).not.toContain("Paketler")
+  })
+
+  test("tek hakta tekil çekilir", () => {
+    expect(cancelPendingNote(pending({ quantity: 1 }))).toBe(
+      "Dönem sonunda iptal edilecek 1 ek şube hakkınız var; bu hakla yeni şube açılamaz. İptali geri alırsanız hak yenilemeye dahil olur ve yeni şube açabilirsiniz.",
+    )
   })
 
   test("geri alınamıyorsa uygulanma tarihini verir", () => {
@@ -107,5 +116,35 @@ describe("exhaustedNote", () => {
 
   test("bekleyen iptalde iptal metnine devreder", () => {
     expect(exhaustedNote(slots("cancelPending", pending()))).toBe(cancelPendingNote(pending()))
+  })
+
+  test("reddedilen geri almadan sonra geri alma sözü vermez (#1180)", () => {
+    const note = exhaustedNote(slots("cancelPending", pending()), ADDON_CANCEL_ERRORS.pending_order_resume)
+    expect(note).toBe(resumeFailedNote(ADDON_CANCEL_ERRORS.pending_order_resume))
+    expect(note).not.toContain("İptali geri alırsanız")
+  })
+
+  test("yenilenen ön kontrol geri alınamaz diyorsa olağan iptal metni kalır", () => {
+    const stale = pending({ resumable: false })
+    expect(exhaustedNote(slots("cancelPending", stale), ADDON_CANCEL_ERRORS.period_extended)).toBe(
+      cancelPendingNote(stale),
+    )
+  })
+})
+
+describe("resumeFailedNote (#1180)", () => {
+  test("bekleyen ödemede ödemeyi tamamlama ya da iptal etme yolunu söyler", () => {
+    expect(resumeFailedNote(ADDON_CANCEL_ERRORS.pending_order_resume)).toBe(
+      "Bekleyen ödemenizi Ayarlar → Paketler’de tamamlayın ya da iptal edin; ardından iptali geri alabilirsiniz.",
+    )
+  })
+
+  test("diğer nedenlerde geri alma sözü vermeyen genel metin", () => {
+    for (const error of [ADDON_CANCEL_ERRORS.period_extended, "İptal geri alınamadı. Lütfen tekrar deneyin."]) {
+      const note = resumeFailedNote(error)
+      expect(note).toContain("Ayarlar → Paketler’de")
+      expect(note).not.toContain("geri alabilirsiniz")
+      expect(note).not.toContain("geri alırsanız")
+    }
   })
 })

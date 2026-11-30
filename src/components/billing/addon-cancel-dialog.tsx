@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   addonName,
+  addonResumeDescription,
   isSelfCancellableAddonKey,
   type AddonCancelState,
   type SelfCancellableAddonKey,
@@ -162,7 +163,9 @@ export function AddonCancelDialog({
 /**
  * "İptali geri al" onayı (#1180). Şube sihirbazı bekleyen ek şube iptalini
  * buradan yerinde geri alır; yazım `resumeAddon` üzerinden (yetki, kilit,
- * bekleyen ödeme kontrolü ve audit orada).
+ * bekleyen ödeme kontrolü ve audit orada). Hatayı kalıcı gösteren çağıran
+ * `failureToast={false}` ile ikinci (geçici) bildirimi kapatır; odak yönetimini
+ * üstlenen çağıran `onCloseAutoFocus` verir.
  */
 export function AddonResumeDialog({
   addonKey,
@@ -172,6 +175,8 @@ export function AddonResumeDialog({
   onOpenChange,
   onResumed,
   onFailed,
+  failureToast = true,
+  onCloseAutoFocus,
 }: {
   addonKey: AddonOrderKey
   quantity: number
@@ -180,10 +185,11 @@ export function AddonResumeDialog({
   onOpenChange: (open: boolean) => void
   onResumed: () => void
   onFailed: (error: string) => void
+  failureToast?: boolean
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [busy, setBusy] = useState(false)
   const name = addonName(addonKey)
-  const date = formatTrLongDate(effectiveAt)
 
   async function confirm() {
     setBusy(true)
@@ -194,13 +200,13 @@ export function AddonResumeDialog({
         onOpenChange(false)
         onResumed()
       } else {
-        toast.error(result.error)
+        if (failureToast) toast.error(result.error)
         onOpenChange(false)
         onFailed(result.error)
       }
     } catch {
       const message = "İptal geri alınamadı. Lütfen tekrar deneyin."
-      toast.error(message)
+      if (failureToast) toast.error(message)
       onOpenChange(false)
       onFailed(message)
     } finally {
@@ -210,15 +216,13 @@ export function AddonResumeDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {addonKey === "multiBranch" ? "Ek şube hakkı iptali geri alınsın mı?" : `${name} iptali geri alınsın mı?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {addonKey === "multiBranch"
-              ? `${quantity} ek şube hakkının iptali geri alınacak. Bu haklar ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir; yeni şube açmak için hemen kullanılabilir.`
-              : `${name} iptali geri alınacak; ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir.`}
+            {addonResumeDescription(addonKey, quantity, formatTrLongDate(effectiveAt))}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

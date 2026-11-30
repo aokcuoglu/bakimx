@@ -102,27 +102,42 @@ test("şube sihirbazı bekleyen ek şube iptalini yerinde geri alır (#1180)", (
   expect(panel).toContain("exhaustedPanelActions(")
   expect(panel).toContain("AddonResumeDialog")
   expect(panel).toContain('addonKey="multiBranch"')
-  // Başarıda da ret durumunda da ön kontrol yeniden okunur (tek doğruluk kaynağı GET /api/branches).
-  const resumed = panel.slice(panel.indexOf("onResumed="), panel.indexOf("onFailed="))
-  expect(resumed).toContain("onRefresh()")
-  const failed = panel.slice(panel.indexOf("onFailed="))
-  expect(failed).toContain("onRefresh()")
-  expect(failed).toContain("setResumeFailed(true)")
+  // Hata panelde kalıcı uyarıyla gösterilir; diyalog ikinci (geçici) bildirim basmaz.
+  expect(panel).toContain("failureToast={false}")
+  expect(panel).toContain("exhaustedNote(slots, resumeError)")
+  // Yenilenirken Paketler bağlantısı değil, devre dışı düğme (aria-disabled bağlantı yok).
+  expect(panel).not.toContain("aria-disabled")
+  expect(panel).toContain("aria-busy={refreshing}")
 
   const dialog = read("src/components/billing/addon-cancel-dialog.tsx")
   expect(dialog).toContain("export function AddonResumeDialog")
   expect(dialog).toContain("resumeAddon({ key: addonKey })")
+  // Diğer çağıranlar için tost varsayılan olarak açık kalır.
+  expect(dialog).toContain("failureToast = true")
 
-  // 409'da sihirbaz sayfadan ayrılmaz: ön kontrolü yeniler, panel yerinde geri almayı sunar.
   const wizard = read("src/components/branches/create-branch-wizard.tsx")
-  const conflictAt = wizard.indexOf('body.code === "branch_slots_cancel_pending"')
-  expect(conflictAt).toBeGreaterThan(-1)
-  const conflict = wizard.slice(conflictAt, wizard.indexOf('body.code === "branch_slots_exhausted"'))
-  expect(conflict).toContain("refreshPreflight()")
-  expect(conflict).not.toContain("router.push(addonSectionHref())")
   expect(wizard).toContain("<BranchSlotsExhaustedPanel")
   // Yenileme paneli sökmez: spinner yalnız ilk okumada (preflightDone), yenilemede `refreshing`.
   expect(wizard).toContain("refreshing={refreshing}")
+  expect(wizard).toContain("disabled={submitting || refreshing}")
+  // Ret iletisi sihirbazda tutulur (panel sökülse de korunur) ve kapanışta sıfırlanır.
+  expect(wizard).toContain("resumeError={resumeError}")
+  const reset = wizard.slice(wizard.indexOf("function resetAndClose()"))
+  expect(reset.slice(0, reset.indexOf("\n  }\n"))).toContain("setResumeError(null)")
+  // Başarıda da ret durumunda da ön kontrol yeniden okunur (tek doğruluk kaynağı GET /api/branches).
+  const resumed = wizard.slice(wizard.indexOf("function handleResumed()"))
+  expect(resumed.slice(0, resumed.indexOf("\n  }\n"))).toContain('refreshPreflight("target")')
+  const failed = wizard.slice(wizard.indexOf("function handleResumeFailed("))
+  expect(failed.slice(0, failed.indexOf("\n  }\n"))).toContain('refreshPreflight("ifLost")')
+
+  // 409'da sihirbaz sayfadan ayrılmaz: ön kontrolü yeniler, panel yerinde geri almayı sunar.
+  // Paketler eylemi yalnız ön kontrol hâlâ hak var dediğinde (GET/POST ayrışması) sunulur.
+  const conflictAt = wizard.indexOf('body.code === "branch_slots_cancel_pending"')
+  expect(conflictAt).toBeGreaterThan(-1)
+  const conflict = wizard.slice(conflictAt, wizard.indexOf('body.code === "branch_slots_exhausted"'))
+  expect(conflict).toContain('refreshPreflight("target"')
+  expect(conflict).toContain("next && !next.canCreate")
+  expect(conflict.indexOf("next && !next.canCreate")).toBeLessThan(conflict.indexOf("router.push(addonSectionHref())"))
 
   // Yazım yeni bir action değil, mevcut resumeAddon: yetki kapısı ve audit orada.
   const actions = read("src/app/(app)/billing/addon-actions.ts")

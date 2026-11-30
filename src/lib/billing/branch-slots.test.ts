@@ -401,12 +401,16 @@ describe("pendingBranchSlotCancelNotice (#1175)", () => {
 })
 
 describe("BranchSlotsExhaustedError bekleyen iptal (#1175)", () => {
-  test("geri alınabilir iptal: ayrı kod ve Ayarlar → Paketler'de iptali geri alma yolu", () => {
+  test("geri alınabilir iptal: ayrı kod ve iptali geri alma yolu (sihirbazda yerinde, #1180)", () => {
     const e = new BranchSlotsExhaustedError(1, 1, { quantity: 2, effectiveAt: periodEnd, resumable: true, applying: false })
     expect(e.code).toBe("branch_slots_cancel_pending")
     expect(e.resumable).toBe(true)
     expect(e.message).toContain("(1/1)")
-    expect(e.message).toContain("iptali geri alın")
+    expect(e.message).toBe(
+      "Şube hakkınız doldu (1/1). Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için iptali geri alın.",
+    )
+    // Sihirbaz iptali yerinde geri alır (#1180); 409 metni başka sayfaya göndermez.
+    expect(e.message).not.toContain("Paketler")
     expect(e.message).not.toContain("ek şube hakkı gerekir")
   })
 

@@ -1,3 +1,4 @@
+import { ADDON_CANCEL_ERRORS } from "@/lib/billing/addon-cancellation"
 import type { BranchPurchaseAvailability } from "@/lib/billing/branch-slots"
 import { formatTrLongDate } from "@/lib/format-date"
 
@@ -39,16 +40,39 @@ export function cancelPendingNote(pending: PendingCancelPreflight | null): strin
   if (!pending) return "Bekleyen bir ek şube hakkı iptaliniz var. Ayrıntılar Ayarlar → Paketler’de."
   if (pending.applying) return "Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin."
   if (pending.resumable) {
-    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; bu haklarla yeni şube açılamaz. İptali geri alırsanız haklar yenilemeye dahil olur ve yeni şube açabilirsiniz.`
+    const one = pending.quantity === 1
+    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; ${one ? "bu hakla" : "bu haklarla"} yeni şube açılamaz. İptali geri alırsanız ${one ? "hak" : "haklar"} yenilemeye dahil olur ve yeni şube açabilirsiniz.`
   }
   return `Ek şube hakkı iptaliniz ${formatTrLongDate(pending.effectiveAt)} tarihinde uygulanacak. İptal edilen haklarla yeni şube açılamaz; o tarihe kadar yeni hak da alınamaz.`
 }
 
-export function exhaustedNote(slots: SlotPreflight): string {
+/**
+ * Yerinde geri alma reddedildikten sonra (#1180) uyarı metni: artık "geri
+ * alırsanız açabilirsiniz" sözü verilmez. Bekleyen ödeme bilinen nedendir
+ * (ön kontrol onu hesaba katmaz); diğer nedenlerde yol genel olarak Paketler.
+ */
+export function resumeFailedNote(error: string): string {
+  if (error === ADDON_CANCEL_ERRORS.pending_order_resume) {
+    return "Bekleyen ödemenizi Ayarlar → Paketler’de tamamlayın ya da iptal edin; ardından iptali geri alabilirsiniz."
+  }
+  return "İptal şu anda geri alınamadı. Ek şube hakkınızın durumunu Ayarlar → Paketler’de görebilirsiniz."
+}
+
+/**
+ * Panelin uyarı metni. `resumeError` reddedilen yerinde geri almanın iletisidir;
+ * yalnız iptal hâlâ geri alınabilir görünürken metni değiştirir — yenilenen ön
+ * kontrol iptali geri alınamaz gösteriyorsa (dönem uzadı, vade geldi) olağan
+ * bekleyen iptal metni zaten doğrudur.
+ */
+export function exhaustedNote(slots: SlotPreflight, resumeError: string | null = null): string {
   if (slots.purchase === "available") {
     return "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
   }
-  if (slots.purchase === "cancelPending") return cancelPendingNote(slots.pendingCancel)
+  if (slots.purchase === "cancelPending") {
+    const pending = slots.pendingCancel
+    if (resumeError !== null && pending?.resumable === true && !pending.applying) return resumeFailedNote(resumeError)
+    return cancelPendingNote(pending)
+  }
   return EXHAUSTED_NOTE[slots.purchase]
 }
 

@@ -1,8 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState, type Ref } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { AlertTriangle } from "lucide-react"
 import { AddonResumeDialog } from "@/components/billing/addon-cancel-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -13,35 +12,43 @@ import { exhaustedNote, exhaustedPanelActions, type SlotPreflight } from "@/lib/
 
 /**
  * Şube sihirbazının "hak doldu" paneli. Bekleyen ve geri alınabilir ek şube
- * iptali burada onayla yerinde geri alınır (#1180); ardından ön kontrol yeniden
- * okunur ve hak açıldıysa sihirbaz forma döner. Panel yenileme sırasında
- * takılı kalır ki reddedilen geri almanın durumu (`resumeFailed`) kaybolmasın.
+ * iptali burada onayla yerinde geri alınır (#1180); ardından sihirbaz ön kontrolü
+ * yeniden okur ve hak açıldıysa forma döner. Reddedilen geri almanın iletisi
+ * (`resumeError`) sihirbazda tutulur ki panel sökülse de kaybolmasın.
  */
 export function BranchSlotsExhaustedPanel({
   slots,
   refreshing,
+  resumeError,
+  panelRef,
   onClose,
-  onRefresh,
+  onResumed,
+  onResumeFailed,
 }: {
   slots: SlotPreflight
   refreshing: boolean
+  resumeError: string | null
+  /** Yenileme sonrası odağın taşınacağı kap (sihirbaz yönetir). */
+  panelRef?: Ref<HTMLDivElement>
   onClose: () => void
-  onRefresh: () => void
+  onResumed: () => void
+  onResumeFailed: (error: string) => void
 }) {
-  const router = useRouter()
   const [resumeOpen, setResumeOpen] = useState(false)
-  const [resumeFailed, setResumeFailed] = useState(false)
-  const [resumeError, setResumeError] = useState<string | null>(null)
-  const actions = exhaustedPanelActions(slots, resumeFailed)
+  const errorRef = useRef<HTMLDivElement>(null)
+  // Onay bir sonuçla kapandıysa odak tetikleyiciye dönmez: başarıda sihirbaz,
+  // ret durumunda kalıcı hata uyarısı odağı alır.
+  const outcome = useRef<"resumed" | "failed" | null>(null)
+  const actions = exhaustedPanelActions(slots, resumeError !== null)
 
   return (
-    <div className="space-y-4 py-5">
+    <div ref={panelRef} tabIndex={-1} aria-busy={refreshing} className="space-y-4 py-5 outline-none">
       <Alert variant="warning">
         <AlertTriangle />
-        <AlertDescription>{exhaustedNote(slots)}</AlertDescription>
+        <AlertDescription>{exhaustedNote(slots, resumeError)}</AlertDescription>
       </Alert>
       {resumeError && (
-        <Alert variant="destructive">
+        <Alert ref={errorRef} tabIndex={-1} variant="destructive" className="outline-none">
           <AlertTriangle />
           <AlertDescription>{resumeError}</AlertDescription>
         </Alert>
@@ -62,23 +69,18 @@ export function BranchSlotsExhaustedPanel({
             İptali geri al
           </Button>
         )}
-        {actions.primary === "packages" && (
-          <Button asChild variant="foreground">
-            <Link
-              href={addonSectionHref()}
-              aria-disabled={refreshing || undefined}
-              onClick={(event) => {
-                if (refreshing) {
-                  event.preventDefault()
-                  return
-                }
-                onClose()
-              }}
-            >
+        {actions.primary === "packages" &&
+          (refreshing ? (
+            <Button type="button" variant="foreground" disabled>
               Paketler’e git
-            </Link>
-          </Button>
-        )}
+            </Button>
+          ) : (
+            <Button asChild variant="foreground">
+              <Link href={addonSectionHref()} onClick={onClose}>
+                Paketler’e git
+              </Link>
+            </Button>
+          ))}
       </DialogFooter>
       {slots.pendingCancel && (
         <AddonResumeDialog
@@ -87,15 +89,21 @@ export function BranchSlotsExhaustedPanel({
           effectiveAt={slots.pendingCancel.effectiveAt}
           open={resumeOpen}
           onOpenChange={setResumeOpen}
+          failureToast={false}
+          onCloseAutoFocus={(event) => {
+            const result = outcome.current
+            outcome.current = null
+            if (!result) return
+            event.preventDefault()
+            if (result === "failed") errorRef.current?.focus()
+          }}
           onResumed={() => {
-            setResumeError(null)
-            router.refresh()
-            onRefresh()
+            outcome.current = "resumed"
+            onResumed()
           }}
           onFailed={(message) => {
-            setResumeError(message)
-            setResumeFailed(true)
-            onRefresh()
+            outcome.current = "failed"
+            onResumeFailed(message)
           }}
         />
       )}

@@ -39,7 +39,7 @@ import {
   type SetupPreferenceId,
   type TeamSizeId,
 } from "@/lib/register-onboarding"
-import { addonPurchaseHref } from "@/lib/billing/addon-purchase"
+import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
@@ -82,6 +82,12 @@ const MODULE_LABELS: Record<RegisterModuleId, string> = {
   service_passport: "Servis pasaportu",
 }
 
+/** Yenilemeden sonra forma dönülünce odağın gideceği ilk alan (adımın ilk kontrolü). */
+const FIRST_FIELD_SELECTOR =
+  'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), button:not(:disabled)'
+
+type RefreshFocus = "target" | "ifLost"
+
 const SETUP_LABELS: Record<SetupPreferenceId, string> = {
   self_service: "Kendim kuracağım",
   data_migration: "Veri aktarımı istiyorum",
@@ -99,16 +105,29 @@ export function CreateBranchWizard({
   const [submitting, setSubmitting] = useState(false)
   const [slots, setSlots] = useState<SlotPreflight | null>(null)
   const [preflightDone, setPreflightDone] = useState(false)
-  // Yenileme (geri alma / 409 sonrası) paneli söküp spinner göstermez; panel
-  // takılı kalır ki reddedilen geri almanın durumu korunsun (#1180).
+  // Yenileme (geri alma / 409 sonrası) paneli söküp spinner göstermez (#1180).
   const [refreshing, setRefreshing] = useState(false)
+  // Reddedilen yerinde geri almanın iletisi; panel sökülse de (yenileme başarısız)
+  // korunur ki aynı düğme yeniden sunulmasın (#1180).
+  const [resumeError, setResumeError] = useState<string | null>(null)
   const preflightAbort = useRef<AbortController | null>(null)
+  // Yenileme bitince çalışacak iş (409 yolu) ve odağın nereye gideceği.
+  const afterRefresh = useRef<((next: SlotPreflight | null) => void) | null>(null)
+  const focusAfterRefresh = useRef<RefreshFocus | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const router = useRouter()
 
   // Hak durumu pencere her açıldığında okunur; başarısızlıkta sihirbaz yine çalışır
   // (sunucu 409 ile son sözü söyler), yani ön kontrol "açık kapı" yönünde hata verir.
   // Efektten de çağrıldığı için burada eşzamanlı setState yok (React Compiler);
   // yenileme bayrağını `refreshPreflight` kurar.
+  const runAfterRefresh = useCallback((next: SlotPreflight | null) => {
+    const after = afterRefresh.current
+    afterRefresh.current = null
+    after?.(next)
+  }, [])
+
   const loadPreflight = useCallback(() => {
     preflightAbort.current?.abort()
     const controller = new AbortController()
@@ -119,16 +138,18 @@ export function CreateBranchWizard({
         if (controller.signal.aborted) return
         setSlots(body)
         setPreflightDone(true)
+        runAfterRefresh(body)
       })
       .catch(() => {
         if (controller.signal.aborted) return
         setSlots(null)
         setPreflightDone(true)
+        runAfterRefresh(null)
       })
       .finally(() => {
         if (preflightAbort.current === controller) setRefreshing(false)
       })
-  }, [])
+  }, [runAfterRefresh])
 
   useEffect(() => {
     if (!open) return
@@ -136,9 +157,40 @@ export function CreateBranchWizard({
     return () => preflightAbort.current?.abort()
   }, [open, loadPreflight])
 
-  function refreshPreflight() {
+  // Yenileme bitince odak <body>'de kalmasın: panel görünüyorsa panele, form
+  // görünüyorsa adımın ilk alanına. "ifLost" yalnız odak kaybolduysa taşır
+  // (reddedilen geri almada odağı hata uyarısı alır).
+  useEffect(() => {
+    if (refreshing) return
+    const mode = focusAfterRefresh.current
+    if (!mode) return
+    focusAfterRefresh.current = null
+    const active = document.activeElement
+    const lost = !active || active === document.body || !active.isConnected
+    if (mode === "ifLost" && !lost) return
+    if (panelRef.current) {
+      panelRef.current.focus()
+      return
+    }
+    formRef.current?.querySelector<HTMLElement>(FIRST_FIELD_SELECTOR)?.focus()
+  }, [refreshing])
+
+  function refreshPreflight(focus: RefreshFocus, after?: (next: SlotPreflight | null) => void) {
+    afterRefresh.current = after ?? null
+    focusAfterRefresh.current = focus
     setRefreshing(true)
     loadPreflight()
+  }
+
+  function handleResumed() {
+    setResumeError(null)
+    router.refresh()
+    refreshPreflight("target")
+  }
+
+  function handleResumeFailed(message: string) {
+    setResumeError(message)
+    refreshPreflight("ifLost")
   }
 
   const form = useForm<CreateBranchInput>({
@@ -170,7 +222,10 @@ export function CreateBranchWizard({
 
   function resetAndClose() {
     preflightAbort.current?.abort()
+    afterRefresh.current = null
+    focusAfterRefresh.current = null
     setRefreshing(false)
+    setResumeError(null)
     setStep(0)
     setSlots(null)
     setPreflightDone(false)
@@ -206,8 +261,24 @@ export function CreateBranchWizard({
         // okunur ve sihirbaz "hak doldu" paneline geçer; geri alınabilir iptal orada
         // yerinde geri alınır, girilen değerler ve adım korunur (#1180).
         if (body.code === "branch_slots_cancel_pending") {
-          toast.error(body.error || "Şube hakkınız doldu.")
-          refreshPreflight()
+          const message = body.error || "Şube hakkınız doldu."
+          refreshPreflight("target", (next) => {
+            if (next && !next.canCreate) {
+              toast.error(message)
+              return
+            }
+            // Ön kontrol hak var diyor (ya da okunamadı) ama sunucu reddetti: panel
+            // açılmaz, kullanıcı formda takılı kalmasın diye yol Paketler'dir.
+            toast.error(message, {
+              action: {
+                label: "Paketler’e git",
+                onClick: () => {
+                  resetAndClose()
+                  router.push(addonSectionHref())
+                },
+              },
+            })
+          })
           return
         }
         if (body.code === "branch_slots_exhausted") {
@@ -265,12 +336,16 @@ export function CreateBranchWizard({
           <BranchSlotsExhaustedPanel
             slots={slots}
             refreshing={refreshing}
+            resumeError={resumeError}
+            panelRef={panelRef}
             onClose={resetAndClose}
-            onRefresh={refreshPreflight}
+            onResumed={handleResumed}
+            onResumeFailed={handleResumeFailed}
           />
         ) : (
         <Form {...form}>
           <form
+            ref={formRef}
             className="space-y-5 py-5"
             onSubmit={(event) => {
               event.preventDefault()
@@ -464,18 +539,18 @@ export function CreateBranchWizard({
                   <Button
                     type="button"
                     variant="ghost"
-                    disabled={submitting}
+                    disabled={submitting || refreshing}
                     onClick={() => setStep((s) => Math.max(0, s - 1))}
                   >
                     Geri
                   </Button>
                 ) : (
-                  <Button type="button" variant="ghost" disabled={submitting} onClick={resetAndClose}>
+                  <Button type="button" variant="ghost" disabled={submitting || refreshing} onClick={resetAndClose}>
                     Vazgeç
                   </Button>
                 )}
               </div>
-              <Button type="submit" variant="foreground" disabled={submitting}>
+              <Button type="submit" variant="foreground" disabled={submitting || refreshing}>
                 {step < STEPS.length - 1 ? "Devam" : submitting ? "Oluşturuluyor…" : "Şubeyi oluştur"}
               </Button>
             </DialogFooter>

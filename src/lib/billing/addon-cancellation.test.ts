@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  addonResumeDescription,
   ADDON_CANCEL_ERRORS,
   ADDON_CANCELLATION_KEYS,
   EMPTY_ADDON_CANCEL_STATE,
@@ -264,5 +265,26 @@ describe("ayarlar satırı durumu", () => {
   test("admin tanımlı (ödenmemiş) ek özellikte ve şubede düğme yok", () => {
     expect(buildAddonCancelState({ ...base, paidAddons: [] }).cancellable).toEqual([])
     expect(buildAddonCancelState({ ...base, isAccountWorkshop: false })).toEqual(EMPTY_ADDON_CANCEL_STATE)
+  })
+})
+
+describe("addonResumeDescription (#1180)", () => {
+  test("tek ek şube hakkında tekil", () => {
+    expect(addonResumeDescription("multiBranch", 1, "20 Aralık 2026")).toBe(
+      "1 ek şube hakkının iptali geri alınacak. Bu hak 20 Aralık 2026 tarihindeki yenilemeye dahil edilir ve ücretlendirilir; yeni şube açmak için hemen kullanılabilir. Şimdi ödeme alınmaz.",
+    )
+  })
+
+  test("birden çok ek şube hakkında çoğul", () => {
+    const text = addonResumeDescription("multiBranch", 3, "20 Aralık 2026")
+    expect(text).toStartWith("3 ek şube hakkının iptali geri alınacak. Bu haklar 20 Aralık 2026")
+    expect(text).toEndWith("Şimdi ödeme alınmaz.")
+  })
+
+  test("hesap lisansında adı ve tarihi verir, şimdi ödeme alınmadığını söyler", () => {
+    const text = addonResumeDescription("vinLookup", 1, "20 Aralık 2026")
+    expect(text).toContain("20 Aralık 2026 tarihindeki yenilemeye dahil edilir")
+    expect(text).not.toContain("ek şube")
+    expect(text).toEndWith("Şimdi ödeme alınmaz.")
   })
 })
