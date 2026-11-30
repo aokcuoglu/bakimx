@@ -29,6 +29,7 @@ export default async function SettingsPlansPage({
     views: addonViews,
     canPurchase,
     hasPendingOrder: !!pendingOrder,
+    branchCancelPending: addonCancel.branchSlots.pending,
   })
   // #1176: şube kapatma yalnız ana şubede, sahibe ve taklit modu dışında görünür.
   const closableBranches =
