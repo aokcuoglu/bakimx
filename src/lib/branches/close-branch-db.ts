@@ -18,21 +18,67 @@ type BranchCloseCounts = {
   openAppointments: number
   unpaidOrders: number
   stockItems: number
-  members: number
+  lockedOutUsers: number
 }
 
-const ZERO_COUNTS: BranchCloseCounts = { inService: 0, openAppointments: 0, unpaidOrders: 0, stockItems: 0, members: 0 }
+const ZERO_COUNTS: BranchCloseCounts = {
+  inService: 0,
+  openAppointments: 0,
+  unpaidOrders: 0,
+  stockItems: 0,
+  lockedOutUsers: 0,
+}
+
+type BranchCloseActor = { accountWorkshopId: string; actorUserId: string }
+
+/**
+ * Şube kapanınca giriş yapamayacak kullanıcı sayısı — kapatmanın kendisiyle aynı
+ * plan (`planBranchCloseUsers`) üzerinden: başka açık şubesi olan e-postalı
+ * kullanıcılar taşınacağı için sayılmaz, işlemi yapan sahip de sayılmaz.
+ */
+async function countLockedOutUsers(
+  db: Prisma.TransactionClient,
+  branchIds: string[],
+  actor: BranchCloseActor,
+): Promise<Map<string, number>> {
+  const homeUsers = await db.user.findMany({
+    where: { workshopId: { in: branchIds }, isActive: true, id: { not: actor.actorUserId } },
+    select: { id: true, username: true, isActive: true, workshopId: true },
+  })
+  const otherMemberships = homeUsers.length
+    ? await db.workshopMembership.findMany({
+        where: {
+          userId: { in: homeUsers.map((u) => u.id) },
+          isActive: true,
+          workshop: { kind: "customer", closedAt: null },
+        },
+        select: { userId: true, workshopId: true, role: true, createdAt: true },
+      })
+    : []
+  const result = new Map<string, number>()
+  for (const branchId of branchIds) {
+    const plan = planBranchCloseUsers({
+      branchId,
+      accountWorkshopId: actor.accountWorkshopId,
+      users: homeUsers.filter((u) => u.workshopId === branchId),
+      otherMemberships,
+    })
+    result.set(branchId, plan.deactivate.length)
+  }
+  return result
+}
 
 /** Engeller (serviste iş emri, açık randevu) ve uyarılar, şube başına tek sorgu turunda. */
 async function countBranchCloseState(
   db: Prisma.TransactionClient,
   branchIds: string[],
   now: Date,
+  actor: BranchCloseActor,
 ): Promise<Map<string, BranchCloseCounts>> {
   const result = new Map<string, BranchCloseCounts>()
   if (branchIds.length === 0) return result
   const inBranches = { workshopId: { in: branchIds } }
-  const [inService, appointments, unpaid, stock, members] = await Promise.all([
+  const [inService, appointments, unpaid, stock, lockedOut] = await Promise.all([
     db.serviceOrder.groupBy({
       by: ["workshopId"],
       where: { ...inBranches, status: { in: IN_SERVICE_ORDER_STATUSES } },
@@ -53,11 +99,7 @@ async function countBranchCloseState(
       where: { ...inBranches, isActive: true, stockQty: { gt: 0 } },
       _count: { _all: true },
     }),
-    db.workshopMembership.groupBy({
-      by: ["workshopId"],
-      where: { ...inBranches, isActive: true },
-      _count: { _all: true },
-    }),
+    countLockedOutUsers(db, branchIds, actor),
   ])
   const add = (rows: { workshopId: string; _count: { _all: number } }[], key: keyof BranchCloseCounts) => {
     for (const row of rows) {
@@ -70,7 +112,12 @@ async function countBranchCloseState(
   add(appointments, "openAppointments")
   add(unpaid, "unpaidOrders")
   add(stock, "stockItems")
-  add(members, "members")
+  for (const [branchId, n] of lockedOut) {
+    if (n === 0) continue
+    const counts = result.get(branchId) ?? { ...ZERO_COUNTS }
+    counts.lockedOutUsers = n
+    result.set(branchId, counts)
+  }
   return result
 }
 
@@ -79,19 +126,23 @@ export type BranchCloseRow = {
   name: string
   city: string
   blockers: { inService: number; openAppointments: number }
-  warnings: { unpaidOrders: number; stockItems: number; members: number }
+  warnings: { unpaidOrders: number; stockItems: number; lockedOutUsers: number }
 }
 
 /**
  * Ana şubenin "Şubeler" bölümü: hesabın açık şubeleri (ana şube hariç), her
- * birinin kapatma engelleri ve uyarılarıyla. Ana şube dışından çağrılırsa boş döner.
+ * birinin kapatma engelleri ve uyarılarıyla. Ana şube dışından çağrılırsa ya da
+ * hesap hiç şube açmamışsa `null` (bölüm hiç çizilmez); son şube kapatılınca boş
+ * liste döner ki bölüm — ve başarı sonrası odaklanan başlığı — yerinde kalsın.
  */
 export async function getBranchCloseOverview(
   workshop: { id: string; organizationId: string | null },
+  actorUserId: string,
   now: Date = new Date(),
-): Promise<BranchCloseRow[]> {
+): Promise<BranchCloseRow[] | null> {
   const account = await resolveBillingAccount(workshop)
-  if (!account.isAccountWorkshop || !account.organizationId) return []
+  if (!account.isAccountWorkshop || !account.organizationId) return null
+  if (account.workshopIds.length <= 1) return null
   const branches = await prisma.workshop.findMany({
     where: {
       organizationId: account.organizationId,
@@ -103,7 +154,12 @@ export async function getBranchCloseOverview(
     orderBy: { name: "asc" },
   })
   if (branches.length === 0) return []
-  const counts = await countBranchCloseState(prisma, branches.map((b) => b.id), now)
+  const counts = await countBranchCloseState(
+    prisma,
+    branches.map((b) => b.id),
+    now,
+    { accountWorkshopId: account.accountWorkshopId, actorUserId },
+  )
   return branches.map((branch) => {
     const c = counts.get(branch.id) ?? ZERO_COUNTS
     return {
@@ -111,7 +167,7 @@ export async function getBranchCloseOverview(
       name: branch.name,
       city: branch.city,
       blockers: { inService: c.inService, openAppointments: c.openAppointments },
-      warnings: { unpaidOrders: c.unpaidOrders, stockItems: c.stockItems, members: c.members },
+      warnings: { unpaidOrders: c.unpaidOrders, stockItems: c.stockItems, lockedOutUsers: c.lockedOutUsers },
     }
   })
 }
@@ -155,7 +211,13 @@ export async function closeBranchTx(
     where: { id: branchId },
     select: { id: true, organizationId: true, kind: true, closedAt: true, name: true },
   })
-  const counts = (await countBranchCloseState(tx, [branchId], now)).get(branchId) ?? ZERO_COUNTS
+  const counts =
+    (
+      await countBranchCloseState(tx, [branchId], now, {
+        accountWorkshopId: account.accountWorkshopId,
+        actorUserId: input.actorUserId,
+      })
+    ).get(branchId) ?? ZERO_COUNTS
   const eligibility = evaluateBranchCloseEligibility({
     isAccountSession: account.accountWorkshopId === input.session.workshopId,
     actorRole: input.actorRole,
@@ -256,7 +318,11 @@ export async function closeBranchTx(
         deactivatedUserIds: userPlan.deactivate,
         repointedUsers: userPlan.repoint,
         revokedInviteIds: invites.map((i) => i.id),
-        warnings: { unpaidOrders: counts.unpaidOrders, stockItems: counts.stockItems, members: counts.members },
+        warnings: {
+          unpaidOrders: counts.unpaidOrders,
+          stockItems: counts.stockItems,
+          lockedOutUsers: counts.lockedOutUsers,
+        },
       }),
     },
   })

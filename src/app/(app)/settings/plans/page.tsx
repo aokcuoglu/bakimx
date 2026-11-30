@@ -34,8 +34,8 @@ export default async function SettingsPlansPage({
   // #1176: şube kapatma yalnız ana şubede, sahibe ve taklit modu dışında görünür.
   const closableBranches =
     isAccountWorkshop && user.role === "owner" && !user.impersonatorAdminId
-      ? await getBranchCloseOverview(workshop)
-      : []
+      ? await getBranchCloseOverview(workshop, user.id)
+      : null
 
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
@@ -84,7 +84,7 @@ export default async function SettingsPlansPage({
           branchSlots={branchSlots}
           addonCancel={addonCancel}
         />
-        {closableBranches.length > 0 && <BranchCloseSection branches={closableBranches} />}
+        {closableBranches && <BranchCloseSection branches={closableBranches} />}
       </div>
     </AppShell>
   )

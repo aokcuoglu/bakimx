@@ -144,7 +144,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         userId: user.id,
         workshopId: sessionWorkshopId,
         isActive: true,
-        workshop: { kind: "customer" },
+        // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
+        workshop: { kind: "customer", closedAt: null },
       },
       select: {
         role: true,
