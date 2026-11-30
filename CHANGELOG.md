@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.21.0 hazırlandı.
+Henüz yok — v0.22.0 hazırlandı.
+
+## 0.22.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.22.0 | Self-servis şube kapatma, ek şube hakkını dönem sonunda iptal, sihirbazda "İptali geri al", admin bekleyen iptaller | [v0.22.0](./docs/releases/v0.22.0.md) |
+
+0.22.0 öne çıkanlar: hesap sahibi bir şubeyi **kendisi kapatabiliyor**. Veri silinmiyor, kapalı şube şube hakkından düşüyor ve girişte görünmüyor (#1176). **Ek şube hakkı dönem sonunda self-servis iptal** edilebiliyor (#1122). Bekleyen iptal varken şube sihirbazı satın alma önermiyor, nedeni açıklıyor ve **yerinde "İptali geri al"** sunuyor (#1175, #1180, #1179). Admin hesabın **bekleyen dönem sonu iptallerini** görüp kaldırabiliyor (#1174); ek özellik MRR'ı iptaller sonrası değeri gösteriyor (#1177, #1181). Telefonda Select listesi kaydırırken titremiyor (#1172), 3B modelde dokunulan panel mavi (#1182). **1 geriye uyumlu migration** (`Workshop.closedAt`). Elle eklenecek env yok.
 
 ## 0.21.x
 
