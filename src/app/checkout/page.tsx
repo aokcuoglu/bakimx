@@ -11,11 +11,11 @@ import { findActiveMembership } from "@/lib/membership"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { isBranchLapsedUnderActiveAccount } from "@/lib/billing/branch-lapse"
 import { healBranchLapse } from "@/lib/billing/branch-lapse-context"
-import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
+import { evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
 import {
   describeBillingOrder,
   pendingOrderActivationSubject,
-  effectivePaidAddonKeys,
+  effectiveRenewalAddonInputs,
   isAddonPeriodOpen,
   isReleasableExpiredAddonOrder,
   offerableFirstPurchaseAddonKeys,
@@ -48,10 +48,10 @@ export default async function CheckoutPage({
   const ownedTier = workshop?.subscriptionStatus === "active" ? (workshop.planTier as PlanTier) : null
   // Yenilemede tahsil edilecek satın alınmış ek özellikler yalnız hesap atölyesinde (#1049).
   const billingAccount = workshop ? await resolveBillingAccount(workshop) : null
-  const paidAddonKeys =
-    workshop && billingAccount?.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : []
-  const paidBranchSlots =
-    workshop && billingAccount?.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0
+  const renewal =
+    workshop && billingAccount?.isAccountWorkshop
+      ? effectiveRenewalAddonInputs(workshop)
+      : { keys: [], paidBranchSlots: 0 }
   // #1053: açık ücretli dönemi olmayan hesap paketle birlikte ek özellik seçebilir.
   // Yalnız oturumdaki hesap atölyesi; şubede boş.
   const offerableAddonKeys =
@@ -212,8 +212,8 @@ export default async function CheckoutPage({
         seatUsage={seatUsage ?? undefined}
         extraSeats={workshop?.extraSeats ?? 0}
         referralDiscountBps={workshop ? getReferralDiscountBps(workshop) : 0}
-        paidAddonKeys={paidAddonKeys}
-        paidBranchSlots={paidBranchSlots}
+        paidAddonKeys={renewal.keys}
+        paidBranchSlots={renewal.paidBranchSlots}
         offerableAddonKeys={offerableAddonKeys}
         trialOpenAddonKeys={trialAddonKeys}
         maxBranchSlots={maxFirstPurchaseBranchSlots}

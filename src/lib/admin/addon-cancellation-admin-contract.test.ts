@@ -50,12 +50,16 @@ test("admin ek şube hakkı düşürünce bekleyen ek şube iptali kırpılır (
   expect(dryRun).toContain("pruneBranchSlotCancellation(")
   expect(cli.indexOf("lockAccountThenBranchesTx(")).toBeLessThan(cli.lastIndexOf("pruneBranchSlotCancellation("))
   expect(cli.lastIndexOf("pruneBranchSlotCancellation(")).toBeGreaterThan(cli.indexOf("prisma.$transaction("))
+  expect(cli).toContain("addonCancellationsColumn(")
+  expect(cli).not.toContain("Prisma.DbNull")
 })
 
 test("admin ek özellik yazımı anlamsız iptalleri tek hesap yazımında temizler (#1174)", () => {
   const src = read("src/lib/admin/apply-addons.ts")
   expect(src).toContain("pruneMootAddonCancellations(")
   expect(src).toContain("cancellationsPruned")
+  expect(src).toContain("addonCancellationsColumn(")
+  expect(src).not.toContain("Prisma.DbNull")
   expect(src).not.toContain("@/")
 })
 
