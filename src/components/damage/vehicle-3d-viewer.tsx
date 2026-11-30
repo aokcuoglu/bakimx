@@ -18,6 +18,8 @@ export type Vehicle3DViewerProps = {
   /** Permanent damage numbers per zone, used for the tint and the number callouts. */
   marks: Partial<Record<string, number[]>>
   onZoneClick?: (zone: string) => void
+  /** Zone whose damage editor is open; it stays highlighted while the editor is up (#1182). */
+  activeZone?: string | null
   size?: ViewerSize
 }
 
@@ -33,6 +35,11 @@ const TAP_TOLERANCE_PX = 6
 const TOUCH_TAP_TOLERANCE_PX = 12
 /** A click this soon after a touch tap is the browser's synthesized echo of that same tap. */
 const TOUCH_CLICK_ECHO_MS = 800
+/**
+ * A phone has no hover, so a tap shows the highlight first and opens the editor after this long —
+ * otherwise the dialog covers the car before the user sees which panel was picked (#1182).
+ */
+const TOUCH_OPEN_DELAY_MS = 300
 
 type ZoneAnchor = { center: THREE.Vector3; facing: THREE.Vector3 }
 
@@ -79,7 +86,7 @@ function placeAnchor(triangles: Triangle[]): ZoneAnchor | null {
 }
 
 
-function CarModel({ model, marks, onZoneClick, hovered, setHovered, multiTouch, onReady }: Vehicle3DViewerProps & { hovered: ZoneId | null; setHovered: (zone: ZoneId | null) => void; multiTouch: RefObject<boolean>; onReady: (anchors: Map<ZoneId, ZoneAnchor>, silhouette: THREE.Vector3[]) => void }) {
+function CarModel({ model, marks, onZoneClick, activeZone, hovered, setHovered, pressed, setPressed, multiTouch, onReady }: Vehicle3DViewerProps & { hovered: ZoneId | null; setHovered: (zone: ZoneId | null) => void; pressed: ZoneId | null; setPressed: (zone: ZoneId | null) => void; multiTouch: RefObject<boolean>; onReady: (anchors: Map<ZoneId, ZoneAnchor>, silhouette: THREE.Vector3[]) => void }) {
   const { scene } = useGLTF(VEHICLE_3D_MODELS[model].url, false, true)
   // Every zone gets its own material copies so tinting one panel never bleeds into another.
   const { root, zones, ground, silhouette } = useMemo(() => {
@@ -113,18 +120,22 @@ function CarModel({ model, marks, onZoneClick, hovered, setHovered, multiTouch, 
 
   useEffect(() => onReady(zones, silhouette), [onReady, zones, silhouette])
 
+  // The picked panel (finger down, or its editor open) is blue even when it already carries damage:
+  // that is the panel the user is about to add to, and amber would hide the choice (#1182).
+  const selected = pressed ?? (activeZone && isZone(activeZone) ? activeZone : null)
   useEffect(() => {
     for (const [zone, entry] of zones) {
-      const tint = marks[zone]?.length ? DAMAGE_TINT : hovered === zone ? HOVER_TINT : null
+      const lit = selected === zone || hovered === zone
+      const tint = selected === zone ? HOVER_TINT : marks[zone]?.length ? DAMAGE_TINT : hovered === zone ? HOVER_TINT : null
       for (const mesh of entry.meshes) {
         const material = mesh.material as THREE.MeshStandardMaterial
         const base = entry.base.get(material)!
         const tinted = tint && TINTED_ROLES.has(material.name)
         material.color.copy(tinted ? base.clone().lerp(tint, material.name === "paint" ? 0.78 : 0.55) : base)
-        material.emissive.copy(tinted && hovered === zone ? tint : new THREE.Color(0)).multiplyScalar(0.12)
+        material.emissive.copy(tinted && lit ? tint : new THREE.Color(0)).multiplyScalar(0.12)
       }
     }
-  }, [zones, marks, hovered])
+  }, [zones, marks, hovered, selected])
 
   const zoneOf = (event: ThreeEvent<PointerEvent | MouseEvent>): ZoneId | null => {
     const obj = event.object
@@ -137,6 +148,10 @@ function CarModel({ model, marks, onZoneClick, hovered, setHovered, multiTouch, 
   // itself (touchend preventDefault), so the dialog the tap opens never receives it.
   const touchTap = useRef<{ pointerId: number; x: number; y: number; zone: ZoneId } | null>(null)
   const lastTouchTap = useRef(0)
+  const openTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(openTimer.current), [])
+  // A finger that drags, pinches or leaves the car was rotating, not picking: drop the highlight.
+  const cancelTouchTap = () => { touchTap.current = null; setPressed(null) }
 
   return <>
     <primitive
@@ -144,26 +159,49 @@ function CarModel({ model, marks, onZoneClick, hovered, setHovered, multiTouch, 
       onPointerMove={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation()
         // Hover is a mouse affordance; on touch it would leave a stuck tint after the finger lifts.
-        if (e.pointerType !== "mouse") return
+        // Touch shows the `pressed` highlight instead, held only while the finger could still tap.
+        if (e.pointerType !== "mouse") {
+          const start = touchTap.current
+          if (start && (multiTouch.current || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TOUCH_TAP_TOLERANCE_PX)) cancelTouchTap()
+          return
+        }
         const zone = zoneOf(e)
         if (zone !== hovered) setHovered(zone)
       }}
-      onPointerOut={() => setHovered(null)}
+      onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+        setHovered(null)
+        if (touchTap.current?.pointerId === e.pointerId) cancelTouchTap()
+      }}
       onPointerDown={(e: ThreeEvent<PointerEvent>) => {
-        const zone = e.pointerType === "mouse" ? null : zoneOf(e)
+        // R3F calls this once per mesh the ray crosses, nearest first: without stopping here the
+        // farthest panel (the far side, seen through the glass) won the tap (#1182).
+        e.stopPropagation()
+        const zone = e.pointerType === "mouse" || !onZoneClick ? null : zoneOf(e)
         // Only the first finger can tap; a second one (anywhere on the canvas) makes it a pinch.
         touchTap.current = zone && e.isPrimary ? { pointerId: e.pointerId, x: e.clientX, y: e.clientY, zone } : null
+        if (touchTap.current) {
+          window.clearTimeout(openTimer.current)
+          setPressed(touchTap.current.zone)
+        }
       }}
       onPointerUp={(e: ThreeEvent<PointerEvent>) => {
         const start = touchTap.current
+        if (!start || start.pointerId !== e.pointerId) return
         touchTap.current = null
-        if (!start || start.pointerId !== e.pointerId || multiTouch.current || !onZoneClick) return
+        if (multiTouch.current || !onZoneClick || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TOUCH_TAP_TOLERANCE_PX || zoneOf(e) !== start.zone) {
+          setPressed(null)
+          return
+        }
         e.stopPropagation()
-        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TOUCH_TAP_TOLERANCE_PX || zoneOf(e) !== start.zone) return
         lastTouchTap.current = performance.now()
-        onZoneClick(start.zone)
+        // The panel stays blue for the delay; once the editor opens, `activeZone` keeps it blue.
+        openTimer.current = window.setTimeout(() => {
+          openTimer.current = undefined
+          setPressed(null)
+          onZoneClick(start.zone)
+        }, TOUCH_OPEN_DELAY_MS)
       }}
-      onPointerCancel={() => { touchTap.current = null }}
+      onPointerCancel={cancelTouchTap}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation()
         if (performance.now() - lastTouchTap.current < TOUCH_CLICK_ECHO_MS) return
@@ -226,6 +264,7 @@ function FitCamera({ signal, silhouette }: { signal: number; silhouette: readonl
 
 export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
   const [hovered, setHovered] = useState<ZoneId | null>(null)
+  const [pressed, setPressed] = useState<ZoneId | null>(null)
   const [reset, setReset] = useState(0)
   const [scene, setScene] = useState<{ anchors: Map<ZoneId, ZoneAnchor>; silhouette: THREE.Vector3[] } | null>(null)
   const onReady = useCallback((anchors: Map<ZoneId, ZoneAnchor>, silhouette: THREE.Vector3[]) => setScene({ anchors, silhouette }), [])
@@ -235,6 +274,7 @@ export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
   /** True once a second finger joins the current touch gesture; reset when a new gesture starts. */
   const multiTouch = useRef(false)
   const credit = VEHICLE_3D_MODELS[props.model].credit
+  const label = hovered ?? pressed ?? (props.activeZone && isZone(props.activeZone) ? props.activeZone : null)
 
   useEffect(() => {
     if (wrapper.current) wrapper.current.style.cursor = hovered && props.onZoneClick ? "pointer" : "grab"
@@ -264,7 +304,7 @@ export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
           <Lightformer form="rect" intensity={0.8} position={[0, 2, 6]} scale={[8, 2, 1]} />
         </Environment>
         <Suspense fallback={null}>
-          <CarModel {...props} hovered={hovered} setHovered={setHovered} multiTouch={multiTouch} onReady={onReady} />
+          <CarModel {...props} hovered={hovered} setHovered={setHovered} pressed={pressed} setPressed={setPressed} multiTouch={multiTouch} onReady={onReady} />
         </Suspense>
         <OrbitControls makeDefault enablePan={false} enableDamping minPolarAngle={0.25} maxPolarAngle={Math.PI / 2 - 0.04} />
         {scene && <FitCamera signal={reset} silhouette={scene.silhouette} />}
@@ -277,7 +317,7 @@ export default function Vehicle3DViewer(props: Vehicle3DViewerProps) {
       ))}
       {!scene && <div className="pointer-events-none absolute inset-0 grid place-items-center"><BrandSpinner size={40} label="3B model yükleniyor" /></div>}
       <div className="pointer-events-none absolute bottom-3 left-3 min-h-6 text-sm font-medium" aria-live="polite">
-        {hovered && <span className="rounded-md bg-background/90 px-2 py-1 shadow-sm">{VEHICLE_ZONES[hovered]}</span>}
+        {label && <span className="rounded-md bg-background/90 px-2 py-1 shadow-sm">{VEHICLE_ZONES[label]}</span>}
       </div>
       <Button type="button" variant="outline" size="icon" className="absolute right-3 top-3" aria-label="Görünümü sıfırla" onClick={() => setReset((n) => n + 1)}><RotateCcw /></Button>
     </div>

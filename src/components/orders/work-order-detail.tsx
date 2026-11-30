@@ -69,7 +69,6 @@ import { PhotoPhaseMatrix } from "@/components/intake/photo-phase-matrix"
 import { partitionIntakePhotos, photoPhaseForStatus } from "@/lib/photos/phase-matrix"
 import { generateWhatsAppShareText, getWhatsAppSendUrl } from "@/lib/share/whatsapp"
 import { calculatePhotoCompletion } from "@/lib/intake/completeness"
-import { IntakeEvidenceSummary } from "@/components/intake/intake-evidence-summary"
 import { FuelLevelPicker } from "@/components/intake/fuel-gauge"
 import { OrderActivityLog } from "@/components/orders/order-activity-log"
 import { useOrderSync } from "@/hooks/use-order-sync"
@@ -832,9 +831,6 @@ export function WorkOrderDetail({
   const approvalStatus = intake.approvals.length > 0
     ? intake.approvals[0].status === "verified" ? "verified" as const : "pending" as const
     : "none" as const
-  const publicLinkStatus = intake.shareLinks.length > 0
-    ? intake.shareLinks[0].isActive ? "active" as const : "expired" as const
-    : "none" as const
 
   const shareLinkFull = shareToken
     ? (typeof window !== "undefined" ? `${window.location.origin}/s/${shareToken}` : `/s/${shareToken}`)
@@ -1401,26 +1397,11 @@ export function WorkOrderDetail({
             <PartsLaborCard orderId={order.id} status={order.status} items={order.items} vehicle={order.vehicle} onError={(msg) => toast.error(msg)} onLoading={setLoading} loading={loading} laborCatalog={laborCatalog} taxRateBps={order.taxRate} onApplyStandardTax={orderLocked ? undefined : applyStandardTaxRate} addingType={partsAddType} onAddingTypeChange={setPartsAddType} purchase={purchaseContext} rememberAddOpener={rememberFocus} onAddDialogCloseAutoFocus={returnFocusOnClose} addSurface={isMobile ? "sheet" : "dialog"} totals={order.totals} onNavigateToPayment={() => scrollToOrderSection("odeme")} />
           </div>
 
-          {/* KANIT — kabul kanıtları, fotoğraflar, hasar */}
+          {/* KANIT — araç görselleri (Kabul / Onarım / Teslim) ve hasar (#1182) */}
           <div id="kanit" data-section="kanit" role="region" aria-label="Kanıt" tabIndex={-1} className={cn(detail.section, detail.stack)}>
-            {/* Kabul kanıtları */}
-            <DetailPanel title="Kabul kanıtları">
-              <div className={surface.cardBody}>
-                <IntakeEvidenceSummary
-                  photoCompletion={photoCompletion}
-                  damageCount={damagePhotos.length}
-                  approvalStatus={approvalStatus}
-                  publicLinkStatus={publicLinkStatus}
-                  onMissingPhotoClick={(key, opener) => focusPhoto(key, undefined, opener)}
-                  readOnly={orderLocked}
-                  photoCount={vehiclePhotos.length}
-                />
-              </div>
-            </DetailPanel>
-
-            {/* Fotoğraflar */}
+            {/* Araç Görselleri — aşama sekmeli (Kabul / Onarım / Teslim) fotoğraflar */}
             <DetailPanel
-              title="Fotoğraflar"
+              title="Araç Görselleri"
               aside={
                 canUsePhotoChecklist &&
                 (orderLocked ? (
@@ -1492,7 +1473,7 @@ export function WorkOrderDetail({
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Hasar detayı görselleri alttaki Araç Görselleri bölümünden eklenir.
+                      Hasar detayı görselleri alttaki Hasar bölümünden eklenir.
                     </p>
                   </div>}
                   {canUsePhotoChecklist && <div className="space-y-1.5">
@@ -1594,14 +1575,14 @@ export function WorkOrderDetail({
               )}
             </DetailPanel>
 
-            {/* Araç Görselleri — 3B araç / açılım şeması ve hasar kayıtları (#1164) */}
+            {/* Hasar — 3B araç / açılım şeması ve hasar kayıtları (#1164) */}
             {canUseDamageMap ? (
-              <DetailPanel title="Araç Görselleri">
+              <DetailPanel title="Hasar">
                 <div className={detail.block}>
                   {/* 3B görüntüleyici ve hasar kayıtları ağır: görünür alana yaklaşınca bağlanır (#911). */}
                   {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #1164, tek sütun büyük görüntüleyici:
                       390px'te ~770px, 1440px'te ~770px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
-                  <DeferUntilVisible label="Araç görselleri yükleniyor" placeholderClassName="min-h-[770px]">
+                  <DeferUntilVisible label="Hasar şeması yükleniyor" placeholderClassName="min-h-[770px]">
                     <DamageCapture reloadKey={JSON.stringify([intake.damageMarks,intake.photos])} intakeFormId={intake.id} vehicle={intake.vehicle} readOnly={orderLocked} modalMetadata />
                   </DeferUntilVisible>
                 </div>
