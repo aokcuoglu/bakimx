@@ -93,8 +93,41 @@ test("bekleyen ek şube iptalinde satın alma yerine Paketler'e yönlendirilir (
   expect(route).toContain("applying: notice.applying")
   const wizard = read("src/components/branches/create-branch-wizard.tsx")
   expect(wizard).toContain("branch_slots_cancel_pending")
-  expect(wizard).toContain("addonSectionHref(")
-  // Paketler yönlendirmesi yalnız geri alınabilir iptalde (düğme ve tost eylemi).
-  expect(wizard).toContain("body.resumable === true")
-  expect(wizard).toContain('slots.purchase === "cancelPending" && cancelResumable')
+  // Paketler yönlendirmesi #1180'den beri yalnız reddedilen yerinde geri almadan sonra (panel).
+  expect(read("src/components/branches/branch-slots-exhausted-panel.tsx")).toContain("addonSectionHref(")
+})
+
+test("şube sihirbazı bekleyen ek şube iptalini yerinde geri alır (#1180)", () => {
+  const panel = read("src/components/branches/branch-slots-exhausted-panel.tsx")
+  expect(panel).toContain("exhaustedPanelActions(")
+  expect(panel).toContain("AddonResumeDialog")
+  expect(panel).toContain('addonKey="multiBranch"')
+  // Başarıda da ret durumunda da ön kontrol yeniden okunur (tek doğruluk kaynağı GET /api/branches).
+  const resumed = panel.slice(panel.indexOf("onResumed="), panel.indexOf("onFailed="))
+  expect(resumed).toContain("onRefresh()")
+  const failed = panel.slice(panel.indexOf("onFailed="))
+  expect(failed).toContain("onRefresh()")
+  expect(failed).toContain("setResumeFailed(true)")
+
+  const dialog = read("src/components/billing/addon-cancel-dialog.tsx")
+  expect(dialog).toContain("export function AddonResumeDialog")
+  expect(dialog).toContain("resumeAddon({ key: addonKey })")
+
+  // 409'da sihirbaz sayfadan ayrılmaz: ön kontrolü yeniler, panel yerinde geri almayı sunar.
+  const wizard = read("src/components/branches/create-branch-wizard.tsx")
+  const conflictAt = wizard.indexOf('body.code === "branch_slots_cancel_pending"')
+  expect(conflictAt).toBeGreaterThan(-1)
+  const conflict = wizard.slice(conflictAt, wizard.indexOf('body.code === "branch_slots_exhausted"'))
+  expect(conflict).toContain("refreshPreflight()")
+  expect(conflict).not.toContain("router.push(addonSectionHref())")
+  expect(wizard).toContain("<BranchSlotsExhaustedPanel")
+  // Yenileme paneli sökmez: spinner yalnız ilk okumada (preflightDone), yenilemede `refreshing`.
+  expect(wizard).toContain("refreshing={refreshing}")
+
+  // Yazım yeni bir action değil, mevcut resumeAddon: yetki kapısı ve audit orada.
+  const actions = read("src/app/(app)/billing/addon-actions.ts")
+  const body = actions.slice(actions.indexOf("export async function resumeAddon"))
+  const fn = body.slice(0, body.indexOf("\n}\n"))
+  expect(fn).toContain('requireWritableWorkshop("billing.manage")')
+  expect(fn).toContain('"billing_addon_cancel_reverted"')
 })

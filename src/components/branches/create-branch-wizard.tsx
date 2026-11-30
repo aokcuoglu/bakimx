@@ -1,13 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { AlertTriangle } from "lucide-react"
 import { toast } from "sonner"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { BranchSlotsExhaustedPanel } from "@/components/branches/branch-slots-exhausted-panel"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import {
   BASE_RECOMMENDED_MODULES,
@@ -41,9 +39,8 @@ import {
   type SetupPreferenceId,
   type TeamSizeId,
 } from "@/lib/register-onboarding"
-import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
-import type { BranchPurchaseAvailability } from "@/lib/billing/branch-slots"
-import { formatTrLongDate } from "@/lib/format-date"
+import { addonPurchaseHref } from "@/lib/billing/addon-purchase"
+import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
 const STEPS = [
@@ -91,51 +88,6 @@ const SETUP_LABELS: Record<SetupPreferenceId, string> = {
   call_me: "Beni arayın",
 }
 
-/** GET /api/branches'teki bekleyen ek şube iptali (#1175); tarih ISO dizesi. */
-type PendingCancelPreflight = {
-  quantity: number
-  effectiveAt: string
-  resumable: boolean
-  /** Tarih geçti, cron henüz uygulamadı. */
-  applying: boolean
-}
-
-type SlotPreflight = {
-  used: number
-  limit: number
-  canCreate: boolean
-  purchase: BranchPurchaseAvailability
-  pendingCancel: PendingCancelPreflight | null
-}
-
-const EXHAUSTED_NOTE: Record<Exclude<BranchPurchaseAvailability, "available" | "cancelPending">, string> = {
-  notAccount: "Ana şubeden yönetilir. Ek şube hakkını ana şubenin yöneticisi satın alır.",
-  needsPackage: "Ek şube hakkı almak için önce ücretli Servis Paketi gerekir.",
-  noPermission: "Ek şube hakkını yalnızca yöneticiniz satın alabilir; lütfen onunla görüşün.",
-  maxReached: "En fazla 20 ek şube hakkı alınabilir.",
-}
-
-/**
- * Bekleyen ek şube iptalinde (#1175) neden yeni şube açılamadığı. Sunucu iptal
- * beklerken yeni hak satmaz; yol satın alma değil Ayarlar → Paketler'dir.
- */
-function cancelPendingNote(pending: PendingCancelPreflight | null): string {
-  if (!pending) return "Bekleyen bir ek şube hakkı iptaliniz var. Ayrıntılar Ayarlar → Paketler’de."
-  if (pending.applying) return "Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin."
-  if (pending.resumable) {
-    return `Dönem sonunda iptal edilecek ${pending.quantity} ek şube hakkınız var; bu haklarla yeni şube açılamaz. Yeni şube için Ayarlar → Paketler’de “İptali geri al” düğmesine dokunun.`
-  }
-  return `Ek şube hakkı iptaliniz ${formatTrLongDate(pending.effectiveAt)} tarihinde uygulanacak. İptal edilen haklarla yeni şube açılamaz; o tarihe kadar yeni hak da alınamaz.`
-}
-
-function exhaustedNote(slots: SlotPreflight): string {
-  if (slots.purchase === "available") {
-    return "Tüm şube haklarınız kullanıldı. Yeni şube için ek şube hakkı gerekir."
-  }
-  if (slots.purchase === "cancelPending") return cancelPendingNote(slots.pendingCancel)
-  return EXHAUSTED_NOTE[slots.purchase]
-}
-
 export function CreateBranchWizard({
   open,
   onOpenChange,
@@ -147,16 +99,24 @@ export function CreateBranchWizard({
   const [submitting, setSubmitting] = useState(false)
   const [slots, setSlots] = useState<SlotPreflight | null>(null)
   const [preflightDone, setPreflightDone] = useState(false)
+  // Yenileme (geri alma / 409 sonrası) paneli söküp spinner göstermez; panel
+  // takılı kalır ki reddedilen geri almanın durumu korunsun (#1180).
+  const [refreshing, setRefreshing] = useState(false)
+  const preflightAbort = useRef<AbortController | null>(null)
   const router = useRouter()
 
   // Hak durumu pencere her açıldığında okunur; başarısızlıkta sihirbaz yine çalışır
   // (sunucu 409 ile son sözü söyler), yani ön kontrol "açık kapı" yönünde hata verir.
-  useEffect(() => {
-    if (!open) return
+  // Efektten de çağrıldığı için burada eşzamanlı setState yok (React Compiler);
+  // yenileme bayrağını `refreshPreflight` kurar.
+  const loadPreflight = useCallback(() => {
+    preflightAbort.current?.abort()
     const controller = new AbortController()
+    preflightAbort.current = controller
     fetch("/api/branches", { signal: controller.signal, cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<SlotPreflight>) : null))
       .then((body) => {
+        if (controller.signal.aborted) return
         setSlots(body)
         setPreflightDone(true)
       })
@@ -165,8 +125,21 @@ export function CreateBranchWizard({
         setSlots(null)
         setPreflightDone(true)
       })
-    return () => controller.abort()
-  }, [open])
+      .finally(() => {
+        if (preflightAbort.current === controller) setRefreshing(false)
+      })
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    loadPreflight()
+    return () => preflightAbort.current?.abort()
+  }, [open, loadPreflight])
+
+  function refreshPreflight() {
+    setRefreshing(true)
+    loadPreflight()
+  }
 
   const form = useForm<CreateBranchInput>({
     resolver: zodResolver(createBranchSchema),
@@ -186,8 +159,6 @@ export function CreateBranchWizard({
   })
 
   const exhausted = slots !== null && !slots.canCreate
-  // Paketler yönlendirmesi yalnız orada "İptali geri al" kullanılabiliyorsa anlamlı (#1175).
-  const cancelResumable = slots?.pendingCancel?.resumable === true
   const city = useWatch({ control: form.control, name: "city" })
   const district = useWatch({ control: form.control, name: "district" })
 
@@ -198,6 +169,8 @@ export function CreateBranchWizard({
   }, [step])
 
   function resetAndClose() {
+    preflightAbort.current?.abort()
+    setRefreshing(false)
     setStep(0)
     setSlots(null)
     setPreflightDone(false)
@@ -226,27 +199,15 @@ export function CreateBranchWizard({
       const body = (await res.json().catch(() => ({}))) as {
         error?: string
         code?: string
-        resumable?: boolean
         workshop?: { name: string }
       }
       if (!res.ok) {
-        // Bekleyen ek şube iptali (#1175): satın alma reddedilir. Yalnız geri alınabilir
-        // iptalde Ayarlar → Paketler'e götürülür; orada "İptali geri al" vardır.
+        // Bekleyen ek şube iptali (#1175): satın alma reddedilir. Ön kontrol yeniden
+        // okunur ve sihirbaz "hak doldu" paneline geçer; geri alınabilir iptal orada
+        // yerinde geri alınır, girilen değerler ve adım korunur (#1180).
         if (body.code === "branch_slots_cancel_pending") {
-          const message = body.error || "Şube hakkınız doldu."
-          if (body.resumable === true) {
-            toast.error(message, {
-              action: {
-                label: "Paketler’e git",
-                onClick: () => {
-                  resetAndClose()
-                  router.push(addonSectionHref())
-                },
-              },
-            })
-          } else {
-            toast.error(message)
-          }
+          toast.error(body.error || "Şube hakkınız doldu.")
+          refreshPreflight()
           return
         }
         if (body.code === "branch_slots_exhausted") {
@@ -301,31 +262,12 @@ export function CreateBranchWizard({
             <BrandSpinner size={40} label="Şube hakkı kontrol ediliyor…" />
           </div>
         ) : slots && exhausted ? (
-          <div className="space-y-4 py-5">
-            <Alert variant="warning">
-              <AlertTriangle />
-              <AlertDescription>{exhaustedNote(slots)}</AlertDescription>
-            </Alert>
-            <DialogFooter className="gap-2 border-t border-border pt-4">
-              <Button type="button" variant="ghost" onClick={resetAndClose}>
-                {slots.purchase === "cancelPending" && !cancelResumable ? "Kapat" : "Vazgeç"}
-              </Button>
-              {slots.purchase === "available" && (
-                <Button asChild variant="foreground">
-                  <Link href={addonPurchaseHref("multiBranch")} onClick={resetAndClose}>
-                    Ek şube hakkı satın al
-                  </Link>
-                </Button>
-              )}
-              {slots.purchase === "cancelPending" && cancelResumable && (
-                <Button asChild variant="foreground">
-                  <Link href={addonSectionHref()} onClick={resetAndClose}>
-                    Paketler’e git
-                  </Link>
-                </Button>
-              )}
-            </DialogFooter>
-          </div>
+          <BranchSlotsExhaustedPanel
+            slots={slots}
+            refreshing={refreshing}
+            onClose={resetAndClose}
+            onRefresh={refreshPreflight}
+          />
         ) : (
         <Form {...form}>
           <form
