@@ -103,3 +103,15 @@ test("ilk satın almada ek şube adedi fiyatlanmadan önce doğrulanır ve sipar
   expect(activate).toContain("branchSlotsDelta: addedBranchSlots")
   expect(activate.indexOf("branchSlotsDelta: addedBranchSlots")).toBeGreaterThan(activate.indexOf("ALREADY_PROCESSED"))
 })
+
+test("admin ek özellik MRR'ı yenilemenin girdilerinden okur; elle süzgeç yok (#1181)", () => {
+  const split = read("src/lib/billing/revenue-split.ts")
+  expect(split).toContain("currentRenewalAddonInputs(")
+  expect(split).toContain("effectiveRenewalAddonInputs(")
+  expect(split).not.toContain("isAddonOrderKey")
+  expect(split).not.toContain("w.paidBranchSlots")
+  // Eşliği tutan davranış testi revenue-split.test.ts'te bu ifadeyi birebir taklit eder.
+  const actions = read("src/app/(app)/billing/actions.ts")
+  expect(actions).toContain("effectivePaidAddonKeys(workshop)")
+  expect(actions).toContain("effectivePaidBranchSlots(workshop)")
+})
