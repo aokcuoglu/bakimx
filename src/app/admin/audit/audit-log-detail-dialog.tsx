@@ -13,7 +13,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { auditMetadataSummary, parseAuditMetadata } from "@/lib/admin/audit-metadata"
+import { auditMetadataSummary, parseAuditMetadata, type AuditNames } from "@/lib/admin/audit-metadata"
 
 interface AuditLogDetailDialogProps {
   actionLabel: string
@@ -22,6 +22,8 @@ interface AuditLogDetailDialogProps {
   actorLabel: string
   dateLabel: string
   entityLabel: string
+  /** Metadata'daki kullanıcı/atölye kimliklerinin adları (#1194). */
+  names?: AuditNames
 }
 
 function ContextItem({ label, value }: { label: string; value: string }) {
@@ -40,8 +42,9 @@ export function AuditLogDetailDialog({
   actorLabel,
   dateLabel,
   entityLabel,
+  names,
 }: AuditLogDetailDialogProps) {
-  const metadata = parseAuditMetadata(metadataJson)
+  const metadata = parseAuditMetadata(metadataJson, names)
   const hasContent = metadata.changes.length > 0 || metadata.details.length > 0 || metadata.raw
 
   return (
