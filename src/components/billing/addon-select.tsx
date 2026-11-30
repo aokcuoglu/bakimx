@@ -142,8 +142,9 @@ export function BranchSlotSelect({
       <ItemContent className="min-w-0">
         <ItemTitle id={titleId}>Ek şube hakkı</ItemTitle>
         <ItemDescription className="text-xs text-muted-foreground-strong">
-          {item?.description} En fazla {max} hak alabilirsiniz.
+          {item?.description}
         </ItemDescription>
+        <p className="text-xs text-muted-foreground-strong">En fazla {max} hak alabilirsiniz.</p>
         {value > 0 && (
           <p className="text-xs font-medium tabular-nums">
             Seçilen: {value} × {formatAddonMinor(unitMinor)} = {formatAddonMinor(unitMinor * value)} ({periodLabel})
