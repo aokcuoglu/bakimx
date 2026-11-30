@@ -25,6 +25,7 @@ import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
 import { AddonCancelDialog } from "@/components/billing/addon-cancel-dialog"
+import { BranchSlotCancelDialog } from "@/components/billing/branch-slot-cancel-dialog"
 import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import { HavaleInstructions } from "@/components/billing/havale-instructions"
@@ -138,6 +139,7 @@ export function BillingPlanManager({
   const [managePreferredCycle, setManagePreferredCycle] = useState<Cycle | null>(null)
   const [addonDialogKey, setAddonDialogKey] = useState<AddonOrderKey | null>(initialAddon ?? null)
   const [cancelDialogKey, setCancelDialogKey] = useState<SelfCancellableAddonKey | null>(null)
+  const [branchCancelOpen, setBranchCancelOpen] = useState(false)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState<PaymentResult | null>(null)
@@ -274,6 +276,7 @@ export function BillingPlanManager({
             onPurchaseAddon={setAddonDialogKey}
             addonCancel={addonCancel}
             onCancelAddon={setCancelDialogKey}
+            onCancelBranchSlots={() => setBranchCancelOpen(true)}
             onSelectPlan={choosePlan}
             onManagePlan={() => openManage()}
             onRequestCycleChange={(next) => openManage(next)}
@@ -376,6 +379,15 @@ export function BillingPlanManager({
           effectiveAt={currentPeriodEnd}
           open
           onOpenChange={(next) => { if (!next) setCancelDialogKey(null) }}
+        />
+      )}
+
+      {branchCancelOpen && currentPeriodEnd && addonCancel && (
+        <BranchSlotCancelDialog
+          max={addonCancel.branchSlots.cancellable}
+          effectiveAt={currentPeriodEnd}
+          open
+          onOpenChange={setBranchCancelOpen}
         />
       )}
 

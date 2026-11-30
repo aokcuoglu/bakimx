@@ -432,3 +432,55 @@ describe("ilk satın almada ek şube hakkı (#1121)", () => {
     expect(confirmedAuditMeta).toMatchObject({ addedBranchSlots: 0, slotsClamped: false })
   })
 })
+
+describe("bekleyen ek şube iptali ile yenileme (#1122)", () => {
+  const branchCancel = (quantity: number, effectiveAt: Date) => [
+    { key: "multiBranch", quantity, effectiveAt: effectiveAt.toISOString(), requestedAt: new Date().toISOString(), requestedByUserId: "u1" },
+  ]
+  const renewalLine = (quantity: number) => ({
+    key: "multiBranch", name: "Çoklu şube", quantity, unitAmountMinor: 1000, amountMinor: quantity * 1000,
+  })
+  const setup = (effectiveAt: Date) => {
+    for (const w of workshops) w.addons = ["multiBranch"]
+    workshops[0].planTier = "pro"
+    workshops[0].paidAddons = ["multiBranch"]
+    workshops[0].extraBranchSlots = 3
+    workshops[0].paidBranchSlots = 3
+    workshops[0].addonCancellations = branchCancel(2, effectiveAt)
+  }
+
+  test("erken yenileme: kalem ücretli − Q ödenir; hak sayaçları ve girdi dokunulmaz, sonra dönem sonunda tam Q bir kez düşer", async () => {
+    setup(FUTURE)
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro", addonLines: [renewalLine(1)] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(3)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(workshops[0].paidAddons).toContain("multiBranch")
+    const entries = workshops[0].addonCancellations as { key: string; quantity: number }[]
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ key: "multiBranch", quantity: 2 })
+
+    const { applyDueAddonCancellationsTx } = await import("./apply-addon-cancellations")
+    const later = new Date(FUTURE.getTime() + 1000)
+    await applyDueAddonCancellationsTx(tx as never, "w1", later)
+    expect(workshops[0].extraBranchSlots).toBe(1)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+    await applyDueAddonCancellationsTx(tx as never, "w1", later)
+    expect(workshops[0].extraBranchSlots).toBe(1)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+  })
+
+  test("dönemi bitmiş hesap: vadesi gelen iptal önce uygulanır, kalem kalan ücretli hakkı karşılar", async () => {
+    const past = new Date(Date.now() - 86_400_000)
+    setup(past)
+    for (const w of workshops) w.currentPeriodEnd = past
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro", addonLines: [renewalLine(1)] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(1)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+    expect(workshops[0].paidAddons).toContain("multiBranch")
+    expect(auditActions).toEqual(["billing_addon_cancellation_applied"])
+  })
+})

@@ -62,8 +62,10 @@ export async function applyAddonEntitlementsTx(
     slotsClamped = next.clamped
   }
   // #1052: ödenmiş kalem, aynı anahtarın bekleyen dönem sonu iptalini geçersiz kılar.
+  // Ek şube girdisi (#1122) HARİÇ: o adetlidir; yenileme kalemi zaten ücretli hak eksi
+  // iptal adedi olarak kesilir (`effectivePaidBranchSlots`) ve girdi dönem sonunda uygulanır.
   const cancellations = parseAddonCancellations(targets.find((w) => w.id === account.id)?.addonCancellations)
-  const keptCancellations = cancellations.filter((e) => !keys.includes(e.key))
+  const keptCancellations = cancellations.filter((e) => isPerBranchAddon(e.key) || !keys.includes(e.key))
   await tx.workshop.update({
     where: { id: account.id },
     data: {

@@ -187,6 +187,28 @@ describe("vadesi gelmiş iptallerin etkisi", () => {
   })
 })
 
+describe("vadesi gelen ek şube girdisi (#1122)", () => {
+  test("multiBranch anahtarı ve özelliği kapatılmaz; girdi dueBranchSlots'ta ve listeden düşer", () => {
+    const branch = { ...entry("multiBranch", now), quantity: 2 }
+    const plan = planDueCancellations({
+      entries: [branch, entry("vinLookup", now)],
+      now,
+      paidAddons: ["multiBranch", "vinLookup"],
+    })
+    expect(plan.dueBranchSlots).toEqual(branch)
+    expect(plan.removeKeys).toEqual(["vinLookup"])
+    expect(plan.removeFeatures).not.toContain("multiBranch")
+    expect(plan.removedFeaturesByKey.multiBranch).toBeUndefined()
+    expect(plan.due).toHaveLength(2)
+    expect(plan.remaining).toEqual([])
+  })
+  test("vadesi gelmemiş ek şube girdisi dueBranchSlots olmaz", () => {
+    const plan = planDueCancellations({ entries: [entry("multiBranch")], now, paidAddons: ["multiBranch"] })
+    expect(plan.dueBranchSlots).toBeNull()
+    expect(plan.remaining).toHaveLength(1)
+  })
+})
+
 describe("ayarlar satırı durumu", () => {
   const base = {
     isAccountWorkshop: true,
@@ -194,11 +216,28 @@ describe("ayarlar satırı durumu", () => {
     currentPeriodEnd: periodEnd,
     ...paidVinOcr,
     addonCancellations: null,
+    branchSlots: { cancellable: 0, pending: null },
     now,
   }
 
-  test("ücretli iki ek özellik iptal edilebilir; şube hakkı listede yok", () => {
-    expect(buildAddonCancelState(base)).toEqual({ cancellable: ["vinLookup", "ocrIntake"], pending: [] })
+  test("ücretli iki ek özellik iptal edilebilir; şube hakkı bu listede yok", () => {
+    expect(buildAddonCancelState(base)).toEqual({
+      cancellable: ["vinLookup", "ocrIntake"],
+      pending: [],
+      branchSlots: { cancellable: 0, pending: null },
+    })
+  })
+
+  test("ek şube girdisi genel bekleyen listede yer almaz (satır 'İptal edilecek' rozeti almaz); ek şube durumu aynen taşınır (#1122)", () => {
+    const branchSlots = { cancellable: 0, pending: { quantity: 2, effectiveAt: periodEnd, resumable: true } }
+    const state = buildAddonCancelState({
+      ...base,
+      paidAddons: [...base.paidAddons, "multiBranch"],
+      addonCancellations: json({ ...entry("multiBranch"), quantity: 2 }),
+      branchSlots,
+    })
+    expect(state.pending).toEqual([])
+    expect(state.branchSlots).toBe(branchSlots)
   })
 
   test("iptali bekleyen anahtar düğme yerine bekleyen satır olur; geri alınabilirlik dönemden gelir", () => {

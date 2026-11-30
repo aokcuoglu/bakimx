@@ -49,19 +49,31 @@ test("bekleyen sipariş guard'ları dönemi bitmiş ek özellik siparişini önc
 
 test("dönem sonu iptal / geri alma: yetki kapısı, şema, satır kilidi, bekleyen sipariş ve denetim (#1052)", () => {
   const src = read("src/app/(app)/billing/addon-actions.ts")
-  for (const fn of ["cancelAddonAtPeriodEnd", "resumeAddon"]) {
+  for (const [fn, schema] of [
+    ["cancelAddonAtPeriodEnd", "addonCancelSchema"],
+    ["cancelBranchSlotsAtPeriodEnd", "branchSlotCancelSchema"],
+    ["resumeAddon", "addonResumeSchema"],
+  ] as const) {
     const start = src.indexOf(`export async function ${fn}(`)
     expect(start).toBeGreaterThan(-1)
     const end = src.indexOf("\nexport ", start + 1)
     const body = src.slice(start, end === -1 ? undefined : end)
     expect(body).toContain('requireWritableWorkshop("billing.manage")')
-    expect(body).toContain("addonCancelSchema.safeParse(")
+    expect(body).toContain(`${schema}.safeParse(`)
     expect(body).toContain("resolveBillingAccount(workshop)")
     const lock = body.indexOf("lockAccountOfWorkshopTx(tx, workshop.id)")
     expect(lock).toBeGreaterThan(-1)
     expect(body.indexOf('status: "pending_payment"')).toBeGreaterThan(lock)
     expect(body).toContain('revalidatePath("/settings/plans")')
   }
+  // #1122: ek şube iptali kullanımı kilit altında sayar; adet istemciden, atölye oturumdan gelir.
+  const branch = src.slice(src.indexOf("export async function cancelBranchSlotsAtPeriodEnd("))
+  const branchBody = branch.slice(0, branch.indexOf("\nexport ", 10))
+  expect(branchBody.indexOf("resolveBillingAccount(row, tx)")).toBeGreaterThan(
+    branchBody.indexOf("lockAccountOfWorkshopTx(tx, workshop.id)"),
+  )
+  expect(branchBody).toContain("evaluateBranchSlotCancelEligibility(")
+  expect(branchBody).not.toMatch(/input\.(workshopId|accountId)/)
   expect(src).toContain("billing_addon_cancel_scheduled")
   expect(src).toContain("billing_addon_cancel_reverted")
 })

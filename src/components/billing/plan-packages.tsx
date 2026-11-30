@@ -39,6 +39,7 @@ import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { AddonCancelState, SelfCancellableAddonKey } from "@/lib/billing/addon-cancellation"
 import { AddonCancelRowAction, addonCancelBadge, addonCancelCaption, hasAddonCancelAction } from "@/components/billing/addon-cancel-dialog"
+import { formatTrLongDate } from "@/lib/format-date"
 
 type BillingCycle = "monthly" | "yearly"
 
@@ -167,13 +168,27 @@ function addonStateNote(view: AddonRowView, canPurchase: boolean, maxReached: bo
   }
 }
 
-export type BranchSlotsView = { used: number; limit: number; paid: number; granted: number; maxPurchasable: number }
+export type BranchSlotsView = {
+  used: number
+  limit: number
+  paid: number
+  granted: number
+  maxPurchasable: number
+  /** Dönem sonunda kapanacak ücretli hak (#1122); `limit` bunu zaten düşmüş sayar. */
+  pendingCancel?: number
+  /** Bekleyen iptalin kapanış tarihi. */
+  pendingCancelAt?: Date | string | null
+}
 
 function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
   if (!slots) return undefined
-  const lines = [`Kullanılan: ${slots.used} / ${slots.limit} şube hakkı`]
+  const pending = slots.pendingCancel ?? 0
+  const lines = [`Kullanılan: ${slots.used} / ${slots.limit + pending} şube hakkı`]
   if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
   if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
+  if (pending > 0 && slots.pendingCancelAt) {
+    lines.push(`${pending} ücretli hak ${formatTrLongDate(slots.pendingCancelAt)} tarihinde kapanacak; yenilemede ücretlendirilmez.`)
+  }
   return lines
 }
 
@@ -392,6 +407,7 @@ export function PlanPackages({
   branchSlots,
   addonCancel,
   onCancelAddon,
+  onCancelBranchSlots,
 }: {
   /** `public` = /fiyatlar marketing layout. `settings` = compact in-app layout. */
   presentation?: "public" | "settings"
@@ -427,6 +443,8 @@ export function PlanPackages({
   addonCancel?: AddonCancelState
   /** "Dönem sonunda iptal et" tıklanınca onay penceresini açar. */
   onCancelAddon?: (key: SelfCancellableAddonKey) => void
+  /** "Hak iptal et" tıklanınca ek şube hakkı iptal penceresini açar (#1122). */
+  onCancelBranchSlots?: () => void
 }) {
   const isPublic = presentation === "public"
   const [billing, setBilling] = useState<BillingCycle>(currentCycle ?? (isPublic ? "monthly" : "yearly"))
@@ -553,7 +571,9 @@ export function PlanPackages({
               canPurchase={canPurchase}
               notice={addonNotice}
               views={addonViews}
-              branchSlots={branchSlots}
+              branchSlots={
+                branchSlots && { ...branchSlots, pendingCancelAt: addonCancel?.branchSlots.pending?.effectiveAt ?? null }
+              }
               addonCaption={(addon) => addonCancelCaption(addonCancel, addon.key)}
               badgeFor={(addon) => addonCancelBadge(addonCancel, addon.key)}
               renderAction={(addon, view) => {
@@ -561,14 +581,25 @@ export function PlanPackages({
                   return <AddonCancelRowAction addonKey={addon.key} state={addonCancel} canManage={canPurchase} onCancel={onCancelAddon} />
                 }
                 if (!canPurchase) return null
+                // Bekleyen ek şube iptali varken yeni hak alınmaz; önce iptal geri alınır (#1122).
+                if (addon.unit === "extraBranch" && addonCancel?.branchSlots.pending) return null
                 if (view.state === "active" && view.addUnits === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {
                   if ((branchSlots?.maxPurchasable ?? 1) <= 0) return null
                   const key = addon.key
+                  const cancellable = addonCancel?.branchSlots.cancellable ?? 0
                   return (
-                    <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
-                      Ek şube hakkı ekle
-                      <span className="sr-only"> {addon.name}</span>
-                    </Button>
+                    <div className="flex flex-col items-end gap-2">
+                      <Button type="button" variant="outline" onClick={() => onPurchaseAddon(key)}>
+                        Ek şube hakkı ekle
+                        <span className="sr-only"> {addon.name}</span>
+                      </Button>
+                      {cancellable > 0 && onCancelBranchSlots && (
+                        <Button type="button" variant="outline" onClick={onCancelBranchSlots}>
+                          Hak iptal et
+                          <span className="sr-only"> {addon.name}</span>
+                        </Button>
+                      )}
+                    </div>
                   )
                 }
                 if (view.state === "purchasable" && isAddonOrderKey(addon.key) && onPurchaseAddon) {

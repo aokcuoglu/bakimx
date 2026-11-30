@@ -1,10 +1,18 @@
+import { serializeAddonCancellations } from "./addon-cancellation"
 import { describe, expect, test } from "bun:test"
 import {
   applyPurchasedBranchSlots,
   branchPurchaseAvailability,
   BranchSlotsExhaustedError,
+  buildBranchSlotCancelView,
+  currentPaidBranchSlots,
   effectivePaidBranchSlots,
+  evaluateBranchSlotCancelEligibility,
+  maxCancellableBranchSlots,
   maxPurchasableBranchSlots,
+  pendingBranchSlotCancellation,
+  planBranchSlotCancellation,
+  renewedPaidBranchSlots,
   clampPaidBranchSlots,
   evaluateBranchSlots,
   evaluateFirstPurchaseBranchSlots,
@@ -91,9 +99,9 @@ describe("maxPurchasableBranchSlots / effectivePaidBranchSlots (#1087)", () => {
   })
 
   test("multiBranch kapalıysa tahsil edilen hak 0; açıksa limite çekilmiş ücretli sayı", () => {
-    expect(effectivePaidBranchSlots({ addons: [], paidBranchSlots: 3, extraBranchSlots: 3 })).toBe(0)
-    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 3, extraBranchSlots: 3 })).toBe(3)
-    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 5, extraBranchSlots: 2 })).toBe(2)
+    expect(effectivePaidBranchSlots({ addons: [], paidBranchSlots: 3, extraBranchSlots: 3, addonCancellations: null })).toBe(0)
+    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 3, extraBranchSlots: 3, addonCancellations: null })).toBe(3)
+    expect(effectivePaidBranchSlots({ addons: ["multiBranch"], paidBranchSlots: 5, extraBranchSlots: 2, addonCancellations: null })).toBe(2)
   })
 })
 
@@ -159,5 +167,154 @@ describe("evaluateFirstPurchaseBranchSlots (#1121)", () => {
     expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 5 }).max).toBe(15)
     expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: MAX_EXTRA_BRANCH_SLOTS }).max).toBe(0)
     expect(evaluateFirstPurchaseBranchSlots({ ...base, extraBranchSlots: 2, requested: 2 })).toEqual({ ok: true, added: 2, max: 18 })
+  })
+})
+
+// ── #1122: ek şube hakkı dönem sonu iptali ──────────────────────────────────
+
+const now = new Date("2026-03-01T09:00:00Z")
+const periodEnd = new Date("2026-03-20T00:00:00Z")
+const cancelJson = (quantity: number, effectiveAt = periodEnd) =>
+  serializeAddonCancellations([{ key: "multiBranch", quantity, effectiveAt, requestedAt: now, requestedByUserId: "u1" }])
+const slotsRow = (over: Partial<{ paid: number; extra: number; cancel: unknown }> = {}) => ({
+  addons: ["multiBranch"],
+  paidBranchSlots: over.paid ?? 3,
+  extraBranchSlots: over.extra ?? 3,
+  addonCancellations: over.cancel ?? null,
+})
+
+describe("currentPaidBranchSlots / pendingBranchSlotCancellation / effectivePaidBranchSlots (#1122)", () => {
+  test("currentPaid iptal girdisinden bağımsızdır; özellik kapalıysa 0", () => {
+    expect(currentPaidBranchSlots(slotsRow({ cancel: cancelJson(2) }))).toBe(3)
+    expect(currentPaidBranchSlots({ ...slotsRow(), addons: [] })).toBe(0)
+  })
+
+  test("bekleyen adet ücretli hakka çekilir: admin ücretliyi düşürdüyse girdi küçülür", () => {
+    expect(pendingBranchSlotCancellation(slotsRow({ cancel: cancelJson(2) }))).toBe(2)
+    expect(pendingBranchSlotCancellation(slotsRow({ paid: 1, extra: 3, cancel: cancelJson(2) }))).toBe(1)
+    expect(pendingBranchSlotCancellation(slotsRow({ paid: 0, cancel: cancelJson(2) }))).toBe(0)
+    expect(pendingBranchSlotCancellation(slotsRow())).toBe(0)
+  })
+
+  test("yenileme ücretli hak eksi bekleyen iptaldir", () => {
+    expect(effectivePaidBranchSlots(slotsRow({ cancel: cancelJson(2) }))).toBe(1)
+    expect(effectivePaidBranchSlots(slotsRow({ cancel: cancelJson(3) }))).toBe(0)
+  })
+})
+
+describe("evaluateBranchSlots bekleyen iptal (#1122)", () => {
+  test("limit bekleyen iptal kadar düşer; kullanım doluysa yeni şube açılmaz", () => {
+    const base = { extraBranchSlots: 3, isTrialing: false, pendingCancelledSlots: 2 }
+    expect(evaluateBranchSlots({ ...base, customerWorkshopCount: 2 })).toEqual({ used: 1, limit: 1, remaining: 0, canCreate: false })
+    expect(evaluateBranchSlots({ ...base, customerWorkshopCount: 1 }).canCreate).toBe(true)
+  })
+
+  test("deneme tabanının altına inmez", () => {
+    const s = evaluateBranchSlots({ customerWorkshopCount: 1, extraBranchSlots: 1, isTrialing: true, pendingCancelledSlots: 1 })
+    expect(s.limit).toBe(TRIAL_BRANCH_SLOTS)
+  })
+})
+
+describe("maxCancellableBranchSlots (#1122)", () => {
+  test("kullanılan hak önce tanımlı (ücretsiz) haklardan sayılır: 2 ücretli + 1 tanımlı + 1 kullanım → 2", () => {
+    expect(maxCancellableBranchSlots({ paid: 2, extraBranchSlots: 3, used: 1 })).toBe(2)
+  })
+  test("kullanım tanımlı hakkı aşınca ücretli hak kullanımda sayılır", () => {
+    expect(maxCancellableBranchSlots({ paid: 2, extraBranchSlots: 3, used: 2 })).toBe(1)
+    expect(maxCancellableBranchSlots({ paid: 2, extraBranchSlots: 3, used: 3 })).toBe(0)
+    expect(maxCancellableBranchSlots({ paid: 2, extraBranchSlots: 2, used: 5 })).toBe(0)
+  })
+  test("ücretli hak tavandır", () => {
+    expect(maxCancellableBranchSlots({ paid: 1, extraBranchSlots: 5, used: 0 })).toBe(1)
+  })
+})
+
+describe("planBranchSlotCancellation (#1122)", () => {
+  const input = { quantity: 2, extraBranchSlots: 4, paidBranchSlots: 3, addons: ["multiBranch"], used: 0 }
+  test("limit ve ücretli hak birlikte düşer; tanımlı hak (limit - ücretli) değişmez", () => {
+    expect(planBranchSlotCancellation(input)).toEqual({ applied: 2, extraBranchSlots: 2, paidBranchSlots: 1 })
+  })
+  test("ücretli hak düşürülmüşse adet küçülür", () => {
+    expect(planBranchSlotCancellation({ ...input, paidBranchSlots: 1 })).toMatchObject({ applied: 1, extraBranchSlots: 3, paidBranchSlots: 0 })
+  })
+  test("kullanım limiti aşacaksa adet kullanıma göre kırpılır", () => {
+    expect(planBranchSlotCancellation({ ...input, used: 3 })).toMatchObject({ applied: 1, extraBranchSlots: 3, paidBranchSlots: 2 })
+    expect(planBranchSlotCancellation({ ...input, used: 4 })).toMatchObject({ applied: 0, extraBranchSlots: 4, paidBranchSlots: 3 })
+  })
+})
+
+describe("renewedPaidBranchSlots (#1122)", () => {
+  test("bekleyen iptal varken yenileme kalemi (ücretli − Q) paidBranchSlots'u düşürmez", () => {
+    expect(
+      renewedPaidBranchSlots({ paidQuantity: 1, extraBranchSlots: 3, paidBranchSlots: 3, addonCancellations: cancelJson(2) }),
+    ).toBe(3)
+  })
+  test("iptal yoksa kalem adedi; limiti aşmaz", () => {
+    expect(renewedPaidBranchSlots({ paidQuantity: 2, extraBranchSlots: 3, paidBranchSlots: 3, addonCancellations: null })).toBe(2)
+    expect(renewedPaidBranchSlots({ paidQuantity: 5, extraBranchSlots: 3, paidBranchSlots: 3, addonCancellations: null })).toBe(3)
+  })
+})
+
+describe("evaluateBranchSlotCancelEligibility (#1122)", () => {
+  const ok = {
+    isAccountWorkshop: true,
+    subscriptionStatus: "active",
+    currentPeriodEnd: periodEnd,
+    now,
+    quantity: 1,
+    addons: ["multiBranch"],
+    extraBranchSlots: 3,
+    paidBranchSlots: 2,
+    used: 1,
+    hasPendingOrder: false,
+    existing: null as unknown,
+  }
+  const reason = (over: Partial<typeof ok>) => {
+    const r = evaluateBranchSlotCancelEligibility({ ...ok, ...over })
+    return r.ok ? "ok" : r.reason
+  }
+
+  test("uygun istek dönem sonunda uygulanır", () => {
+    expect(evaluateBranchSlotCancelEligibility(ok)).toEqual({ ok: true, quantity: 1, effectiveAt: periodEnd })
+  })
+  test("her red nedeni", () => {
+    expect(reason({ isAccountWorkshop: false })).toBe("not_account")
+    expect(reason({ subscriptionStatus: "trialing" })).toBe("no_open_period")
+    expect(reason({ currentPeriodEnd: new Date(now.getTime() - 1) })).toBe("no_open_period")
+    expect(reason({ existing: cancelJson(1) })).toBe("already_cancelled")
+    expect(reason({ paidBranchSlots: 0 })).toBe("not_paid")
+    expect(reason({ addons: [] })).toBe("not_paid")
+    expect(reason({ used: 3 })).toBe("in_use")
+    expect(reason({ quantity: 3 })).toBe("over_max")
+    expect(reason({ hasPendingOrder: true })).toBe("pending_order")
+  })
+  test("üst sınır hatası sınırı söyler", () => {
+    const r = evaluateBranchSlotCancelEligibility({ ...ok, quantity: 5 })
+    expect(!r.ok && r.error).toContain("En fazla 2")
+  })
+  test("bekleyen iptal varken ikinci istek kullanımdan önce already_cancelled döner", () => {
+    expect(reason({ existing: cancelJson(1), used: 3 })).toBe("already_cancelled")
+  })
+})
+
+describe("buildBranchSlotCancelView (#1122)", () => {
+  const base = {
+    subscriptionStatus: "active",
+    currentPeriodEnd: periodEnd,
+    addons: ["multiBranch"],
+    addonCancellations: null as unknown,
+    extraBranchSlots: 3,
+    paidBranchSlots: 2,
+    usedBranchSlots: 1,
+    now,
+  }
+  test("iptal edilebilir adet; kullanımdaysa 0", () => {
+    expect(buildBranchSlotCancelView(base)).toEqual({ cancellable: 2, pending: null })
+    expect(buildBranchSlotCancelView({ ...base, usedBranchSlots: 3 })).toEqual({ cancellable: 0, pending: null })
+  })
+  test("bekleyen iptal: adet ücretli hakka çekilir, geri alınabilir", () => {
+    const v = buildBranchSlotCancelView({ ...base, addonCancellations: cancelJson(5) })
+    expect(v.cancellable).toBe(0)
+    expect(v.pending).toEqual({ quantity: 2, effectiveAt: periodEnd, resumable: true })
   })
 })

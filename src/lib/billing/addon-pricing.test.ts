@@ -107,6 +107,7 @@ describe("ek özellik uygunluğu (#829)", () => {
     now,
     items: [{ key: "vinLookup" as const, owned: false, quantity: 1 }],
     extraBranchSlots: 0,
+    pendingBranchSlotCancellation: 0,
     pending: null,
   }
   const reason = (over: Partial<typeof ok>) => {
@@ -123,6 +124,11 @@ describe("ek özellik uygunluğu (#829)", () => {
     expect(reason({ currentPeriodEnd: now })).toBe("no_open_period")
     expect(reason({ items: [{ key: "vinLookup", owned: true, quantity: 1 }] })).toBe("already_owned")
     expect(reason({ pending: "own" })).toBe("pending_own")
+    // #1122: bekleyen ek şube iptali varken yeni hak alınamaz; öteki kalemler etkilenmez.
+    const branch = [{ key: "multiBranch" as const, owned: true, quantity: 1 }]
+    expect(reason({ items: branch })).toBe("ok")
+    expect(reason({ items: branch, pendingBranchSlotCancellation: 1 })).toBe("branch_cancel_pending")
+    expect(reason({ pendingBranchSlotCancellation: 1 })).toBe("ok")
     expect(reason({ pending: "tax" })).toBe("pending_tax")
   })
 
