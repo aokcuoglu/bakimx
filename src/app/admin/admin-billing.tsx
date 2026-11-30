@@ -137,7 +137,7 @@ export function AdminBilling({
           value={revenue.addonMrrLabel}
           hint={
             revenue.addonMrrAfterCancellationsLabel
-              ? `Dönem sonu iptallerden sonra: ${revenue.addonMrrAfterCancellationsLabel}`
+              ? `İptaller sonrası: ${revenue.addonMrrAfterCancellationsLabel}`
               : undefined
           }
         />
