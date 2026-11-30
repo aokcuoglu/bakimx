@@ -68,7 +68,7 @@ export async function applyDueAddonCancellationsTx(
   const before = { extraBranchSlots: account.extraBranchSlots, paidBranchSlots: account.paidBranchSlots }
   const branch = plan.dueBranchSlots
     ? await (async () => {
-        const used = Math.max(0, (await resolveBillingAccount(account, tx)).workshopIds.length - 1)
+        const used = Math.max(0, (await resolveBillingAccount(account, tx)).openWorkshopIds.length - 1)
         return {
           used,
           ...planBranchSlotCancellation({

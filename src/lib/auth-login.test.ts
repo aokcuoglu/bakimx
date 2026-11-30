@@ -62,6 +62,43 @@ const USERS = [
     workshopId: "ws-1",
     mustChangePassword: false,
   },
+  // #1176: ev atölyesi kapatılmış iki kullanıcı — biri ws-1'de açık üyelikli.
+  {
+    id: "u-closed-member",
+    email: "uye@bakimx.com",
+    username: null,
+    password: PASSWORD_HASH,
+    isActive: true,
+    workshopId: "ws-closed",
+    role: "owner",
+    mustChangePassword: false,
+  },
+  {
+    id: "u-closed-only",
+    email: "yalniz@bakimx.com",
+    username: null,
+    password: PASSWORD_HASH,
+    isActive: true,
+    workshopId: "ws-closed",
+    role: "staff",
+    mustChangePassword: false,
+  },
+  // #1176: kapatmanın pasiflediği kullanıcı (başka açık şubesi yoktu).
+  {
+    id: "u-closed-inactive",
+    email: "pasiflenen@bakimx.com",
+    username: null,
+    password: PASSWORD_HASH,
+    isActive: false,
+    workshopId: "ws-closed",
+    role: "staff",
+    mustChangePassword: false,
+  },
+]
+
+const CLOSED_AT = new Date("2026-11-30T09:00:00Z")
+const MEMBERSHIPS = [
+  { userId: "u-closed-member", workshopId: "ws-1", role: "manager", isActive: true },
 ]
 
 type UserWhere = {
@@ -83,17 +120,29 @@ mock.module("@/lib/db", () => ({
     },
     workshop: {
       findUnique: async ({ where }: { where: { id?: string; loginCode?: string } }) => {
+        if (where.loginCode === "kapali-oto") {
+          return { ...WORKSHOP, id: "ws-closed", loginCode: "kapali-oto", closedAt: CLOSED_AT }
+        }
         if (where.loginCode) return where.loginCode === WORKSHOP.loginCode ? WORKSHOP : null
+        if (where.id === "ws-closed") return { ...WORKSHOP, id: "ws-closed", closedAt: CLOSED_AT }
         // ws-2 de var olsun ki diğer tenant'ın girişi "iş yeri yok"a düşmesin.
         if (where.id === "ws-1") return WORKSHOP
         if (where.id === "ws-2") return { ...WORKSHOP, id: "ws-2", loginCode: "ikinci-oto" }
         return null
       },
     },
+    // Sahte, filtreyi yorumlamaz: yalnız açık (ws-1) üyelikleri tutar.
+    workshopMembership: {
+      findFirst: async ({ where }: { where: { userId: string } }) => {
+        const m = MEMBERSHIPS.find((x) => x.userId === where.userId && x.isActive)
+        return m ? { role: m.role, workshop: WORKSHOP } : null
+      },
+    },
   },
 }))
 
 const {
+  BRANCH_CLOSED_MESSAGE,
   INVALID_CREDENTIALS_MESSAGE,
   loginAccountRateLimit,
   loginRateLimit,
@@ -223,4 +272,35 @@ test("IP limiti paylaşımlı atölye wifi'sini taşır", async () => {
     expect((await loginRateLimit("203.0.113.7")).allowed).toBe(true)
   }
   expect((await loginRateLimit("203.0.113.7")).allowed).toBe(false)
+})
+
+test("#1176: ev şubesi kapalıysa açık üyeliğe düşer (rol üyelikten)", async () => {
+  const result = await verifyCredentials({ identifier: "uye@bakimx.com", password: PASSWORD })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.workshopId).toBe("ws-1")
+  expect(result.role).toBe("manager")
+})
+
+test("#1176: ev şubesi kapalı ve açık üyelik yoksa net ret", async () => {
+  const result = await verifyCredentials({ identifier: "yalniz@bakimx.com", password: PASSWORD })
+
+  expect(result).toEqual({ ok: false, error: BRANCH_CLOSED_MESSAGE })
+})
+
+test("#1176: kapatılmış şubenin giriş kodu çözülmez", async () => {
+  expect(await resolveWorkshopIdByLoginCode("kapali-oto")).toBeNull()
+})
+
+test("#1176: kapatmanın pasiflediği kullanıcı doğru şifreyle net şube mesajını alır", async () => {
+  const result = await verifyCredentials({ identifier: "pasiflenen@bakimx.com", password: PASSWORD })
+
+  expect(result).toEqual({ ok: false, error: BRANCH_CLOSED_MESSAGE })
+})
+
+test("#1176: kapalı şubenin pasif kullanıcısı yanlış şifrede yine jenerik hata alır", async () => {
+  const result = await verifyCredentials({ identifier: "pasiflenen@bakimx.com", password: "yanlis-sifre" })
+
+  expect(result).toEqual({ ok: false, error: INVALID_CREDENTIALS_MESSAGE })
 })

@@ -1,12 +1,14 @@
 import { AppShell } from "@/components/layout/app-shell"
 import { BillingPlanManager } from "@/components/billing/billing-plan-manager"
 import { BranchManagedNotice } from "@/components/billing/branch-managed-notice"
+import { BranchCloseSection } from "@/components/billing/branch-close-section"
 import { PendingPaymentNotice } from "@/components/billing/pending-payment-notice"
 import { getAccountBillingContext } from "@/lib/billing/account-context"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { resolveAddonRowViews } from "@/lib/billing/addon-row-state"
 import { resolveAddonLanding } from "@/lib/billing/addon-landing"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
+import { getBranchCloseOverview } from "@/lib/branches/close-branch-db"
 
 export const metadata = { title: "Paketler" }
 
@@ -16,7 +18,7 @@ export default async function SettingsPlansPage({
   searchParams: Promise<{ addon?: string | string[] }>
 }) {
   const { addon } = await searchParams
-  const { workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, maxFirstPurchaseBranchSlots, branchSlots, addonCancel } =
+  const { user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage, canPurchase, isAccountWorkshop, accountWorkshopName, accountSwitch, paidAddonKeys, paidBranchSlots, offerableAddonKeys, trialOpenAddonKeys, maxFirstPurchaseBranchSlots, branchSlots, addonCancel } =
     await getAccountBillingContext()
 
   const addonViews = resolveAddonRowViews(workshop, { isAccountWorkshop })
@@ -29,6 +31,11 @@ export default async function SettingsPlansPage({
     hasPendingOrder: !!pendingOrder,
     branchCancelPending: addonCancel.branchSlots.pending,
   })
+  // #1176: şube kapatma yalnız ana şubede, sahibe ve taklit modu dışında görünür.
+  const closableBranches =
+    isAccountWorkshop && user.role === "owner" && !user.impersonatorAdminId
+      ? await getBranchCloseOverview(workshop, user.id)
+      : null
 
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
@@ -77,6 +84,7 @@ export default async function SettingsPlansPage({
           branchSlots={branchSlots}
           addonCancel={addonCancel}
         />
+        {closableBranches && <BranchCloseSection branches={closableBranches} />}
       </div>
     </AppShell>
   )
