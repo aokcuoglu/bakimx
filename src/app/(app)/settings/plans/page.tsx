@@ -27,6 +27,7 @@ export default async function SettingsPlansPage({
     views: addonViews,
     canPurchase,
     hasPendingOrder: !!pendingOrder,
+    branchCancelPending: addonCancel.branchSlots.pending,
   })
 
   return (
