@@ -20,3 +20,7 @@ test("iletişim, hatırlatma ve takvim kayıtları kurumsal açıklamalara çevr
   expect(reminderJobLabel("maintenance_reminder")).toBe("Bakım hatırlatmaları işlendi")
   expect(calendarSyncSubjectLabel("appointment")).toBe("Randevu takvime aktarıldı")
 })
+
+test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", () => {
+  expect(auditActionLabel("branch_closed")).toBe("Şube kapatıldı")
+})

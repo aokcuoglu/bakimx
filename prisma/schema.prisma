@@ -48,6 +48,8 @@ model Workshop {
   liteFreeGrantedAt  DateTime? // Permanent Lite-only campaign entitlement; retained across upgrades.
   subscriptionStatus SubscriptionStatus     @default(active)
   approvalStatus     WorkshopApprovalStatus @default(approved)
+  // #1176: self-servis kapatılmış şube; kullanılan şube hakkına sayılmaz. Yalnız şube satırında (ana şube kapatılamaz).
+  closedAt           DateTime?
   trialStartedAt     DateTime?
   trialEndsAt        DateTime?
   // Self-serve upgrade request (manual activation until iyzico billing lands):

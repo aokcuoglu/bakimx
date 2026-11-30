@@ -159,7 +159,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
     ? {
         extra: accountRow.extraBranchSlots,
         paid: accountRow.paidBranchSlots,
-        used: Math.max(0, billingAccount.workshopIds.length - 1),
+        used: Math.max(0, billingAccount.openWorkshopIds.length - 1),
         isAccount: billingAccount.isAccountWorkshop,
         accountId: billingAccount.accountWorkshopId,
         accountName: billingAccount.isAccountWorkshop ? null : accountRow.name,

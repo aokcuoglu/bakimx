@@ -117,7 +117,7 @@ export async function POST(request: Request) {
           if (!account) throw new Error("WORKSHOP_MISSING")
           // Sayım kilitten SONRA okunur: kilit öncesi sayım eşzamanlı iki isteği geçirirdi.
           const customerWorkshopCount = await tx.workshop.count({
-            where: { organizationId, kind: "customer" },
+            where: { organizationId, kind: "customer", closedAt: null },
           })
           const slots = evaluateBranchSlots({
             customerWorkshopCount,

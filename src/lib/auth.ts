@@ -209,6 +209,8 @@ export async function getCurrentUserWithWorkshop() {
   if (!workshop) {
     throw new Error("Workshop not found — hesabınızla ilişkili bir iş yeri bulunamadı")
   }
+  // #1176: kapatma üyelikleri pasifler; bu, kapatma anında açık kalmış oturuma karşı ikinci savunma hattı.
+  if (workshop.closedAt) throw new Error("Bu şube kapatılmış.")
   return { user, workshop }
 }
 

@@ -16,7 +16,8 @@ interface SchedulerResult {
 
 async function eligibleWorkshopIds(feature: GatedFeature, workshopId?: string): Promise<string[]> {
   const workshops = await prisma.workshop.findMany({
-    where: workshopId ? { id: workshopId } : undefined,
+    // #1176: kapatılmış şubeye hatırlatma gitmez.
+    where: { closedAt: null, ...(workshopId ? { id: workshopId } : {}) },
     select: {
       id: true,
       planTier: true,

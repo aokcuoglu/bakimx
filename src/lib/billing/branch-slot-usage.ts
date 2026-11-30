@@ -49,7 +49,7 @@ export async function getBranchSlotUsage(
   const paid = row ? currentPaidBranchSlots(row) : 0
   const pendingCancel = row ? pendingBranchSlotCancellation(row) : 0
   const state = evaluateBranchSlots({
-    customerWorkshopCount: account.workshopIds.length,
+    customerWorkshopCount: account.openWorkshopIds.length,
     extraBranchSlots: extra,
     isTrialing: row?.subscriptionStatus === "trialing",
     pendingCancelledSlots: pendingCancel,

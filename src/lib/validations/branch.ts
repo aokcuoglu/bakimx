@@ -25,3 +25,10 @@ export type CreateBranchInput = z.infer<typeof createBranchSchema>
 export const switchBranchSchema = z.object({
   workshopId: z.string().min(1),
 }).strict()
+
+/** Self-servis şube kapatma (#1176): istemci yalnız şube kimliğini gönderir. */
+export const closeBranchSchema = z.object({
+  workshopId: z.string().min(1),
+}).strict()
+
+export type CloseBranchInput = z.infer<typeof closeBranchSchema>
