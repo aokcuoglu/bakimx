@@ -7,8 +7,14 @@ import { AuditLogAction } from "@/lib/audit"
 import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
 import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
 import { manualPlanActivationSchema } from "@/lib/validations/plan-activation"
-import { computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
-import { branchSlotsSchema, extraSeatsSchema, extraVinQuotaSchema, workshopAddonsSchema } from "@/lib/validations/workshop-addons"
+import { ADDON_OCR_FAIR_USE_LIMIT, computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
+import {
+  branchSlotsSchema,
+  extraSeatsSchema,
+  extraVinQuotaSchema,
+  ocrExtraScansSchema,
+  workshopAddonsSchema,
+} from "@/lib/validations/workshop-addons"
 import { activateBillingOrder } from "@/lib/billing/activate"
 import { activateVerifiedWorkshop } from "@/lib/billing/verify-activation"
 import { verifiedRegistrationTrialData } from "@/lib/billing/registration-trial"
@@ -30,6 +36,9 @@ import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billin
 import { clampPaidBranchSlots } from "@/lib/billing/branch-slots"
 import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
+import { resolveBillingAccount } from "@/lib/billing/account"
+import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
+import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
 
 type Result = { ok: true } | { ok: false; error: string }
 
@@ -403,6 +412,65 @@ export async function setWorkshopExtraVinQuota(workshopId: string, extraVinQuota
     JSON.stringify({ before: workshop.extraVinQuota, after: parsed.data }),
   )
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Hesabın bu ayki ek ruhsat okuma hakkını (`Workshop.ocrExtraScans`, #1113) ayarla.
+ * Değer MUTLAKTIR (eklenmez): içinde bulunulan İstanbul ayı için adil kullanım
+ * sınırının üzerine eklenen miktar; 0 = ek hak yok (ay da silinir). Yalnız hesap
+ * atölyesi satırına yazılır; şube hedeflenirse hesap atölyesine çözülür. Hak ay
+ * dönünce okuma anında düşer (cron yok).
+ */
+export async function setWorkshopOcrExtraScans(workshopId: string, extraScans: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = ocrExtraScansSchema.safeParse(extraScans)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek tarama hakkı." }
+
+  const now = new Date()
+  const monthStart = istanbulMonthStart(now)
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return null
+    const { accountWorkshopId } = await resolveBillingAccount(self, tx)
+    await lockAccountThenBranchesTx(tx, accountWorkshopId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountWorkshopId },
+      select: { ocrExtraScans: true, ocrExtraScansMonth: true },
+    })
+    if (!account) return null
+    const before = activeOcrExtraScans(account, now)
+    const after = parsed.data
+    if (before === after) return { accountWorkshopId }
+    await tx.workshop.update({
+      where: { id: accountWorkshopId },
+      data: { ocrExtraScans: after, ocrExtraScansMonth: after > 0 ? monthStart : null },
+    })
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountWorkshopId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountWorkshopId,
+        action: "admin_ocr_extra_scans_set",
+        metadataJson: JSON.stringify({
+          before,
+          after,
+          month: istanbulDayKey(monthStart).slice(0, 7),
+          baseLimit: ADDON_OCR_FAIR_USE_LIMIT,
+          effectiveLimit: ADDON_OCR_FAIR_USE_LIMIT + after,
+          targetWorkshopId: workshopId,
+        }),
+      },
+    })
+    return { accountWorkshopId }
+  })
+  if (!result) return { ok: false, error: "İş yeri bulunamadı." }
+  revalidatePath("/admin", "layout")
   return { ok: true }
 }
 

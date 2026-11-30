@@ -66,6 +66,12 @@ model Workshop {
   // (ve satış, #1087). `paidBranchSlots <= extraBranchSlots` (ücretli kısım).
   extraBranchSlots   Int                    @default(0)
   paidBranchSlots    Int                    @default(0)
+  // #1113: admin'in verdiği ek ruhsat OCR hakkı (adil kullanım sınırının üstü). Yalnız
+  // hesap atölyesi satırında anlamlıdır; şubeler hesabınkini okur. Yalnız saklanan
+  // İstanbul ayında (`ocrExtraScansMonth` = o ayın `istanbulMonthStart`) geçerlidir,
+  // ay dönünce okuma anında düşer (cron yok). Yazan tek yer admin `setWorkshopOcrExtraScans`.
+  ocrExtraScans      Int                    @default(0)
+  ocrExtraScansMonth DateTime?
   // Atölye bazında açılmış ek özellikler (#827). Geçerli değerler
   // `ADDON_FEATURES` (src/lib/plan.ts); bütünlük kodda tutulur — okuma
   // `normalizeAddons()` ile yapılır, bilinmeyen dize yok sayılır. Bugün yazan
