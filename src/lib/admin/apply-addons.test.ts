@@ -5,7 +5,7 @@ import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 
 type Row = { id: string; organizationId: string | null; createdAt: Date; addons: string[]; paidAddons: string[]; extraBranchSlots?: number; paidBranchSlots?: number; addonCancellations?: unknown }
 
-function fakeTx(rows: Row[], log: string[]) {
+function fakeTx(rows: Row[], log: string[], audits: string[] = []) {
   return {
     $queryRaw: async (_s: TemplateStringsArray, arg: unknown) => {
       log.push(typeof arg === "string" ? `lock:${arg}` : `lock:${(arg as { values: string[] }).values.join(",")}`)
@@ -30,7 +30,12 @@ function fakeTx(rows: Row[], log: string[]) {
         Object.assign(rows.find((r) => r.id === where.id) as Row, data)
       },
     },
-    auditLog: { create: async () => void log.push("audit") },
+    auditLog: {
+      create: async ({ data }: { data: { metadataJson: string } }) => {
+        log.push("audit")
+        audits.push(data.metadataJson)
+      },
+    },
   } as unknown as Prisma.TransactionClient
 }
 
@@ -101,4 +106,59 @@ test("iptal listesi değişmiyorsa sütuna yazılmaz (#1052)", async () => {
   const rows = [mk("a", 1, { paidAddons: ["vinLookup", "ocrIntake"], addons: [...all] })]
   await applyAdminAddonsTx(fakeTx(rows, []), { workshopId: "a", next: addonFeaturesFor(["ocrIntake"]), actorUserId: "u1" })
   expect("addonCancellations" in rows[0]).toBe(false)
+})
+
+const branchEntry = (quantity: number) => ({
+  key: "multiBranch",
+  quantity,
+  effectiveAt: "2026-12-31T21:00:00.000Z",
+  requestedAt: "2026-11-01T09:00:00.000Z",
+  requestedByUserId: "u1",
+})
+
+test("multiBranch kapanınca ek şube iptali düşer; `paidAddons`'ta multiBranch olsa da olmasa da (#1174)", async () => {
+  const all = addonFeaturesFor(["multiBranch"])
+  for (const paidAddons of [["multiBranch"], [] as string[]]) {
+    const rows = [
+      mk("a", 1, { addons: [...all], paidAddons, extraBranchSlots: 5, paidBranchSlots: 3, addonCancellations: [branchEntry(2)] }),
+    ]
+    const audits: string[] = []
+    await applyAdminAddonsTx(fakeTx(rows, [], audits), { workshopId: "a", next: [], actorUserId: "u1" })
+    expect(rows[0].addonCancellations).toBe(Prisma.DbNull)
+    expect(rows[0].paidBranchSlots).toBe(0)
+    const meta = JSON.parse(audits[0])
+    expect(meta.cancellationsPruned.branchSlotCancellation).toEqual({ before: 2, after: 0 })
+    expect(meta.cancellationsPruned.dropped).toEqual([branchEntry(2)])
+  }
+})
+
+test("multiBranch açık kalırsa ek şube iptaline dokunulmaz (#1174)", async () => {
+  const branch = addonFeaturesFor(["multiBranch"])
+  const vin = addonFeaturesFor(["vinLookup"])
+  const rows = [
+    mk("a", 1, {
+      addons: [...branch, ...vin],
+      paidAddons: ["multiBranch"],
+      extraBranchSlots: 5,
+      paidBranchSlots: 3,
+      addonCancellations: [branchEntry(2)],
+    }),
+  ]
+  await applyAdminAddonsTx(fakeTx(rows, []), { workshopId: "a", next: [...branch], actorUserId: "u1" })
+  expect(rows[0].addonCancellations).toEqual([branchEntry(2)])
+  expect(rows[0].paidBranchSlots).toBe(3)
+})
+
+test("hesap satırına tek yazım düşer; şube satırları updateMany ile (#1174)", async () => {
+  const all = addonFeaturesFor(["multiBranch"])
+  const rows = [
+    mk("a", 1, { addons: [...all], paidAddons: ["multiBranch"], extraBranchSlots: 5, paidBranchSlots: 3, addonCancellations: [branchEntry(2)] }),
+    mk("b", 2, { addons: [...all] }),
+  ]
+  const log: string[] = []
+  await applyAdminAddonsTx(fakeTx(rows, log), { workshopId: "a", next: [], actorUserId: "u1" })
+  // updateMany (addons) + tek hesap yazımı (paidAddons + paidBranchSlots + addonCancellations)
+  expect(log.filter((l) => l === "write")).toHaveLength(2)
+  expect(rows[0].paidAddons).toEqual([])
+  expect(rows[0].addonCancellations).toBe(Prisma.DbNull)
 })

@@ -50,6 +50,12 @@ const FIELD_LABELS: Record<string, string> = {
   workshopId: "İş yeri",
   storageProvider: "Depolama sağlayıcısı",
   sizeBytes: "Dosya boyutu",
+  // Bekleyen dönem sonu iptali (`admin_addon_cancellation_cleared`, #1174).
+  key: "Ek özellik",
+  quantity: "Adet",
+  effectiveAt: "Kapanış tarihi",
+  requestedAt: "İstek tarihi",
+  branchSlotCancellation: "Bekleyen ek şube iptali",
 }
 
 /** Abonelik durumu değerleri (`SubscriptionStatus`) — denetim ekranında ham değer yerine okunur ad. */

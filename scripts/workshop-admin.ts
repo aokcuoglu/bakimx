@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client"
+import { Prisma, PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { ADDON_FEATURES, computeTrialEnd, normalizeAddons, TRIAL_BUSINESS_DAYS } from "../src/lib/plan"
@@ -10,7 +10,9 @@ import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
-import { clampPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
+import { clampPaidBranchSlots, currentPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
+import { parseAddonCancellations, serializeAddonCancellations } from "../src/lib/billing/addon-cancellation"
+import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
@@ -304,9 +306,33 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
   const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
   if (!apply) return console.log(`KURU ÇALIŞTIRMA (yazılmadı):\n${summary}\nUygulamak için --apply ekleyin.`)
-  await prisma.$transaction(async (tx) => {
+  const branchSlot = await prisma.$transaction(async (tx) => {
     await lockAccountThenBranchesTx(tx, account.accountId)
-    await tx.workshop.update({ where: { id: account.accountId }, data: { extraBranchSlots: n, paidBranchSlots: paid } })
+    // #1174: bekleyen ek şube iptali kilit altında okunur ve yeni ücretli hakka kırpılır (0 = silinir).
+    const locked = await tx.workshop.findUnique({
+      where: { id: account.accountId },
+      select: { paidBranchSlots: true, addons: true, addonCancellations: true },
+    })
+    const lockedPaid = clampPaidBranchSlots(locked?.paidBranchSlots ?? current.paidBranchSlots, n)
+    const prune = pruneBranchSlotCancellation(
+      parseAddonCancellations(locked?.addonCancellations),
+      currentPaidBranchSlots({ addons: locked?.addons ?? [], paidBranchSlots: lockedPaid, extraBranchSlots: n }),
+    )
+    await tx.workshop.update({
+      where: { id: account.accountId },
+      data: {
+        extraBranchSlots: n,
+        paidBranchSlots: lockedPaid,
+        ...(prune.changed
+          ? {
+              addonCancellations:
+                prune.kept.length > 0
+                  ? (serializeAddonCancellations(prune.kept) as unknown as Prisma.InputJsonValue)
+                  : Prisma.DbNull,
+            }
+          : {}),
+      },
+    })
     await tx.auditLog.create({
       data: {
         workshopId: account.accountId,
@@ -314,11 +340,25 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
         entityType: "Workshop",
         entityId: account.accountId,
         action: "admin_branch_slots_set",
-        metadataJson: JSON.stringify({ before: current.extraBranchSlots, after: n, paidBranchSlotsRemoved: current.paidBranchSlots - paid, source: "cli" }),
+        metadataJson: JSON.stringify({
+          before: current.extraBranchSlots,
+          after: n,
+          paidBranchSlotsRemoved: (locked?.paidBranchSlots ?? current.paidBranchSlots) - lockedPaid,
+          source: "cli",
+          ...(prune.branchSlot ? { branchSlotCancellation: prune.branchSlot } : {}),
+        }),
       },
     })
+    return prune.branchSlot
   })
   console.log(`✅ ${summary}`)
+  if (branchSlot) {
+    console.log(
+      branchSlot.after > 0
+        ? `   Bekleyen ek şube iptali ${branchSlot.before} → ${branchSlot.after} hakka kırpıldı.`
+        : `   Bekleyen ek şube iptali (${branchSlot.before} hak) silindi.`,
+    )
+  }
 }
 
 export type SyncBranchesArgs = { target: string; apply: boolean } | { all: true }

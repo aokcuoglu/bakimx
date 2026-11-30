@@ -10,6 +10,7 @@ import { manualPlanActivationSchema } from "@/lib/validations/plan-activation"
 import { ADDON_OCR_FAIR_USE_LIMIT, computeTrialEnd, hasLifetimeLite, isSalePlanTier } from "@/lib/plan"
 import {
   branchSlotsSchema,
+  clearAddonCancellationSchema,
   extraSeatsSchema,
   extraVinQuotaSchema,
   ocrExtraScansSchema,
@@ -33,7 +34,17 @@ import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquis
 import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
-import { clampPaidBranchSlots } from "@/lib/billing/branch-slots"
+import { clampPaidBranchSlots, currentPaidBranchSlots } from "@/lib/billing/branch-slots"
+import {
+  ADDON_CANCEL_ERRORS,
+  parseAddonCancellations,
+  serializeAddonCancellations,
+} from "@/lib/billing/addon-cancellation"
+import { addonCancellationsColumn } from "@/lib/billing/apply-addon-cancellations"
+import {
+  buildAdminAddonCancellationRows,
+  pruneBranchSlotCancellation,
+} from "@/lib/billing/admin-addon-cancellations"
 import { pickAccountWorkshopId } from "@/lib/billing/account-pick"
 import { applyAdminAddonsTx } from "@/lib/admin/apply-addons"
 import { resolveBillingAccount } from "@/lib/billing/account"
@@ -323,16 +334,25 @@ export async function setWorkshopBranchSlots(workshopId: string, slots: unknown)
     await lockAccountThenBranchesTx(tx, accountId)
     const account = await tx.workshop.findUnique({
       where: { id: accountId },
-      select: { extraBranchSlots: true, paidBranchSlots: true },
+      select: { extraBranchSlots: true, paidBranchSlots: true, addons: true, addonCancellations: true },
     })
     if (!account) return null
     const paidBranchSlots = clampPaidBranchSlots(account.paidBranchSlots, parsed.data)
-    if (account.extraBranchSlots === parsed.data && paidBranchSlots === account.paidBranchSlots) {
+    // #1174: bekleyen ek şube iptali yeni ücretli hakkı aşamaz; hak 0'a indiyse girdi silinir.
+    const prune = pruneBranchSlotCancellation(
+      parseAddonCancellations(account.addonCancellations),
+      currentPaidBranchSlots({ addons: account.addons, paidBranchSlots, extraBranchSlots: parsed.data }),
+    )
+    if (account.extraBranchSlots === parsed.data && paidBranchSlots === account.paidBranchSlots && !prune.changed) {
       return { accountId }
     }
     await tx.workshop.update({
       where: { id: accountId },
-      data: { extraBranchSlots: parsed.data, paidBranchSlots },
+      data: {
+        extraBranchSlots: parsed.data,
+        paidBranchSlots,
+        ...(prune.changed ? { addonCancellations: addonCancellationsColumn(prune.kept) } : {}),
+      },
     })
     await tx.auditLog.create({
       data: {
@@ -346,6 +366,7 @@ export async function setWorkshopBranchSlots(workshopId: string, slots: unknown)
           after: parsed.data,
           paidBranchSlotsRemoved: account.paidBranchSlots - paidBranchSlots,
           used: Math.max(0, rows.length - 1),
+          ...(prune.branchSlot ? { branchSlotCancellation: prune.branchSlot } : {}),
         }),
       },
     })
@@ -471,6 +492,91 @@ export async function setWorkshopOcrExtraScans(workshopId: string, extraScans: u
   })
   if (!result) return { ok: false, error: "İş yeri bulunamadı." }
   revalidatePath("/admin", "layout")
+  return { ok: true }
+}
+
+/**
+ * Hesabın bekleyen bir dönem sonu iptalini (`Workshop.addonCancellations`) kaldır
+ * (#1174). Şube hedeflenirse hesap atölyesine çözülür; liste yalnız hesap
+ * satırında yaşar. Vadesi geçmiş ya da dönemi uzamış girdi de kaldırılabilir —
+ * o zaman özellik/hak yeni dönemde bedelsiz açık kalır; arayüz bunu açıkça uyarır,
+ * denetim kaydı `due`/`periodExtended` ile taşır. Bekleyen bir ödeme varken
+ * kaldırılamaz: sipariş, iptali bilerek fiyatlanmıştır.
+ */
+export async function clearWorkshopAddonCancellation(workshopId: string, input: unknown): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId) return { ok: false, error: "İş yeri seçilmedi." }
+  const parsed = clearAddonCancellationSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz ek özellik." }
+  const key = parsed.data
+
+  const now = new Date()
+  const result = await prisma.$transaction(async (tx) => {
+    const self = await tx.workshop.findFirst({
+      where: { id: workshopId, kind: "customer" },
+      select: { id: true, organizationId: true },
+    })
+    if (!self) return { ok: false as const, error: "İş yeri bulunamadı." }
+    const { accountWorkshopId, workshopIds } = await resolveBillingAccount(self, tx)
+    await lockAccountThenBranchesTx(tx, accountWorkshopId)
+    const account = await tx.workshop.findUnique({
+      where: { id: accountWorkshopId },
+      select: {
+        addonCancellations: true,
+        currentPeriodEnd: true,
+        paidAddons: true,
+        addons: true,
+        extraBranchSlots: true,
+        paidBranchSlots: true,
+      },
+    })
+    if (!account) return { ok: false as const, error: "İş yeri bulunamadı." }
+    const entries = parseAddonCancellations(account.addonCancellations)
+    const entry = entries.find((e) => e.key === key)
+    if (!entry) return { ok: false as const, error: ADDON_CANCEL_ERRORS.not_cancelled }
+    const pendingOrders = await tx.billingOrder.count({
+      where: { workshopId: { in: workshopIds }, status: "pending_payment" },
+    })
+    if (pendingOrders > 0) {
+      return { ok: false as const, error: "Bekleyen bir ödeme varken iptal kaldırılamaz; önce siparişi sonuçlandırın." }
+    }
+    const row = buildAdminAddonCancellationRows({
+      addonCancellations: account.addonCancellations,
+      paidAddons: account.paidAddons,
+      addons: account.addons,
+      extraBranchSlots: account.extraBranchSlots,
+      paidBranchSlots: account.paidBranchSlots,
+      currentPeriodEnd: account.currentPeriodEnd,
+      now,
+    }).find((r) => r.key === key)
+    await tx.workshop.update({
+      where: { id: accountWorkshopId },
+      data: { addonCancellations: addonCancellationsColumn(entries.filter((e) => e !== entry)) },
+    })
+    // `AuditLogAction` transaction dışında yazar; yazım ile kayıt atomik kalsın.
+    await tx.auditLog.create({
+      data: {
+        workshopId: accountWorkshopId,
+        actorUserId: ctx.user.id,
+        entityType: "Workshop",
+        entityId: accountWorkshopId,
+        action: "admin_addon_cancellation_cleared",
+        metadataJson: JSON.stringify({
+          ...serializeAddonCancellations([entry])[0],
+          state: row?.state ?? null,
+          effectiveQuantity: row?.effectiveQuantity ?? null,
+          due: entry.effectiveAt.getTime() <= now.getTime(),
+          periodExtended: row?.periodExtended ?? false,
+          currentPeriodEnd: account.currentPeriodEnd?.toISOString() ?? null,
+          targetWorkshopId: workshopId,
+        }),
+      },
+    })
+    return { ok: true as const, accountWorkshopId }
+  })
+  if (!result.ok) return result
+  revalidatePath(`/admin/workshops/${result.accountWorkshopId}`, "page")
+  if (result.accountWorkshopId !== workshopId) revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }
 
