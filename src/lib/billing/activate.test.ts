@@ -30,6 +30,8 @@ let commissions: Record<string, unknown>[] = []
 let auditActions: string[] = []
 /** Transaction dışındaki `AuditLogAction` kayıtları (sipariş onayı). */
 let outerAuditActions: string[] = []
+/** `billing_order_confirmed` kaydının metadata'sı (#1121). */
+let confirmedAuditMeta: Record<string, unknown> | null = null
 
 const tx = {
   $queryRaw: async () => [],
@@ -86,8 +88,9 @@ mock.module("@/lib/db", () => ({
   },
 }))
 mock.module("@/lib/audit", () => ({
-  AuditLogAction: async (_w: string, _u: string | undefined, _e: string, _id: string, action: string) => {
+  AuditLogAction: async (_w: string, _u: string | undefined, _e: string, _id: string, action: string, meta?: string) => {
     outerAuditActions.push(action)
+    if (action === "billing_order_confirmed" && meta) confirmedAuditMeta = JSON.parse(meta)
   },
 }))
 
@@ -138,6 +141,7 @@ beforeEach(() => {
   commissions = []
   auditActions = []
   outerAuditActions = []
+  confirmedAuditMeta = null
 })
 
 describe("activateBillingOrder + addonLines (#1049)", () => {
@@ -340,5 +344,91 @@ describe("ilk satın almada paket + ek özellik (#1053)", () => {
     const again = await activateBillingOrder("o1", opts)
     expect(again).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
     expect(commissions).toHaveLength(1)
+  })
+})
+
+describe("ilk satın almada ek şube hakkı (#1121)", () => {
+  const branchLine = (quantity: number) => ({
+    key: "multiBranch",
+    name: "Çoklu şube",
+    quantity,
+    unitAmountMinor: 74_900,
+    amountMinor: 74_900 * quantity,
+  })
+
+  test("deneme: işaretli adet limit ve ücretli hakka eklenir, özellik tüm atölyelere açılır; tekrar onay çift artırmaz", async () => {
+    for (const w of workshops) Object.assign(w, { planTier: "premium", billingCycle: null, currentPeriodEnd: null, subscriptionStatus: "trialing" })
+    currentOrder = order({
+      type: "new_purchase",
+      previousPlanTier: null,
+      amountMinor: 100_000 + 149_800,
+      addonLines: [branchLine(2)],
+      billingSnapshot: { addedBranchSlots: 2 },
+    })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+    for (const w of workshops) expect(w.addons).toContain("multiBranch")
+    expect(confirmedAuditMeta).toMatchObject({ addedBranchSlots: 2, slotsClamped: false })
+
+    const again = await activateBillingOrder("o1", opts)
+    expect(again).toEqual({ ok: false, error: "Bu sipariş zaten işlenmiş." })
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+  })
+
+  test("dönemi bitmiş hesabın aynı paketi (renewal) de işareti uygular: yenilenen + eklenen", async () => {
+    const past = new Date(Date.now() - 86_400_000)
+    for (const w of workshops) w.currentPeriodEnd = past
+    workshops[0].extraBranchSlots = 5
+    workshops[0].paidBranchSlots = 3
+    workshops[0].addons = ["multiBranch"]
+    currentOrder = order({ type: "renewal", previousPlanTier: "pro", addonLines: [branchLine(5)], billingSnapshot: { addedBranchSlots: 2 } })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(7)
+    expect(workshops[0].paidBranchSlots).toBe(5)
+  })
+
+  test("admin tanımlı ücretsiz hak korunur: ücretli kısım kalem adedine eşitlenir", async () => {
+    workshops[0].extraBranchSlots = 2
+    workshops[0].paidBranchSlots = 0
+    currentOrder = order({ type: "new_purchase", previousPlanTier: null, addonLines: [branchLine(1)], billingSnapshot: { addedBranchSlots: 1 } })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(3)
+    expect(workshops[0].paidBranchSlots).toBe(1)
+  })
+
+  test("işaret kalem adedini aşamaz", async () => {
+    currentOrder = order({ type: "new_purchase", previousPlanTier: null, addonLines: [branchLine(2)], billingSnapshot: { addedBranchSlots: 9 } })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(2)
+    expect(workshops[0].paidBranchSlots).toBe(2)
+    expect(confirmedAuditMeta).toMatchObject({ addedBranchSlots: 2 })
+  })
+
+  test("tavan aşılırsa limit 20'ye çekilir ve kırpma denetime yazılır", async () => {
+    workshops[0].extraBranchSlots = 19
+    workshops[0].paidBranchSlots = 0
+    currentOrder = order({ type: "new_purchase", previousPlanTier: null, addonLines: [branchLine(3)], billingSnapshot: { addedBranchSlots: 3 } })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(20)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(confirmedAuditMeta).toMatchObject({ addedBranchSlots: 3, slotsClamped: true })
+  })
+
+  test("işaretsiz yenileme hak eklemez (#1087 davranışı)", async () => {
+    workshops[0].extraBranchSlots = 5
+    workshops[0].paidBranchSlots = 3
+    currentOrder = order({ type: "renewal", addonLines: [branchLine(3)] })
+    const res = await activateBillingOrder("o1", opts)
+    expect(res.ok).toBe(true)
+    expect(workshops[0].extraBranchSlots).toBe(5)
+    expect(workshops[0].paidBranchSlots).toBe(3)
+    expect(confirmedAuditMeta).toMatchObject({ addedBranchSlots: 0, slotsClamped: false })
   })
 })

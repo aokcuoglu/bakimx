@@ -1,7 +1,10 @@
 "use client"
 
+import { useId } from "react"
 import { CheckCircle2, Circle } from "lucide-react"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { QuantityStepper } from "@/components/shared/quantity-stepper"
 import {
   formatAddonMinor,
   getAddonPriceMinor,
@@ -99,5 +102,74 @@ export function AddonSelect({
         )
       })}
     </ToggleGroup>
+  )
+}
+
+/**
+ * Paket satın alımında adetli ek şube hakkı seçimi (#1121). Ek özellik grubunun
+ * altında ayrı bir satırdır (adet seçici aç/kapa öğesinin içine konmaz). Varsayılan
+ * 0; fiyat paketin dönemiyle aynı dönemin şube başına tam fiyatıdır. Alınabilecek
+ * hak yoksa (`max <= 0`) hiçbir şey çizmez.
+ */
+export function BranchSlotSelect({
+  value,
+  max,
+  onChange,
+  cycle,
+  id,
+  "aria-describedby": describedBy,
+}: {
+  value: number
+  max: number
+  onChange: (next: number) => void
+  cycle: "monthly" | "yearly"
+  /**
+   * shadcn `FormControl` (Slot) kimliği ve açıklama bağı. Satır `div`'i etiketlenebilir
+   * olmadığından bunlar adet çıktısına (`<output>`) iner; `aria-invalid` bilinçli olarak
+   * alınmaz — hata metni zaten `aria-describedby` ile bağlı.
+   */
+  id?: string
+  "aria-describedby"?: string
+}) {
+  const titleId = useId()
+  if (max <= 0) return null
+  const item = ADDON_CATALOG.find((a) => a.key === "multiBranch")
+  const unitMinor = getAddonPriceMinor("multiBranch", cycle)
+  const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
+
+  return (
+    <Item variant="outline" role="group" aria-labelledby={titleId}>
+      <ItemContent className="min-w-0">
+        <ItemTitle id={titleId}>Ek şube hakkı</ItemTitle>
+        <ItemDescription className="text-xs text-muted-foreground-strong">
+          {item?.description}
+        </ItemDescription>
+        <p className="text-xs text-muted-foreground-strong">En fazla {max} hak alabilirsiniz.</p>
+        {value > 0 && (
+          <p className="text-xs font-medium tabular-nums">
+            Seçilen: {value} × {formatAddonMinor(unitMinor)} = {formatAddonMinor(unitMinor * value)} ({periodLabel})
+          </p>
+        )}
+      </ItemContent>
+      <ItemActions className="w-full justify-between gap-3 sm:w-auto">
+        <span className="sm:text-right">
+          <span className="block font-semibold tabular-nums">
+            +{formatAddonMinor(unitMinor)} · {periodLabel}
+          </span>
+          <span className="block text-xs text-muted-foreground-strong">şube başına · KDV dahil</span>
+        </span>
+        <QuantityStepper
+          value={value}
+          min={0}
+          max={max}
+          onChange={onChange}
+          label="Ek şube adedi"
+          decreaseLabel="Ek şube adedini azalt"
+          increaseLabel="Ek şube adedini artır"
+          valueId={id}
+          valueDescribedBy={describedBy}
+        />
+      </ItemActions>
+    </Item>
   )
 }
