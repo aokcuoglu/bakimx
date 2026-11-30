@@ -280,7 +280,7 @@ function AddonList({
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="space-y-1">
-        <h3 id={headingId} className="text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
+        <h3 id={headingId} className="scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)] text-sm font-semibold text-foreground">Pakete dahil olmayan ek özellikler</h3>
         <p className="text-xs leading-5 text-muted-foreground">
           {presentation === "public"
             ? "Servis Paketi’nin üzerine aylık ücretle eklenir; uygulama içinden alınır."
@@ -544,7 +544,7 @@ export function PlanPackages({
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">
-            <div id={PLAN_SECTION_ID} className="scroll-mt-20 rounded-xl bg-card p-4 shadow-[inset_0_0_0_1px_var(--border)]">
+            <div id={PLAN_SECTION_ID} className="scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)] rounded-xl bg-card p-4 shadow-[inset_0_0_0_1px_var(--border)]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold leading-5 text-foreground">{PACKAGE.name}</p>

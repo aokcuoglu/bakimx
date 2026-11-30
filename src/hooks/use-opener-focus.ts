@@ -36,10 +36,15 @@ export function captureOpener(doc: OpenerDocument): OpenerSnapshot {
   return { element: active, menuTriggerId }
 }
 
-/** Kapanışta odağın döneceği adaylar: önce açan öğe, o kalktıysa menünün tetikleyicisi. */
-export function openerCandidates(snapshot: OpenerSnapshot, doc: Pick<OpenerDocument, "getElementById">) {
+/** Kapanışta odağın döneceği adaylar: önce açan öğe, o kalktıysa menünün tetikleyicisi, o da yoksa çağıranın kalıcı yedeği (mobil sheet'in içindeki açıcı sheet ile birlikte kalkar). */
+export function openerCandidates(
+  snapshot: OpenerSnapshot,
+  doc: Pick<OpenerDocument, "getElementById">,
+  fallback?: () => unknown,
+) {
   const trigger = snapshot.menuTriggerId ? doc.getElementById(snapshot.menuTriggerId) : null
-  return [snapshot.element, isOpenerElement(trigger) ? trigger : null]
+  const stable = fallback?.()
+  return [snapshot.element, isOpenerElement(trigger) ? trigger : null, isOpenerElement(stable) ? stable : null]
 }
 
 /**
@@ -57,6 +62,7 @@ export function openerCandidates(snapshot: OpenerSnapshot, doc: Pick<OpenerDocum
 export function useOpenerFocus(
   onOpenAutoFocus?: (event: Event) => void,
   onCloseAutoFocus?: (event: Event) => void,
+  fallback?: () => unknown,
 ) {
   const snapshot = useRef<OpenerSnapshot>(EMPTY)
 
@@ -74,9 +80,9 @@ export function useOpenerFocus(
       snapshot.current = EMPTY
       onCloseAutoFocus?.(event)
       if (event.defaultPrevented) return
-      returnFocusTo(event, openerCandidates(opener, document), { preventScroll: true })
+      returnFocusTo(event, openerCandidates(opener, document, fallback), { preventScroll: true })
     },
-    [onCloseAutoFocus],
+    [onCloseAutoFocus, fallback],
   )
 
   return { onOpenAutoFocus: handleOpenAutoFocus, onCloseAutoFocus: handleCloseAutoFocus }

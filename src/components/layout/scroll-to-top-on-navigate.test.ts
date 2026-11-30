@@ -18,7 +18,8 @@ describe("ScrollToTopOnNavigate (#892)", () => {
   })
 
   test("hash'li adreste hedefe dokunmaz", () => {
-    expect(source).toContain("window.location.hash")
+    expect(source).toContain("const { hash } = window.location")
+    expect(source).toContain("alignToHashWhenReady(id)")
   })
 
   test("kalıcı kabukta mount edilir", () => {

@@ -3,7 +3,6 @@
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import { Building2, Check, ChevronsUpDown, LockKeyhole, LogOut, Plus, UserCircle, UserRoundPlus } from "lucide-react"
-import { CreateBranchWizard } from "@/components/branches/create-branch-wizard"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -46,14 +45,16 @@ export function WorkspaceSwitcher({
   currentWorkshopId,
   memberships,
   canCreateBranch,
+  onCreateBranch,
 }: {
   currentWorkshopId: string
   memberships: WorkspaceSwitcherItem[]
   canCreateBranch: boolean
+  /** Sihirbaz AppShellChrome'da durur; mobil sheet kapanınca da açık kalabilsin. */
+  onCreateBranch: () => void
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const [open, setOpen] = useState(false)
-  const [wizardOpen, setWizardOpen] = useState(false)
   const { busy: pending, switchTo: switchBranch } = useBranchSwitch()
 
   const current = useMemo(
@@ -126,7 +127,8 @@ export function WorkspaceSwitcher({
                   onSelect={(event) => {
                     event.preventDefault()
                     setOpen(false)
-                    setWizardOpen(true)
+                    if (isMobile) setOpenMobile(false)
+                    onCreateBranch()
                   }}
                 >
                   <span className="flex size-6 items-center justify-center">
@@ -212,8 +214,6 @@ export function WorkspaceSwitcher({
           </DropdownMenu>
         </SidebarMenuItem>
       </SidebarMenu>
-
-      <CreateBranchWizard open={wizardOpen} onOpenChange={setWizardOpen} />
     </>
   )
 }
