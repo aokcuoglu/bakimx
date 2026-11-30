@@ -69,6 +69,35 @@ describe("exhaustedPanelActions (#1180)", () => {
   })
 })
 
+describe("bekleyen ödeme yüzünden geri alma engeli (#1193)", () => {
+  const blocked = () => pending({ resumeBlockedBy: "pendingOrder" })
+
+  test("kapat-aç sonrası yeniden 'İptali geri al' değil, bekleyen ödemeye bağlantı sunulur", () => {
+    expect(exhaustedPanelActions(slots("cancelPending", blocked()), false)).toEqual({
+      primary: "pendingPayment",
+      dismissLabel: "Vazgeç",
+    })
+  })
+
+  test("sebep, ret iletisi olmadan da söylenir ve geri alma sözü verilmez", () => {
+    const note = exhaustedNote(slots("cancelPending", blocked()))
+    expect(note).toBe(resumeFailedNote(ADDON_CANCEL_ERRORS.pending_order_resume))
+    expect(note).not.toContain("İptali geri alırsanız")
+  })
+
+  test("engel bilinmiyorsa (null, yetkisiz kullanıcı) ya da yoksa olağan akış", () => {
+    expect(exhaustedPanelActions(slots("cancelPending", pending({ resumeBlockedBy: null })), false).primary).toBe("resume")
+    expect(exhaustedPanelActions(slots("cancelPending", pending()), false).primary).toBe("resume")
+    expect(exhaustedNote(slots("cancelPending", pending({ resumeBlockedBy: null })))).toBe(cancelPendingNote(pending()))
+  })
+
+  test("uygulanan iptal engeli aşar: düğme yok, uygulanıyor metni", () => {
+    const applying = pending({ resumeBlockedBy: "pendingOrder", applying: true, resumable: false })
+    expect(exhaustedPanelActions(slots("cancelPending", applying), false)).toEqual({ primary: null, dismissLabel: "Kapat" })
+    expect(exhaustedNote(slots("cancelPending", applying))).toBe(cancelPendingNote(applying))
+  })
+})
+
 describe("cancelPendingNote", () => {
   test("bildirim yoksa Paketler'e yönlendirir", () => {
     expect(cancelPendingNote(null)).toBe("Bekleyen bir ek şube hakkı iptaliniz var. Ayrıntılar Ayarlar → Paketler’de.")

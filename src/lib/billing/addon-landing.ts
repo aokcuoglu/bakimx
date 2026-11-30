@@ -1,4 +1,4 @@
-import type { BranchSlotCancelView } from "@/lib/billing/addon-cancellation"
+import { addonName, type AddonCancellationView, type BranchSlotCancelView } from "@/lib/billing/addon-cancellation"
 import { isAddonOrderKey, isPerBranchAddon, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 
@@ -11,8 +11,10 @@ export type AddonLandingReason =
   | "pendingOrder"
   | "branchCancelPending"
   | "branchCancelLocked"
+  | "addonCancelPending"
+  | "addonCancelLocked"
 
-export const ADDON_LANDING_MESSAGES: Record<AddonLandingReason, string> = {
+export const ADDON_LANDING_MESSAGES: Record<Exclude<AddonLandingReason, "addonCancelPending" | "addonCancelLocked">, string> = {
   trial: "Denemede bu özellik açık.",
   contact: "Bu ek özellik uygulama içinden satın alınamaz; bizimle iletişime geçin.",
   notAccount: "Ek özellikler ana şubeden satın alınır.",
@@ -24,9 +26,23 @@ export const ADDON_LANDING_MESSAGES: Record<AddonLandingReason, string> = {
   branchCancelLocked: "Ek şube hakkı iptaliniz aşağıdaki “Çoklu şube” satırında yazan tarihte uygulanacak; o tarihe kadar yeni hak alınamaz, sonrasında buradan yeniden alabilirsiniz.",
 }
 
+function addonCancelMessage(reason: "addonCancelPending" | "addonCancelLocked", key: AddonOrderKey): string {
+  const name = addonName(key)
+  return reason === "addonCancelPending"
+    ? `${name} dönem sonunda iptal edilecek. Yeniden almak için önce aşağıdaki “${name}” satırından “İptali geri al” ile iptali geri alın.`
+    : `${name} iptaliniz aşağıdaki satırda yazan tarihte uygulanacak; o tarihe kadar yeniden alınamaz, sonrasında buradan yeniden alabilirsiniz.`
+}
+
+export type AddonLandingNotice = {
+  reason: AddonLandingReason
+  message: string
+  /** Bekleyen iptal notlarında: atlanacak ek özellik satırı (#1193). */
+  rowKey?: AddonOrderKey
+}
+
 export type AddonLanding =
   | { initialAddon: AddonOrderKey; notice?: undefined }
-  | { initialAddon?: undefined; notice: { reason: AddonLandingReason; message: string } | null }
+  | { initialAddon?: undefined; notice: AddonLandingNotice | null }
 
 /**
  * `/settings/plans?addon=<anahtar>` ile gelen ziyaretçi için karar (#829): satın
@@ -45,13 +61,22 @@ export function resolveAddonLanding(input: {
   canPurchase: boolean
   hasPendingOrder: boolean
   branchCancelPending: Pick<NonNullable<BranchSlotCancelView["pending"]>, "resumable"> | null
+  /** Çoklu şube dışı bekleyen dönem sonu iptalleri (`addonCancel.pending`, #1193). */
+  addonCancelPending: readonly Pick<AddonCancellationView, "key" | "resumable">[]
 }): AddonLanding {
-  const { requested, views, canPurchase, hasPendingOrder, branchCancelPending } = input
+  const { requested, views, canPurchase, hasPendingOrder, branchCancelPending, addonCancelPending } = input
   if (!isAddonOrderKey(requested)) return { notice: null }
   const view = views[requested]
   // Açık ama ek hak alınabilen kalem (çoklu şube): karar `addUnits` ile, durum ile değil.
   const state = view.state === "active" && view.addUnits ? view.addUnits : view.state
+  // Açık ama dönem sonunda iptali beklenen ek özellik: pencere zaten açılmazdı, sessiz kalma (#1193).
+  const pendingCancel = addonCancelPending.find((entry) => entry.key === requested)
   const reason = ((): AddonLandingReason | null => {
+    if (view.state === "active" && !view.addUnits && pendingCancel) {
+      if (!canPurchase) return "noPermission"
+      if (hasPendingOrder) return "pendingOrder"
+      return pendingCancel.resumable ? "addonCancelPending" : "addonCancelLocked"
+    }
     switch (state) {
       case "trial": return "trial"
       case "contact": return "contact"
@@ -70,5 +95,9 @@ export function resolveAddonLanding(input: {
   if (reason === null) {
     return state === "purchasable" ? { initialAddon: requested } : { notice: null }
   }
-  return { notice: { reason, message: ADDON_LANDING_MESSAGES[reason] } }
+  if (reason === "addonCancelPending" || reason === "addonCancelLocked") {
+    return { notice: { reason, message: addonCancelMessage(reason, requested), rowKey: requested } }
+  }
+  const rowKey = reason === "branchCancelPending" || reason === "branchCancelLocked" ? "multiBranch" : undefined
+  return { notice: { reason, message: ADDON_LANDING_MESSAGES[reason], ...(rowKey ? { rowKey } : {}) } }
 }

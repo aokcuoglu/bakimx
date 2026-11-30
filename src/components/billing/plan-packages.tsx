@@ -29,11 +29,12 @@ import {
   type PlanComparisonValue,
 } from "@/lib/plans-catalog"
 import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowView, type AddonRowViews } from "@/lib/billing/addon-row-state"
-import { ADDON_SECTION_ID, PLAN_SECTION_ID } from "@/lib/billing/addon-purchase"
+import { ADDON_SECTION_ID, PLAN_SECTION_ID, addonRowId } from "@/lib/billing/addon-purchase"
+import { planActionState } from "@/lib/billing/plan-change"
 import { cn } from "@/lib/utils"
-import { branchRowActions } from "@/lib/billing/branch-slots"
+import { branchRowActions, branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { formatAddonMinor, isAddonOrderKey, type AddonOrderKey } from "@/lib/billing/addon-pricing"
-import type { AddonLandingReason } from "@/lib/billing/addon-landing"
+import type { AddonLandingNotice } from "@/lib/billing/addon-landing"
 import { FEATURE_CATALOG, addonContactMessage } from "@/lib/feature-catalog"
 import { PLAN_SEATS, TRIAL_INCLUDES_ADDONS, type PlanTier, type SalePlanTier } from "@/lib/plan"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
@@ -185,7 +186,7 @@ export type BranchSlotsView = {
 function branchSlotCaption(slots: BranchSlotsView | undefined): string[] | undefined {
   if (!slots) return undefined
   const pending = slots.pendingCancel ?? 0
-  const lines = [`Kullanılan: ${slots.used} / ${slots.limit + pending} şube hakkı`]
+  const lines = [branchSlotCountLabel({ used: slots.used, limit: slots.limit, pendingCancel: pending })]
   if (slots.paid > 0 || slots.granted > 0) lines.push(`${slots.paid} ücretli · ${slots.granted} tanımlı (ücretsiz)`)
   if (slots.granted > 0) lines.push("Tanımlı haklar yenilemede ücretlendirilmez.")
   if (pending > 0) {
@@ -223,7 +224,14 @@ function AddonRow({
   // İki düğmeli satır (ek şube) telefonda eylemleri metnin ALTINA alır; metin tam genişlik kalır (#1122).
   const stackActions = addon.unit === "extraBranch"
   return (
-    <li className={cn("flex items-start gap-3 px-4 py-3", stackActions && "flex-wrap sm:flex-nowrap")}>
+    <li
+      id={isSettings && isAddonOrderKey(addon.key) ? addonRowId(addon.key) : undefined}
+      className={cn(
+        "flex items-start gap-3 px-4 py-3",
+        isSettings && "scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)]",
+        stackActions && "flex-wrap sm:flex-nowrap",
+      )}
+    >
       <PlusCircle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className={cn("min-w-0 flex-1", stackActions && "max-sm:min-w-[calc(100%-1.75rem)]")}>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -265,7 +273,7 @@ function AddonList({
   presentation?: "public" | "settings"
   canPurchase?: boolean
   /** `?addon=` ile gelindi ama pencere açılmadı: neden ve çıkış yolu. */
-  notice?: { reason: AddonLandingReason; message: string }
+  notice?: AddonLandingNotice
   views?: AddonRowViews
   /** Şube hakkı durumu: çoklu şube satırının açıklaması ve tavan bilgisi. */
   branchSlots?: BranchSlotsView
@@ -298,6 +306,13 @@ function AddonList({
                 <Link href={`#${PLAN_SECTION_ID}`}>Paketi görüntüle</Link>
               </Button>
             )}
+            {notice.rowKey && (
+              <Button asChild variant="outline">
+                <Link href={`#${addonRowId(notice.rowKey)}`}>
+                  “{ADDON_CATALOG.find((a) => a.key === notice.rowKey)?.name ?? "Ek özellik"}” satırına git
+                </Link>
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -324,6 +339,7 @@ function PlanAction({
   billing,
   checkoutBasePath,
   ownedTier,
+  currentPeriodEnd,
   hasPendingOrder,
   canPurchase,
   planManageable = true,
@@ -332,13 +348,15 @@ function PlanAction({
   billing: BillingCycle
   checkoutBasePath: string
   ownedTier: PlanTier | null
+  currentPeriodEnd?: Date | string | null
   hasPendingOrder: boolean
   canPurchase: boolean
   planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
 }) {
   if (!planManageable) return null
-  const isOwned = ownedTier === PACKAGE.tier
+  // Sunucunun reddedeceği satın almayı da (açık dönemde alt paket) "Mevcut paket" sayar (#1193).
+  const isOwned = planActionState({ ownedTier, currentPeriodEnd, packageTier: PACKAGE.tier }) === "owned"
   const isRegistration = checkoutBasePath.startsWith("/register")
 
   if (!canPurchase) {
@@ -395,6 +413,7 @@ function PlanAction({
 export function PlanPackages({
   presentation = "public",
   ownedTier = null,
+  currentPeriodEnd = null,
   workshopName,
   checkoutBasePath = "/checkout",
   hasPendingOrder = false,
@@ -420,6 +439,8 @@ export function PlanPackages({
   presentation?: "public" | "settings"
   /** Persisted, active (paid) tier — `null` during a trial. */
   ownedTier?: PlanTier | null
+  /** Ödenmiş dönemin sonu; açık dönemde sunucunun reddedeceği paket satın alma gösterilmez (#1193). */
+  currentPeriodEnd?: Date | string | null
   workshopName?: string
   checkoutBasePath?: string
   /** A pending-payment order already exists — block new requests until it's confirmed/cancelled. */
@@ -443,7 +464,7 @@ export function PlanPackages({
   /** "Satın al" tıklanınca satın alma penceresini açar; yoksa satır eylemsiz kalır. */
   onPurchaseAddon?: (key: AddonOrderKey) => void
   /** Ek özellik bölümünün üstünde gösterilen açıklama (bkz. `resolveAddonLanding`). */
-  addonNotice?: { reason: AddonLandingReason; message: string }
+  addonNotice?: AddonLandingNotice
   /** Şube hakkı durumu (yalnız `settings`): "Kullanılan x / y" ve "Şube hakkı ekle" tavanı. */
   branchSlots?: BranchSlotsView
   /** Dönem sonu iptal durumu (yalnız `settings`, #1052). */
@@ -565,6 +586,7 @@ export function PlanPackages({
                   billing={billing}
                   checkoutBasePath={checkoutBasePath}
                   ownedTier={ownedTier}
+                  currentPeriodEnd={currentPeriodEnd}
                   hasPendingOrder={hasPendingOrder}
                   canPurchase={canPurchase}
                   planManageable={planManageable}

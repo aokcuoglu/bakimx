@@ -146,3 +146,27 @@ test("şube sihirbazı bekleyen ek şube iptalini yerinde geri alır (#1180)", (
   expect(fn).toContain('requireWritableWorkshop("billing.manage")')
   expect(fn).toContain('"billing_addon_cancel_reverted"')
 })
+
+test("ön kontrol uygulanan iptali ve bekleyen ödeme engelini taşır (#1193)", () => {
+  const route = read("src/app/api/branches/route.ts")
+  expect(route).toContain("pendingCancelApplying: usage.pendingCancelNotice?.applying === true")
+  expect(route).toContain("resumeBlockedBy")
+  // Bekleyen ödeme yalnız geri alma yetkisi olan hesap atölyesi için sayılır; resumeAddon ile aynı kapsam.
+  expect(route).toContain('actorCan(user, "billing.manage") && usage.isAccountWorkshop')
+  expect(route).toContain('status: "pending_payment"')
+  expect(route).toContain("workshopId: workshop.id")
+  const panel = read("src/components/branches/branch-slots-exhausted-panel.tsx")
+  expect(panel).toContain('actions.primary === "pendingPayment"')
+  expect(panel).toContain("Bekleyen ödemeye git")
+})
+
+test("şube hakkı sayımı üç yüzeyde aynı yardımcıdan gelir (#1193)", () => {
+  const wizard = read("src/components/branches/create-branch-wizard.tsx")
+  const packages = read("src/components/billing/plan-packages.tsx")
+  expect(wizard).toContain("branchSlotCountLabel(")
+  expect(packages).toContain("branchSlotCountLabel(")
+  expect(wizard).not.toContain("{slots.used} / {slots.limit}")
+  expect(packages).not.toContain("slots.limit + pending")
+  const lib = read("src/lib/billing/branch-slots.ts")
+  expect(lib).toContain("branchSlotRatio({ used, limit")
+})

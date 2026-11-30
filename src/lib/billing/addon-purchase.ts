@@ -27,3 +27,13 @@ export function addonSectionHref(): string {
 export function addonPurchaseHref(key: AddonOrderKey): string {
   return `/settings/plans?addon=${key}#${ADDON_SECTION_ID}`
 }
+
+/** Ayarlar → Paketler'deki ek özellik satırının `id`'si (#1193); bekleyen iptal notları buraya atlar. */
+export function addonRowId(key: AddonOrderKey): string {
+  return `ayarlar-ek-ozellik-${key}`
+}
+
+/** Başka sayfalardan ek özellik satırına atlayan bağlantı (#1193). */
+export function addonRowHref(key: AddonOrderKey): string {
+  return `/settings/plans#${addonRowId(key)}`
+}

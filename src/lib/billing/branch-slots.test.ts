@@ -10,6 +10,7 @@ import {
   effectivePaidBranchSlots,
   evaluateBranchSlotCancelEligibility,
   maxCancellableBranchSlots,
+  branchSlotCountLabel,
   maxPurchasableBranchSlots,
   pendingBranchSlotCancellation,
   pendingBranchSlotCancelNotice,
@@ -71,7 +72,7 @@ describe("clampPaidBranchSlots", () => {
 test("hata kodu ve mesajı kullanım/limiti taşır", () => {
   const e = new BranchSlotsExhaustedError(2, 2)
   expect(e.code).toBe("branch_slots_exhausted")
-  expect(e.message).toBe("Şube hakkınız doldu (2/2). Yeni şube için ek şube hakkı gerekir.")
+  expect(e.message).toBe("Şube hakkınız doldu (2 / 2). Yeni şube için ek şube hakkı gerekir.")
   expect(MAX_EXTRA_BRANCH_SLOTS).toBe(20)
 })
 
@@ -108,7 +109,7 @@ describe("maxPurchasableBranchSlots / effectivePaidBranchSlots (#1087)", () => {
 })
 
 describe("branchPurchaseAvailability (#1087)", () => {
-  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5, pendingCancel: 0 }
+  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5, pendingCancel: 0, pendingCancelApplying: false }
   test("yapısal engeller yetkiden, yetki tavandan önce gelir", () => {
     expect(branchPurchaseAvailability(ok)).toBe("available")
     expect(branchPurchaseAvailability({ ...ok, isAccountWorkshop: false, canPurchase: false })).toBe("notAccount")
@@ -405,9 +406,9 @@ describe("BranchSlotsExhaustedError bekleyen iptal (#1175)", () => {
     const e = new BranchSlotsExhaustedError(1, 1, { quantity: 2, effectiveAt: periodEnd, resumable: true, applying: false })
     expect(e.code).toBe("branch_slots_cancel_pending")
     expect(e.resumable).toBe(true)
-    expect(e.message).toContain("(1/1)")
+    expect(e.message).toContain("(1 / 3)")
     expect(e.message).toBe(
-      "Şube hakkınız doldu (1/1). Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için iptali geri alın.",
+      "Şube hakkınız doldu (1 / 3). Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için iptali geri alın.",
     )
     // Sihirbaz iptali yerinde geri alır (#1180); 409 metni başka sayfaya göndermez.
     expect(e.message).not.toContain("Paketler")
@@ -426,13 +427,40 @@ describe("BranchSlotsExhaustedError bekleyen iptal (#1175)", () => {
     const e = new BranchSlotsExhaustedError(1, 1, { quantity: 2, effectiveAt: now, resumable: false, applying: true })
     expect(e.code).toBe("branch_slots_cancel_pending")
     expect(e.resumable).toBe(false)
-    expect(e.message).toBe("Şube hakkınız doldu (1/1). Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.")
+    expect(e.message).toBe("Şube hakkınız doldu (1 / 3). Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.")
   })
 
   test("bildirim null ise eski kod ve metin", () => {
     const e = new BranchSlotsExhaustedError(2, 2, null)
     expect(e.code).toBe("branch_slots_exhausted")
     expect(e.resumable).toBe(false)
-    expect(e.message).toBe("Şube hakkınız doldu (2/2). Yeni şube için ek şube hakkı gerekir.")
+    expect(e.message).toBe("Şube hakkınız doldu (2 / 2). Yeni şube için ek şube hakkı gerekir.")
+  })
+})
+
+describe("şube hakkı sayımı tek kuraldan (#1193)", () => {
+  test("payda = limit + dönem sonunda kapanacak haklar", () => {
+    expect(branchSlotCountLabel({ used: 1, limit: 1, pendingCancel: 1 })).toBe("Kullanılan: 1 / 2 şube hakkı")
+    expect(branchSlotCountLabel({ used: 0, limit: 3, pendingCancel: 0 })).toBe("Kullanılan: 0 / 3 şube hakkı")
+  })
+
+  test("409 iletisi Paketler başlığıyla aynı payda", () => {
+    // Limit evaluateBranchSlots'tan iptali bekleyenler düşülmüş gelir (2 hak, 1'i kapanıyor → limit 1).
+    const e = new BranchSlotsExhaustedError(1, 1, { quantity: 1, effectiveAt: periodEnd, resumable: true, applying: false })
+    expect(e.message).toContain("(1 / 2)")
+    expect(e.message).not.toContain("(1/1)")
+  })
+})
+
+describe("branchPurchaseAvailability: iptal uygulanıyor (#1193)", () => {
+  const ok = { isAccountWorkshop: true, hasPaidPeriod: true, canPurchase: true, maxPurchasable: 5, pendingCancel: 1, pendingCancelApplying: false }
+  test("vade geçip dönem bittiyse needsPackage değil cancelPending", () => {
+    expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false })).toBe("needsPackage")
+    expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false, pendingCancelApplying: true })).toBe("cancelPending")
+    expect(branchPurchaseAvailability({ ...ok, hasPaidPeriod: false, canPurchase: false, pendingCancelApplying: true })).toBe("cancelPending")
+  })
+  test("ana şube nedeni yine önce gelir; bekleyen iptal yoksa uygulanıyor işareti etkisiz", () => {
+    expect(branchPurchaseAvailability({ ...ok, isAccountWorkshop: false, pendingCancelApplying: true })).toBe("notAccount")
+    expect(branchPurchaseAvailability({ ...ok, pendingCancel: 0, hasPaidPeriod: false, pendingCancelApplying: true })).toBe("needsPackage")
   })
 })

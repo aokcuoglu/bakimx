@@ -41,6 +41,7 @@ import {
 } from "@/lib/register-onboarding"
 import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
+import { branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
 
 const STEPS = [
@@ -326,7 +327,8 @@ export function CreateBranchWizard({
           </DialogDescription>
           {slots && (
             <p className="text-xs font-medium text-muted-foreground-strong">
-              Kullanılan {slots.used} / {slots.limit} şube hakkı
+              {branchSlotCountLabel({ used: slots.used, limit: slots.limit, pendingCancel: slots.pendingCancel?.quantity ?? 0 })}
+              {slots.pendingCancel && ` · ${slots.pendingCancel.quantity} hak dönem sonunda kapanacak`}
             </p>
           )}
         </DialogHeader>

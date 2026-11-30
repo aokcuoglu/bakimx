@@ -69,6 +69,13 @@ export function BranchSlotsExhaustedPanel({
             İptali geri al
           </Button>
         )}
+        {actions.primary === "pendingPayment" && (
+          <Button asChild variant="foreground">
+            <Link href="/settings/plans" onClick={onClose}>
+              Bekleyen ödemeye git
+            </Link>
+          </Button>
+        )}
         {actions.primary === "packages" &&
           (refreshing ? (
             <Button type="button" variant="foreground" disabled>

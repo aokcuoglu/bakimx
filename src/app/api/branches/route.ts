@@ -251,8 +251,19 @@ export async function GET() {
       maxPurchasable: usage.maxPurchasable,
       // Bekleyen ek şube iptali varken satın alma önerilmez; sunucu onu reddeder (#1175).
       pendingCancel: usage.pendingCancel,
+      pendingCancelApplying: usage.pendingCancelNotice?.applying === true,
     })
     const notice = usage.pendingCancelNotice
+    // Geri almayı engelleyen bekleyen ödeme (#1193): `resumeAddon` ile aynı kapsam (bu atölye).
+    // Kapat-aç sonrası sihirbaz aynı reddedilecek "İptali geri al"ı yeniden sunmasın diye ön kontrol
+    // söyler; yalnız geri alma yetkisi olan hesap atölyesi için hesaplanır, okuma yolunda
+    // süresi dolmuş sipariş serbest bırakılmaz.
+    const resumeBlockedBy =
+      notice?.resumable && actorCan(user, "billing.manage") && usage.isAccountWorkshop
+        ? (await prisma.billingOrder.count({ where: { workshopId: workshop.id, status: "pending_payment" } })) > 0
+          ? ("pendingOrder" as const)
+          : null
+        : null
     return NextResponse.json({
       used: usage.used,
       limit: usage.limit,
@@ -265,6 +276,7 @@ export async function GET() {
             effectiveAt: notice.effectiveAt.toISOString(),
             resumable: notice.resumable,
             applying: notice.applying,
+            resumeBlockedBy,
           }
         : null,
     })

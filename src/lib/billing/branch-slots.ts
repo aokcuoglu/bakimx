@@ -285,13 +285,33 @@ export function branchPurchaseAvailability(i: {
   maxPurchasable: number
   /** Dönem sonunda iptal edilecek ücretli hak (`pendingBranchSlotCancellation`). */
   pendingCancel: number
+  /**
+   * Bekleyen iptalin vadesi geçti, cron henüz uygulamadı (#1193). Dönem de bitmiş
+   * olduğundan `hasPaidPeriod` yanlış olur; "paket gerekir" demek yerine iptalin
+   * uygulanmakta olduğu söylenir (yalnız ana şube dışı nedenlerin önüne geçer).
+   */
+  pendingCancelApplying: boolean
 }): BranchPurchaseAvailability {
   if (!i.isAccountWorkshop) return "notAccount"
+  if (i.pendingCancelApplying && i.pendingCancel > 0) return "cancelPending"
   if (!i.hasPaidPeriod) return "needsPackage"
   if (!i.canPurchase) return "noPermission"
   if (i.pendingCancel > 0) return "cancelPending"
   if (i.maxPurchasable <= 0) return "maxReached"
   return "available"
+}
+
+/**
+ * Şube hakkı sayımı — Paketler başlığı, sihirbaz ve 409 iletisi tek kuraldan (#1193).
+ * Payda bugün tutulan haklardır: limit (iptali bekleyenler düşülmüş) + dönem
+ * sonunda kapanacaklar; böylece "1 / 2" her yüzeyde aynıdır.
+ */
+export function branchSlotRatio(i: { used: number; limit: number; pendingCancel: number }): string {
+  return `${i.used} / ${i.limit + Math.max(0, i.pendingCancel)}`
+}
+
+export function branchSlotCountLabel(i: { used: number; limit: number; pendingCancel: number }): string {
+  return `Kullanılan: ${branchSlotRatio(i)} şube hakkı`
 }
 
 /** Şube sihirbazında ve 409 yanıtında gösterilen bekleyen ek şube iptali (#1175). */
@@ -409,7 +429,7 @@ export function branchRowActions(i: {
 }
 
 function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel: BranchSlotCancelNotice | null): string {
-  const head = `Şube hakkınız doldu (${used}/${limit}).`
+  const head = `Şube hakkınız doldu (${branchSlotRatio({ used, limit, pendingCancel: pendingCancel?.quantity ?? 0 })}).`
   if (!pendingCancel) return `${head} Yeni şube için ek şube hakkı gerekir.`
   if (pendingCancel.applying) return `${head} Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.`
   if (pendingCancel.resumable) {

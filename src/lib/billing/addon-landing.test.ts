@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { resolveAddonLanding } from "@/lib/billing/addon-landing"
 import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowViews } from "@/lib/billing/addon-row-state"
 
 function views(state: AddonRowState, key: keyof AddonRowViews = "vinLookup"): AddonRowViews {
   return { ...DEFAULT_ADDON_ROW_VIEWS, [key]: { state, openFeatures: [] } }
 }
-const base = { canPurchase: true, hasPendingOrder: false, branchCancelPending: null }
+const base = { canPurchase: true, hasPendingOrder: false, branchCancelPending: null, addonCancelPending: [] as { key: AddonOrderKey; resumable: boolean }[] }
 
 test("satın alınabilir ve yetkili: pencere açılır", () => {
   expect(resolveAddonLanding({ ...base, requested: "vinLookup", views: views("purchasable") })).toEqual({ initialAddon: "vinLookup" })
@@ -76,6 +77,7 @@ describe("bekleyen ek şube iptali: ?addon=multiBranch pencereyi açmaz (#1179)"
     expect(resolveAddonLanding({ ...base, branchCancelPending: resumable, requested: "multiBranch", views: open })).toEqual({
       notice: {
         reason: "branchCancelPending",
+        rowKey: "multiBranch",
         message:
           "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki “Çoklu şube” satırından “İptali geri al” ile iptali geri alın.",
       },
@@ -87,6 +89,7 @@ describe("bekleyen ek şube iptali: ?addon=multiBranch pencereyi açmaz (#1179)"
     expect(r.initialAddon).toBeUndefined()
     expect(r.notice).toEqual({
       reason: "branchCancelLocked",
+      rowKey: "multiBranch",
       message: "Ek şube hakkı iptaliniz aşağıdaki “Çoklu şube” satırında yazan tarihte uygulanacak; o tarihe kadar yeni hak alınamaz, sonrasında buradan yeniden alabilirsiniz.",
     })
   })
@@ -116,5 +119,38 @@ describe("bekleyen ek şube iptali: ?addon=multiBranch pencereyi açmaz (#1179)"
     expect(resolveAddonLanding({ ...base, branchCancelPending: locked, requested: "vinLookup", views: views("active") })).toEqual({
       notice: null,
     })
+  })
+})
+
+describe("VIN / OCR bekleyen iptal notu (#1193)", () => {
+  const resumable = [{ key: "vinLookup" as const, resumable: true }]
+  const locked = [{ key: "ocrIntake" as const, resumable: false }]
+
+  test("açık ama iptali bekleyen ek özellik sessiz kalmaz; satıra atlama anahtarı verir", () => {
+    const r = resolveAddonLanding({ ...base, addonCancelPending: resumable, requested: "vinLookup", views: views("active") })
+    expect(r.initialAddon).toBeUndefined()
+    expect(r.notice?.reason).toBe("addonCancelPending")
+    expect(r.notice?.rowKey).toBe("vinLookup")
+    expect(r.notice?.message).toContain("İptali geri al")
+  })
+
+  test("geri alınamayan iptal: tarihe kadar yeniden alınamaz, geri alma sözü verilmez", () => {
+    const r = resolveAddonLanding({ ...base, addonCancelPending: locked, requested: "ocrIntake", views: views("active", "ocrIntake") })
+    expect(r.notice?.reason).toBe("addonCancelLocked")
+    expect(r.notice?.rowKey).toBe("ocrIntake")
+    expect(r.notice?.message).not.toContain("İptali geri al")
+  })
+
+  test("öncelik: yetki ve bekleyen sipariş önce gelir, 'geri al' yetkisiz kullanıcıya vaat edilmez", () => {
+    expect(resolveAddonLanding({ ...base, canPurchase: false, addonCancelPending: resumable, requested: "vinLookup", views: views("active") }).notice)
+      .toEqual({ reason: "noPermission", message: "Satın alma için yöneticinizle görüşün." })
+    expect(resolveAddonLanding({ ...base, hasPendingOrder: true, addonCancelPending: resumable, requested: "vinLookup", views: views("active") }).notice?.reason)
+      .toBe("pendingOrder")
+  })
+
+  test("bekleyen iptal yoksa ya da başka kalemin iptali varsa sessiz kalır; rowKey yalnız iptal notlarında", () => {
+    expect(resolveAddonLanding({ ...base, requested: "vinLookup", views: views("active") })).toEqual({ notice: null })
+    expect(resolveAddonLanding({ ...base, addonCancelPending: locked, requested: "vinLookup", views: views("active") })).toEqual({ notice: null })
+    expect(resolveAddonLanding({ ...base, requested: "vinLookup", views: views("needsPackage") }).notice?.rowKey).toBeUndefined()
   })
 })

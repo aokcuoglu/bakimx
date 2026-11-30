@@ -11,3 +11,8 @@ test("paketler sayfası ?addon kararına sunucunun baktığı bekleyen şube ipt
   // `pendingCancel` değil `pending`: sunucu vadesi gelmiş iptali denetimden önce uygular.
   expect(src).toContain("branchCancelPending: addonCancel.branchSlots.pending")
 })
+
+test("paketler sayfası VIN/OCR gibi kalemlerin bekleyen iptallerini de geçirir (#1193)", () => {
+  const src = read("src/app/(app)/settings/plans/page.tsx")
+  expect(src).toContain("addonCancelPending: addonCancel.pending")
+})

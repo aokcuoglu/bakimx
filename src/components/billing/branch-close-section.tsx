@@ -4,8 +4,10 @@ import { useId, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { closeBranchAction } from "@/app/(app)/settings/plans/actions"
+import Link from "next/link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { addonRowId } from "@/lib/billing/addon-purchase"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -44,7 +46,14 @@ function warningLines(row: BranchCloseSectionRow): string[] {
  * kullanılan şube hakkından düşer. Engeller (serviste iş emri, açık randevu)
  * onayı kaldırır; sunucu aynı kuralı kilit altında yeniden uygular.
  */
-export function BranchCloseSection({ branches }: { branches: BranchCloseSectionRow[] }) {
+export function BranchCloseSection({
+  branches,
+  slotCancelAfterClose = false,
+}: {
+  branches: BranchCloseSectionRow[]
+  /** Kapatma sonrası ek şube hakkı iptali gerçekten mümkün olacak mı (#1193); sayfa sunucu kuralıyla hesaplar. */
+  slotCancelAfterClose?: boolean
+}) {
   const router = useRouter()
   const headingId = useId()
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -149,7 +158,19 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
               Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
               başka şubesi olanlar orada çalışmaya devam eder. Bekleyen davetler iptal edilir.
             </p>
-            <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
+            {slotCancelAfterClose ? (
+              <p>
+                Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz. Kapattıktan sonra
+                boşalan hakkı “Çoklu şube” satırından dönem sonunda iptal edebilirsiniz.{" "}
+                <Button asChild variant="link" size="inline">
+                  <Link href={`#${addonRowId("multiBranch")}`} onClick={() => setOpen(false)}>
+                    “Çoklu şube” satırına git
+                  </Link>
+                </Button>
+              </p>
+            ) : (
+              <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
+            )}
           </div>
 
           {blocked && (
