@@ -1,5 +1,6 @@
 "use client"
 
+import { useId } from "react"
 import { CheckCircle2, Circle } from "lucide-react"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -115,37 +116,46 @@ export function BranchSlotSelect({
   max,
   onChange,
   cycle,
-  ...a11y
+  id,
+  "aria-describedby": describedBy,
 }: {
   value: number
   max: number
   onChange: (next: number) => void
   cycle: "monthly" | "yearly"
-  /** shadcn `FormControl` (Slot) bağladığı kimlik/aria nitelikleri satıra iner. */
+  /**
+   * shadcn `FormControl` (Slot) kimliği ve açıklama bağı. Satır `div`'i etiketlenebilir
+   * olmadığından bunlar adet çıktısına (`<output>`) iner; `aria-invalid` bilinçli olarak
+   * alınmaz — hata metni zaten `aria-describedby` ile bağlı.
+   */
   id?: string
   "aria-describedby"?: string
-  "aria-invalid"?: boolean
 }) {
+  const titleId = useId()
   if (max <= 0) return null
   const item = ADDON_CATALOG.find((a) => a.key === "multiBranch")
-  const periodSuffix = cycle === "yearly" ? "/yıl" : "/ay"
+  const unitMinor = getAddonPriceMinor("multiBranch", cycle)
+  const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
 
   return (
-    <Item variant="outline" {...a11y}>
+    <Item variant="outline" role="group" aria-labelledby={titleId}>
       <ItemContent className="min-w-0">
-        <ItemTitle>Ek şube hakkı</ItemTitle>
+        <ItemTitle id={titleId}>Ek şube hakkı</ItemTitle>
         <ItemDescription className="text-xs text-muted-foreground-strong">
           {item?.description} En fazla {max} hak alabilirsiniz.
         </ItemDescription>
+        {value > 0 && (
+          <p className="text-xs font-medium tabular-nums">
+            Seçilen: {value} × {formatAddonMinor(unitMinor)} = {formatAddonMinor(unitMinor * value)} ({periodLabel})
+          </p>
+        )}
       </ItemContent>
       <ItemActions className="w-full justify-between gap-3 sm:w-auto">
         <span className="sm:text-right">
           <span className="block font-semibold tabular-nums">
-            +{formatAddonMinor(getAddonPriceMinor("multiBranch", cycle))}
+            +{formatAddonMinor(unitMinor)} · {periodLabel}
           </span>
-          <span className="block text-xs text-muted-foreground-strong">
-            {periodSuffix} · şube başına · KDV dahil
-          </span>
+          <span className="block text-xs text-muted-foreground-strong">şube başına · KDV dahil</span>
         </span>
         <QuantityStepper
           value={value}
@@ -153,8 +163,10 @@ export function BranchSlotSelect({
           max={max}
           onChange={onChange}
           label="Ek şube adedi"
-          decreaseLabel="Bir azalt"
-          increaseLabel="Bir artır"
+          decreaseLabel="Ek şube adedini azalt"
+          increaseLabel="Ek şube adedini artır"
+          valueId={id}
+          valueDescribedBy={describedBy}
         />
       </ItemActions>
     </Item>
