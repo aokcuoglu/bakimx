@@ -70,12 +70,15 @@ test("kapatılmış şube hatırlatma ve paket uyarısı almaz, oturum açamaz (
 
 test("kapatma penceresi 'Çoklu şube' bağlantısını yalnız kapatma sonrası iptal mümkünse verir (#1193)", () => {
   const page = read("src/app/(app)/settings/plans/page.tsx")
-  expect(page).toContain("evaluateBranchSlotCancelEligibility(")
-  // Bir şube kapanınca kullanım bir azalır; bekleyen sipariş sunucuyla aynı şekilde sayılır.
-  expect(page).toContain("used: Math.max(0, branchSlots.used - 1)")
+  // Karar saf `slotCancelAfterClose`ta (branch-slots.test.ts); sayfa yalnız çağırır.
+  expect(page).toContain("slotCancelAfterClose({")
   expect(page).toContain("hasPendingOrder: !!pendingOrder")
-  expect(page).toContain("slotCancelAfterClose={slotCancelAfterClose}")
+  expect(page).toContain("slotCancelAfterClose={canCancelSlotAfterClose}")
   const section = read("src/components/billing/branch-close-section.tsx")
   expect(section).toContain("slotCancelAfterClose")
   expect(section).toContain('addonRowId("multiBranch")')
+  // Odak/kaydırma kapanıştan sonra, hash gezinmesinin kaydırma kilidiyle yarışına bırakılmaz; bekleyenken bağlantı kapatmaz.
+  expect(section).toContain("focusSlotRowOnClose")
+  expect(section).toContain('behavior: "instant"')
+  expect(section).toContain("if (pending) return")
 })

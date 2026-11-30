@@ -11,6 +11,7 @@ import {
   evaluateBranchSlotCancelEligibility,
   maxCancellableBranchSlots,
   branchSlotCountLabel,
+  slotCancelAfterClose,
   maxPurchasableBranchSlots,
   pendingBranchSlotCancellation,
   pendingBranchSlotCancelNotice,
@@ -462,5 +463,55 @@ describe("branchPurchaseAvailability: iptal uygulanıyor (#1193)", () => {
   test("ana şube nedeni yine önce gelir; bekleyen iptal yoksa uygulanıyor işareti etkisiz", () => {
     expect(branchPurchaseAvailability({ ...ok, isAccountWorkshop: false, pendingCancelApplying: true })).toBe("notAccount")
     expect(branchPurchaseAvailability({ ...ok, pendingCancel: 0, hasPaidPeriod: false, pendingCancelApplying: true })).toBe("needsPackage")
+  })
+})
+
+describe("BranchSlotsExhaustedError şube oturumunda payda (#1193)", () => {
+  test("bildirim null kalır (eski kod), payda yine limit + kapanacak", () => {
+    const e = new BranchSlotsExhaustedError(1, 1, null, 1)
+    expect(e.code).toBe("branch_slots_exhausted")
+    expect(e.resumable).toBe(false)
+    expect(e.message).toBe("Şube hakkınız doldu (1 / 2). Yeni şube için ek şube hakkı gerekir.")
+  })
+})
+
+describe("slotCancelAfterClose (#1193)", () => {
+  const open = new Date("2026-12-24T00:00:00Z")
+  const base = {
+    hasClosableBranches: true,
+    canPurchase: true,
+    isAccountWorkshop: true,
+    subscriptionStatus: "active",
+    currentPeriodEnd: open,
+    now: new Date("2026-11-24T00:00:00Z"),
+    addons: ["multiBranch"],
+    extraBranchSlots: 2,
+    paidBranchSlots: 2,
+    used: 2,
+    hasPendingOrder: false,
+    existing: [],
+  }
+  test("kapatma kullanımı bir azaltır: bugün in_use olan hesapta kapatma sonrası iptal mümkün", () => {
+    expect(slotCancelAfterClose({ ...base, used: 2 })).toBe(true)
+    expect(slotCancelAfterClose({ ...base, used: 1 })).toBe(true)
+  })
+  test("kullanım 0 ise de mümkün (negatife düşmez); ücretli hak yoksa değil", () => {
+    expect(slotCancelAfterClose({ ...base, used: 0 })).toBe(true)
+    expect(slotCancelAfterClose({ ...base, addons: [], paidBranchSlots: 0 })).toBe(false)
+    expect(slotCancelAfterClose({ ...base, paidBranchSlots: 0 })).toBe(false)
+  })
+  test("kullanılan hak ücretli hakkı karşılıyorsa kapatma sonrası da mümkün değil", () => {
+    // 2 hak, 2 ücretli, 3 kullanım: kapatınca 2 kullanım → hâlâ hepsi kullanımda.
+    expect(slotCancelAfterClose({ ...base, used: 3 })).toBe(false)
+  })
+  test("bekleyen sipariş ya da mevcut iptal varsa değil", () => {
+    expect(slotCancelAfterClose({ ...base, hasPendingOrder: true })).toBe(false)
+    expect(slotCancelAfterClose({ ...base, existing: [{ key: "multiBranch", effectiveAt: open.toISOString(), requestedAt: base.now.toISOString(), quantity: 1 }] })).toBe(false)
+  })
+  test("kapatılabilir şube yok, satın alma yetkisi yok, şube oturumu ya da dönem kapalı → değil", () => {
+    expect(slotCancelAfterClose({ ...base, hasClosableBranches: false })).toBe(false)
+    expect(slotCancelAfterClose({ ...base, canPurchase: false })).toBe(false)
+    expect(slotCancelAfterClose({ ...base, isAccountWorkshop: false })).toBe(false)
+    expect(slotCancelAfterClose({ ...base, currentPeriodEnd: new Date("2026-10-01T00:00:00Z") })).toBe(false)
   })
 })

@@ -5,6 +5,9 @@ import { ADDON_CATALOG } from "@/lib/plans-catalog"
 /** Ayarlar → Paketler sayfasındaki ek özellikler bölümünün kimliği (başlık `id`'si). */
 export const ADDON_SECTION_ID = "ayarlar-ek-ozellikler"
 
+/** Ayarlar → Paketler sayfasındaki "Bekleyen ödeme" uyarısının kimliği (#1193). */
+export const PENDING_PAYMENT_NOTICE_ID = "ayarlar-bekleyen-odeme"
+
 /** Ayarlar → Paketler sayfasındaki Servis Paketi kartının kimliği. */
 export const PLAN_SECTION_ID = "ayarlar-paket"
 

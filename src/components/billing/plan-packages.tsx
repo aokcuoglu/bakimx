@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { PriceRoll } from "./price-roll"
 import { BillingCycleToggle } from "./billing-cycle-toggle"
 import Link from "next/link"
@@ -30,7 +30,7 @@ import {
 } from "@/lib/plans-catalog"
 import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowView, type AddonRowViews } from "@/lib/billing/addon-row-state"
 import { ADDON_SECTION_ID, PLAN_SECTION_ID, addonRowId } from "@/lib/billing/addon-purchase"
-import { planActionState } from "@/lib/billing/plan-change"
+import { PLAN_BLOCKED_CAPTION, planActionState } from "@/lib/billing/plan-change"
 import { cn } from "@/lib/utils"
 import { branchRowActions, branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { formatAddonMinor, isAddonOrderKey, type AddonOrderKey } from "@/lib/billing/addon-pricing"
@@ -226,9 +226,10 @@ function AddonRow({
   return (
     <li
       id={isSettings && isAddonOrderKey(addon.key) ? addonRowId(addon.key) : undefined}
+      tabIndex={isSettings && isAddonOrderKey(addon.key) ? -1 : undefined}
       className={cn(
         "flex items-start gap-3 px-4 py-3",
-        isSettings && "scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)]",
+        isSettings && "scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)] outline-none",
         stackActions && "flex-wrap sm:flex-nowrap",
       )}
     >
@@ -354,9 +355,11 @@ function PlanAction({
   planManageable?: boolean
   onSelectPlan?: (tier: SalePlanTier, cycle: BillingCycle) => void
 }) {
+  const blockedCaptionId = useId()
   if (!planManageable) return null
   // Sunucunun reddedeceği satın almayı da (açık dönemde alt paket) "Mevcut paket" sayar (#1193).
-  const isOwned = planActionState({ ownedTier, currentPeriodEnd, packageTier: PACKAGE.tier }) === "owned"
+  const actionState = planActionState({ ownedTier, currentPeriodEnd, packageTier: PACKAGE.tier })
+  const isOwned = actionState === "owned"
   const isRegistration = checkoutBasePath.startsWith("/register")
 
   if (!canPurchase) {
@@ -380,6 +383,16 @@ function PlanAction({
       <Button type="button" disabled variant="secondary" className="w-full">
         Mevcut paket
       </Button>
+    )
+  }
+  if (actionState === "blocked") {
+    return (
+      <div className="space-y-1.5">
+        <Button type="button" disabled variant="secondary" className="w-full" aria-describedby={blockedCaptionId}>
+          Dönem sonunda alınabilir
+        </Button>
+        <p id={blockedCaptionId} className="text-xs leading-5 text-muted-foreground">{PLAN_BLOCKED_CAPTION}</p>
+      </div>
     )
   }
 

@@ -60,6 +60,8 @@ export function BranchCloseSection({
   const keepRef = useRef<HTMLButtonElement>(null)
   // Başarıdan sonra tetikleyici satır listeden düşer; odak bölüm başlığına taşınır.
   const focusHeadingOnClose = useRef(false)
+  // "Çoklu şube satırına git" bağlantısı: kapanış sonrası satır görünür ve odaklanır (#1193).
+  const focusSlotRowOnClose = useRef(false)
   // Ayrı `open`: kapanış animasyonu boyunca son seçilen şube çizilmeye devam eder.
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<BranchCloseSectionRow | null>(null)
@@ -72,6 +74,7 @@ export function BranchCloseSection({
 
   function openFor(row: BranchCloseSectionRow) {
     focusHeadingOnClose.current = false
+    focusSlotRowOnClose.current = false
     setError(null)
     setSelected(row)
     setOpen(true)
@@ -138,6 +141,15 @@ export function BranchCloseSection({
             keepRef.current?.focus()
           }}
           onCloseAutoFocus={(event) => {
+            if (focusSlotRowOnClose.current) {
+              focusSlotRowOnClose.current = false
+              event.preventDefault()
+              // Kaydırma hash gezinmesinin Radix kaydırma kilidiyle yarışına bırakılmaz.
+              const row = document.getElementById(addonRowId("multiBranch"))
+              row?.scrollIntoView({ block: "start", behavior: "instant" })
+              row?.focus({ preventScroll: true })
+              return
+            }
             if (!focusHeadingOnClose.current) return
             event.preventDefault()
             headingRef.current?.focus()
@@ -163,7 +175,14 @@ export function BranchCloseSection({
                 Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz. Kapattıktan sonra
                 boşalan hakkı “Çoklu şube” satırından dönem sonunda iptal edebilirsiniz.{" "}
                 <Button asChild variant="link" size="inline">
-                  <Link href={`#${addonRowId("multiBranch")}`} onClick={() => setOpen(false)}>
+                  <Link
+                    href={`#${addonRowId("multiBranch")}`}
+                    onClick={() => {
+                      if (pending) return
+                      focusSlotRowOnClose.current = true
+                      setOpen(false)
+                    }}
+                  >
                     “Çoklu şube” satırına git
                   </Link>
                 </Button>

@@ -328,7 +328,7 @@ export function CreateBranchWizard({
           {slots && (
             <p className="text-xs font-medium text-muted-foreground-strong">
               {branchSlotCountLabel({ used: slots.used, limit: slots.limit, pendingCancel: slots.pendingCancel?.quantity ?? 0 })}
-              {slots.pendingCancel && ` · ${slots.pendingCancel.quantity} hak dönem sonunda kapanacak`}
+              {slots.pendingCancel && !slots.pendingCancel.applying && ` · ${slots.pendingCancel.quantity} hak dönem sonunda kapanacak`}
             </p>
           )}
         </DialogHeader>

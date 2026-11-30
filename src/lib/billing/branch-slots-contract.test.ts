@@ -150,14 +150,19 @@ test("şube sihirbazı bekleyen ek şube iptalini yerinde geri alır (#1180)", (
 test("ön kontrol uygulanan iptali ve bekleyen ödeme engelini taşır (#1193)", () => {
   const route = read("src/app/api/branches/route.ts")
   expect(route).toContain("pendingCancelApplying: usage.pendingCancelNotice?.applying === true")
-  expect(route).toContain("resumeBlockedBy")
-  // Bekleyen ödeme yalnız geri alma yetkisi olan hesap atölyesi için sayılır; resumeAddon ile aynı kapsam.
-  expect(route).toContain('actorCan(user, "billing.manage") && usage.isAccountWorkshop')
+  // Karar saf fonksiyonlarda (branch-slot-preflight.test.ts); route yalnız çağırır, sorgu ucuz koşullardan sonra koşar.
+  expect(route).toContain("resumeBlockedBy(")
+  expect(route).toContain("shouldCountPendingOrders(blockGate)")
+  expect(route).toContain('actorCan(user, "billing.manage")')
   expect(route).toContain('status: "pending_payment"')
   expect(route).toContain("workshopId: workshop.id")
   const panel = read("src/components/branches/branch-slots-exhausted-panel.tsx")
   expect(panel).toContain('actions.primary === "pendingPayment"')
   expect(panel).toContain("Bekleyen ödemeye git")
+  expect(panel).toContain("PENDING_PAYMENT_NOTICE_ID")
+  expect(read("src/components/billing/pending-payment-notice.tsx")).toContain("id={PENDING_PAYMENT_NOTICE_ID}")
+  // Şube oturumunda da payda aynı: bildirim null, sayı ayrı geçilir.
+  expect(route).toContain("pendingBranchSlotCancellation(account),\n            )")
 })
 
 test("şube hakkı sayımı üç yüzeyde aynı yardımcıdan gelir (#1193)", () => {

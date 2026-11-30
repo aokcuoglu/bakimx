@@ -21,6 +21,29 @@ export type PendingCancelPreflight = {
   resumeBlockedBy?: "pendingOrder" | null
 }
 
+/**
+ * Geri almayı engelleyen bekleyen ödeme (#1193). Ucuz koşullar (`resumable`,
+ * `billing.manage`, hesap atölyesi) sağlanmadan sayım sorgusuna gerek yoktur:
+ * çağıran `pendingOrderCount`u tembel okur (`null` = okunmadı) ve yalnız
+ * {@link shouldCountPendingOrders} doğruysa sorgular.
+ */
+export function shouldCountPendingOrders(i: {
+  resumable: boolean
+  canManageBilling: boolean
+  isAccountWorkshop: boolean
+}): boolean {
+  return i.resumable && i.canManageBilling && i.isAccountWorkshop
+}
+
+export function resumeBlockedBy(i: {
+  resumable: boolean
+  canManageBilling: boolean
+  isAccountWorkshop: boolean
+  pendingOrderCount: number
+}): "pendingOrder" | null {
+  return shouldCountPendingOrders(i) && i.pendingOrderCount > 0 ? "pendingOrder" : null
+}
+
 export type SlotPreflight = {
   used: number
   limit: number

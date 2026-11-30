@@ -121,8 +121,8 @@ describe("planActionState (#1193)", () => {
   test("aynı paket sahipli", () => {
     expect(planActionState({ ownedTier: "pro", currentPeriodEnd: open, packageTier: "pro", now })).toBe("owned")
   })
-  test("açık dönemde sunucunun reddedeceği alt paket satın alma sahipli sayılır", () => {
-    expect(planActionState({ ownedTier: "premium", currentPeriodEnd: open, packageTier: "pro", now })).toBe("owned")
+  test("açık dönemde sunucunun reddedeceği alt paket satın alma 'blocked' olur", () => {
+    expect(planActionState({ ownedTier: "premium", currentPeriodEnd: open, packageTier: "pro", now })).toBe("blocked")
   })
   test("dönemi bitmiş ya da dönemsiz premium paketi satın alabilir", () => {
     expect(planActionState({ ownedTier: "premium", currentPeriodEnd: ended, packageTier: "pro", now })).toBe("purchase")
