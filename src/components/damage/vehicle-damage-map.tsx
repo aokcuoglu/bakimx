@@ -11,11 +11,15 @@ import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 import { getVehicleGeometry, type BodyType } from "./vehicle-geometry"
-import { modelForBody } from "./vehicle-3d-models"
+import { modelForBody, VIEWER_HEIGHT, type ViewerSize } from "./vehicle-3d-models"
 import { formatTrDateTime } from "@/lib/format-date"
 
 // three.js stays out of every other bundle: it is fetched only when the 3D view renders.
-const Vehicle3DViewer = dynamic(() => import("./vehicle-3d-viewer"), { ssr: false, loading: () => <div className="grid h-[320px] place-items-center rounded-md bg-muted sm:h-[400px]"><BrandSpinner size={40} label="3B model yükleniyor" /></div> })
+const Vehicle3DViewer = dynamic(() => import("./vehicle-3d-viewer"), { ssr: false, loading: () => <ViewerPlaceholder size="default" /> })
+const Vehicle3DViewerLarge = dynamic(() => import("./vehicle-3d-viewer"), { ssr: false, loading: () => <ViewerPlaceholder size="large" /> })
+function ViewerPlaceholder({ size }: { size: ViewerSize }) {
+  return <div className={cn("grid place-items-center rounded-md bg-muted", VIEWER_HEIGHT[size])}><BrandSpinner size={40} label="3B model yükleniyor" /></div>
+}
 
 let webglSupport: boolean | undefined
 function detectWebGL() {
@@ -28,8 +32,9 @@ const noopSubscribe = () => () => {}
 
 export type DamagePhoto = { id: string; label: string; fileUrl: string | null }
 export type DamageRecord = { id: string; number?: number; zone: string; damageType: string; severity: string; note: string | null; photoIds?: string[] }
-type Props = { damageMarks: DamageRecord[]; bodyType?: BodyType; photos?: DamagePhoto[]; photosVisible?: boolean; onZoneClick?: (zone: string) => void; onEditMark?: (mark: DamageRecord) => void; onRemoveMark?: (id: string) => void; vehicle?: { plate: string; brand: string; model: string } | null; inspectionStatus?: string; inspectedAt?: string | null; /** Araç ve kontrol durumu satırları; başlığı kendisi çizen çağıranlar kapatır. */ showSummary?: boolean }
-export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [], photosVisible = true, onZoneClick, onEditMark, onRemoveMark, vehicle, inspectionStatus, inspectedAt, showSummary = true }: Props) {
+type Props = { damageMarks: DamageRecord[]; bodyType?: BodyType; photos?: DamagePhoto[]; photosVisible?: boolean; onZoneClick?: (zone: string) => void; onEditMark?: (mark: DamageRecord) => void; onRemoveMark?: (id: string) => void; vehicle?: { plate: string; brand: string; model: string } | null; inspectionStatus?: string; inspectedAt?: string | null; /** Araç ve kontrol durumu satırları; başlığı kendisi çizen çağıranlar kapatır. */ showSummary?: boolean; /** `stacked`: araç tam genişlik ve büyük, kayıtlar altında — düzenleme yüzeyleri için (#1164). */ layout?: "split" | "stacked" }
+export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [], photosVisible = true, onZoneClick, onEditMark, onRemoveMark, vehicle, inspectionStatus, inspectedAt, showSummary = true, layout = "split" }: Props) {
+  const stacked = layout === "stacked"
   const [activePhotos,setActivePhotos] = useState<DamagePhoto[]>([])
   const [photoIndex,setPhotoIndex] = useState(0)
   const geometry = getVehicleGeometry(bodyType)
@@ -42,16 +47,16 @@ export function VehicleDamageMap({ damageMarks, bodyType = "sedan", photos = [],
   return <div className="space-y-3">
     {showSummary && vehicle && <p className="font-medium">{vehicle.plate} · {vehicle.brand} {vehicle.model}</p>}
     {showSummary && <p className="text-sm text-muted-foreground">{damageMarks.length ? `${damageMarks.length} hasar kaydı` : inspectionStatus === "no_visible_damage" ? "Kontrol edildi, görünür hasar gözlenmedi" : "Kontrol kaydı yok"}{inspectedAt && ` · ${formatTrDateTime(inspectedAt)}`}</p>}
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className={cn("grid gap-4", !stacked && "lg:grid-cols-2")}>
       <div className="min-w-0 space-y-2">
         {bodyType !== "unsupported" && <div className="space-y-2">
           {model && webgl && <ToggleGroup type="single" variant="outline" size="control" value={mode} onValueChange={v => v && setMode(v as "3d" | "plan")} aria-label="Hasar görünümü" className="print:hidden">
             <ToggleGroupItem value="3d">3B</ToggleGroupItem>
             <ToggleGroupItem value="plan">Açılım</ToggleGroupItem>
           </ToggleGroup>}
-          {show3d && <div className="print:hidden"><Vehicle3DViewer model={model} marks={marksByZone} onZoneClick={onZoneClick} /></div>}
+          {show3d && <div className="print:hidden">{stacked ? <Vehicle3DViewerLarge model={model} marks={marksByZone} onZoneClick={onZoneClick} size="large" /> : <Vehicle3DViewer model={model} marks={marksByZone} onZoneClick={onZoneClick} />}</div>}
           <div className={cn("rounded-md bg-card print:border p-3 sm:p-4", show3d && "hidden print:block")}>
-            <svg viewBox={geometry.viewBox} role={onZoneClick ? "group" : "img"} aria-label="Araç hasar şeması" className="mx-auto block h-auto w-full max-w-[380px]" strokeLinejoin="round">
+            <svg viewBox={geometry.viewBox} role={onZoneClick ? "group" : "img"} aria-label="Araç hasar şeması" className={cn("mx-auto block h-auto w-full", stacked ? "max-w-[480px]" : "max-w-[380px]")} strokeLinejoin="round">
               {geometry.labels.map(l => <text key={l.text} x={l.x} y={l.y} transform={l.rotate ? `rotate(${l.rotate} ${l.x} ${l.y})` : undefined} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600} letterSpacing="0.12em" className="fill-muted-foreground">{l.text}</text>)}
               {geometry.panels.map(p => {
                 const damaged = damageMarks.some(m => m.zone === p.id)

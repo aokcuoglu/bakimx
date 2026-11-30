@@ -1492,7 +1492,7 @@ export function WorkOrderDetail({
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Hasar detayı görselleri alttaki Hasar bölümünden eklenir.
+                      Hasar detayı görselleri alttaki Araç Görselleri bölümünden eklenir.
                     </p>
                   </div>}
                   {canUsePhotoChecklist && <div className="space-y-1.5">
@@ -1594,14 +1594,14 @@ export function WorkOrderDetail({
               )}
             </DetailPanel>
 
-            {/* Hasar */}
+            {/* Araç Görselleri — 3B araç / açılım şeması ve hasar kayıtları (#1164) */}
             {canUseDamageMap ? (
-              <DetailPanel title="Hasar">
+              <DetailPanel title="Araç Görselleri">
                 <div className={detail.block}>
                   {/* 3B görüntüleyici ve hasar kayıtları ağır: görünür alana yaklaşınca bağlanır (#911). */}
-                  {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #911: 390px'te ~755-770px,
-                      640px+ 580-680px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
-                  <DeferUntilVisible label="Hasar kaydı yükleniyor" placeholderClassName="min-h-[760px] sm:min-h-[640px]">
+                  {/* Yer tutucu yüklenmiş blok boyunda (ölçüm #1164, tek sütun büyük görüntüleyici:
+                      390px'te ~770px, 1440px'te ~770px): değişim anında üstteki derin bağlantı hedefi kaymaz. */}
+                  <DeferUntilVisible label="Araç görselleri yükleniyor" placeholderClassName="min-h-[770px]">
                     <DamageCapture reloadKey={JSON.stringify([intake.damageMarks,intake.photos])} intakeFormId={intake.id} vehicle={intake.vehicle} readOnly={orderLocked} modalMetadata />
                   </DeferUntilVisible>
                 </div>
