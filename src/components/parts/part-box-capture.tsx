@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { AlertTriangle, Camera, Trash2 } from "lucide-react"
+import { AlertTriangle, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { partNameWithBrand } from "@/lib/ocr/part-box-result"
 import type { PartBoxOcrResult, PartNumberSuggestion } from "@/lib/ocr/types"
@@ -33,7 +34,10 @@ export function PartBoxCapture({
   onPickNameWithBrand: (name: string, brand: string) => void
   onPickSku: (sku: string) => void
 }) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // İki girdi (#1161): `capture` telefonda galeriyi atlayıp kamerayı açar;
+  // galeriden seçim capture'sız ikinci girdiden yapılır.
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [ocrLoading, setOcrLoading] = useState(false)
   const [ocrResult, setOcrResult] = useState<BoxOcr | null>(null)
@@ -89,7 +93,6 @@ export function PartBoxCapture({
       toast.error(prepared.error)
       onFileChange(null)
       setPreviewUrl(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
       return
     }
     onFileChange(prepared.file)
@@ -100,13 +103,27 @@ export function PartBoxCapture({
   return (
     <div className="space-y-2">
       <input
-        ref={fileInputRef}
+        ref={cameraInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
         capture="environment"
         className="hidden"
-        aria-label="Parça kutusu fotoğrafı"
-        onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+        aria-label="Parça kutusu fotoğrafı çek"
+        onChange={(e) => {
+          void onPickFile(e.target.files?.[0] ?? null)
+          e.target.value = ""
+        }}
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        aria-label="Parça kutusu fotoğrafı seç"
+        onChange={(e) => {
+          void onPickFile(e.target.files?.[0] ?? null)
+          e.target.value = ""
+        }}
       />
       {previewUrl ? (
         <div className="relative">
@@ -128,16 +145,13 @@ export function PartBoxCapture({
           </Button>
         </div>
       ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="row"
-          onClick={() => fileInputRef.current?.click()}
-          className="w-full flex-col justify-center gap-1.5 border-dashed text-center text-muted-foreground touch-manipulation"
-        >
-          <Camera className="size-6" />
-          Parça kutusu fotoğrafı çek / seç
-        </Button>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">Parça kutusu fotoğrafı</p>
+          <PhotoSourceButtons
+            onCamera={() => cameraInputRef.current?.click()}
+            onFiles={() => galleryInputRef.current?.click()}
+          />
+        </div>
       )}
 
       {ocrLoading && (
