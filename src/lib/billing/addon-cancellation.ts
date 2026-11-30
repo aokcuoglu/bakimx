@@ -122,6 +122,19 @@ export function addonName(key: string): string {
   return ADDON_CATALOG.find((a) => a.key === key)?.name ?? key
 }
 
+/**
+ * "İptali geri al" onayının açıklaması (#1180). `date` biçimlenmiş yenileme
+ * tarihidir (çağıran `formatTrLongDate` ile verir; bu modül saf kalır). Ek şube
+ * hakkında adet tekil/çoğul çekilir; geri alma anında ödeme alınmadığını söyler.
+ */
+export function addonResumeDescription(key: string, quantity: number, date: string): string {
+  if (key === "multiBranch") {
+    const subject = quantity === 1 ? "Bu hak" : "Bu haklar"
+    return `${quantity} ek şube hakkının iptali geri alınacak. ${subject} ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir; yeni şube açmak için hemen kullanılabilir. Şimdi ödeme alınmaz.`
+  }
+  return `${addonName(key)} iptali geri alınacak; ${date} tarihindeki yenilemeye dahil edilir ve ücretlendirilir. Şimdi ödeme alınmaz.`
+}
+
 export const ADDON_CANCEL_ERRORS = {
   not_account: "Ek özellikler ana şubeden yönetilir.",
   unsupported_key: "Bu ek özellik buradan iptal edilemez; destek ekibiyle görüşün.",

@@ -274,7 +274,8 @@ export type BranchPurchaseAvailability =
  * Sıra: önce yapısal engeller (ana şube, ücretli dönem), sonra yetki, sonra bekleyen
  * ek şube iptali (#1175), en son tavan. Bekleyen iptal varken sunucu yeni hak satın
  * almayı reddeder (`multiBranch` için bekleyen iptal); kullanıcı satın almaya değil
- * Ayarlar → Paketler'deki "İptali geri al"a yönlendirilir. `pendingCancel` bilerek
+ * "İptali geri al"a yönlendirilir (şube sihirbazında yerinde, #1180; ya da Ayarlar →
+ * Paketler'de). `pendingCancel` bilerek
  * zorunlu: alanı geçmeyi unutan çağıran reddedilecek bir satın almayı önerirdi.
  */
 export function branchPurchaseAvailability(i: {
@@ -412,16 +413,16 @@ function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel:
   if (!pendingCancel) return `${head} Yeni şube için ek şube hakkı gerekir.`
   if (pendingCancel.applying) return `${head} Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.`
   if (pendingCancel.resumable) {
-    return `${head} Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için Ayarlar → Paketler’de iptali geri alın.`
+    return `${head} Dönem sonunda iptal edilecek ek şube hakkınız var; yeni şube için iptali geri alın.`
   }
   return `${head} Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.`
 }
 
 /**
  * Şube hakkı dolduğunda 409 ile dönen hata. Bekleyen ek şube iptali varsa (#1175)
- * kod `branch_slots_cancel_pending` olur: istemci satın alma yerine Ayarlar →
- * Paketler'e yönlendirir, çünkü sunucu iptal beklerken yeni hak satmaz. Yönlendirme
- * yalnız `resumable` iken anlamlıdır (orada "İptali geri al" vardır).
+ * kod `branch_slots_cancel_pending` olur: istemci satın alma önermez, çünkü sunucu
+ * iptal beklerken yeni hak satmaz; şube sihirbazı ön kontrolü yeniler ve geri
+ * alınabilir iptali yerinde geri almayı sunar (#1180).
  */
 export class BranchSlotsExhaustedError extends Error {
   readonly code: "branch_slots_exhausted" | "branch_slots_cancel_pending"
