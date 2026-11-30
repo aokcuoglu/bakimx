@@ -93,13 +93,18 @@ mock.module("@/lib/db", () => ({
         return { count: 0 }
       },
     },
-    bakimxOrder: {
-      create: async (args: { data: Record<string, unknown> }) => {
-        writes.push({ model: "bakimxOrder", op: "create", data: args.data })
-        createdOrder = args.data
-        return { id: "order-1", status: "requested", createdAt: new Date("2026-08-15T10:00:00Z") }
-      },
-    },
+    // #1192: yazma işlem içinde, kapalı şube kapısıyla (açık şube).
+    $transaction: async (fn: (tx: unknown) => unknown) =>
+      fn({
+        $queryRaw: async () => [{ closedAt: null }],
+        bakimxOrder: {
+          create: async (args: { data: Record<string, unknown> }) => {
+            writes.push({ model: "bakimxOrder", op: "create", data: args.data })
+            createdOrder = args.data
+            return { id: "order-1", status: "requested", createdAt: new Date("2026-08-15T10:00:00Z") }
+          },
+        },
+      }),
   },
 }))
 

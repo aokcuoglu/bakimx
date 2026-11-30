@@ -10,6 +10,12 @@ mock.module("@/lib/membership", () => ({
   findActiveMembership,
   activateWorkshopForUser,
 }))
+let closedAt: Date | null = null
+mock.module("@/lib/db", () => ({
+  prisma: {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: async () => [{ closedAt }] }),
+  },
+}))
 mock.module("@/lib/session", () => ({ establishSession }))
 const getBranchLapse = mock(() => Promise.resolve({ lapsedUnderActiveAccount: false, accountWorkshopId: null as string | null }))
 const healBranchLapse = mock(() => Promise.resolve(false))
@@ -19,6 +25,7 @@ const { POST } = await import("./route")
 
 describe("POST /api/branches/switch", () => {
   beforeEach(() => {
+    closedAt = null
     requireAuth.mockReset()
     findActiveMembership.mockReset()
     activateWorkshopForUser.mockReset()
@@ -134,8 +141,28 @@ describe("POST /api/branches/switch", () => {
       userId: "u1",
       workshopId: "w2",
       role: "owner",
+      tx: expect.anything(),
     })
     expect(establishSession).toHaveBeenCalledWith("u1", "w2", "owner")
+  })
+
+  test("kapalı şubeye geçiş 403 branch_closed döner, oturum kurulmaz (#1192)", async () => {
+    closedAt = new Date()
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    findActiveMembership.mockResolvedValue({
+      role: "owner",
+      workshop: { name: "Şube 2", kind: "customer", approvalStatus: "approved" },
+    })
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w2" }),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe("branch_closed")
+    expect(activateWorkshopForUser).not.toHaveBeenCalled()
+    expect(establishSession).not.toHaveBeenCalled()
   })
 
   test("blocks impersonation", async () => {
