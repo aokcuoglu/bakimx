@@ -6,10 +6,10 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
 import { canSwitchToAccountWorkshop } from "@/lib/billing/account-switch"
 import { findActiveMembership } from "@/lib/membership"
-import { effectivePaidAddonKeys, isAddonPeriodOpen, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
+import { effectiveRenewalAddonInputs, isAddonPeriodOpen, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
 import { buildAddonCancelState, EMPTY_ADDON_CANCEL_STATE } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
-import { buildBranchSlotCancelView, effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
+import { buildBranchSlotCancelView, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
 import { effectiveOcrFairUseLimit } from "@/lib/ocr/fair-use-shared"
 import { ADDON_OCR_FAIR_USE_LIMIT, getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
@@ -75,6 +75,7 @@ export async function getAccountBillingContext() {
     now,
   })
 
+  const renewal = account.isAccountWorkshop ? effectiveRenewalAddonInputs(workshop) : { keys: [], paidBranchSlots: 0 }
   return {
     user, workshop, plan, ownedTier, planName, pendingOrder, seatUsage,
     isAccountWorkshop: account.isAccountWorkshop,
@@ -87,9 +88,9 @@ export async function getAccountBillingContext() {
     /** Şubede ve ana şubede aktif üyelik varken geçiş hedefi; aksi halde null (#1132). */
     accountSwitch,
     /** Yenilemede tahsil edilecek satın alınmış ek özellikler; yalnız hesap atölyesinde (#1049). */
-    paidAddonKeys: account.isAccountWorkshop ? effectivePaidAddonKeys(workshop) : [],
+    paidAddonKeys: renewal.keys,
     /** Yenilemede tahsil edilecek ücretli ek şube hakkı sayısı; yalnız hesap atölyesinde (#1087). */
-    paidBranchSlots: account.isAccountWorkshop ? effectivePaidBranchSlots(workshop) : 0,
+    paidBranchSlots: renewal.paidBranchSlots,
     /** Paket satın alımında seçtirilecek ek özellikler (#1053); açık dönemde ve şubede boş. */
     offerableAddonKeys,
     /** Sunulanlardan denemede şu an açık olanlar (#1053). */

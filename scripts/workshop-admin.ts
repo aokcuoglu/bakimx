@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from "@prisma/client"
+import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { ADDON_FEATURES, computeTrialEnd, normalizeAddons, TRIAL_BUSINESS_DAYS } from "../src/lib/plan"
@@ -11,7 +11,8 @@ import {
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
 import { clampPaidBranchSlots, currentPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
-import { parseAddonCancellations, serializeAddonCancellations } from "../src/lib/billing/addon-cancellation"
+import { parseAddonCancellations } from "../src/lib/billing/addon-cancellation"
+import { addonCancellationsColumn } from "../src/lib/billing/addon-cancellations-column"
 import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
@@ -332,14 +333,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
       data: {
         extraBranchSlots: n,
         paidBranchSlots: lockedPaid,
-        ...(prune.changed
-          ? {
-              addonCancellations:
-                prune.kept.length > 0
-                  ? (serializeAddonCancellations(prune.kept) as unknown as Prisma.InputJsonValue)
-                  : Prisma.DbNull,
-            }
-          : {}),
+        ...(prune.changed ? { addonCancellations: addonCancellationsColumn(prune.kept) } : {}),
       },
     })
     await tx.auditLog.create({
