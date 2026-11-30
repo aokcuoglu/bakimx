@@ -201,7 +201,13 @@ export async function verifyCredentials({
   // Soft-disabled seats cannot sign in. Placed after the password check so it
   // reveals nothing about account existence (reached only on correct creds).
   if (!user.isActive) {
-    return { ok: false, error: INVALID_CREDENTIALS_MESSAGE }
+    // #1176: şube kapatma, başka açık şubesi olmayan kullanıcıyı pasifler. Doğru
+    // şifreden SONRA ev şubesi kapalıysa nedeni söylenir; diğer pasifler jenerik kalır.
+    const home = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { closedAt: true },
+    })
+    return { ok: false, error: home?.closedAt ? BRANCH_CLOSED_MESSAGE : INVALID_CREDENTIALS_MESSAGE }
   }
 
   let workshop = await prisma.workshop.findUnique({

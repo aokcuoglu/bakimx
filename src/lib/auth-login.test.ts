@@ -83,6 +83,17 @@ const USERS = [
     role: "staff",
     mustChangePassword: false,
   },
+  // #1176: kapatmanın pasiflediği kullanıcı (başka açık şubesi yoktu).
+  {
+    id: "u-closed-inactive",
+    email: "pasiflenen@bakimx.com",
+    username: null,
+    password: PASSWORD_HASH,
+    isActive: false,
+    workshopId: "ws-closed",
+    role: "staff",
+    mustChangePassword: false,
+  },
 ]
 
 const CLOSED_AT = new Date("2026-11-30T09:00:00Z")
@@ -280,4 +291,16 @@ test("#1176: ev şubesi kapalı ve açık üyelik yoksa net ret", async () => {
 
 test("#1176: kapatılmış şubenin giriş kodu çözülmez", async () => {
   expect(await resolveWorkshopIdByLoginCode("kapali-oto")).toBeNull()
+})
+
+test("#1176: kapatmanın pasiflediği kullanıcı doğru şifreyle net şube mesajını alır", async () => {
+  const result = await verifyCredentials({ identifier: "pasiflenen@bakimx.com", password: PASSWORD })
+
+  expect(result).toEqual({ ok: false, error: BRANCH_CLOSED_MESSAGE })
+})
+
+test("#1176: kapalı şubenin pasif kullanıcısı yanlış şifrede yine jenerik hata alır", async () => {
+  const result = await verifyCredentials({ identifier: "pasiflenen@bakimx.com", password: "yanlis-sifre" })
+
+  expect(result).toEqual({ ok: false, error: INVALID_CREDENTIALS_MESSAGE })
 })

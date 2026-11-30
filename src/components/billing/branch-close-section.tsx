@@ -76,7 +76,7 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
       try {
         const result = await closeBranchAction({ workshopId: branchId })
         if (result.ok) {
-          toast.success("Şube kapatıldı. Boşalan hakkı Çoklu şube satırından iptal edebilirsiniz.")
+          toast.success("Şube kapatıldı.")
           focusHeadingOnClose.current = true
           setOpen(false)
           router.refresh()
@@ -149,10 +149,7 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
               Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
               başka şubesi olanlar orada çalışmaya devam eder. Bekleyen davetler iptal edilir.
             </p>
-            <p>
-              Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz. Ücreti durdurmak
-              için Çoklu şube satırındaki “Şube hakkını iptal et”i kullanın.
-            </p>
+            <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
           </div>
 
           {blocked && (
