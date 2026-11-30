@@ -1,4 +1,5 @@
-import { isAddonOrderKey, type AddonOrderKey } from "@/lib/billing/addon-pricing"
+import type { BranchSlotCancelView } from "@/lib/billing/addon-cancellation"
+import { isAddonOrderKey, isPerBranchAddon, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 
 export type AddonLandingReason =
@@ -8,6 +9,8 @@ export type AddonLandingReason =
   | "noPermission"
   | "needsPackage"
   | "pendingOrder"
+  | "branchCancelPending"
+  | "branchCancelLocked"
 
 export const ADDON_LANDING_MESSAGES: Record<AddonLandingReason, string> = {
   trial: "Denemede bu özellik açık.",
@@ -16,6 +19,9 @@ export const ADDON_LANDING_MESSAGES: Record<AddonLandingReason, string> = {
   noPermission: "Satın alma için yöneticinizle görüşün.",
   needsPackage: "Ek özellik almak için önce Servis Paketi gerekir.",
   pendingOrder: "Bekleyen bir ödeme talebiniz var.",
+  branchCancelPending:
+    "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki Çoklu şube satırından iptali geri alın.",
+  branchCancelLocked: "Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.",
 }
 
 export type AddonLanding =
@@ -26,14 +32,21 @@ export type AddonLanding =
  * `/settings/plans?addon=<anahtar>` ile gelen ziyaretçi için karar (#829): satın
  * alma penceresi yalnız gerçekten satın alınabiliyorsa açılır; açılmıyorsa
  * nedeni söylenir ki kilitli yüzeyden gelen kullanıcı çıkmaza düşmesin.
+ *
+ * Bekleyen ek şube iptali varken şube başına fiyatlanan kalemin siparişini sunucu
+ * `branch_cancel_pending` ile reddeder (`evaluateAddonPurchase`); pencere de o
+ * durumda açılmaz, iptali geri almanın yolu söylenir (#1179). `branchCancelPending`
+ * sunucunun baktığı kümeyle aynıdır: yalnız vadesi gelmemiş, ücretli hakka
+ * çekilmiş iptal (`addonCancel.branchSlots.pending`).
  */
 export function resolveAddonLanding(input: {
   requested: string | undefined
   views: AddonRowViews
   canPurchase: boolean
   hasPendingOrder: boolean
+  branchCancelPending: Pick<NonNullable<BranchSlotCancelView["pending"]>, "resumable"> | null
 }): AddonLanding {
-  const { requested, views, canPurchase, hasPendingOrder } = input
+  const { requested, views, canPurchase, hasPendingOrder, branchCancelPending } = input
   if (!isAddonOrderKey(requested)) return { notice: null }
   const view = views[requested]
   // Açık ama ek hak alınabilen kalem (çoklu şube): karar `addUnits` ile, durum ile değil.
@@ -46,7 +59,11 @@ export function resolveAddonLanding(input: {
       case "needsPackage": return canPurchase ? "needsPackage" : "noPermission"
       case "purchasable":
         if (!canPurchase) return "noPermission"
-        return hasPendingOrder ? "pendingOrder" : null
+        if (hasPendingOrder) return "pendingOrder"
+        if (branchCancelPending && isPerBranchAddon(requested)) {
+          return branchCancelPending.resumable ? "branchCancelPending" : "branchCancelLocked"
+        }
+        return null
       default: return null
     }
   })()

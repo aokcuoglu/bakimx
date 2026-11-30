@@ -1,11 +1,11 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { resolveAddonLanding } from "@/lib/billing/addon-landing"
 import { DEFAULT_ADDON_ROW_VIEWS, type AddonRowState, type AddonRowViews } from "@/lib/billing/addon-row-state"
 
 function views(state: AddonRowState, key: keyof AddonRowViews = "vinLookup"): AddonRowViews {
   return { ...DEFAULT_ADDON_ROW_VIEWS, [key]: { state, openFeatures: [] } }
 }
-const base = { canPurchase: true, hasPendingOrder: false }
+const base = { canPurchase: true, hasPendingOrder: false, branchCancelPending: null }
 
 test("satın alınabilir ve yetkili: pencere açılır", () => {
   expect(resolveAddonLanding({ ...base, requested: "vinLookup", views: views("purchasable") })).toEqual({ initialAddon: "vinLookup" })
@@ -62,4 +62,59 @@ test("açık çoklu şube: ek hak alınabilirse pencere açılır, yoksa neden s
   ).toBe("noPermission")
   expect(resolveAddonLanding({ ...base, requested: "multiBranch", views: open("notAccount") }).notice?.reason).toBe("notAccount")
   expect(resolveAddonLanding({ ...base, requested: "multiBranch", views: open("needsPackage") }).notice?.reason).toBe("needsPackage")
+})
+
+describe("bekleyen ek şube iptali: ?addon=multiBranch pencereyi açmaz (#1179)", () => {
+  const open: AddonRowViews = {
+    ...DEFAULT_ADDON_ROW_VIEWS,
+    multiBranch: { state: "active", openFeatures: [], addUnits: "purchasable" },
+  }
+  const resumable = { resumable: true }
+  const locked = { resumable: false }
+
+  test("geri alınabilir iptal: pencere yok, iptali geri alma yolu söylenir", () => {
+    expect(resolveAddonLanding({ ...base, branchCancelPending: resumable, requested: "multiBranch", views: open })).toEqual({
+      notice: {
+        reason: "branchCancelPending",
+        message:
+          "Dönem sonunda iptal edilecek ek şube hakkınız var. Yeni hak almak için önce aşağıdaki Çoklu şube satırından iptali geri alın.",
+      },
+    })
+  })
+
+  test("geri alınamayan iptal: pencere yok, dönem sonuna kadar alınamayacağı söylenir", () => {
+    const r = resolveAddonLanding({ ...base, branchCancelPending: locked, requested: "multiBranch", views: open })
+    expect(r.initialAddon).toBeUndefined()
+    expect(r.notice).toEqual({
+      reason: "branchCancelLocked",
+      message: "Ek şube hakkı iptaliniz dönem sonunda uygulanacak; o zamana kadar yeni hak alınamaz.",
+    })
+  })
+
+  test("öncelik: bekleyen sipariş, yetki ve ana şube nedenleri iptal notundan önce gelir", () => {
+    expect(
+      resolveAddonLanding({ ...base, hasPendingOrder: true, branchCancelPending: resumable, requested: "multiBranch", views: open })
+        .notice?.reason,
+    ).toBe("pendingOrder")
+    expect(
+      resolveAddonLanding({ ...base, canPurchase: false, branchCancelPending: resumable, requested: "multiBranch", views: open })
+        .notice?.reason,
+    ).toBe("noPermission")
+    const notAccount: AddonRowViews = {
+      ...DEFAULT_ADDON_ROW_VIEWS,
+      multiBranch: { state: "active", openFeatures: [], addUnits: "notAccount" },
+    }
+    expect(
+      resolveAddonLanding({ ...base, branchCancelPending: resumable, requested: "multiBranch", views: notAccount }).notice?.reason,
+    ).toBe("notAccount")
+  })
+
+  test("hesap lisansı kalemleri şube iptalinden etkilenmez", () => {
+    expect(resolveAddonLanding({ ...base, branchCancelPending: resumable, requested: "vinLookup", views: views("purchasable") })).toEqual({
+      initialAddon: "vinLookup",
+    })
+    expect(resolveAddonLanding({ ...base, branchCancelPending: locked, requested: "vinLookup", views: views("active") })).toEqual({
+      notice: null,
+    })
+  })
 })
