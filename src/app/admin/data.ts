@@ -14,7 +14,7 @@ import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
 import { istanbulMonthStart } from "@/lib/istanbul-time"
 import { formatTrDate } from "@/lib/format-date"
 import { describeBillingOrder } from "@/lib/billing/addon-pricing"
-import { computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
+import { computeAddonMrrAfterCancellationsMinor, computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
 
 export interface WorkshopListResult {
   rows: AdminWorkshopRow[]
@@ -252,6 +252,11 @@ export interface BillingData {
     activeCount: number
     mrrLabel: string
     addonMrrLabel: string
+    /**
+     * Dönem sonunda iptal edilecek ek özellikler düşüldükten sonraki ek özellik
+     * MRR'ı (#1177). Yalnız gerçekleşen MRR'dan düşükse dolu; yoksa `null`.
+     */
+    addonMrrAfterCancellationsLabel: string | null
     monthLabel: string
     monthAddonLabel: string
   }
@@ -363,7 +368,18 @@ export async function getBillingData(): Promise<BillingData> {
     }),
     prisma.workshop.findMany({
       where: { kind: "customer", subscriptionStatus: "active", currentPeriodEnd: { not: null } },
-      select: { id: true, name: true, planTier: true, billingCycle: true, currentPeriodEnd: true, paidAddons: true, paidBranchSlots: true },
+      select: {
+        id: true,
+        name: true,
+        planTier: true,
+        billingCycle: true,
+        currentPeriodEnd: true,
+        paidAddons: true,
+        paidBranchSlots: true,
+        addons: true,
+        extraBranchSlots: true,
+        addonCancellations: true,
+      },
     }),
   ])
 
@@ -426,6 +442,7 @@ export async function getBillingData(): Promise<BillingData> {
 
   const monthSplit = splitMonthRevenue(monthOrders)
   const addonMrrMinor = computeAddonMrrMinor(activeWorkshops)
+  const addonMrrAfterCancellationsMinor = computeAddonMrrAfterCancellationsMinor(activeWorkshops)
   const mrrMinor = activeWorkshops.reduce((sum, w) => {
     const minor = getPlanPriceMinor(w.planTier as PlanTier, (w.billingCycle ?? "monthly") as BillingCycle)
     return sum + (w.billingCycle === "yearly" ? Math.round(minor / 12) : minor)
@@ -440,6 +457,8 @@ export async function getBillingData(): Promise<BillingData> {
       activeCount: subscriptions.length,
       mrrLabel: formatMinor(mrrMinor),
       addonMrrLabel: formatMinor(addonMrrMinor),
+      addonMrrAfterCancellationsLabel:
+        addonMrrAfterCancellationsMinor < addonMrrMinor ? formatMinor(addonMrrAfterCancellationsMinor) : null,
       monthLabel: formatMinor(monthSplit.totalMinor),
       monthAddonLabel: formatMinor(monthSplit.addonMinor),
     },

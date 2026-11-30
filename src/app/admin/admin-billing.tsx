@@ -119,6 +119,7 @@ export function AdminBilling({
     activeCount: number
     mrrLabel: string
     addonMrrLabel: string
+    addonMrrAfterCancellationsLabel: string | null
     monthLabel: string
     monthAddonLabel: string
   }
@@ -131,7 +132,15 @@ export function AdminBilling({
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
         <Stat label="Aktif abonelik" value={String(revenue.activeCount)} />
         <Stat label="Paket MRR" value={revenue.mrrLabel} />
-        <Stat label="Ek özellik MRR" value={revenue.addonMrrLabel} />
+        <Stat
+          label="Ek özellik MRR"
+          value={revenue.addonMrrLabel}
+          hint={
+            revenue.addonMrrAfterCancellationsLabel
+              ? `Dönem sonu iptallerden sonra: ${revenue.addonMrrAfterCancellationsLabel}`
+              : undefined
+          }
+        />
         <Stat label="Bu ay tahsil" value={revenue.monthLabel} />
         <Stat label="Bu ay ek özellik" value={revenue.monthAddonLabel} />
       </div>
@@ -175,11 +184,12 @@ export function AdminBilling({
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="min-w-0 rounded-lg border bg-card p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 min-w-0 text-xl font-bold text-foreground tabular-nums">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
 }
