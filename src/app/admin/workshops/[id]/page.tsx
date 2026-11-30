@@ -20,6 +20,8 @@ import { ImpersonateButton } from "@/app/admin/impersonate-button"
 import { BakimxDiscountForm } from "@/app/admin/bakimx-discount-form"
 import { WorkshopAddonsForm } from "@/app/admin/workshop-addons-form"
 import { WorkshopOcrAllowanceForm } from "@/app/admin/workshop-ocr-allowance-form"
+import { WorkshopAddonCancellations } from "@/app/admin/workshop-addon-cancellations"
+import { buildAdminAddonCancellationRows } from "@/lib/billing/admin-addon-cancellations"
 import { activeOcrExtraScans, countOcrFairUseScans, effectiveOcrFairUseLimit, ocrFairUseWindow } from "@/lib/ocr/fair-use"
 import { formatNumber } from "@/lib/format"
 import { WorkshopUserActions } from "@/app/admin/workshop-user-actions"
@@ -153,6 +155,10 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           paidBranchSlots: true,
           ocrExtraScans: true,
           ocrExtraScansMonth: true,
+          addons: true,
+          paidAddons: true,
+          addonCancellations: true,
+          currentPeriodEnd: true,
         },
       })
   const branchSlotsView = accountRow
@@ -170,6 +176,36 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   const ocrFairUseLimit = accountRow ? effectiveOcrFairUseLimit(accountRow) : ADDON_OCR_FAIR_USE_LIMIT
   const ocrScansUsed = await countOcrFairUseScans(billingAccount.workshopIds)
   const ocrRenewsAt = ocrFairUseWindow().renewsAt
+  // Bekleyen dönem sonu iptalleri hesap satırında yaşar (#1174); şube sayfası salt okunur gösterir.
+  const addonCancellationRows = accountRow
+    ? buildAdminAddonCancellationRows({
+        addonCancellations: accountRow.addonCancellations,
+        paidAddons: accountRow.paidAddons,
+        addons: accountRow.addons,
+        extraBranchSlots: accountRow.extraBranchSlots,
+        paidBranchSlots: accountRow.paidBranchSlots,
+        currentPeriodEnd: accountRow.currentPeriodEnd,
+      })
+    : []
+  const requesterIds = [
+    ...new Set(addonCancellationRows.flatMap((r) => (r.requestedByUserId ? [r.requestedByUserId] : []))),
+  ]
+  const requesters =
+    requesterIds.length > 0
+      ? await prisma.user.findMany({
+          where: {
+            id: { in: requesterIds },
+            OR: [
+              { workshopId: { in: billingAccount.workshopIds } },
+              { memberships: { some: { workshopId: { in: billingAccount.workshopIds } } } },
+            ],
+          },
+          select: { id: true, firstName: true, lastName: true, email: true, username: true },
+        })
+      : []
+  const requesterLabels = Object.fromEntries(
+    requesters.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || u.username || "—"]),
+  )
   const paidAddonFeatures = addonFeaturesFor(accountPaidAddons.filter(isAddonOrderKey))
   // Erişim profili ek özelliklerin hepsini zaten açıyorsa admin'e nedenini söyle (#827).
   const allUnlockedReason =
@@ -383,6 +419,22 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             </>
           )}
         </Section>
+
+        {addonCancellationRows.length > 0 && (
+          <Section title="Bekleyen Dönem Sonu İptalleri">
+            <WorkshopAddonCancellations
+              key={addonCancellationRows.map((r) => `${r.key}-${r.requestedQuantity}-${r.state}`).join(",")}
+              workshopId={workshop.id}
+              rows={addonCancellationRows}
+              requesterLabels={requesterLabels}
+              isAccount={billingAccount.isAccountWorkshop}
+              accountId={billingAccount.accountWorkshopId}
+              accountName={billingAccount.isAccountWorkshop ? null : (accountRow?.name ?? null)}
+              canManage={can(ctx, "manageWorkshops")}
+              currentPeriodEnd={accountRow?.currentPeriodEnd ?? null}
+            />
+          </Section>
+        )}
 
         <Section title="Ruhsat Okuma (Adil Kullanım)">
           {can(ctx, "manageWorkshops") ? (
