@@ -6,10 +6,10 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { prisma } from "@/lib/db"
 import { canSwitchToAccountWorkshop } from "@/lib/billing/account-switch"
 import { findActiveMembership } from "@/lib/membership"
-import { effectivePaidAddonKeys, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
+import { effectivePaidAddonKeys, isAddonPeriodOpen, offerableFirstPurchaseAddonKeys, trialOpenAddonKeys } from "@/lib/billing/addon-pricing"
 import { buildAddonCancelState } from "@/lib/billing/addon-cancellation"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
-import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
+import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots } from "@/lib/billing/branch-slots"
 import { effectiveOcrFairUseLimit } from "@/lib/ocr/fair-use-shared"
 import { ADDON_OCR_FAIR_USE_LIMIT, getPlanState, type PlanTier } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
@@ -94,6 +94,13 @@ export async function getAccountBillingContext() {
     offerableAddonKeys,
     /** Sunulanlardan denemede şu an açık olanlar (#1053). */
     trialOpenAddonKeys: trialOpenAddonKeys(offerableAddonKeys, plan),
+    /** Paket satın alımında eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
+    maxFirstPurchaseBranchSlots: evaluateFirstPurchaseBranchSlots({
+      isAccountWorkshop: account.isAccountWorkshop,
+      periodOpen: isAddonPeriodOpen(workshop, now),
+      extraBranchSlots: workshop.extraBranchSlots,
+      requested: 0,
+    }).max,
     /** Dönem sonu iptal edilebilir / iptali bekleyen ek özellikler; yalnız hesap atölyesinde (#1052). */
     addonCancel: buildAddonCancelState({
       isAccountWorkshop: account.isAccountWorkshop,
