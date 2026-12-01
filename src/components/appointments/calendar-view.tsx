@@ -1,13 +1,14 @@
 "use client"
 
-import { useOptimistic, useState, useTransition } from "react"
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Truck, BellRing, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react"
 import { checkRemindersAction } from "@/app/(app)/calendar/actions"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { gateCtaFor } from "@/lib/action-client-error"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { eventStartLabel, eventTimeRangeLabel } from "@/lib/calendar/event-time"
@@ -24,6 +25,8 @@ import {
   type CalendarViewMode,
 } from "@/lib/calendar/calendar-grid"
 import { calendarHref, shiftCalendarDay } from "@/lib/calendar/calendar-navigation"
+
+const UNEXPECTED_CHECK_ERROR = "Hatırlatmalar kontrol edilemedi. Lütfen tekrar deneyin."
 
 interface CalendarViewItem {
   id: string
@@ -74,7 +77,20 @@ export function CalendarView({
   const [isNavigating, startNavigation] = useTransition()
   const [checking, setChecking] = useState(false)
   const [checkResult, setCheckResult] = useState<{ jobType: string; processed: number; sent: number; failed: number }[] | null>(null)
+  const [checkError, setCheckError] = useState<{ message: string; retry: boolean; code?: string; lockReason?: string | null } | null>(null)
   const [, startTransition] = useTransition()
+  // Kontrol sürerken düğme `disabled` olur ve Chrome odaklı düğmeyi bırakır (odak
+  // <body>'ye düşer). Kontrol düğmelerinden biriyle başlatıldıysa bitince odak geri
+  // verilir: "Tekrar dene" hâlâ duruyorsa ona, Alert kalktıysa ana düğmeye (#1287).
+  const checkButtonRef = useRef<HTMLButtonElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef(false)
+
+  useEffect(() => {
+    if (checking || !restoreFocusRef.current) return
+    restoreFocusRef.current = false
+    ;(retryButtonRef.current ?? checkButtonRef.current)?.focus()
+  }, [checking, checkError])
 
   const [optimistic, setOptimistic] = useOptimistic({ view, date })
 
@@ -87,19 +103,26 @@ export function CalendarView({
   }
 
   async function handleCheckReminders() {
+    const active = document.activeElement
+    restoreFocusRef.current = active === checkButtonRef.current || active === retryButtonRef.current
     setChecking(true)
     setCheckResult(null)
     startTransition(async () => {
       try {
         const results = await checkRemindersAction()
         if (!Array.isArray(results)) {
-          toast.error(results.error)
-          setCheckResult(null)
+          setCheckError({
+            message: results.error,
+            retry: false,
+            code: "code" in results ? results.code : undefined,
+            lockReason: "lockReason" in results ? results.lockReason : undefined,
+          })
           return
         }
+        setCheckError(null)
         setCheckResult(results)
       } catch {
-        setCheckResult([])
+        setCheckError({ message: UNEXPECTED_CHECK_ERROR, retry: true })
       } finally {
         setChecking(false)
       }
@@ -151,6 +174,7 @@ export function CalendarView({
             type="button"
             variant="warning"
             className="w-full sm:w-auto"
+            ref={checkButtonRef}
             onClick={handleCheckReminders}
             disabled={checking}
           >
@@ -159,6 +183,35 @@ export function CalendarView({
           </Button>
         </div>
       </div>
+
+      {checkError && (
+        <Alert variant="destructive">
+          <AlertDescription>{checkError.message}</AlertDescription>
+          {(checkError.retry || gateCtaFor(checkError.code, checkError.lockReason)) && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {checkError.retry && (
+                <Button
+                  ref={retryButtonRef}
+                  type="button"
+                  variant="destructive-outline"
+                  onClick={handleCheckReminders}
+                  disabled={checking}
+                >
+                  {checking ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  {checking ? "Kontrol ediliyor…" : "Tekrar dene"}
+                </Button>
+              )}
+              {gateCtaFor(checkError.code, checkError.lockReason) && (
+                <Button asChild variant="destructive-outline">
+                  <Link href={gateCtaFor(checkError.code, checkError.lockReason)!.href}>
+                    {gateCtaFor(checkError.code, checkError.lockReason)!.label}
+                  </Link>
+                </Button>
+              )}
+            </div>
+          )}
+        </Alert>
+      )}
 
       {checkResult && (
         <div className="rounded-lg border border-border bg-card p-4 space-y-2">
