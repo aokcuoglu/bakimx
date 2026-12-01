@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk"
+import { OcrUserError } from "./user-error"
 import type {
   OcrProvider,
   OcrRequestOptions,
@@ -294,7 +295,7 @@ export class AnthropicOcrProvider implements OcrProvider {
       (block): block is Anthropic.ToolUseBlock => block.type === "tool_use" && block.name === TOOL_NAME
     )
     if (!toolUse) {
-      throw new Error(
+      throw new OcrUserError(
         "Claude ruhsat alanlarını oluşturamadı. Lütfen daha net bir fotoğrafla tekrar deneyin."
       )
     }
@@ -353,7 +354,7 @@ export class AnthropicOcrProvider implements OcrProvider {
         block.type === "tool_use" && block.name === PARTBOX_TOOL_NAME
     )
     if (!toolUse) {
-      throw new Error("Claude parça kutusu alanlarını oluşturamadı. Lütfen daha net bir fotoğrafla tekrar deneyin.")
+      throw new OcrUserError("Claude parça kutusu alanlarını oluşturamadı. Lütfen daha net bir fotoğrafla tekrar deneyin.")
     }
 
     const fields = PartBoxFieldsSchema.parse(toolUse.input)

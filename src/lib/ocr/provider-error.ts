@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { NextResponse } from "next/server"
+import { OcrUserError } from "./user-error"
 
 export const OCR_PROVIDER_UNAVAILABLE_MESSAGE =
   "Okuma servisi şu an kullanılamıyor. Biraz sonra tekrar deneyin ya da bilgileri elle girin."
@@ -25,4 +26,10 @@ export function ocrProviderErrorResponse(err: unknown, tag: string): NextRespons
     { error: OCR_PROVIDER_UNAVAILABLE_MESSAGE, code: "ocr_provider_unavailable" },
     { status: 503 },
   )
+}
+
+/** Kullanıcıya yönelik OCR hatasıysa 4xx + kendi mesajı döner (loglanmaz), değilse null. */
+export function ocrUserErrorResponse(err: unknown): NextResponse | null {
+  if (!(err instanceof OcrUserError)) return null
+  return NextResponse.json({ error: err.message }, { status: err.status })
 }

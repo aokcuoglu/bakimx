@@ -1,6 +1,7 @@
 import convertHeic from "heic-convert"
 import sharp from "sharp"
 import { MAX_IMAGE_SIZE_BYTES } from "./types"
+import { OcrUserError } from "./user-error"
 
 const HEIC_MIME_TYPES = new Set(["image/heic", "image/heif"])
 
@@ -41,11 +42,11 @@ async function preprocessImage(
       buffer = Buffer.from(converted)
       mimeType = "image/jpeg"
     } catch (error) {
-      if (error instanceof Error && error.message.includes("MB sınırını aşıyor")) {
+      if (error instanceof OcrUserError) {
         throw error
       }
       console.error("[HEIC CONVERSION ERROR]", error)
-      throw new Error(
+      throw new OcrUserError(
         "HEIC fotoğrafı dönüştürülemedi. Lütfen fotoğrafı yeniden seçin veya JPEG olarak paylaşın."
       )
     }
@@ -70,14 +71,15 @@ async function preprocessImage(
     const processed = await pipeline.jpeg({ quality: OCR_JPEG_QUALITY }).toBuffer()
 
     if (processed.byteLength > MAX_IMAGE_SIZE_BYTES) {
-      throw new Error(
-        `İşlenmiş görsel ${MAX_IMAGE_SIZE_BYTES / 1024 / 1024} MB sınırını aşıyor. Lütfen daha küçük bir fotoğraf yükleyin.`
+      throw new OcrUserError(
+        `İşlenmiş görsel ${MAX_IMAGE_SIZE_BYTES / 1024 / 1024} MB sınırını aşıyor. Lütfen daha küçük bir fotoğraf yükleyin.`,
+        413
       )
     }
 
     return { buffer: processed, mimeType: "image/jpeg" }
   } catch (error) {
-    if (error instanceof Error && error.message.includes("MB sınırını aşıyor")) {
+    if (error instanceof OcrUserError) {
       throw error
     }
     console.error("[SHARP PREPROCESS ERROR]", error)
