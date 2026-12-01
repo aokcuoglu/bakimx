@@ -1,15 +1,16 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { AccountDeactivatedError, UnauthenticatedError } from "@/lib/auth-errors"
 import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 let authError: Error | null
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   requireBranchAuth: async () => {
     if (authError) throw authError
     return { workshopId: "w1" }
   },
-}))
+}, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({
   prisma: { vehicleBrand: { findMany: async () => [{ id: 1, name: "Audi" }] } },
 }))

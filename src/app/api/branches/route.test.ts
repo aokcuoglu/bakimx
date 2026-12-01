@@ -1,21 +1,21 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 const OWNER = { id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined }
 const requireWritableFeatureWorkshop = mock(() =>
   Promise.resolve({ user: OWNER as unknown, workshop: { id: "w1" } }),
 )
 mock.module("server-only", () => ({}))
-// Süreç geneli kayıt: switch testindeki `requireAuth` de burada bulunmalı.
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   requireAuth: mock(() => Promise.resolve(null)),
   requireWritableFeatureWorkshop,
   getCurrentUserWithWorkshop: mock(() => Promise.resolve(null)),
-}))
-mock.module("@/lib/membership", () => ({
+}, { beforeEach, afterAll })
+await installTransparentMock(mock, "@/lib/membership", {
   findActiveMembership: mock(() => Promise.resolve(null)),
   ensureMembership: mock(() => Promise.resolve()),
   activateWorkshopForUser: mock(() => Promise.resolve()),
-}))
+}, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({
   prisma: {
     workshop: {
@@ -34,7 +34,10 @@ const getSession = mock(() => {
   return Promise.resolve(Object.assign(session, { save }))
 })
 const establishSession = mock(() => Promise.resolve())
-mock.module("@/lib/session", () => ({ establishSession, getSession }))
+// Şeffaf olmalı (#1288): ham `mock.module` sahte session'ı gerçek `@/lib/auth`a sızdırıp
+// sonra koşan auth testlerini düşürür; `@/lib/session`ın kendi testi olmadığından
+// test-mock-isolation bunu YAKALAMAZ.
+await installTransparentMock(mock, "@/lib/session", { establishSession, getSession }, { beforeEach, afterAll })
 
 const { POST } = await import("./route")
 

@@ -1,4 +1,5 @@
-import { describe, expect, it, mock } from "bun:test"
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 /**
  * `POST /api/catalog/bakimx/match` — TecDoc articleNo ile BakımX ürünlerini toplu eşleştir (Faz 2).
@@ -8,7 +9,7 @@ import { describe, expect, it, mock } from "bun:test"
 let planTier = "starter"
 let workshopId = "ws-0"
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   getCurrentUserWithWorkshop: async () => ({
     user: { id: "user-1", workshopId },
     workshop: { id: workshopId, planTier },
@@ -17,7 +18,7 @@ mock.module("@/lib/auth", () => ({
     user: { id: "user-1", workshopId },
     workshop: { id: workshopId, planTier },
   }),
-}))
+}, { beforeEach, afterAll })
 
 mock.module("@/lib/db", () => ({
   prisma: {

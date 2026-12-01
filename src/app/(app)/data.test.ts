@@ -1,11 +1,12 @@
-import { beforeEach, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { BranchClosedError } from "@/lib/branches/branch-open"
 import { UserInactiveError } from "@/lib/user-inactive"
 
 let user: Record<string, unknown> | null = null
 let workshop: Record<string, unknown> | null = null
 
-mock.module("@/lib/auth", () => ({ getCurrentUser: async () => user }))
+await installTransparentMock(mock, "@/lib/auth", { getCurrentUser: async () => user }, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({ prisma: { workshop: { findUnique: async () => workshop } } }))
 const { getAppData } = await import("./data")
 
