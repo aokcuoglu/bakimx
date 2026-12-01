@@ -1,5 +1,5 @@
-import { beforeEach, expect, mock, test } from "bun:test"
-import { gateState, installGateMocks, resetGateMocks, writes } from "@/lib/testing/gate-action-mocks"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { gateState, installGateMocks, writes } from "@/lib/testing/gate-action-mocks"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -13,12 +13,10 @@ import { PermissionError } from "@/lib/rbac"
  * yazma yolu hiç çalışmaz.
  */
 
-installGateMocks(mock)
+await installGateMocks(mock, { beforeEach, afterAll })
 
 const technician = await import("@/app/(app)/technician/actions")
 const cashbox = await import("@/app/(app)/cashbox/actions")
-
-beforeEach(resetGateMocks)
 
 const fd = () => new FormData()
 

@@ -1,5 +1,5 @@
-import { beforeEach, expect, mock, test } from "bun:test"
-import { gateState, installGateMocks, resetGateMocks, writes } from "@/lib/testing/gate-action-mocks"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { gateState, installGateMocks, writes } from "@/lib/testing/gate-action-mocks"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -12,15 +12,13 @@ import { PermissionError } from "@/lib/rbac"
  * çevirir (#1225 kalıbı). Kapı yine çalışır: yazma yolu hiç çalışmaz.
  */
 
-installGateMocks(mock)
+await installGateMocks(mock, { beforeEach, afterAll })
 
 const intakes = await import("@/app/(app)/intakes/actions")
 const approval = await import("@/app/(app)/intakes/approval-actions")
 const passport = await import("@/app/(app)/vehicles/[id]/passport/actions")
 const settings = await import("@/app/(app)/settings/actions")
 const notifications = await import("@/app/(app)/settings/notifications/actions")
-
-beforeEach(resetGateMocks)
 
 const fd = () => new FormData()
 

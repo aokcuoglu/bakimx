@@ -1,5 +1,5 @@
-import { beforeEach, expect, mock, test } from "bun:test"
-import { gateState, installGateMocks, resetGateMocks, writes } from "@/lib/testing/gate-action-mocks"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { gateState, installGateMocks, writes } from "@/lib/testing/gate-action-mocks"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -11,14 +11,12 @@ import { PermissionError } from "@/lib/rbac"
  * (#1225 kalıbının `{ ok }` şekli). Kapı yine çalışır: yazma yolu hiç çalışmaz.
  */
 
-installGateMocks(mock)
+await installGateMocks(mock, { beforeEach, afterAll })
 
 const team = await import("@/app/(app)/settings/team/actions")
 const teams = await import("@/app/(app)/settings/members-and-teams/teams/actions")
 const plans = await import("@/app/(app)/settings/plans/actions")
 const addons = await import("@/app/(app)/billing/addon-actions")
-
-beforeEach(resetGateMocks)
 
 const fd = () => new FormData()
 

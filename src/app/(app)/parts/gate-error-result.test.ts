@@ -1,5 +1,5 @@
-import { beforeEach, expect, mock, test } from "bun:test"
-import { gateState, installGateMocks, resetGateMocks, writes } from "@/lib/testing/gate-action-mocks"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { gateState, installGateMocks, writes } from "@/lib/testing/gate-action-mocks"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -12,7 +12,7 @@ import { PermissionError } from "@/lib/rbac"
  * hatırlatma action'ları da artık kapı sonucunu döndürür.
  */
 
-installGateMocks(mock)
+await installGateMocks(mock, { beforeEach, afterAll })
 
 const parts = await import("@/app/(app)/parts/actions")
 const labor = await import("@/app/(app)/parts/labor-actions")
@@ -21,8 +21,6 @@ const quotes = await import("@/app/(app)/quotes/actions")
 const appointments = await import("@/app/(app)/appointments/actions")
 const calendar = await import("@/app/(app)/calendar/actions")
 const reminders = await import("@/app/(app)/reminders/actions")
-
-beforeEach(resetGateMocks)
 
 const fd = () => new FormData()
 

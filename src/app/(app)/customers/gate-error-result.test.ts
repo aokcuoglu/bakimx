@@ -1,5 +1,5 @@
-import { beforeEach, expect, mock, test } from "bun:test"
-import { gateState, installGateMocks, resetGateMocks, writes } from "@/lib/testing/gate-action-mocks"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { gateState, installGateMocks, writes } from "@/lib/testing/gate-action-mocks"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -11,13 +11,11 @@ import { PermissionError } from "@/lib/rbac"
  * ekranına düşüyordu). Kapı yine çalışır: yazma yolu hiç çalışmaz.
  */
 
-installGateMocks(mock)
+await installGateMocks(mock, { beforeEach, afterAll })
 
 const customers = await import("@/app/(app)/customers/actions")
 const vehicles = await import("@/app/(app)/vehicles/actions")
 const orders = await import("@/app/(app)/orders/actions")
-
-beforeEach(resetGateMocks)
 
 const calls: [string, () => Promise<unknown>][] = [
   ["createCustomerAction", () => customers.createCustomerAction(new FormData())],
