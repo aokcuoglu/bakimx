@@ -90,4 +90,12 @@ describe("claimRecordedMarketingConversions", () => {
     expect([...claims]).toEqual(["first_claimed"])
     expect(await claimRecordedMarketingConversions(tx, owner)).toEqual([])
   })
+
+  test("bayat kapalı-şube oturumu ev atölyesinin olaylarını claim etmez (#1228)", async () => {
+    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = "true"
+    const { tx, claims } = claimDatabase([row("first", "first_work_order_created")])
+    expect(await claimRecordedMarketingConversions(tx, { ...owner, staleClosedSession: true })).toEqual([])
+    expect(claims.size).toBe(0)
+    expect((await claimRecordedMarketingConversions(tx, owner)).map((event) => event.name)).toEqual(["first_work_order_created"])
+  })
 })

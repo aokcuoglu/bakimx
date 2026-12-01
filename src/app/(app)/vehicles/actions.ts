@@ -2,7 +2,7 @@
 
 import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
+import { requireBranchAuth, requireWritableWorkshop } from "@/lib/auth"
 import { vehicleCreateSchema, vehicleUpdateSchema } from "@/lib/validations/vehicle"
 import { revalidatePath } from "next/cache"
 import { after } from "next/server"
@@ -164,7 +164,7 @@ export async function createVehicleAction(formData: FormData) {
 }
 
 export async function getVehiclesAction() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const vehicles = await prisma.vehicle.findMany({
     where: { workshopId: user.workshopId },
     include: { customer: true },
@@ -174,7 +174,7 @@ export async function getVehiclesAction() {
 }
 
 export async function getVehicleAction(vehicleId: string) {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
     include: {
