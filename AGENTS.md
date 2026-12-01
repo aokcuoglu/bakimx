@@ -159,6 +159,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   cases go into `OPACITY_UTILITY_EXCEPTIONS` **with a reason**. Same rule as the
   `text-<token>/<opacity>` gate; both live in `src/lib/theme-tokens.test.ts`.
 - **Toast:** ephemeral success/error → `toast.success()` / `toast.error()` (sonner). Persistent alerts → `<Alert>` component
+  Modal (Dialog/Sheet/AlertDialog) açıkken toast'lar ≤600 px'te üste geçer (`<ModalPresence />` paylaşılan sarmalayıcılarda); Alt+T toast'a `ToastFocusBridge` ile ulaşır, Escape odağı diyaloğa geri verir (#1208). Çağrı yerinde `position` / odak düzeltmesi yapma.
 - **Tooltip:** wrap with `<TooltipProvider>` (in root layout), use `<Tooltip>` for hover hints (not native `title=` attribute)
 - **Menü sayfalarının başlığı `PageFrame`'den gelir (#823).** Breadcrumb,
   başlık ve standart düğmeler `src/lib/navigation/page-headers.ts` kaydından

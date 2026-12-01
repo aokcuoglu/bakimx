@@ -32,3 +32,48 @@ export function keepOpenOnToastInteraction<E extends InteractOutsideLike>(
   if (event.defaultPrevented) return
   if (isInsideToaster(event.target)) event.preventDefault()
 }
+
+/**
+ * Toast'lara klavyeyle ulaşma kısayolu (#1208): sonner'ın kendi varsayılanı
+ * (Alt+T). `Toaster`'a açıkça verilir ki `ToastFocusBridge` aynı tuşu dinlesin.
+ */
+export const TOAST_HOTKEY = ["altKey", "KeyT"] as const
+
+type HotkeyEventLike = Partial<Record<(typeof TOAST_HOTKEY)[number], unknown>> & {
+  code?: string
+}
+
+/** sonner'ın eşleştirme kuralıyla aynı: her parça ya bir değiştirici bayrağı ya da `event.code`. */
+export function matchesToastHotkey(event: HotkeyEventLike): boolean {
+  return TOAST_HOTKEY.every((key) => Boolean(event[key]) || event.code === key)
+}
+
+type ActiveElementDocument = {
+  activeElement: { closest?: (selector: string) => unknown } | null
+}
+
+/** Odak şu an toaster'ın (ya da içindeki bir toast'ın) üstünde mi? */
+export function isToastFocused(doc: ActiveElementDocument | undefined = globalThis.document): boolean {
+  const active = doc?.activeElement
+  if (!active || typeof active.closest !== "function") return false
+  return active.closest(TOASTER_SELECTOR) != null
+}
+
+type EscapeLike = { defaultPrevented: boolean; preventDefault: () => void }
+
+/**
+ * Radix overlay'lerinin `onEscapeKeyDown` zincirindeki halka (#1208): odak
+ * `ToastFocusBridge` ile toast'tayken basılan Escape diyaloğu kapatmaz —
+ * yalnız odağı diyaloğa geri verir (köprü yapar). Radix Escape'i document
+ * capture fazında dinlediği için toast'ın içinden basılan tuş da ona ulaşır.
+ * Çağıranın handler'ı önce çalışır ve `preventDefault` ederse karışmayız.
+ */
+export function yieldEscapeToToastFocus<E extends EscapeLike>(
+  event: E,
+  onEscapeKeyDown?: (event: E) => void,
+  doc?: ActiveElementDocument
+): void {
+  onEscapeKeyDown?.(event)
+  if (event.defaultPrevented) return
+  if (isToastFocused(doc)) event.preventDefault()
+}
