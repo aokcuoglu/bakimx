@@ -205,7 +205,8 @@ export type CustomerMergeCounts = {
   collections: number
 }
 
-const RELATION_COUNT_SELECT = {
+/** Müşteriye bağlı satır sayıları; önizleme ve toplu birleştirme betiği ana kaydı buna göre seçer. */
+export const RELATION_COUNT_SELECT = {
   vehicles: true,
   intakes: true,
   quotes: true,
