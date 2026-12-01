@@ -1,11 +1,13 @@
 import { addOrderItemAction, removeOrderItemAction, updateOrderItemAction } from "@/app/(app)/orders/actions"
 import { NextResponse } from "next/server"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
+import { isGateActionError } from "@/lib/action-gate-result"
 
 export async function POST(request: Request) {
   try {
     const formData = await request.formData()
     const result = await addOrderItemAction(formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }
@@ -24,6 +26,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Parametreler eksik" }, { status: 400 })
     }
     const result = await removeOrderItemAction(id, orderId)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }
@@ -43,6 +46,7 @@ export async function PATCH(request: Request) {
     }
     const formData = await request.formData()
     const result = await updateOrderItemAction(id, orderId, formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }

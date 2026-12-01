@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
 import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
@@ -71,7 +72,9 @@ async function findCustomersByPhone(
 }
 
 export async function createCustomerAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const type = (formData.get("type") as string) || "individual"
   const raw = {
@@ -191,7 +194,9 @@ export async function createCustomerAction(formData: FormData) {
 }
 
 export async function updateCustomerAction(customerId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
@@ -327,7 +332,9 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
  * (`ALLOW_DUPLICATE_PHONE_FIELD`) kaydedilir.
  */
 export async function updateCustomerContactAction(customerId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
@@ -422,7 +429,9 @@ export async function updateCustomerContactAction(customerId: string, formData: 
 }
 
 export async function deleteCustomerAction(customerId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
     include: {
@@ -485,7 +494,9 @@ export async function getCustomerMergePreviewAction(survivorId: string, duplicat
  * tek transaction (`@/lib/customers/merge`).
  */
 export async function mergeCustomersAction(survivorId: string, duplicateIds: string[]) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }

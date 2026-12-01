@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
@@ -44,7 +45,9 @@ import { externalLaborCreatePrices, externalLaborUpdatePrices } from "@/lib/orde
 
 export async function createServiceOrderAction(intakeFormId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const intake = await prisma.vehicleIntakeForm.findFirst({
     where: { id: intakeFormId, workshopId: user.workshopId },
@@ -98,7 +101,9 @@ const orderItemCreateSchema = serviceOrderItemSchema.extend({
 
 export async function addOrderItemAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     serviceOrderId: formData.get("serviceOrderId") as string,
@@ -324,7 +329,9 @@ export async function addOrderItemAction(formData: FormData) {
  */
 export async function addPurchaseItemAction(formData: FormData) {
   const { requireWritableFeatureWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableFeatureWorkshop("parts.purchase", "procurement")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("parts.purchase", "procurement"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const serviceOrderId = formData.get("serviceOrderId") as string
   const rawPurchasedAt = (formData.get("purchasedAt") as string) || ""
@@ -507,7 +514,9 @@ export async function addPurchaseItemAction(formData: FormData) {
  */
 export async function updatePurchaseItemAction(itemId: string, orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -778,7 +787,9 @@ async function deleteOrderItemRecord(
 
 export async function removeOrderItemAction(itemId: string, orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -807,7 +818,9 @@ export async function removeOrderItemAction(itemId: string, orderId: string) {
  */
 export async function removePurchaseItemAction(itemId: string, orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -830,7 +843,9 @@ export async function removePurchaseItemAction(itemId: string, orderId: string) 
 
 export async function updateOrderItemAction(itemId: string, orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -1236,7 +1251,9 @@ const orderMetaSchema = z.object({
 
 export async function updateOrderMetaAction(orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     technicianName: formData.get("technicianName") as string,
@@ -1309,7 +1326,9 @@ export async function updateOrderMetaAction(orderId: string, formData: FormData)
  */
 export async function updateOrderInvoiceAction(orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = orderInvoiceSchema.safeParse({
     invoiceNo: (formData.get("invoiceNo") as string) ?? "",
@@ -1367,7 +1386,9 @@ export async function updateOrderInvoiceAction(orderId: string, formData: FormDa
  */
 export async function updateOrderArrivalReasonAction(orderId: string, reason: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   // Ayrı `if` bloğu bilinçli: tek satırlık koşulda TS `reason`'ı daraltamıyor.
   let nextReason: ArrivalReasonKey | null = null
@@ -1445,7 +1466,9 @@ export async function getOrderAction(orderId: string) {
  */
 export async function reopenDeliveredOrderAction(orderId: string, reason: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.reopen")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.reopen"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const justification = reason.trim()
   if (justification.length < 5) {
