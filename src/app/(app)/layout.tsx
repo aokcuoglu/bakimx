@@ -283,7 +283,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : false
 
   return (
-    // `data-impersonating`: taklit bandı (40px, yapışkan) kabuğun yapışkan
+    // `data-impersonating`: taklit bandı (telefonda 48px, md+ 40px; yapışkan) kabuğun yapışkan
     // ofsetine girer — üst bar, çipler ve ray bandın altında kalmaz (#913).
     <div className="min-h-screen bg-background flex flex-col" data-impersonating={impersonation ? "" : undefined}>
       {/* Bu belgeyi render eden build'in imzası — açık sekme eskidiğinde
@@ -295,7 +295,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {readOnlyMessage}
         </div>
       )}
-      {/* lg+ yapışkan. Taklitte bandın (40px) altına yapışır ve onun altında
+      {/* lg+ yapışkan. Taklitte bandın (lg+ 40px) altına yapışır ve onun altında
           katmanlanır; üst bar ikisinin altında (`--app-imp-h` + `--app-banner-h`, #913). */}
       {!readOnlyLocked && plan.isTrialing && plan.trialDaysLeft != null && (
         <div className={`flex h-8 items-center justify-center bg-primary px-4 text-center text-sm font-medium leading-5 tracking-[-0.07px] text-primary-foreground lg:sticky ${impersonation ? "lg:top-10 lg:z-40" : "lg:top-0 lg:z-50"}`}>
