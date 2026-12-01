@@ -1,6 +1,6 @@
 "use client"
 
-import { useOptimistic, useState, useTransition } from "react"
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
@@ -79,6 +79,18 @@ export function CalendarView({
   const [checkResult, setCheckResult] = useState<{ jobType: string; processed: number; sent: number; failed: number }[] | null>(null)
   const [checkError, setCheckError] = useState<{ message: string; retry: boolean; code?: string; lockReason?: string | null } | null>(null)
   const [, startTransition] = useTransition()
+  // Kontrol sürerken düğme `disabled` olur ve Chrome odaklı düğmeyi bırakır (odak
+  // <body>'ye düşer). Kontrol düğmelerinden biriyle başlatıldıysa bitince odak geri
+  // verilir: "Tekrar dene" hâlâ duruyorsa ona, Alert kalktıysa ana düğmeye (#1287).
+  const checkButtonRef = useRef<HTMLButtonElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef(false)
+
+  useEffect(() => {
+    if (checking || !restoreFocusRef.current) return
+    restoreFocusRef.current = false
+    ;(retryButtonRef.current ?? checkButtonRef.current)?.focus()
+  }, [checking, checkError])
 
   const [optimistic, setOptimistic] = useOptimistic({ view, date })
 
@@ -91,6 +103,8 @@ export function CalendarView({
   }
 
   async function handleCheckReminders() {
+    const active = document.activeElement
+    restoreFocusRef.current = active === checkButtonRef.current || active === retryButtonRef.current
     setChecking(true)
     setCheckResult(null)
     startTransition(async () => {
@@ -160,6 +174,7 @@ export function CalendarView({
             type="button"
             variant="warning"
             className="w-full sm:w-auto"
+            ref={checkButtonRef}
             onClick={handleCheckReminders}
             disabled={checking}
           >
@@ -175,7 +190,13 @@ export function CalendarView({
           {(checkError.retry || gateCtaFor(checkError.code, checkError.lockReason)) && (
             <div className="mt-3 flex flex-wrap gap-2">
               {checkError.retry && (
-                <Button type="button" variant="destructive-outline" onClick={handleCheckReminders} disabled={checking}>
+                <Button
+                  ref={retryButtonRef}
+                  type="button"
+                  variant="destructive-outline"
+                  onClick={handleCheckReminders}
+                  disabled={checking}
+                >
                   {checking ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
                   {checking ? "Kontrol ediliyor…" : "Tekrar dene"}
                 </Button>

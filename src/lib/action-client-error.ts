@@ -24,8 +24,12 @@ export function gateCtaFor(code: string | undefined, lockReason?: string | null)
       if (lockReason === "pending" || lockReason === "rejected") return null
       return { href: "/settings/plans", label: "Paketleri incele" }
     case "feature_locked":
-    case "seat_limit":
       return { href: "/settings/plans", label: "Paketleri incele" }
+    case "seat_limit":
+      // Mesaj çıkışı kendisi söyler (tek kullanıcılı pakette yükseltme, fazlasında
+      // "bizimle iletişime geçin" — `seatLimitMessage`); ekip sayfasındaki koltuk
+      // uyarısı pakete göre doğru bağlantıyı taşır. "Paketleri incele" mesajla çelişirdi.
+      return null
     case "password_change_required":
       return { href: "/settings/account", label: "Şifrenizi değiştirin" }
     default:

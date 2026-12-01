@@ -211,9 +211,7 @@ export function TeamManagement({
   }
 
   function run(fn: () => Promise<ActionResult>, onOk?: (r: ActionResult) => void) {
-    setError("")
-    setErrorCode(undefined)
-    setLockReason(undefined)
+    clearError()
     startTransition(async () => {
       let res: ActionResult
       try {
@@ -235,6 +233,28 @@ export function TeamManagement({
   }
 
   const errorCta = gateCtaFor(errorCode, lockReason)
+  const inviteDialogOpen = showInvite && canManage
+  // Davet diyaloğu açıkken hata diyaloğun İÇİNDE gösterilir: sayfadaki Alert modal
+  // örtüsünün altında kalır, telefonda tamamen görünmez ve odak tuzağı yüzünden
+  // CTA'ya ulaşılamazdı (#1287 QA).
+  const errorAlert = (
+    <Alert variant="destructive" className="mb-3">
+      <AlertDescription>{error}</AlertDescription>
+      {errorCta && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button asChild variant="destructive-outline">
+            <Link href={errorCta.href}>{errorCta.label}</Link>
+          </Button>
+        </div>
+      )}
+    </Alert>
+  )
+
+  function clearError() {
+    setError("")
+    setErrorCode(undefined)
+    setLockReason(undefined)
+  }
 
   function copy(text: string) {
     navigator.clipboard?.writeText(text)
@@ -282,18 +302,7 @@ export function TeamManagement({
         </Alert>
       )}
 
-      {error && (
-        <Alert variant="destructive" className="mb-3">
-          <AlertDescription>{error}</AlertDescription>
-          {errorCta && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button asChild variant="destructive-outline">
-                <Link href={errorCta.href}>{errorCta.label}</Link>
-              </Button>
-            </div>
-          )}
-        </Alert>
-      )}
+      {error && !inviteDialogOpen && errorAlert}
 
       {lastInviteUrl && (
         <Alert variant="info" role="status" className="mb-4">
@@ -353,7 +362,7 @@ export function TeamManagement({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showInvite && canManage} onOpenChange={(open) => !open && setShowInvite(false)}>
+      <Dialog open={inviteDialogOpen} onOpenChange={(open) => !open && setShowInvite(false)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Ekip üyesi davet et</DialogTitle>
@@ -375,6 +384,7 @@ export function TeamManagement({
             })}
             className="space-y-3"
           >
+            {error && errorAlert}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField
                 control={inviteForm.control}
@@ -482,6 +492,8 @@ export function TeamManagement({
               onClick={() => {
                 setShowAddLocal(false)
                 setAccountMissingId(null)
+                // Önceki bir satır işleminin hatası yeni davet diyaloğunda görünmesin.
+                clearError()
                 setShowInvite(true)
               }}
             >

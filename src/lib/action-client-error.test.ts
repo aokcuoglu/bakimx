@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test"
 import { gateCtaFor, isNextRedirectError } from "./action-client-error"
 
 describe("gateCtaFor", () => {
-  test("plan/özellik kilidi ve koltuk sınırı paketlere götürür", () => {
-    for (const code of ["plan_locked", "feature_locked", "seat_limit"]) {
+  test("plan ve özellik kilidi paketlere götürür", () => {
+    for (const code of ["plan_locked", "feature_locked"]) {
       expect(gateCtaFor(code)?.href).toBe("/settings/plans")
     }
+  })
+
+  test("koltuk sınırında CTA yok — mesaj iletişimi söyler, paket bağlantısı çelişirdi", () => {
+    expect(gateCtaFor("seat_limit")).toBeNull()
   })
 
   test("onay bekleyen ya da reddedilen plan kilidinde CTA yok", () => {
