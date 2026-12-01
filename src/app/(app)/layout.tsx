@@ -14,12 +14,14 @@ import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import {
   LOGOUT_REASON_PARAM,
   SESSION_BRANCH_CLOSED_REASON,
+  SESSION_INACTIVE_REASON,
   SESSION_INVALID_REASON,
 } from "@/lib/session-recovery"
 import { getAppHomeRoute } from "@/lib/technician-route-access"
 import { planClosedSessionRecovery } from "@/lib/branches/closed-session"
 import { BranchClosedScreen, type BranchClosedTarget } from "@/components/branches/branch-closed-screen"
 import { BranchClosedNotice } from "@/components/branches/branch-closed-notice"
+import { UserInactiveScreen } from "@/components/branches/user-inactive-screen"
 import { PlanLocked } from "@/components/billing/plan-locked"
 import { ForcePasswordChange } from "@/components/auth/force-password-change"
 import { AppShellChrome } from "@/components/layout/app-shell"
@@ -71,8 +73,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (inactivePlan.kind === "logout") {
       redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
     }
+    // Şubesi açık pasif kullanıcı (#1230): taklitte yönetici oturumu çıkışa gönderilmez
+    // (bant + bilgi ekranı); gerçek kullanıcı "devre dışı" gerekçesiyle çıkarılır.
+    if (user.impersonatorAdminId) {
+      return (
+        <>
+          <ImpersonationBanner workshopName={home?.name ?? ""} />
+          <UserInactiveScreen />
+        </>
+      )
+    }
+    redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
   }
-  if (!user || !user.isActive) {
+  if (!user) {
     redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
   }
   // BAK-96 — ayrı bir çağrı YOK: etkin kimlik zaten overlay'den çözüldü ve orada

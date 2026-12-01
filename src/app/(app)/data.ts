@@ -30,7 +30,8 @@ export const getAppData = cache(async function getAppData() {
   // yanıltıcı olurdu, layout planlayıcısı doğru çıkış/geçiş kararını verir.
   if (workshop?.closedAt) throw new BranchClosedError()
   // Deactivated seats lose page access immediately (mirrors requireAuth).
-  if (!user.isActive) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
+  // Taklitte (#1230) yönlendirme yöneticinin oturumunu kapatırdı; layout bilgi ekranını çizer.
+  if (!user.isActive && !user.impersonatorAdminId) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
 
   return { user, workshop }
 })
