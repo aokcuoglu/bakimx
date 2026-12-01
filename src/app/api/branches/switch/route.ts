@@ -6,7 +6,7 @@ import { apiErrorResponse } from "@/lib/api-errors"
 import { activateWorkshopForUser, findActiveMembership } from "@/lib/membership"
 import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { BRANCH_LAPSED_CODE, BRANCH_LAPSED_SWITCH_MESSAGE } from "@/lib/billing/branch-lapse"
-import { establishSession, getSession } from "@/lib/session"
+import { getSession } from "@/lib/session"
 import { switchBranchSchema } from "@/lib/validations/branch"
 
 export async function POST(request: Request) {
@@ -77,7 +77,15 @@ export async function POST(request: Request) {
         tx,
       })
     })
-    await establishSession(user.id, workshopId, membership.role)
+    // Şube geçişi yeniden kimlik doğrulaması değildir: authenticatedAt/authMethod/surface
+    // damgası korunur (yoksa yönetici oturum iptal kontrolü ve SSO yöntemi sıfırlanırdı).
+    // Çerez imzası/süresi/httpOnly iron-session'dan aynen gelir; `save()` mührü yeniler.
+    // Oturum kimliği ayrı bir satır değil (durumsuz çerez), yani döndürülecek id yok;
+    // kimlik değişmediği için session fixation riski de yok (#1229).
+    const session = await getSession()
+    session.workshopId = workshopId
+    session.role = membership.role
+    await session.save()
 
     return NextResponse.json({
       workshopId,

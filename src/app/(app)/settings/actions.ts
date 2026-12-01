@@ -45,7 +45,7 @@ export async function getWorkshopSettings() {
   }
 
   // Normalize legacy provider values (iletimerkezi/sendgrid/custom) to "mock"
-  // before they reach any consumer (page serializer, API route, form). This
+  // before they reach any consumer (page serializer, form). This
   // prevents form-lock when a workshop previously selected a now-removed
   // provider and never migrated.
   settings = {
