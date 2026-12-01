@@ -29,6 +29,22 @@ export type HashAlignDeps = {
 export type NavState = { pathname: string; search: string }
 export type NavAction = "none" | "top" | "wait-for-hash" | "align-hash"
 
+/** Popstate anındaki konum; sorgu `useSearchParams().toString()` biçimine normalleştirilir. */
+export function popstateLocation(pathname: string, rawSearch: string): NavState {
+  return { pathname, search: new URLSearchParams(rawSearch).toString() }
+}
+
+/**
+ * Popstate bayrağı yalnız, bayrağı koyan adımın vardığı konumu gören ilk
+ * çalışmada geçerlidir (#1261). Yol/sorgu değiştirmeyen bir adım (aynı URL'li
+ * lightbox/damage-capture girdisini Geri ile kapatmak) efekti hiç çalıştırmaz;
+ * bayat bayrak sonraki ileri gezintiye geldiğinde konum farklı olur → geri/ileri
+ * sayılmaz. Gerçek geri/ileri'de Next vardığı konumu render eder → eşleşir.
+ */
+export function isHistoryTraversal(recorded: NavState | null, current: NavState): boolean {
+  return recorded !== null && recorded.pathname === current.pathname && recorded.search === current.search
+}
+
 /**
  * Gezinme sonrası ne yapılacağı (saf karar).
  * - geri/ileri: tarayıcı konumu kendisi yönetir → none
