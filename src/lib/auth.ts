@@ -109,6 +109,40 @@ async function readSessionState() {
 }
 
 /**
+ * Bayat şube çerezini ev atölyesine yerinde eşitler; kimlik damgaları korunur.
+ *
+ * Sınırlar (kabul edilmiş):
+ * - Çerez yalnız Route Handler / Server Action'da yazılabilir. Server Component'te
+ *   `cookies().set` fırlatır; orada eşitleme atlanır ve çerez ilk Route Handler ya
+ *   da Server Action'da düzelir. O zamana dek her istek tek üyelik sorgusu yineler.
+ * - Yarış: `save()` oturumu istek başında okunduğu hâliyle baştan mühürler; eşzamanlı
+ *   bir çıkış ya da şube geçişi bir istek boyunca ezilebilir. Bu yalnız çerez bayatken
+ *   olur ve çözümleme zaten ev atölyesine düştüğü için yetki genişlemez.
+ * - Hata güvenlidir: salt-okunur çerez hatası yutulur, başkası loglanır ama
+ *   fırlatılmaz — kimlik çözümlemesi çoktan ev atölyesine düşmüştür.
+ */
+async function healStaleSessionCookie(
+  session: { workshopId?: string; role?: string; save: () => Promise<void> },
+  homeWorkshopId: string,
+  homeRole: string,
+) {
+  try {
+    session.workshopId = homeWorkshopId
+    session.role = homeRole
+    await session.save()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (
+      error instanceof Error &&
+      (error.name === "ReadonlyRequestCookiesError" || message.startsWith("Cookies can only be modified"))
+    ) {
+      return
+    }
+    console.error("[auth] bayat şube çerezi eşitlenemedi", error)
+  }
+}
+
+/**
  * Etkin kullanıcı, ya da oturum yoksa null.
  *
  * DİKKAT — null "kimlik çözülemedi" demektir, "altyapı çökük" demek DEĞİLDİR.
@@ -159,20 +193,18 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
   // Membership is required; stale session workshopIds fall back to the mirrored home.
   // Ekip, kullanıcının ev atölyesine bağlıdır; başka şubede statik üyelik rolü geçerli kalır.
   if (sessionWorkshopId && sessionWorkshopId !== user.workshopId) {
+    // Tek sorgu: (userId, workshopId) benzersizdir. Üyelik yoksa ya da pasifse
+    // ayrıca "kapalı şube mi?" sorusu sorulmaz (#1229).
     const membership = await prisma.workshopMembership.findFirst({
-      where: {
-        userId: user.id,
-        workshopId: sessionWorkshopId,
-        isActive: true,
-        // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
-        workshop: { kind: "customer", closedAt: null },
-      },
+      where: { userId: user.id, workshopId: sessionWorkshopId },
       select: {
         role: true,
-        workshop: { select: { kind: true } },
+        isActive: true,
+        workshop: { select: { kind: true, closedAt: true } },
       },
     })
-    if (membership) {
+    // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
+    if (membership?.isActive && membership.workshop.kind === "customer" && !membership.workshop.closedAt) {
       const base = toAuthUser(user, membership.workshop.kind, user.workshopId)
       return {
         ...base,
@@ -182,15 +214,13 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         teamPermissions: null,
       }
     }
-    // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Yalnız bu
-    // başarısız yolda sorulur; kullanıcı yine ev atölyesine düşer ama işaretlenir.
-    const closed = await prisma.workshopMembership.findFirst({
-      where: { userId: user.id, workshopId: sessionWorkshopId, workshop: { closedAt: { not: null } } },
-      select: { id: true },
-    })
-    if (closed) {
+    // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Kullanıcı yine
+    // ev atölyesine düşer ama işaretlenir; çerez bilerek düzeltilmez (layout karar verir).
+    if (membership?.workshop.closedAt) {
       return { ...toAuthUser(user, user.workshop.kind, user.workshopId), staleClosedSession: true }
     }
+    // Kapanış dışı bayat çerez (üyelik kaldırıldı/pasif): ev atölyesine bir kez eşitle (#1229).
+    await healStaleSessionCookie(session, user.workshopId, user.role)
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)

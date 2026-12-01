@@ -100,7 +100,8 @@ describe("POST /api/branches/switch", () => {
       }),
     )
     expect(res.status).toBe(200)
-    expect(establishSession).toHaveBeenCalledWith("u1", "w2", "owner")
+    expect(establishSession).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   test("kaymamış şubede onarım çağrılmaz", async () => {
@@ -148,7 +149,43 @@ describe("POST /api/branches/switch", () => {
       role: "owner",
       tx: expect.anything(),
     })
-    expect(establishSession).toHaveBeenCalledWith("u1", "w2", "owner")
+    expect(establishSession).not.toHaveBeenCalled()
+  })
+
+  test("farklı şubeye geçiş kimlik damgalarını korur, yalnız şube/rol değişir (#1229)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    findActiveMembership.mockResolvedValue({
+      role: "technician",
+      workshop: { name: "Şube 2", kind: "customer", approvalStatus: "approved" },
+    })
+    const live: Record<string, unknown> = {
+      userId: "u1",
+      workshopId: "w1",
+      role: "owner",
+      authenticatedAt: 123,
+      authMethod: "google_sso",
+      surface: "tenant",
+      save,
+    }
+    getSession.mockResolvedValueOnce(live as never)
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w2" }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(live).toMatchObject({
+      userId: "u1",
+      workshopId: "w2",
+      role: "technician",
+      authenticatedAt: 123,
+      authMethod: "google_sso",
+      surface: "tenant",
+    })
+    expect(establishSession).not.toHaveBeenCalled()
   })
 
   test("kapalı şubeye geçiş 403 branch_closed döner, oturum kurulmaz (#1192)", async () => {
