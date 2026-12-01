@@ -77,3 +77,52 @@ export function yieldEscapeToToastFocus<E extends EscapeLike>(
   if (event.defaultPrevented) return
   if (isToastFocused(doc)) event.preventDefault()
 }
+
+/**
+ * `<ModalPresence />` taşıyan paylaşılan modal Content'leri. `role="dialog"`
+ * değil: Popover içeriği de o rolü taşır ve "en üstteki modal" sanılırdı.
+ */
+export const MODAL_CONTENT_SELECTOR =
+  '[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="alert-dialog-content"]'
+
+const OPEN_MODAL_CONTENT_SELECTOR = MODAL_CONTENT_SELECTOR.split(",")
+  .map((selector) => `${selector}[data-state="open"]`)
+  .join(",")
+
+type ModalLike = { contains(other: unknown): boolean }
+type RestoreNode<M> = { readonly isConnected: boolean; closest(selector: string): M | null }
+type ModalDocument<M> = { querySelectorAll(selector: string): ArrayLike<M> }
+
+/**
+ * En üstteki açık modal: Radix her modalı body'nin sonuna portal'lar, yani
+ * iç içe modallarda belge sırasındaki SONUNCU en üsttekidir.
+ */
+export function topmostOpenModal<M>(doc: ModalDocument<M>): M | null {
+  const open = doc.querySelectorAll(OPEN_MODAL_CONTENT_SELECTOR)
+  return open.length > 0 ? open[open.length - 1] : null
+}
+
+/**
+ * Odak toaster'dan çıkınca geri alınacak mı? (#1208) Toaster portal'lardan
+ * ÖNCE durduğu için son toast'tan ileri Tab, iç içe modallarda DIŞTAKİ
+ * modala düşer — iç modalın tuzağı o an duraklatılmış olduğundan odak
+ * arkada kalırdı. Ölçüt: hedef, `returnTarget`ın bulunduğu modalın (o yoksa
+ * en üstteki açık modalın) içinde değilse geri al.
+ */
+export function shouldReturnFocusFromToast<M extends ModalLike>(
+  target: unknown,
+  returnTarget: RestoreNode<M> | null,
+  doc: ModalDocument<M>
+): boolean {
+  const home = (returnTarget?.isConnected ? returnTarget.closest(MODAL_CONTENT_SELECTOR) : null) ?? topmostOpenModal(doc)
+  return home !== null && !home.contains(target)
+}
+
+/** Odağın döneceği öğe: bağlıysa `returnTarget`, değilse en üstteki açık modal. */
+export function toastFocusRestoreTarget<E extends RestoreNode<unknown>, M>(
+  returnTarget: E | null,
+  doc: ModalDocument<M>
+): E | M | null {
+  if (returnTarget?.isConnected) return returnTarget
+  return topmostOpenModal(doc)
+}

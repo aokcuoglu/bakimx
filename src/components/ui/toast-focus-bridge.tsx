@@ -4,10 +4,13 @@ import * as React from "react"
 import { FocusScope } from "radix-ui/internal"
 
 import { isModalOpen, subscribeModal } from "@/components/ui/modal-presence"
-import { isToastFocused, matchesToastHotkey, TOASTER_SELECTOR } from "@/components/ui/toast-layer"
-
-/** Odak toaster'dan çıkarken modalın içine mi gidiyor? (Radix Content'leri bu rolleri taşır.) */
-const MODAL_CONTENT_SELECTOR = '[role="dialog"],[role="alertdialog"]'
+import {
+  isToastFocused,
+  matchesToastHotkey,
+  shouldReturnFocusFromToast,
+  TOASTER_SELECTOR,
+  toastFocusRestoreTarget,
+} from "@/components/ui/toast-layer"
 
 function isInside(target: EventTarget | null, selector: string): boolean {
   return target instanceof Element && target.closest(selector) !== null
@@ -68,9 +71,12 @@ export function ToastFocusBridge() {
     if (!active) return
 
     const restore = () => {
-      const target = returnTarget.current
+      const target = toastFocusRestoreTarget(returnTarget.current, document)
       returnTarget.current = null
-      if (target?.isConnected) target.focus({ preventScroll: true })
+      if (!(target instanceof HTMLElement)) return
+      // Yedek hedef modal Content'in kendisi: Radix ona zaten tabindex=-1 verir.
+      if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.tabIndex = -1
+      target.focus({ preventScroll: true })
     }
     const deactivate = (restoreFocus: boolean) => {
       setActive(false)
@@ -91,8 +97,9 @@ export function ToastFocusBridge() {
 
     function onFocusIn(event: FocusEvent) {
       if (isInside(event.target, TOASTER_SELECTOR)) return
-      // Tab ile arka sayfaya çıkan odak modalın içine geri alınır.
-      deactivate(!isInside(event.target, MODAL_CONTENT_SELECTOR))
+      // Tab ile arka sayfaya ya da (iç içe modalda) dıştaki modala çıkan odak
+      // geri alınır — bkz. `shouldReturnFocusFromToast`.
+      deactivate(shouldReturnFocusFromToast(event.target, returnTarget.current, document))
     }
     function onFocusOut(event: FocusEvent) {
       if (event.relatedTarget === null && isInside(event.target, TOASTER_SELECTOR)) checkLost()
@@ -118,6 +125,7 @@ export function ToastFocusBridge() {
   }, [active])
 
   return (
+    // Kapalıyken Slot null çocuk için null döner (@radix-ui/react-slot 1.3.3 dist/index.mjs:44-50): kapsayıcı yok, yığına eklenmez.
     <FocusScope.Root asChild onMountAutoFocus={focusToaster} onUnmountAutoFocus={keepFocusOnUnmount}>
       {active ? <span hidden data-slot="toast-focus-bridge" /> : null}
     </FocusScope.Root>
