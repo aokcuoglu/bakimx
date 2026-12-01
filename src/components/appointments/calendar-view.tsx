@@ -8,7 +8,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock, Truck, BellRing, Refres
 import { checkRemindersAction } from "@/app/(app)/calendar/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { GENERIC_ACTION_ERROR } from "@/lib/action-client-error"
+import { gateCtaFor } from "@/lib/action-client-error"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { eventStartLabel, eventTimeRangeLabel } from "@/lib/calendar/event-time"
@@ -25,6 +25,8 @@ import {
   type CalendarViewMode,
 } from "@/lib/calendar/calendar-grid"
 import { calendarHref, shiftCalendarDay } from "@/lib/calendar/calendar-navigation"
+
+const UNEXPECTED_CHECK_ERROR = "Hatırlatmalar kontrol edilemedi. Lütfen tekrar deneyin."
 
 interface CalendarViewItem {
   id: string
@@ -75,7 +77,7 @@ export function CalendarView({
   const [isNavigating, startNavigation] = useTransition()
   const [checking, setChecking] = useState(false)
   const [checkResult, setCheckResult] = useState<{ jobType: string; processed: number; sent: number; failed: number }[] | null>(null)
-  const [checkError, setCheckError] = useState<string | null>(null)
+  const [checkError, setCheckError] = useState<{ message: string; retry: boolean; code?: string; lockReason?: string | null } | null>(null)
   const [, startTransition] = useTransition()
 
   const [optimistic, setOptimistic] = useOptimistic({ view, date })
@@ -91,17 +93,22 @@ export function CalendarView({
   async function handleCheckReminders() {
     setChecking(true)
     setCheckResult(null)
-    setCheckError(null)
     startTransition(async () => {
       try {
         const results = await checkRemindersAction()
         if (!Array.isArray(results)) {
-          setCheckError(results.error)
+          setCheckError({
+            message: results.error,
+            retry: false,
+            code: "code" in results ? results.code : undefined,
+            lockReason: "lockReason" in results ? results.lockReason : undefined,
+          })
           return
         }
+        setCheckError(null)
         setCheckResult(results)
       } catch {
-        setCheckError(GENERIC_ACTION_ERROR)
+        setCheckError({ message: UNEXPECTED_CHECK_ERROR, retry: true })
       } finally {
         setChecking(false)
       }
@@ -163,13 +170,25 @@ export function CalendarView({
       </div>
 
       {checkError && (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <span>Hatırlatmalar kontrol edilemedi. {checkError}</span>
-            <Button type="button" variant="outline" size="sm" onClick={handleCheckReminders} disabled={checking}>
-              Tekrar dene
-            </Button>
-          </AlertDescription>
+        <Alert variant="destructive">
+          <AlertDescription>{checkError.message}</AlertDescription>
+          {(checkError.retry || gateCtaFor(checkError.code, checkError.lockReason)) && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {checkError.retry && (
+                <Button type="button" variant="destructive-outline" onClick={handleCheckReminders} disabled={checking}>
+                  {checking ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  {checking ? "Kontrol ediliyor…" : "Tekrar dene"}
+                </Button>
+              )}
+              {gateCtaFor(checkError.code, checkError.lockReason) && (
+                <Button asChild variant="destructive-outline">
+                  <Link href={gateCtaFor(checkError.code, checkError.lockReason)!.href}>
+                    {gateCtaFor(checkError.code, checkError.lockReason)!.label}
+                  </Link>
+                </Button>
+              )}
+            </div>
+          )}
         </Alert>
       )}
 

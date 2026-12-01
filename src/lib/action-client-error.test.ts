@@ -8,6 +8,13 @@ describe("gateCtaFor", () => {
     }
   })
 
+  test("onay bekleyen ya da reddedilen plan kilidinde CTA yok", () => {
+    expect(gateCtaFor("plan_locked", "pending")).toBeNull()
+    expect(gateCtaFor("plan_locked", "rejected")).toBeNull()
+    expect(gateCtaFor("plan_locked", "trial_expired")?.href).toBe("/settings/plans")
+    expect(gateCtaFor("plan_locked", null)?.href).toBe("/settings/plans")
+  })
+
   test("geçici şifre hesap ayarlarına götürür", () => {
     expect(gateCtaFor("password_change_required")?.href).toBe("/settings/account")
   })

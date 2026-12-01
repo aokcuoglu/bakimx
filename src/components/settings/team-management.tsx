@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { gateCtaFor } from "@/lib/action-client-error"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
@@ -24,6 +23,7 @@ import { PLAN_LABELS, PLAN_SEATS, type PlanTier } from "@/lib/plan"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { cn } from "@/lib/utils"
+import { GENERIC_ACTION_ERROR, gateCtaFor, isNextRedirectError } from "@/lib/action-client-error"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -177,6 +177,7 @@ export function TeamManagement({
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
   const [errorCode, setErrorCode] = useState<string | undefined>()
+  const [lockReason, setLockReason] = useState<string | null | undefined>()
   const [showInvite, setShowInvite] = useState(canManage && initialInviteOpen)
   const [showAddLocal, setShowAddLocal] = useState(false)
   const [accountMissingId, setAccountMissingId] = useState<string | null>(null)
@@ -204,6 +205,7 @@ export function TeamManagement({
     ok: boolean
     error?: string
     code?: string
+    lockReason?: string | null
     inviteUrl?: string
     credentials?: IssuedCredentials
   }
@@ -211,11 +213,20 @@ export function TeamManagement({
   function run(fn: () => Promise<ActionResult>, onOk?: (r: ActionResult) => void) {
     setError("")
     setErrorCode(undefined)
+    setLockReason(undefined)
     startTransition(async () => {
-      const res = await fn()
+      let res: ActionResult
+      try {
+        res = await fn()
+      } catch (err) {
+        if (isNextRedirectError(err)) return
+        setError(GENERIC_ACTION_ERROR)
+        return
+      }
       if (!res.ok) {
-        setError(res.error || "İşlem başarısız")
+        setError(res.error || GENERIC_ACTION_ERROR)
         setErrorCode(res.code)
+        setLockReason(res.lockReason)
       } else {
         onOk?.(res)
         router.refresh()
@@ -223,7 +234,7 @@ export function TeamManagement({
     })
   }
 
-  const errorCta = gateCtaFor(errorCode)
+  const errorCta = gateCtaFor(errorCode, lockReason)
 
   function copy(text: string) {
     navigator.clipboard?.writeText(text)
@@ -273,17 +284,14 @@ export function TeamManagement({
 
       {error && (
         <Alert variant="destructive" className="mb-3">
-          <AlertDescription>
-            {error}
-            {errorCta && (
-              <>
-                {" "}
-                <Link href={errorCta.href} className="font-semibold underline underline-offset-2">
-                  {errorCta.label}
-                </Link>
-              </>
-            )}
-          </AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
+          {errorCta && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="destructive-outline">
+                <Link href={errorCta.href}>{errorCta.label}</Link>
+              </Button>
+            </div>
+          )}
         </Alert>
       )}
 

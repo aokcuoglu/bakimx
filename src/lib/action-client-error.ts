@@ -16,13 +16,16 @@ export function isNextRedirectError(err: unknown): boolean {
 
 export type GateCta = { href: string; label: string }
 
-/** Kapı koduna göre kullanıcıyı çözüme götüren bağlantı; CTA'sız kod için `null`. */
-export function gateCtaFor(code: string | undefined): GateCta | null {
+/** Kapı koduna (ve plan kilidi nedenine) göre kullanıcıyı çözüme götüren bağlantı; CTA'sız kod için `null`. */
+export function gateCtaFor(code: string | undefined, lockReason?: string | null): GateCta | null {
   switch (code) {
     case "plan_locked":
+      // Onay bekleyen / reddedilen iş yeri için paket sayfası çözüm değildir.
+      if (lockReason === "pending" || lockReason === "rejected") return null
+      return { href: "/settings/plans", label: "Paketleri incele" }
     case "feature_locked":
     case "seat_limit":
-      return { href: "/settings/plans", label: "Paketleri görüntüleyin" }
+      return { href: "/settings/plans", label: "Paketleri incele" }
     case "password_change_required":
       return { href: "/settings/account", label: "Şifrenizi değiştirin" }
     default:

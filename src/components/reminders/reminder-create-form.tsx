@@ -118,8 +118,8 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
       if (result?.error) form.setError("root", { message: result.error })
     } catch (err) {
       // Başarılı kayıtta action redirect() eder ve istemcideki söz bununla reddedilir;
-      // gezinmeyi yönlendirici yapar. Diğer fırlatmalar kullanıcıya sabit metinle gösterilir.
-      if (isNextRedirectError(err)) throw err
+      // gezinmeyi yönlendirici yapar (yeniden fırlatmak ikinci bir push üretir). Diğer fırlatmalar kullanıcıya sabit metinle gösterilir.
+      if (isNextRedirectError(err)) return
       form.setError("root", { message: GENERIC_ACTION_ERROR })
     }
   }

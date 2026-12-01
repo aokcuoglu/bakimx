@@ -56,6 +56,7 @@ export function AddLocalMemberForm({
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
   const [errorCode, setErrorCode] = useState<string | undefined>()
+  const [lockReason, setLockReason] = useState<string | null | undefined>()
   const nameParts = initialFullName.trim().split(/\s+/)
   const [firstName, setFirstName] = useState(nameParts.shift() ?? "")
   const [lastName, setLastName] = useState(nameParts.join(" "))
@@ -113,6 +114,7 @@ export function AddLocalMemberForm({
     e.preventDefault()
     setError("")
     setErrorCode(undefined)
+    setLockReason(undefined)
     const fd = new FormData()
     fd.set("firstName", firstName)
     fd.set("lastName", lastName)
@@ -126,11 +128,12 @@ export function AddLocalMemberForm({
       } else {
         setError(res.error)
         setErrorCode(res.code)
+        setLockReason("lockReason" in res ? res.lockReason : undefined)
       }
     })
   }
 
-  const cta = gateCtaFor(errorCode)
+  const cta = gateCtaFor(errorCode, lockReason)
 
   const canSubmit =
     !isPending &&
@@ -151,17 +154,14 @@ export function AddLocalMemberForm({
 
       {error && (
         <Alert variant="destructive">
-          <AlertDescription>
-            {error}
-            {cta && (
-              <>
-                {" "}
-                <Link href={cta.href} className="font-semibold underline underline-offset-2">
-                  {cta.label}
-                </Link>
-              </>
-            )}
-          </AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
+          {cta && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="destructive-outline">
+                <Link href={cta.href}>{cta.label}</Link>
+              </Button>
+            </div>
+          )}
         </Alert>
       )}
 
