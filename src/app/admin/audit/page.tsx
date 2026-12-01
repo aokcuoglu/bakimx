@@ -28,6 +28,7 @@ const ACTION_LABELS: Record<string, string> = {
   admin_addon_cancellation_cleared: "Bekleyen ek özellik iptali kaldırıldı",
   branch_plan_healed: "Şube paketi hesaptan eşitlendi",
   branch_closed: "Şube kapatıldı",
+  branch_reopened: "Şube yeniden açıldı",
   admin_extra_vin_quota_set: "Ek katalog kotası ayarlandı",
   admin_ocr_extra_scans_set: "Ek ruhsat okuma hakkı ayarlandı",
   billing_order_confirmed: "Havale teyit edildi",
