@@ -5,8 +5,9 @@ import { usePathname, useSearchParams } from "next/navigation"
 
 import {
   alignToHashWhenReady,
-  shouldAlignOnFullLoad,
+  setupFullLoadAlignment,
   shouldAlignOnNavigation,
+  type DocumentLoadGate,
 } from "@/components/layout/hash-target-scroll"
 
 function hashTargetId(): string {
@@ -21,7 +22,7 @@ function hashTargetId(): string {
 }
 
 /** Bu belgede tam yükleme hizalaması bir kez denenir (#1207): giriş türü belge ömrü boyunca "navigate" kalır. */
-let fullLoadHandled = false
+const documentGate: DocumentLoadGate = { handled: false }
 
 /**
  * Tam sayfa yüklemesi (#1207): doğrudan `/yol#bölüm` girişinde hedef hizalanmaz
@@ -29,22 +30,19 @@ let fullLoadHandled = false
  * geri yüklemesini yapar.
  */
 function AlignHashOnFullLoad() {
+  const firstMount = useRef<boolean | null>(null)
   useEffect(() => {
-    const firstMountOfDocument = !fullLoadHandled
-    fullLoadHandled = true
     const id = hashTargetId()
     const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
-    if (
-      !shouldAlignOnFullLoad({
-        hash: id,
-        navigationType: entry?.type,
-        firstMountOfDocument,
-        scrollY: window.scrollY,
-        targetPresent: document.getElementById(id) !== null,
-      })
-    )
-      return
-    return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
+    return setupFullLoadAlignment({
+      cell: firstMount,
+      gate: documentGate,
+      hash: id,
+      navigationType: entry?.type,
+      scrollY: window.scrollY,
+      targetPresent: document.getElementById(id) !== null,
+      align: () => alignToHashWhenReady(id, undefined, { alignIfPresent: true }),
+    })
   }, [])
   return null
 }
@@ -53,7 +51,7 @@ function AlignHashOnFullLoad() {
 function NavigationScroll() {
   const pathname = usePathname()
   const search = useSearchParams().toString()
-  const previous = useRef({ pathname, search })
+  const previous = useRef({ pathname, search, hash: "" })
   const historyTraversal = useRef(false)
 
   useEffect(() => {
@@ -66,12 +64,12 @@ function NavigationScroll() {
 
   useEffect(() => {
     const prev = previous.current
-    previous.current = { pathname, search }
+    const id = hashTargetId()
+    previous.current = { pathname, search, hash: id }
     // Bayrak her çalışmada tüketilir: bayat kalıp sonraki gezintiyi yutmaz.
     const traversal = historyTraversal.current
     historyTraversal.current = false
-    const id = hashTargetId()
-    const action = shouldAlignOnNavigation(prev, { pathname, search }, traversal, id)
+    const action = shouldAlignOnNavigation(prev, { pathname, search }, traversal, id, prev.hash)
     if (action === "top") window.scrollTo({ top: 0, left: 0, behavior: "instant" })
     else if (action === "wait-for-hash") return alignToHashWhenReady(id)
     else if (action === "align-hash") return alignToHashWhenReady(id, undefined, { alignIfPresent: true })

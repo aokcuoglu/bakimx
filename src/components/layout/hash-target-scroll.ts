@@ -33,17 +33,20 @@ export type NavAction = "none" | "top" | "wait-for-hash" | "align-hash"
  * Gezinme sonrası ne yapılacağı (saf karar).
  * - geri/ileri: tarayıcı konumu kendisi yönetir → none
  * - yol değişti: hash yoksa üste (top), varsa hedef gelince hizala (wait-for-hash, #1195)
- * - yalnız sorgu değişti: hash varsa hizala (align-hash, #1207), yoksa dokunma
+ * - yalnız sorgu değişti: hash varsa VE bir önceki çalışmadaki hash'ten farklıysa
+ *   hizala (align-hash, #1207); hash aynıysa dokunma — ek özellik penceresi
+ *   `?addon=` sorgusunu düşürünce sayfa bölüm başına geri atlamasın
  */
 export function shouldAlignOnNavigation(
   prev: NavState,
   next: NavState,
   traversal: boolean,
   hash: string,
+  prevHash: string,
 ): NavAction {
   if (traversal) return "none"
   if (prev.pathname !== next.pathname) return hash ? "wait-for-hash" : "top"
-  if (prev.search !== next.search && hash) return "align-hash"
+  if (prev.search !== next.search && hash && hash !== prevHash) return "align-hash"
   return "none"
 }
 
@@ -62,6 +65,42 @@ export function shouldAlignOnFullLoad(input: {
   if (input.navigationType !== undefined && input.navigationType !== "navigate") return false
   if (input.targetPresent && input.scrollY > 0) return false
   return true
+}
+
+/** Belge ömründe tam yükleme kararının bir kez verildiği yer (modül düzeyinde tutulur). */
+export type DocumentLoadGate = { handled: boolean }
+/** Bileşen örneğine ait karar hücresi (`useRef(null)`). */
+export type FirstMountCell = { current: boolean | null }
+
+/**
+ * Tam yükleme hizalamasını başlatır (#1207). "Belgede ilk mount" kararı hücrede
+ * saklanır: Strict Mode'un setup → cleanup → setup yeniden çalıştırması aynı
+ * kararı görür, ikinci setup hizalamayı kaybetmez.
+ */
+export function setupFullLoadAlignment(input: {
+  cell: FirstMountCell
+  gate: DocumentLoadGate
+  hash: string
+  navigationType: string | undefined
+  scrollY: number
+  targetPresent: boolean
+  align: () => () => void
+}): (() => void) | undefined {
+  if (input.cell.current === null) {
+    input.cell.current = !input.gate.handled
+    input.gate.handled = true
+  }
+  if (
+    !shouldAlignOnFullLoad({
+      hash: input.hash,
+      navigationType: input.navigationType,
+      firstMountOfDocument: input.cell.current,
+      scrollY: input.scrollY,
+      targetPresent: input.targetPresent,
+    })
+  )
+    return undefined
+  return input.align()
 }
 
 function browserDeps(): HashAlignDeps {

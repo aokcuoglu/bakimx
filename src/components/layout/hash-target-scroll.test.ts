@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   alignToHashWhenReady,
   HASH_ALIGN_WINDOW_MS,
+  setupFullLoadAlignment,
   shouldAlignOnFullLoad,
   shouldAlignOnNavigation,
   type HashAlignDeps,
@@ -221,28 +222,84 @@ describe("shouldAlignOnNavigation (#1207)", () => {
   const other = { pathname: "/orders", search: "" }
 
   test("hash'siz sorgu değişimi dokunmaz", () => {
-    expect(shouldAlignOnNavigation(a, q, false, "")).toBe("none")
+    expect(shouldAlignOnNavigation(a, q, false, "", "")).toBe("none")
   })
-  test("sorgu+hash hizalar", () => {
-    expect(shouldAlignOnNavigation(a, q, false, "bolum")).toBe("align-hash")
+  test("sorgu+yeni hash hizalar", () => {
+    expect(shouldAlignOnNavigation(a, q, false, "bolum", "")).toBe("align-hash")
+    expect(shouldAlignOnNavigation(a, q, false, "bolum", "baska")).toBe("align-hash")
+  })
+  test("sorgu düşer, hash aynı kalır (ek özellik penceresi) dokunmaz", () => {
+    expect(shouldAlignOnNavigation(q, a, false, "bolum", "bolum")).toBe("none")
   })
   test("yol değişimi: hash yoksa üst, varsa bekle", () => {
-    expect(shouldAlignOnNavigation(a, other, false, "")).toBe("top")
-    expect(shouldAlignOnNavigation(a, other, false, "bolum")).toBe("wait-for-hash")
+    expect(shouldAlignOnNavigation(a, other, false, "", "")).toBe("top")
+    expect(shouldAlignOnNavigation(a, other, false, "bolum", "bolum")).toBe("wait-for-hash")
   })
   test("geri/ileri atlanır", () => {
-    expect(shouldAlignOnNavigation(a, other, true, "bolum")).toBe("none")
-    expect(shouldAlignOnNavigation(a, q, true, "bolum")).toBe("none")
+    expect(shouldAlignOnNavigation(a, other, true, "bolum", "")).toBe("none")
+    expect(shouldAlignOnNavigation(a, q, true, "bolum", "")).toBe("none")
   })
   test("popstate → yol değişimi → sorgu+hash hizalar (bayat bayrak yok)", () => {
     let traversal = true // popstate
-    const run = (p: typeof a, n: typeof a, hash: string) => {
-      const r = shouldAlignOnNavigation(p, n, traversal, hash)
+    const run = (p: typeof a, n: typeof a, hash: string, prevHash: string) => {
+      const r = shouldAlignOnNavigation(p, n, traversal, hash, prevHash)
       traversal = false // bileşen her çalışmada tüketir
       return r
     }
-    expect(run(other, a, "")).toBe("none")
-    expect(run(a, q, "bolum")).toBe("align-hash")
+    expect(run(other, a, "", "")).toBe("none")
+    expect(run(a, q, "bolum", "")).toBe("align-hash")
+  })
+})
+
+describe("setupFullLoadAlignment (Strict Mode, #1207)", () => {
+  const input = (over: Partial<Parameters<typeof setupFullLoadAlignment>[0]>) => ({
+    cell: { current: null as boolean | null },
+    gate: { handled: false },
+    hash: "bolum",
+    navigationType: "navigate",
+    scrollY: 0,
+    targetPresent: true,
+    align: () => () => {},
+    ...over,
+  })
+
+  test("setup → cleanup → setup: ikinci setup'ta da hizalama başlar", () => {
+    const cell = { current: null as boolean | null }
+    const gate = { handled: false }
+    let starts = 0
+    let stops = 0
+    const align = () => {
+      starts++
+      return () => {
+        stops++
+      }
+    }
+    const cleanup1 = setupFullLoadAlignment(input({ cell, gate, align }))
+    cleanup1?.()
+    const cleanup2 = setupFullLoadAlignment(input({ cell, gate, align }))
+    expect(starts).toBe(2)
+    expect(stops).toBe(1)
+    expect(cleanup2).toBeDefined()
+  })
+
+  test("belgede ikinci bileşen örneği hizalamaz", () => {
+    const gate = { handled: false }
+    let starts = 0
+    const align = () => {
+      starts++
+      return () => {}
+    }
+    setupFullLoadAlignment(input({ gate, align }))
+    setupFullLoadAlignment(input({ gate, align }))
+    expect(starts).toBe(1)
+  })
+
+  test("reload'da hizalamaz", () => {
+    let starts = 0
+    setupFullLoadAlignment(
+      input({ navigationType: "reload", align: () => (starts++, () => {}) }),
+    )
+    expect(starts).toBe(0)
   })
 })
 

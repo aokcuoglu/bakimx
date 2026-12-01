@@ -15,8 +15,8 @@ describe("ScrollToTopOnNavigate (#892)", () => {
   test("tam yükleme ve aynı yol sorgu+hash hizalar (#1207)", () => {
     expect(source).toContain("AlignHashOnFullLoad")
     expect(source).toContain("NavigationScroll")
-    expect(source).toContain("shouldAlignOnFullLoad")
-    expect(source).toContain("fullLoadHandled")
+    expect(source).toContain("setupFullLoadAlignment")
+    expect(source).toContain("documentGate")
     expect(source).toContain("alignIfPresent: true")
     expect(source).toContain("<Suspense")
   })
