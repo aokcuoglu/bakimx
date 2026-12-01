@@ -343,6 +343,10 @@ describe("API route kapı kapsamı (#1222)", () => {
  * tarama yalnız route dosyasının kendi içe aktarımlarına bakar. Bugünkü sarmalayıcılar
  * (`tecdocRouteGuard`, `bakimxCatalogRouteGuard`, `getirbakimRouteGuard`,
  * `partLookupGuard`, `getAppData`) elle doğrulandı.
+ * Ayrıca: içe aktarım yalnız tam `@/lib/auth` / `@/lib/session` belirteciyle eşleşir
+ * (göreli yol, `require(…)`, `export { … } from` görünmez); `branchAuthOutsideTry`
+ * çağrıdan önceki HERHANGİ bir `try {`i kabul eder, önceden kapanmış bir try/catch dahil.
+ * Bugün hiçbir route bu biçimleri kullanmıyor.
  */
 
 /** Modül → bayat kapalı-şube oturumunu reddetmeyen dışa aktarımlar. */

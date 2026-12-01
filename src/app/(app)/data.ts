@@ -4,7 +4,7 @@ import { cache } from "react"
 import { getCurrentUser } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
-import { BranchClosedError } from "@/lib/branches/branch-open"
+import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 import { UserInactiveError } from "@/lib/user-inactive"
 import {
   LOGOUT_REASON_PARAM,
@@ -22,7 +22,7 @@ export const getAppData = cache(async function getAppData() {
   // sessizce başka şubenin verisini göstermez. Yumuşak gezinmede layout yeniden
   // render olmaz; hata sınırı (BRANCH_CLOSED digest) tam yükleme ile layout'un
   // kurtarmasına yollar. Sayfadan yönlendirme YOK: sert yüklemede layout karar verir.
-  if (user.staleClosedSession) throw new BranchClosedError()
+  if (user.staleClosedSession) throw new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE)
 
   const workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
