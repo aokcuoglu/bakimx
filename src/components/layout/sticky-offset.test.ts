@@ -17,7 +17,7 @@ const rule = (selector: string) => {
 /**
  * #913 — yönetici taklit bandı (`sticky top-0 z-50`) yapışkan ofsetin dışındaydı:
  * üst bar (`sticky top-0 z-30`), araç kabulü çipleri ve ray bandın altında
- * kalıyordu. Bant sabit yükseklikte (40px) ve ofsete `--app-imp-h` olarak girer;
+ * kalıyordu. Bant sabit yükseklikte (telefonda 48px, md+ 40px) ve ofsete `--app-imp-h` olarak girer;
  * üst bar da aynı değişkenlerle yapışır.
  */
 test("taklit bandı yapışkan ofsete girer, üst bar bandın altında yapışır", () => {
