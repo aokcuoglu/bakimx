@@ -1,14 +1,16 @@
 import { describe, expect, it } from "bun:test"
 import { BRANCH_CLOSED_WRITE_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 import { PlanFeatureLockedError } from "@/lib/plan"
+import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { PermissionError } from "@/lib/rbac"
-import { bakimxWriteGuardResponse } from "./bakimx-catalog-guard"
+import { bakimxWriteGuardResponse } from "./bakimx-write-guard-response"
 
 /**
- * #1242 — `bakimxWriteGuardResponse` yanıt gövdeleri SABİT. İstemci
- * (`createBakimxOrder`, bakimx-client.ts) yalnız `error`u okur; `code`/`feature`
- * ek alanlardır. Bu test eşlemeyi `gateErrorResponse` üzerine kurarken
- * gövdelerin değişmediğini kanıtlar.
+ * #1242 — `bakimxWriteGuardResponse` yanıt gövdeleri sabitlenir. İstemci
+ * (`createBakimxOrder`, bakimx-client.ts) yalnız `error`u okur. Eşleme
+ * `gateErrorResponse` üzerine kurulurken `feature_locked`, `branch_closed`,
+ * rol reddi ve yedek 403 gövdeleri aynı kaldı; plan kilidi ve geçici şifre
+ * yanıtları yalnız ek `code` (+ `lockReason`) alanı kazandı (aşağıda sabit).
  */
 async function read(error: unknown) {
   const res = bakimxWriteGuardResponse(error)
@@ -56,5 +58,12 @@ describe("bakimxWriteGuardResponse — paylaşılan eşlemeyle eklenen alanlar",
     const { status, body } = await read(err)
     expect(status).toBe(403)
     expect(body).toEqual({ error: "Plan süresi doldu.", code: "plan_locked", lockReason: "expired" })
+  })
+
+  it("geçici şifre ve iç hesap: 403 + code", async () => {
+    const pw = new PasswordChangeRequiredError()
+    expect(await read(pw)).toEqual({ status: 403, body: { error: pw.message, code: "password_change_required" } })
+    const internal = new InternalWorkshopAccessError()
+    expect(await read(internal)).toEqual({ status: 403, body: { error: internal.message, code: "internal_account" } })
   })
 })

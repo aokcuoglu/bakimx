@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
-import { gateErrorResponse } from "@/lib/api-errors"
 import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
 import { type Permission } from "@/lib/roles"
@@ -76,19 +75,6 @@ export async function bakimxCatalogWriteGuard(
   return { workshopId: user.workshopId, userId: user.id }
 }
 
-/**
- * Kapıdan fırlayan hatayı ({@link bakimxCatalogWriteGuard}) istemcinin
- * anlayacağı yanıta çevirir. Kapı hataları tek eşleme kaynağından
- * (`gateErrorResponse`, src/lib/api-errors.ts) gelir; tanınmayan hata 403'e
- * düşer — yazma ucunda "emin değilsen reddet" doğru varsayılan (paylaşılan
- * `apiErrorResponse`in jenerik 500'ü burada bilinçli olarak kullanılmaz).
- */
-export function bakimxWriteGuardResponse(error: unknown): NextResponse {
-  const gate = gateErrorResponse(error)
-  if (gate) return gate
-  const message =
-    error instanceof Error && error.message
-      ? error.message
-      : "Bu işlem için yetkiniz yok."
-  return NextResponse.json({ error: message }, { status: 403 })
-}
+// Test dosyaları `@/lib/auth`u kısmi `mock.module` ile sahteler; yanıt eşlemesi
+// auth'a bağlı olmasın diye ayrı modülde durur (bkz. src/lib/api-errors.ts notu).
+export { bakimxWriteGuardResponse } from "./bakimx-write-guard-response"

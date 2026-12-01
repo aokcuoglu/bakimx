@@ -31,11 +31,16 @@ const APP_DIR = join(SRC_DIR, "app")
 
 const GATES = ["requireWritableWorkshop(", "requireWritableFeatureWorkshop(", "bakimxCatalogWriteGuard("]
 const METHODS = ["POST", "PUT", "PATCH", "DELETE"]
-/** GET yalnız yazıyorsa kapıya tabidir (#1242). */
+/**
+ * GET yalnız yazıyorsa kapıya tabidir (#1242). Yazma, bloğa değil TÜM route
+ * dosyasına bakılarak aranır (handler üstündeki yardımcılar, `export const
+ * dynamic` sonrası); yanlış pozitifin bedeli bir ALLOWLIST girdisidir. Prisma
+ * olmayan `.delete(` / `.update(` de bilerek eşleşir: tarama fail-closed.
+ */
 const SCANNED_METHODS = [...METHODS, "GET"]
 /** Prisma yazma çağrıları — `findMany` gibi okumalar eşleşmez. */
 const WRITE_CALL =
-  /\.(?:create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw(?:Unsafe)?\b/
+  /\.(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(|\$executeRaw(?:Unsafe)?\b/
 
 /** Anahtar: "<src/app'e göreli route.ts yolu>::<METOT>". */
 const ALLOWLIST = new Map<string, string>([
@@ -72,8 +77,20 @@ const ALLOWLIST = new Map<string, string>([
     "POST ile yapılan salt-okunur eşleştirme; yazma yapmaz, kendi okuma kapısı vardır.",
   ],
   [
+    "api/intakes/photos/annotations/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
+    "api/branches/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
+    "api/technician/push/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST/DELETE handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
     "api/settings/route.ts::GET",
-    "getWorkshopSettings ilk okumada atölyenin varsayılan ayar satırını tembel oluşturur (idempotent, yalnız kendi workshopId'si); plan kilidi altında da ayarlar okunabilmeli, yazma kapısı bunu kırar.",
+    "getWorkshopSettings ilk okumada atölyenin varsayılan ayar satırını tembel oluşturur (yalnız kendi workshopId'si); plan kilidi altında da ayarlar okunabilmeli, yazma kapısı bunu kırar.",
   ],
 ])
 
@@ -163,7 +180,7 @@ function delegatesToWritingAction(block: string, source: string): boolean {
 /** GET yalnız yazıyorsa taranır; diğer metotlar her zaman taranır. */
 function needsGate(method: string, block: string, source: string): boolean {
   if (method !== "GET") return true
-  return writesData(block) || delegatesToWritingAction(block, source)
+  return writesData(source) || delegatesToWritingAction(block, source)
 }
 
 /** Handler'ın kapı açığı: null = sorun yok, aksi halde nedeni. */
@@ -178,8 +195,16 @@ function gateGap(method: string, block: string, source: string): string | null {
   return delegatesToGatedAction(block, source) ? null : "kapısız"
 }
 
-const UNSCANNABLE_EXPORT =
-  /^export\s*\{[^}]*\bas\s+(?:POST|PUT|PATCH|DELETE|GET)\b[^}]*\}|^export\s+const\s*\{|^export\s*\*/m
+const UNSCANNABLE_EXPORT = new RegExp(
+  [
+    // `export { GET }`, `export { GET } from "./x"`, `export { x as POST }`
+    "^export\\s*(?:type\\s*)?\\{[^}]*\\b(?:POST|PUT|PATCH|DELETE|GET)\\b[^}]*\\}",
+    "^export\\s+(?:let|var)\\s+(?:POST|PUT|PATCH|DELETE|GET)\\b",
+    "^export\\s+const\\s*\\{",
+    "^export\\s*\\*",
+  ].join("|"),
+  "m"
+)
 
 function prefixReason(rel: string): string | undefined {
   for (const [prefix, reason] of PREFIX_ALLOWLIST) if (rel.startsWith(prefix)) return reason
@@ -222,10 +247,11 @@ describe("API route kapı kapsamı (#1222)", () => {
   })
 
   test("örnek: yazma çağrısı deseni okumaları yakalamaz", () => {
-    for (const call of ["x.create(", "x.createMany(", "x.update(", "x.updateMany(", "x.upsert(", "x.delete(", "x.deleteMany(", "p.$executeRaw`"]) {
+    for (const call of ["x.create(", "x.createMany(", "x.update(", "x.updateMany(", "x.updateManyAndReturn(", "x.update (", "x.upsert(", "x.delete(", "x.deleteMany(", "p.$executeRaw`"]) {
       expect(writesData(call)).toBe(true)
     }
-    for (const call of ["x.findMany(", "x.findFirst(", "x.count(", "x.aggregate(", "p.$queryRaw`", "cache.delete_(", "updateTag("]) {
+    // Prisma olmayan `.delete(` / `.update(` (Map, cache…) bilerek eşleşir: tarama fail-closed.
+    for (const call of ["x.findMany(", "x.findFirst(", "x.count(", "x.aggregate(", "p.$queryRaw`", "updateTag("]) {
       expect(writesData(call)).toBe(false)
     }
   })
@@ -235,6 +261,29 @@ describe("API route kapı kapsamı (#1222)", () => {
     expect(delegatesToWritingAction(exportBlock(get, "GET")!, get)).toBe(true)
     const read = `import { getIntakeAction } from "@/app/(app)/intakes/actions"\nexport async function GET() {\n  return getIntakeAction()\n}\n`
     expect(delegatesToWritingAction(exportBlock(read, "GET")!, read)).toBe(false)
+  })
+
+  test("örnek: taranamayan export biçimleri yakalanır", () => {
+    for (const bad of [
+      "export { GET }",
+      'export { GET } from "./impl"',
+      "export { x as POST }",
+      "export { a, handler as DELETE, b }",
+      "export let GET = h",
+      "export var PUT = h",
+      "export const { GET } = h",
+      'export * from "./x"',
+    ]) {
+      expect(UNSCANNABLE_EXPORT.test(`${bad}\n`)).toBe(true)
+    }
+    for (const ok of ["export async function GET() {}", "export const GET = async () => {}", "export const dynamic = \"force-dynamic\"", "export { dynamic }"]) {
+      expect(UNSCANNABLE_EXPORT.test(`${ok}\n`)).toBe(false)
+    }
+  })
+
+  test("örnek: handler dışındaki yardımcıdaki yazma da GET'i kapıya bağlar", () => {
+    const src = `async function touch() { await prisma.t.update({}) }\nexport const dynamic = "force-dynamic"\nexport async function GET() {\n  await touch()\n}\n`
+    expect(gateGap("GET", exportBlock(src, "GET")!, src)).toBe("kapısız")
   })
 
   test("route'lar taramanın göremediği export biçimlerini kullanmaz", () => {
