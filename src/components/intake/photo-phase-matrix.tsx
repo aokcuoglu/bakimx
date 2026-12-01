@@ -11,7 +11,7 @@ import {
 } from "@/lib/constants"
 import {
   buildPhotoPhaseMatrix,
-  phaseCoverSlides,
+  phaseAllSlides,
   type PhaseMatrixPhoto,
   type PhaseMatrixRow,
 } from "@/lib/photos/phase-matrix"
@@ -78,19 +78,19 @@ export function PhotoPhaseMatrix({
   const [carouselIndex, setCarouselIndex] = useState(0)
   const [carouselPhotos, setCarouselPhotos] = useState<LightboxPhoto[]>([])
 
-  /** Zoom: tek aşamadaki tüm kareler değil — üç aşamanın kapakları. */
-  function openPhaseZoom(row: PhaseMatrixRow, startPhase: PhotoPhaseKey) {
-    const covers = phaseCoverSlides(row)
-    if (covers.length === 0) return
-    const slides: LightboxPhoto[] = covers.map(({ phase, photo }) => ({
+  /** Zoom: satırın tüm kareleri (Kabul → Onarım → Teslim); tıklanan kareden açılır. */
+  function openPhaseZoom(row: PhaseMatrixRow, startPhotoId: string) {
+    const all = phaseAllSlides(row)
+    if (all.length === 0) return
+    const slides: LightboxPhoto[] = all.map(({ phase, photo, index, total }) => ({
       id: photo.id,
-      label: `${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]}`,
+      label: `${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]}${total > 1 ? ` (${index + 1}/${total})` : ""}`,
       note: photo.note,
       fileUrl: resolvePhotoSrc(photo),
     }))
     const startIndex = Math.max(
       0,
-      covers.findIndex((c) => c.phase === startPhase)
+      all.findIndex((s) => s.photo.id === startPhotoId)
     )
     setCarouselPhotos(slides)
     setCarouselIndex(startIndex)
@@ -196,9 +196,9 @@ export function PhotoPhaseMatrix({
         onOpenChange={(o) => {
           if (!o) setCompareRow(null)
         }}
-        onZoom={(phase) => {
+        onZoom={(photoId) => {
           if (!compareRow) return
-          openPhaseZoom(compareRow, phase)
+          openPhaseZoom(compareRow, photoId)
         }}
         canDelete={canDelete}
         onDeleted={onDeleted}
@@ -326,7 +326,7 @@ function PhaseCompareDialog({
   row: PhaseMatrixRow | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onZoom: (phase: PhotoPhaseKey) => void
+  onZoom: (photoId: string) => void
   canDelete?: boolean
   onDeleted?: () => void
   onAdd?: (phase: PhotoPhaseKey) => void
@@ -347,10 +347,13 @@ function PhaseCompareDialog({
           {PHOTO_PHASE_ORDER.map((phase) => {
             const cell = row.cells.find((c) => c.phase === phase)!
             const cover = cell.photos.find((p) => p.fileUrl) ?? cell.photos[0]
+            const others = cell.photos.filter((p) => p.fileUrl && p.id !== cover?.id)
+            const viewableCount = others.length + (cover?.fileUrl ? 1 : 0)
             return (
               <div key={phase} className="min-w-0 space-y-1.5">
                 <p className="text-xs font-medium text-muted-foreground text-center">
                   {PHOTO_PHASE_SHORT_LABELS[phase]}
+                  {viewableCount > 1 ? ` · ${viewableCount}` : ""}
                 </p>
                 {cover?.fileUrl ? (
                   <div className="relative">
@@ -369,7 +372,7 @@ function PhaseCompareDialog({
                       variant="secondary"
                       size="tile"
                       className="relative w-full aspect-square hover:ring-2 hover:ring-ring"
-                      onClick={() => onZoom(phase)}
+                      onClick={() => onZoom(cover.id)}
                       aria-label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} — büyüt`}
                     >
                       <MatrixThumb photoId={cover.id} fileUrl={cover.fileUrl} />
@@ -395,6 +398,34 @@ function PhaseCompareDialog({
                     <span className="text-xs">Ekle</span>
                   </Button>
                 )}
+                {others.length > 0 ? (
+                  <ul className="grid grid-cols-2 gap-1">
+                    {others.map((photo, i) => (
+                      <li key={photo.id} className="relative min-w-0">
+                        {canDelete ? (
+                          <PhotoDeleteButton
+                            photoId={photo.id}
+                            photoLabel={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} · ${i + 2}. fotoğraf`}
+                            onDeleted={() => {
+                              onOpenChange(false)
+                              onDeleted?.()
+                            }}
+                          />
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="tile"
+                          className="relative aspect-square w-full hover:ring-2 hover:ring-ring"
+                          onClick={() => onZoom(photo.id)}
+                          aria-label={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} — ${i + 2}. fotoğrafı büyüt`}
+                        >
+                          <MatrixThumb photoId={photo.id} fileUrl={photo.fileUrl!} />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             )
           })}

@@ -7,7 +7,7 @@ import {
   isDamagePhotoType,
   isVehiclePhotoType,
   partitionIntakePhotos,
-  phaseCoverSlides,
+  phaseAllSlides,
 } from "./phase-matrix"
 
 describe("partitionIntakePhotos", () => {
@@ -73,17 +73,19 @@ describe("buildPhotoPhaseMatrix", () => {
     expect(flat.map((p) => p.id)).toEqual(["i", "r", "d"])
   })
 
-  test("phaseCoverSlides uses one cover per phase, not every intake duplicate", () => {
+  test("phaseAllSlides lists every viewable photo in phase order", () => {
     const rows = buildPhotoPhaseMatrix([
+      { id: "r1", type: "front", phase: "repair_progress", fileUrl: "/d" },
       { id: "i1", type: "front", phase: "intake", fileUrl: "/a" },
       { id: "i2", type: "front", phase: "intake", fileUrl: "/b" },
-      { id: "i3", type: "front", phase: "intake", fileUrl: "/c" },
-      { id: "r1", type: "front", phase: "repair_progress", fileUrl: "/d" },
+      { id: "i3", type: "front", phase: "intake", fileUrl: null },
+      { id: "d1", type: "front", phase: "delivery", fileUrl: null },
     ])
     const front = rows.find((r) => r.type === "front")!
-    const covers = phaseCoverSlides(front)
-    expect(covers.map((c) => c.phase)).toEqual(["intake", "repair_progress"])
-    expect(covers.map((c) => c.photo.id)).toEqual(["i1", "r1"])
+    const slides = phaseAllSlides(front)
+    expect(slides.map((s) => s.photo.id)).toEqual(["i1", "i2", "r1"])
+    expect(slides.map((s) => s.phase)).toEqual(["intake", "intake", "repair_progress"])
+    expect(slides.map((s) => `${s.index + 1}/${s.total}`)).toEqual(["1/2", "2/2", "1/1"])
     expect(countFilledPhases(front)).toBe(2)
   })
 })
