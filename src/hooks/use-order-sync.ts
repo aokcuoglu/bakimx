@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 const POLL_INTERVAL_MS = 5000
 
@@ -86,10 +87,12 @@ export function useOrderSync(orderId: string | undefined, intervalMs: number = P
 
       inFlightRef.current = true
       try {
-        const res = await fetch(`/api/orders/${orderId}/version`, {
+        const res = await branchFetch(`/api/orders/${orderId}/version`, {
           cache: "no-store",
           headers: { "x-order-sync": "1" },
         })
+        // 403 branch_closed: branchFetch tam sayfa kurtarmaya gider ve hiç çözülmez
+        // (inFlightRef true kalır, yoklama durur); diğer hatalar sessizce atlanır.
         if (!res.ok) return
         const data = (await res.json()) as { version?: string }
         const version = data?.version

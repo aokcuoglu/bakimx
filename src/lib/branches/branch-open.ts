@@ -32,8 +32,11 @@ export const BRANCH_CLOSED_NOTICE_VALUE = "branch_closed"
  */
 export const BRANCH_CLOSED_DIGEST = "BRANCH_CLOSED"
 
+/** API 403 gövdesindeki `code` değeri; istemci fetch tüketicileri bunu tanır (#1292). */
+export const BRANCH_CLOSED_CODE = "branch_closed" as const
+
 export class BranchClosedError extends Error {
-  readonly code = "branch_closed"
+  readonly code = BRANCH_CLOSED_CODE
   readonly digest = BRANCH_CLOSED_DIGEST
   constructor(message: string = BRANCH_CLOSED_WRITE_MESSAGE) {
     super(message)
