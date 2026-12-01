@@ -12,6 +12,11 @@ import { prefetchCommonVehicleParts } from "@/lib/tecdoc/prefetch"
 import type { RuhsatHints } from "@/lib/vin/types"
 import type { Customer, Prisma, Vehicle } from "@prisma/client"
 import { classifyCustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
+import {
+  findTaxNumberOwner,
+  taxNumberBackfillSkippedWarning,
+  taxNumberOwnerReusedWarning,
+} from "@/lib/customers/capture-tax-number"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 
 function clean(value: unknown): string {
@@ -164,6 +169,8 @@ export async function POST(request: Request) {
       customerCreated: boolean
       vehicleCreated: boolean
       vehicleCustomerChanged: boolean
+      /** Transaction içinde üretilen uyarılar; yalnız commit sonrası yanıta eklenir. */
+      captureWarnings: string[]
     }
 
     try {
@@ -172,11 +179,24 @@ export async function POST(request: Request) {
         let customerCreated = false
         let vehicleCreated = false
         let vehicleCustomerChanged = false
+        const captureWarnings: string[] = []
 
         if (!customer) {
           customer = await tx.customer.findFirst({
             where: { workshopId: user.workshopId, phone },
           })
+
+          // Telefon eşleşmesi yoksa ve ruhsattaki vergi numarası başka bir
+          // müşterideyse ikinci kayıt açılmaz; araç o müşteriye bağlanır (#1249).
+          if (!customer) {
+            const taxOwner = await findTaxNumberOwner(tx, user.workshopId, taxIdentity.taxNumber)
+            if (taxOwner) {
+              customer = await tx.customer.findFirst({
+                where: { id: taxOwner.id, workshopId: user.workshopId },
+              })
+              if (customer) captureWarnings.push(taxNumberOwnerReusedWarning(taxOwner))
+            }
+          }
 
           if (!customer) {
             customer = await tx.customer.create({
@@ -197,19 +217,25 @@ export async function POST(request: Request) {
           }
         }
 
-        if (
-          (!customer.identityNumber && taxIdentity.identityNumber) ||
-          (!customer.taxNumber && taxIdentity.taxNumber)
-        ) {
+        const backfillIdentityNumber =
+          !customer.identityNumber && taxIdentity.identityNumber ? taxIdentity.identityNumber : null
+        let backfillTaxNumber =
+          !customer.taxNumber && taxIdentity.taxNumber ? taxIdentity.taxNumber : null
+        // Boş vergi numarası, numara başka bir müşterideyse doldurulmaz (#1249).
+        if (backfillTaxNumber) {
+          const taxOwner = await findTaxNumberOwner(tx, user.workshopId, backfillTaxNumber, customer.id)
+          if (taxOwner) {
+            backfillTaxNumber = null
+            captureWarnings.push(taxNumberBackfillSkippedWarning(taxOwner))
+          }
+        }
+
+        if (backfillIdentityNumber || backfillTaxNumber) {
           customer = await tx.customer.update({
             where: { id: customer.id },
             data: {
-              ...(!customer.identityNumber && taxIdentity.identityNumber
-                ? { identityNumber: taxIdentity.identityNumber }
-                : {}),
-              ...(!customer.taxNumber && taxIdentity.taxNumber
-                ? { taxNumber: taxIdentity.taxNumber }
-                : {}),
+              ...(backfillIdentityNumber ? { identityNumber: backfillIdentityNumber } : {}),
+              ...(backfillTaxNumber ? { taxNumber: backfillTaxNumber } : {}),
             },
           })
         }
@@ -260,7 +286,14 @@ export async function POST(request: Request) {
           },
         })
 
-        return { customer, vehicle, customerCreated, vehicleCreated, vehicleCustomerChanged }
+        return {
+          customer,
+          vehicle,
+          customerCreated,
+          vehicleCreated,
+          vehicleCustomerChanged,
+          captureWarnings,
+        }
       })
     } catch (createError: unknown) {
       if (
@@ -280,7 +313,15 @@ export async function POST(request: Request) {
       throw createError
     }
 
-    const { customer, vehicle, customerCreated, vehicleCreated, vehicleCustomerChanged } = result
+    const {
+      customer,
+      vehicle,
+      customerCreated,
+      vehicleCreated,
+      vehicleCustomerChanged,
+      captureWarnings,
+    } = result
+    warnings.push(...captureWarnings)
 
     if (customerCreated) {
       await AuditLogAction(user.workshopId, user.id, "Customer", customer.id, "customer_created_via_ocr")
