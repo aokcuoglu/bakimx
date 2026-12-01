@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test"
 import { BranchClosedError } from "@/lib/branches/branch-open"
+import { UserInactiveError } from "@/lib/user-inactive"
 
 let user: Record<string, unknown> | null = null
 let workshop: Record<string, unknown> | null = null
@@ -27,6 +28,11 @@ test("kapalı şube: etkin kullanıcıda da pasifte de BranchClosedError, yönle
   await expect(getAppData()).rejects.toBeInstanceOf(BranchClosedError)
   user = { ...user, isActive: false }
   await expect(getAppData()).rejects.toBeInstanceOf(BranchClosedError)
+})
+
+test("açık şubede pasif taklit edilen kullanıcı UserInactiveError fırlatır, yönlendirmez (#1230)", async () => {
+  user = { ...user, isActive: false, impersonatorAdminId: "admin1" }
+  await expect(getAppData()).rejects.toBeInstanceOf(UserInactiveError)
 })
 
 test("açık şubede pasif hesap session_inactive'e yönlenir; kullanıcı yoksa session_invalid", async () => {
