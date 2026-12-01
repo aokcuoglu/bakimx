@@ -16,13 +16,9 @@ describe("code-aware catch blocks recognise gate errors", () => {
     expect(seat).toBeLessThan(codeCheck)
   })
 
-  test("team toErr recognises every gate error before the code check", () => {
-    const src = read("app/(app)/settings/team/actions.ts")
-    const codeCheck = src.indexOf("(e as { code?: string })")
-    for (const name of ["SeatLimitError", "PlanWriteLockedError", "PasswordChangeRequiredError", "InternalWorkshopAccessError"]) {
-      const at = src.indexOf(`e instanceof ${name}`)
-      expect(at).toBeGreaterThan(-1)
-      expect(at).toBeLessThan(codeCheck)
-    }
+  test("team toErr tells Prisma errors apart by instanceof, not by a code field", () => {
+    const src = read("app/(app)/settings/team/errors.ts")
+    expect(src).toContain("instanceof Prisma.PrismaClientKnownRequestError")
+    expect(src).not.toMatch(/as \{ code\?: string \}/)
   })
 })
