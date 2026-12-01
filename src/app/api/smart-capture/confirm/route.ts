@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server"
 import { revalidatePath } from "next/cache"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
-import { assertWritableOr403 } from "@/lib/plan-guard"
+import { gateErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { normalizePhone, normalizePlate } from "@/lib/format"
 import { AuditLogAction } from "@/lib/audit"
@@ -56,9 +56,7 @@ function parseModelYear(value: unknown): number | null {
 
 export async function POST(request: Request) {
   try {
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("records.create")
     if (!hasWorkshopFeature(workshop, "ocrIntake")) {
       return NextResponse.json(
         { error: featureLockedMessage("ocrIntake"), code: "feature_locked" },
@@ -385,6 +383,8 @@ export async function POST(request: Request) {
       ...(warnings.length > 0 ? { warnings } : {}),
     })
   } catch (err) {
+    const gate = gateErrorResponse(err)
+    if (gate) return gate
     const message = err instanceof Error ? err.message : "Bir hata oluştu"
     console.error("[OCR CONFIRM ERROR]", err)
     return NextResponse.json({ error: message }, { status: 500 })

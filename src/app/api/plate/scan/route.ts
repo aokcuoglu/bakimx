@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { PSM } from "tesseract.js"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { AuditLogAction } from "@/lib/audit"
 import { prisma } from "@/lib/db"
@@ -13,7 +13,6 @@ import { getOcrProvider } from "@/lib/ocr/provider"
 import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { extractRegistrationText } from "@/lib/ocr/tesseract-text-extractor"
 import { assertFeature } from "@/lib/plan"
-import { assertWritableOr403 } from "@/lib/plan-guard"
 
 // Vision çağrısı / yerel OCR birkaç saniye sürebilir; Next'in varsayılan süresini
 // gevşet (proxy timeout ~60s'in altında kalır).
@@ -42,9 +41,7 @@ export const maxDuration = 60
 export async function POST(request: Request) {
   try {
     const allowNoPlate = new URL(request.url).searchParams.get("allowNoPlate") === "1"
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("records.create")
     // Plaka okuma Servis Paketi'ne dahil; ruhsat OCR'ı (ocrIntake) ek özelliktir (#782).
     assertFeature(workshop, "plateScan")
 

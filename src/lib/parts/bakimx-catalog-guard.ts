@@ -45,8 +45,8 @@ export async function bakimxCatalogRouteGuard(): Promise<NextResponse | { worksh
  * geçtiği kapının AYNISINI koyar: `requireWritableWorkshop(permission)` → plan
  * yazma kilidi + geçici şifre kapısı + rol kapısı (bkz. src/lib/auth.ts).
  * Yazma yolu bir route handler olduğu için `src/lib/rbac-coverage.test.ts` bu
- * dosyayı taramaz — kapıyı burada TEK yerde tutmak, o kapsam testinin
- * göremediği yolun da elle atlanmamasını sağlıyor.
+ * dosyayı taramaz; route'ları `src/lib/api-route-gate-coverage.test.ts` tarar
+ * ve bu kapıyı çağıran handler'ı geçerli sayar.
  *
  * Kapı hataları `throw` eder (rol/plan/şifre); route bunları 403'e çevirebilsin
  * diye burada yakalanmaz — {@link bakimxWriteGuardResponse} kullanın.

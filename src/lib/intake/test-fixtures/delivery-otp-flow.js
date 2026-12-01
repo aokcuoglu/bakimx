@@ -29,7 +29,8 @@ const prisma = {
   $transaction: async (fn) => fn(prisma)
 };
 mock.module("@/lib/db", () => ({ prisma }));
-mock.module("@/lib/auth", () => ({ getCurrentUserWithWorkshop: async () => ({ user: { id: "user", workshopId: "tenant" }, workshop: {} }) }));
+let passwordChecks = 0;
+mock.module("@/lib/auth", () => ({ getCurrentUserWithWorkshop: async () => ({ user: { id: "user", workshopId: "tenant" }, workshop: {} }), assertPasswordChanged: () => { passwordChecks++; } }));
 mock.module("@/lib/plan", () => ({ PlanWriteLockedError: class extends Error {
 }, getPlanState: () => ({ canWrite: true }) }));
 mock.module("@/lib/audit", () => ({ AuditLogAction: async () => {} }));
@@ -64,3 +65,4 @@ found = false;
 assert.ok((await request("intake")).error);
 assert.equal(sendCount, before);
 console.log("delivery flow passed: mock, real redaction, hash, wrong code, delivery, failure, tenant");
+assert.ok(passwordChecks >= 2, "both OTP actions apply the password gate");
