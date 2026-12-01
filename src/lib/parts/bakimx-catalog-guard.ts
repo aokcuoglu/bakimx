@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
-import { BranchClosedError } from "@/lib/branches/branch-open"
-import { hasWorkshopFeature, PlanFeatureLockedError } from "@/lib/plan"
+import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
 import { type Permission } from "@/lib/roles"
 
@@ -76,24 +75,6 @@ export async function bakimxCatalogWriteGuard(
   return { workshopId: user.workshopId, userId: user.id }
 }
 
-/**
- * Kapıdan fırlayan hatayı ({@link bakimxCatalogWriteGuard}) istemcinin
- * anlayacağı 403'e çevirir. Beklenmeyen hatalar da 403'e düşer: yazma ucunda
- * "emin değilsen reddet" doğru varsayılan.
- */
-export function bakimxWriteGuardResponse(error: unknown): NextResponse {
-  if (error instanceof PlanFeatureLockedError) {
-    return NextResponse.json(
-      { error: error.message, code: error.code, feature: error.feature },
-      { status: 403 },
-    )
-  }
-  if (error instanceof BranchClosedError) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: 403 })
-  }
-  const message =
-    error instanceof Error && error.message
-      ? error.message
-      : "Bu işlem için yetkiniz yok."
-  return NextResponse.json({ error: message }, { status: 403 })
-}
+// Test dosyaları `@/lib/auth`u kısmi `mock.module` ile sahteler; yanıt eşlemesi
+// auth'a bağlı olmasın diye ayrı modülde durur (bkz. src/lib/api-errors.ts notu).
+export { bakimxWriteGuardResponse } from "./bakimx-write-guard-response"

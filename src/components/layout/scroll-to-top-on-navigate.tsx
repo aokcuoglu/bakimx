@@ -5,9 +5,12 @@ import { usePathname, useSearchParams } from "next/navigation"
 
 import {
   alignToHashWhenReady,
+  isHistoryTraversal,
+  popstateLocation,
   setupFullLoadAlignment,
   shouldAlignOnNavigation,
   type DocumentLoadGate,
+  type NavState,
 } from "@/components/layout/hash-target-scroll"
 
 function hashTargetId(): string {
@@ -52,11 +55,11 @@ function NavigationScroll() {
   const pathname = usePathname()
   const search = useSearchParams().toString()
   const previous = useRef({ pathname, search, hash: "" })
-  const historyTraversal = useRef(false)
+  const historyTraversal = useRef<NavState | null>(null)
 
   useEffect(() => {
     const mark = () => {
-      historyTraversal.current = true
+      historyTraversal.current = popstateLocation(window.location.pathname, window.location.search)
     }
     window.addEventListener("popstate", mark)
     return () => window.removeEventListener("popstate", mark)
@@ -67,8 +70,9 @@ function NavigationScroll() {
     const id = hashTargetId()
     previous.current = { pathname, search, hash: id }
     // Bayrak her çalışmada tüketilir: bayat kalıp sonraki gezintiyi yutmaz.
-    const traversal = historyTraversal.current
-    historyTraversal.current = false
+    // Yalnız bayrağı koyan adımın vardığı konumda geçerlidir (#1261).
+    const traversal = isHistoryTraversal(historyTraversal.current, { pathname, search })
+    historyTraversal.current = null
     const action = shouldAlignOnNavigation(prev, { pathname, search }, traversal, id, prev.hash)
     if (action === "top") window.scrollTo({ top: 0, left: 0, behavior: "instant" })
     else if (action === "wait-for-hash") return alignToHashWhenReady(id)
