@@ -36,6 +36,7 @@ import {
   withCustomerOption,
   type CustomerLike,
 } from "@/lib/vehicles/customer-options"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type Customer = CustomerLike
 
@@ -172,7 +173,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
     try {
       const url = isEdit ? `/api/vehicles/${initial?.id}` : "/api/vehicles"
       const method = isEdit ? "PUT" : "POST"
-      const res = await fetch(url, { method, body: formData })
+      const res = await branchFetch(url, { method, body: formData })
       const data = await res.json()
       if (data.success) {
         router.push(isEdit ? `/vehicles/${initial?.id}` : "/vehicles")

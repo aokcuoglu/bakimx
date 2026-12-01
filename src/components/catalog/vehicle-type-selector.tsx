@@ -6,6 +6,7 @@ import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 interface VehicleBrand {
   id: number
@@ -40,7 +41,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   // Declare fetch functions before useEffect to avoid "accessed before declaration" errors
   const fetchBrands = async () => {
     try {
-      const res = await fetch("/api/vehicle-catalog/brands")
+      const res = await branchFetch("/api/vehicle-catalog/brands")
       const data = await res.json()
       setBrands(data.brands || [])
     } catch (error) {
@@ -51,7 +52,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchModels = async (brandId: number) => {
     try {
       setLoading(true)
-      const res = await fetch(`/api/vehicle-catalog/models?brandId=${brandId}`)
+      const res = await branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}`)
       const data = await res.json()
       setModels(data.models || [])
     } catch (error) {
@@ -64,7 +65,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchTypes = async (brandId: number, modelId: number) => {
     try {
       setLoading(true)
-      const res = await fetch(`/api/vehicle-catalog/types?brandId=${brandId}&modelId=${modelId}`)
+      const res = await branchFetch(`/api/vehicle-catalog/types?brandId=${brandId}&modelId=${modelId}`)
       const data = await res.json()
       setTypes(data.types || [])
     } catch (error) {
@@ -77,7 +78,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchTypeNames = async () => {
     if (selectedIds.length === 0) return
     try {
-      const res = await fetch(`/api/vehicle-catalog/types/names?ids=${selectedIds.join(",")}`)
+      const res = await branchFetch(`/api/vehicle-catalog/types/names?ids=${selectedIds.join(",")}`)
       const data = await res.json()
       setTypeNames(data.names || {})
     } catch (error) {

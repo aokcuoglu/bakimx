@@ -11,6 +11,7 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { trEquals, trIncludes } from "@/lib/tr-search"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type Brand = { id: number; name: string }
 type Model = { id: number; name: string }
@@ -43,7 +44,7 @@ export function VehicleBrandModelPicker({
   // Load brands once.
   useEffect(() => {
     let active = true
-    fetch("/api/vehicle-catalog/brands")
+    branchFetch("/api/vehicle-catalog/brands")
       .then((r) => r.json())
       .then((d) => { if (active) setBrands(Array.isArray(d?.brands) ? d.brands : []) })
       .catch(() => { if (active) setBrands([]) })
@@ -91,7 +92,7 @@ export function VehicleBrandModelPicker({
     setLoadingModels(true)
     const q = modelQuery.trim()
     const t = setTimeout(() => {
-      fetch(`/api/vehicle-catalog/models?brandId=${brandId}${q ? `&q=${encodeURIComponent(q)}` : ""}`)
+      branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}${q ? `&q=${encodeURIComponent(q)}` : ""}`)
         .then((r) => r.json())
         .then((d) => { if (active) setModels(Array.isArray(d?.models) ? d.models : []) })
         .catch(() => { if (active) setModels([]) })
