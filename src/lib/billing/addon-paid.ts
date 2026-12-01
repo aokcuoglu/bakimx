@@ -4,7 +4,7 @@ import { ADDON_CATALOG } from "../plans-catalog"
 /**
  * Ek özellik "ücretli anahtar" kuralının TEK kaynağı (#1204). Yaprak modül:
  * `addon-pricing.ts` ve `addon-cancellation.ts` buradan alır, birbirini içe
- * aktarmaz (döngü kapısı: `addon-import-cycle.test.ts`). Yalnız tip içe
+ * aktarmaz (döngü kapısı: `addon-paid.test.ts`). Yalnız tip içe
  * aktarımı yapar; istemci paketine `@prisma/client` çalışma zamanı girmez.
  */
 

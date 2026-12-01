@@ -56,8 +56,7 @@ describe("addon-pricing ↔ addon-cancellation döngüsü (#1204)", () => {
     expect(importsOf(read("addon-paid.ts")).filter((s) => s.endsWith("addon-cancellation"))).toEqual([])
   })
 
-  test("yaprak modül pricing/cancellation'a ve prisma'ya bağlanmaz", () => {
-    const specs = importsOf(read("addon-paid.ts"))
-    expect(specs.filter((s) => /addon-(pricing|cancellation)|prisma/.test(s))).toEqual([])
+  test("yaprak modülün içe aktarımları tam olarak beklenen küme (yeni bağımlılık bilinçli incelensin)", () => {
+    expect(importsOf(read("addon-paid.ts")).sort()).toEqual(["../plan", "../plans-catalog"])
   })
 })
