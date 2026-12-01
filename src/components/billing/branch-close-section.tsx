@@ -4,8 +4,10 @@ import { useId, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { closeBranchAction } from "@/app/(app)/settings/plans/actions"
+import Link from "next/link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { addonRowId } from "@/lib/billing/addon-purchase"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -44,13 +46,22 @@ function warningLines(row: BranchCloseSectionRow): string[] {
  * kullanılan şube hakkından düşer. Engeller (serviste iş emri, açık randevu)
  * onayı kaldırır; sunucu aynı kuralı kilit altında yeniden uygular.
  */
-export function BranchCloseSection({ branches }: { branches: BranchCloseSectionRow[] }) {
+export function BranchCloseSection({
+  branches,
+  slotCancelAfterClose = false,
+}: {
+  branches: BranchCloseSectionRow[]
+  /** Kapatma sonrası ek şube hakkı iptali gerçekten mümkün olacak mı (#1193); sayfa sunucu kuralıyla hesaplar. */
+  slotCancelAfterClose?: boolean
+}) {
   const router = useRouter()
   const headingId = useId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const keepRef = useRef<HTMLButtonElement>(null)
   // Başarıdan sonra tetikleyici satır listeden düşer; odak bölüm başlığına taşınır.
   const focusHeadingOnClose = useRef(false)
+  // "Çoklu şube satırına git" bağlantısı: kapanış sonrası satır görünür ve odaklanır (#1193).
+  const focusSlotRowOnClose = useRef(false)
   // Ayrı `open`: kapanış animasyonu boyunca son seçilen şube çizilmeye devam eder.
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<BranchCloseSectionRow | null>(null)
@@ -63,6 +74,7 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
 
   function openFor(row: BranchCloseSectionRow) {
     focusHeadingOnClose.current = false
+    focusSlotRowOnClose.current = false
     setError(null)
     setSelected(row)
     setOpen(true)
@@ -129,6 +141,15 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
             keepRef.current?.focus()
           }}
           onCloseAutoFocus={(event) => {
+            if (focusSlotRowOnClose.current) {
+              focusSlotRowOnClose.current = false
+              event.preventDefault()
+              // Kaydırma hash gezinmesinin Radix kaydırma kilidiyle yarışına bırakılmaz.
+              const row = document.getElementById(addonRowId("multiBranch"))
+              row?.scrollIntoView({ block: "start", behavior: "instant" })
+              row?.focus({ preventScroll: true })
+              return
+            }
             if (!focusHeadingOnClose.current) return
             event.preventDefault()
             headingRef.current?.focus()
@@ -149,7 +170,26 @@ export function BranchCloseSection({ branches }: { branches: BranchCloseSectionR
               Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
               başka şubesi olanlar orada çalışmaya devam eder. Bekleyen davetler iptal edilir.
             </p>
-            <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
+            {slotCancelAfterClose ? (
+              <p>
+                Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz. Kapattıktan sonra
+                boşalan hakkı “Çoklu şube” satırından dönem sonunda iptal edebilirsiniz.{" "}
+                <Button asChild variant="link" size="inline">
+                  <Link
+                    href={`#${addonRowId("multiBranch")}`}
+                    onClick={() => {
+                      if (pending) return
+                      focusSlotRowOnClose.current = true
+                      setOpen(false)
+                    }}
+                  >
+                    “Çoklu şube” satırına git
+                  </Link>
+                </Button>
+              </p>
+            ) : (
+              <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
+            )}
           </div>
 
           {blocked && (

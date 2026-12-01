@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { PENDING_PAYMENT_NOTICE_ID } from "@/lib/billing/addon-purchase"
 import { describeBillingOrder, pendingOrderActivationSubject } from "@/lib/billing/addon-pricing"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
@@ -26,7 +27,7 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
 
   return (
     <>
-    <Alert variant="warning" role="status" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <Alert id={PENDING_PAYMENT_NOTICE_ID} variant="warning" role="status" className="scroll-mt-[calc(var(--app-sticky-top,58px)+1rem)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-2.5">
         <Clock className="mt-0.5 size-4 shrink-0 text-warning-strong" aria-hidden="true" />
         <div className="min-w-0">

@@ -13,6 +13,7 @@ import {
   pendingBranchSlotCancellation,
   pendingBranchSlotCancelNotice,
 } from "@/lib/billing/branch-slots"
+import { resumeBlockedBy, shouldCountPendingOrders } from "@/lib/billing/branch-slot-preflight"
 import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { actorCan } from "@/lib/roles"
 import { assertCan } from "@/lib/rbac"
@@ -137,6 +138,8 @@ export async function POST(request: Request) {
               isAccountWorkshop
                 ? pendingBranchSlotCancelNotice({ isAccountWorkshop, ...account, now: new Date() })
                 : null,
+              // Şube oturumunda bildirim null kalır (eski kod/metin); sayım yine tek kuralla görünür.
+              pendingBranchSlotCancellation(account),
             )
           }
 
@@ -251,8 +254,25 @@ export async function GET() {
       maxPurchasable: usage.maxPurchasable,
       // Bekleyen ek şube iptali varken satın alma önerilmez; sunucu onu reddeder (#1175).
       pendingCancel: usage.pendingCancel,
+      pendingCancelApplying: usage.pendingCancelNotice?.applying === true,
     })
     const notice = usage.pendingCancelNotice
+    // Geri almayı engelleyen bekleyen ödeme (#1193): `resumeAddon` ile aynı kapsam (bu atölye).
+    // Kapat-aç sonrası sihirbaz aynı reddedilecek "İptali geri al"ı yeniden sunmasın diye ön kontrol
+    // söyler; yalnız geri alma yetkisi olan hesap atölyesi için hesaplanır, okuma yolunda
+    // süresi dolmuş sipariş serbest bırakılmaz.
+    const blockGate = {
+      resumable: notice?.resumable === true,
+      canManageBilling: actorCan(user, "billing.manage"),
+      isAccountWorkshop: usage.isAccountWorkshop,
+    }
+    const resumeBlocked = resumeBlockedBy({
+      ...blockGate,
+      // Sorgu yalnız ucuz koşullar sağlanınca koşar.
+      pendingOrderCount: shouldCountPendingOrders(blockGate)
+        ? await prisma.billingOrder.count({ where: { workshopId: workshop.id, status: "pending_payment" } })
+        : 0,
+    })
     return NextResponse.json({
       used: usage.used,
       limit: usage.limit,
@@ -265,6 +285,7 @@ export async function GET() {
             effectiveAt: notice.effectiveAt.toISOString(),
             resumable: notice.resumable,
             applying: notice.applying,
+            resumeBlockedBy: resumeBlocked,
           }
         : null,
     })

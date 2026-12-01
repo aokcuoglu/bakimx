@@ -4,7 +4,9 @@ import {
   cancelPendingNote,
   exhaustedNote,
   exhaustedPanelActions,
+  resumeBlockedBy,
   resumeFailedNote,
+  shouldCountPendingOrders,
   type PendingCancelPreflight,
   type SlotPreflight,
 } from "./branch-slot-preflight"
@@ -66,6 +68,56 @@ describe("exhaustedPanelActions (#1180)", () => {
     for (const purchase of ["notAccount", "needsPackage", "maxReached"] as const) {
       expect(exhaustedPanelActions(slots(purchase, pending()), false)).toEqual({ primary: null, dismissLabel: "Vazgeç" })
     }
+  })
+})
+
+describe("bekleyen ödeme yüzünden geri alma engeli (#1193)", () => {
+  const blocked = () => pending({ resumeBlockedBy: "pendingOrder" })
+
+  test("kapat-aç sonrası yeniden 'İptali geri al' değil, bekleyen ödemeye bağlantı sunulur", () => {
+    expect(exhaustedPanelActions(slots("cancelPending", blocked()), false)).toEqual({
+      primary: "pendingPayment",
+      dismissLabel: "Vazgeç",
+    })
+  })
+
+  test("sebep, ret iletisi olmadan da söylenir ve geri alma sözü verilmez", () => {
+    const note = exhaustedNote(slots("cancelPending", blocked()))
+    expect(note).toBe(resumeFailedNote(ADDON_CANCEL_ERRORS.pending_order_resume))
+    expect(note).not.toContain("İptali geri alırsanız")
+  })
+
+  test("engel bilinmiyorsa (null, yetkisiz kullanıcı) ya da yoksa olağan akış", () => {
+    expect(exhaustedPanelActions(slots("cancelPending", pending({ resumeBlockedBy: null })), false).primary).toBe("resume")
+    expect(exhaustedPanelActions(slots("cancelPending", pending()), false).primary).toBe("resume")
+    expect(exhaustedNote(slots("cancelPending", pending({ resumeBlockedBy: null })))).toBe(cancelPendingNote(pending()))
+  })
+
+  test("uygulanan iptal engeli aşar: düğme yok, uygulanıyor metni", () => {
+    const applying = pending({ resumeBlockedBy: "pendingOrder", applying: true, resumable: false })
+    expect(exhaustedPanelActions(slots("cancelPending", applying), false)).toEqual({ primary: null, dismissLabel: "Kapat" })
+    expect(exhaustedNote(slots("cancelPending", applying))).toBe(cancelPendingNote(applying))
+  })
+})
+
+describe("resumeBlockedBy (#1193)", () => {
+  const base = { resumable: true, canManageBilling: true, isAccountWorkshop: true, pendingOrderCount: 1 }
+  test("bekleyen ödeme + tüm koşullar → pendingOrder", () => {
+    expect(resumeBlockedBy(base)).toBe("pendingOrder")
+  })
+  test("bekleyen ödeme yoksa null", () => {
+    expect(resumeBlockedBy({ ...base, pendingOrderCount: 0 })).toBeNull()
+  })
+  test("geri alınamaz, yetkisiz ya da şube oturumunda engel bilinmez (null)", () => {
+    expect(resumeBlockedBy({ ...base, resumable: false })).toBeNull()
+    expect(resumeBlockedBy({ ...base, canManageBilling: false })).toBeNull()
+    expect(resumeBlockedBy({ ...base, isAccountWorkshop: false })).toBeNull()
+  })
+  test("sayım sorgusu yalnız ucuz koşullar sağlanınca gerekir", () => {
+    expect(shouldCountPendingOrders(base)).toBe(true)
+    expect(shouldCountPendingOrders({ ...base, resumable: false })).toBe(false)
+    expect(shouldCountPendingOrders({ ...base, canManageBilling: false })).toBe(false)
+    expect(shouldCountPendingOrders({ ...base, isAccountWorkshop: false })).toBe(false)
   })
 })
 

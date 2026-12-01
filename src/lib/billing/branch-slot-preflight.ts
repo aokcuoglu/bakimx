@@ -14,6 +14,34 @@ export type PendingCancelPreflight = {
   resumable: boolean
   /** Tarih geçti, cron henüz uygulamadı. */
   applying: boolean
+  /**
+   * Geri almayı bugün engelleyen bilinen neden (#1193): hesap atölyesinde bekleyen
+   * ödeme. `null` = engel yok ya da kullanıcı `billing.manage` sahibi değil (bilinmez).
+   */
+  resumeBlockedBy?: "pendingOrder" | null
+}
+
+/**
+ * Geri almayı engelleyen bekleyen ödeme (#1193). Ucuz koşullar (`resumable`,
+ * `billing.manage`, hesap atölyesi) sağlanmadan sayım sorgusuna gerek yoktur:
+ * çağıran `pendingOrderCount`u tembel okur (`null` = okunmadı) ve yalnız
+ * {@link shouldCountPendingOrders} doğruysa sorgular.
+ */
+export function shouldCountPendingOrders(i: {
+  resumable: boolean
+  canManageBilling: boolean
+  isAccountWorkshop: boolean
+}): boolean {
+  return i.resumable && i.canManageBilling && i.isAccountWorkshop
+}
+
+export function resumeBlockedBy(i: {
+  resumable: boolean
+  canManageBilling: boolean
+  isAccountWorkshop: boolean
+  pendingOrderCount: number
+}): "pendingOrder" | null {
+  return shouldCountPendingOrders(i) && i.pendingOrderCount > 0 ? "pendingOrder" : null
 }
 
 export type SlotPreflight = {
@@ -71,6 +99,10 @@ export function exhaustedNote(slots: SlotPreflight, resumeError: string | null =
   if (slots.purchase === "cancelPending") {
     const pending = slots.pendingCancel
     if (resumeError !== null && pending?.resumable === true && !pending.applying) return resumeFailedNote(resumeError)
+    // Sihirbaz kapat-aç ile yeniden açıldığında ret iletisi kaybolur; sebep ön kontrolden gelir (#1193).
+    if (pending?.resumable === true && !pending.applying && pending.resumeBlockedBy === "pendingOrder") {
+      return resumeFailedNote(ADDON_CANCEL_ERRORS.pending_order_resume)
+    }
     return cancelPendingNote(pending)
   }
   return EXHAUSTED_NOTE[slots.purchase]
@@ -78,7 +110,7 @@ export function exhaustedNote(slots: SlotPreflight, resumeError: string | null =
 
 export type ExhaustedPanelActions = {
   /** Panelin birincil düğmesi; `null` = yalnız kapatma düğmesi. */
-  primary: "purchase" | "resume" | "packages" | null
+  primary: "purchase" | "resume" | "packages" | "pendingPayment" | null
   dismissLabel: "Vazgeç" | "Kapat"
 }
 
@@ -94,6 +126,7 @@ export function exhaustedPanelActions(slots: SlotPreflight, resumeFailed: boolea
   if (slots.purchase === "cancelPending") {
     const pending = slots.pendingCancel
     if (pending?.resumable === true && !pending.applying) {
+      if (pending.resumeBlockedBy === "pendingOrder") return { primary: "pendingPayment", dismissLabel: "Vazgeç" }
       return { primary: resumeFailed ? "packages" : "resume", dismissLabel: "Vazgeç" }
     }
     return { primary: null, dismissLabel: "Kapat" }

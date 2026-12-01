@@ -18,7 +18,7 @@ import { BillingCycleToggle } from "./billing-cycle-toggle"
 import { PlanPackages, type BranchSlotsView } from "@/components/billing/plan-packages"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
-import type { AddonLandingReason } from "@/lib/billing/addon-landing"
+import type { AddonLandingNotice } from "@/lib/billing/addon-landing"
 import { ManagePlanDialog } from "@/components/billing/manage-plan-dialog"
 import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components/billing/order-summary-lines"
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
@@ -127,7 +127,7 @@ export function BillingPlanManager({
   /** `?addon=` bağlantısından gelen: satın alma penceresi açık başlar. */
   initialAddon?: AddonOrderKey
   /** `?addon=` geldi ama pencere açılmadıysa nedeni (ek özellik bölümünde uyarı). */
-  addonNotice?: { reason: AddonLandingReason; message: string }
+  addonNotice?: AddonLandingNotice
   usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
   /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
   addonCancel?: AddonCancelState
@@ -262,6 +262,7 @@ export function BillingPlanManager({
           <PlanPackages
             presentation="settings"
             ownedTier={ownedTier}
+            currentPeriodEnd={currentPeriodEnd}
             workshopName={workshopName}
             hasPendingOrder={hasPendingOrder}
             canPurchase={canPurchase}

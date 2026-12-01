@@ -62,3 +62,37 @@ test("şubede tek not: 'yöneticinizle görüşün' ve satır başı 'Ana şubed
   )
   expect(member).toContain("Paket değişikliği için yöneticinizle görüşün.")
 })
+
+test("açık dönemli premium hesaba 'Paketi satın al' çıkmaz, devre dışı 'Dönem sonunda alınabilir' çıkar (#1193)", () => {
+  const props = { ...common, presentation: "settings", checkoutBasePath: "/checkout", onSelectPlan: () => {} } as const
+  const open = new Date(Date.now() + 86_400_000 * 20)
+  const premium = renderToStaticMarkup(createElement(PlanPackages, { ...props, ownedTier: "premium", currentPeriodEnd: open }))
+  expect(premium).toContain("Dönem sonunda alınabilir")
+  expect(premium).toContain("aria-describedby=")
+  expect(premium).toContain("Ödenmiş dönem sürerken paket değiştirilemez")
+  // Aynı paket: "Mevcut paket".
+  expect(renderToStaticMarkup(createElement(PlanPackages, { ...props, ownedTier: "pro", currentPeriodEnd: open }))).toContain("Mevcut paket")
+  expect(premium).not.toContain("Paketi satın al")
+  // Dönemi bitmiş premium ve eski paket hâlâ alabilir.
+  const ended = new Date(Date.now() - 86_400_000)
+  expect(renderToStaticMarkup(createElement(PlanPackages, { ...props, ownedTier: "premium", currentPeriodEnd: ended }))).toContain("Paketi satın al")
+  expect(renderToStaticMarkup(createElement(PlanPackages, { ...props, ownedTier: "lite", currentPeriodEnd: open }))).toContain("Paketi satın al")
+})
+
+test("ayarlar satırları atlama kimliği taşır, herkese açık sayfa taşımaz; bekleyen iptal notu satıra bağlanır (#1193)", () => {
+  const settings = renderToStaticMarkup(createElement(PlanPackages, { ...common, presentation: "settings", checkoutBasePath: "/checkout" }))
+  expect(settings).toContain('id="ayarlar-ek-ozellik-vinLookup"')
+  expect(settings).toContain('id="ayarlar-ek-ozellik-multiBranch"')
+  const pub = renderToStaticMarkup(createElement(PlanPackages, { ...common, presentation: "public", checkoutBasePath: "/register" }))
+  expect(pub).not.toContain("ayarlar-ek-ozellik-")
+  const withNotice = renderToStaticMarkup(
+    createElement(PlanPackages, {
+      ...common,
+      presentation: "settings",
+      checkoutBasePath: "/checkout",
+      addonNotice: { reason: "addonCancelPending", message: "Not", rowKey: "ocrIntake" },
+    }),
+  )
+  expect(withNotice).toContain('href="#ayarlar-ek-ozellik-ocrIntake"')
+  expect(withNotice).toContain("satırına git")
+})
