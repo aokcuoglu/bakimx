@@ -70,7 +70,11 @@ export function gateErrorResponse(err: unknown): NextResponse | null {
 }
 
 export function apiErrorResponse(err: unknown): NextResponse {
-  return gateErrorResponse(err) ?? NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
+  const gate = gateErrorResponse(err)
+  if (gate) return gate
+  // Kapı hatası olmayan her şey jenerik 500 olur; tek iz bu log (yalnız hata nesnesi).
+  console.error("[api] beklenmeyen hata:", err)
+  return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
 }
 
 /**
