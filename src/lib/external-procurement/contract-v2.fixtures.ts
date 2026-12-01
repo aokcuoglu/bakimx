@@ -44,3 +44,6 @@ export const contractOrder = {
   cancellationRequest: null,
   createdAt: "2026-11-18T10:01:00.000Z",
 }
+
+/** Contract 2.5: orders placed with X-Partner-Customer-Id carry an opaque customerRef. */
+export const contractOrderWithCustomerRef = { ...contractOrder, customerRef: "cust-42" }
