@@ -236,7 +236,7 @@ kod yazmadan önce hangisinin kapsamına girdiğine bak:
 | `src/lib/action-gate-result-coverage.test.ts` (#1280) | `src/app/**/*actions.ts` içinde (admin/ hariç) çıplak `await requireWritableWorkshop(` / `await requireWritableFeatureWorkshop(` — kapı hatası fırlarsa istemcide toast yerine genel hata ekranı açılır; kapı `resolveGate(() => …)` ile çağrılır ve `{ error, code, gate }` (`{ ok }` şekilli action'da `gateOkFalse`) döner (#1225). Ayrıca `resolveGate` kullanan bir action'ı içe aktaran `src/app/api/**/route.ts` `gateActionResultResponse` içermeli (yoksa kapı sonucu 400/200 olur). Kör nokta: değişkene atanıp sonra beklenen ya da `.then` ile zincirlenen kapı, başka adla içe aktarılan kapı, `src/lib` yardımcıları, `*actions.ts` adlı olmayan `"use server"` dosyaları; route iddiası dosya düzeyindedir; istemcinin sonucu gösterdiğini denetlemez. İstisna `ALLOWLIST`e gerekçesiyle (`harness:gates`'te) |
 | `src/middleware-api-prefixes.test.ts` (#1240) | `src/app/api/*` altında yeni bir üst dizin `middleware.ts`'teki `PROTECTED_API_PREFIX`e eklenmemiş ve testteki `EXCLUDED` haritasında gerekçesiyle de yok — listede olmayan iş yeri API'si oturumsuz isteği middleware'de 401'lemez, satış oturumunu 403'lemez (`/api/vin`, `/api/plate` böyle açıktaydı). Liste `middleware.ts` kaynağından ayrıştırılır (dosya yalnız `middleware`/`config` dışa vermeli). Bilinçli public/imzalı dizin `EXCLUDED`a ≥20 karakter gerekçeyle (`harness:gates`'te) |
 | `src/lib/intake/photo-visibility.test.ts` | Fotoğraf okuyan sorguda `VISIBLE_PHOTO` filtresinin unutulması — soft-delete edilmiş kare galeride/PDF'te geri görünür |
-| `src/lib/test-mock-isolation.test.ts` | Kendi test dosyası olan bir modülün `mock.module` ile sahtelenmesi — sahte süreç geneli kalıcıdır ve asıl testi dosya sırasına göre düşürür (§7) |
+| `src/lib/test-mock-isolation.test.ts` | Kendi test dosyası olan bir modülün `mock.module` ile sahtelenmesi — sahte süreç geneli kalıcıdır ve asıl testi dosya sırasına göre düşürür (§7). "Kendi testi" = `<modül>.test.ts` ya da modülü doğrudan (takma ad/göreli, statik/`await import`) içe aktarıp sahtelemeyen her test (#1280); `src/lib/testing/*.ts` ortak sahteleri de taranır. İstisna modül ya da `dosya::modül` anahtarıyla gerekçesiyle |
 | `src/lib/format-date-coverage.test.ts` | `timeZone` vermeyen tarih/saat biçimlemesi (`toLocaleDateString`/`toLocaleTimeString`/`Intl.DateTimeFormat`, tarih seçenekli `toLocaleString`) ve sunucu dosyasında `date-fns` — prod konteyneri UTC'de koşarsa 09:00 randevu 06:00 görünür (#861). Biçimleme `@/lib/format-date` ile |
 | `src/lib/istanbul-bounds-coverage.test.ts` | Süreç saat diliminde gece yarısı kuran çok argümanlı `new Date(y, m, d)`, `.setHours(` ve `.toDateString(` — prod konteyneri UTC'de koşarsa "bugün" TR 03:00'te başlar, TR 00:00–03:00 kayıtları önceki güne/aya düşer (#874, #904). Gün/ay sınırları `@/lib/istanbul-time` ile (`istanbulDayBounds`, `istanbulDayStart`, `istanbulMonthStart`). Tüm `src/`'i tarar, `"use client"` dosyaları dahil; istisna yalnız gerekçesiyle `INTENTIONAL`a, geçiş bekleyen dosya issue numarasıyla `PENDING_MIGRATION`a |
 | `src/lib/app-route-segments.test.ts` (#1158) | Ana sitede (bakimx.com) bilinmeyen yol 404, bilinen uygulama segmenti app host'a 301 — `src/app/(app)` ya da kökteki yeni uygulama dizini `APP_ROUTE_SEGMENTS`'e yazılmazsa eski bağlantısı 404 verir; `(site)` altındaki sayfa `src/lib/public-pages.ts`'te yoksa prod ana sitede 404 verir (`harness:gates`'te) |
@@ -301,6 +301,24 @@ test ettiğin şeyse, kodu ayır — BAK-129'da alıcı çözümlemesi
 `@/lib/push/send`'i hiç yüklemiyor. `src/lib/test-mock-isolation.test.ts` bunu
 tarar; gerçekten gerekiyorsa allowlist'e gerekçesiyle ekle.
 
-Lokalde tek dosya çalıştırmak bu sınıfı **yakalamaz** — `bun test`i tam koş, ve
-sıra şüphesi varsa sahteleyen dosyayı alfabetik olarak öne alacak bir kopyayla
-dene.
+"Kendi test dosyası" yalnız `<modül>.test.ts` değildir: modülü doğrudan — takma
+adla ya da göreli yolla, statik ya da `await import` ile — içe aktaran ve onu
+kendisi sahtelemeyen **her** test dosyası o modülün gerçeğini test eder (#1280).
+`@/lib/auth`un `auth.test.ts`i yok ama `auth-password-gate`, `auth-session-errors`,
+`auth-stale-closed-session` ve `impersonation-revoke` testleri onu gerçek haliyle
+yükler; kapı testlerinin ilk sahtesi bu dosyaların 12 testini, sahte
+`@/lib/cashbox/recalc` de `recalc-stored-total`ın 3 testini dosya sırasına göre
+düşürüyordu. Tarama artık içe aktarmaları da görür; #1280'den önce var olan
+ihlaller allowlist'te "önceden var" gerekçesiyle durur.
+
+Ortak bir modülü sahtelemek şartsa sahteyi **şeffaf** yap:
+`src/lib/testing/gate-action-mocks.ts` gerçek dışa aktarımları kurulumdan önce
+kopyalar ve sahte davranışı yalnız kendi test dosyası koşarken (`beforeEach` →
+`afterAll`) gösterir; diğer her an çağrıyı gerçek modüle devreder.
+
+Lokalde tek dosya çalıştırmak bu sınıfı **yakalamaz** — `bun test`i tam koş. Sıra
+şüphesi varsa sahteleyen dosyayı öne alarak dene, ama sırayı **varsayma, ölç**:
+`bun test` (1.3) dosyaları ne argüman ne de alfabe sırasıyla koşar. Sahteleyen
+dosyanın `src/0000-probe.test.ts` adlı geçici bir kopyası pratikte önce koşar;
+gerçek sırayı `bun test --reporter=junit --reporter-outfile=<dosya> …` çıktısındaki
+`<testsuite name=…>` sırasından doğrula, kopyayı sonra sil.
