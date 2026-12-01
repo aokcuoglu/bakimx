@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import { gateCtaFor } from "@/lib/action-client-error"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
@@ -175,6 +176,7 @@ export function TeamManagement({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
+  const [errorCode, setErrorCode] = useState<string | undefined>()
   const [showInvite, setShowInvite] = useState(canManage && initialInviteOpen)
   const [showAddLocal, setShowAddLocal] = useState(false)
   const [accountMissingId, setAccountMissingId] = useState<string | null>(null)
@@ -201,22 +203,27 @@ export function TeamManagement({
   type ActionResult = {
     ok: boolean
     error?: string
+    code?: string
     inviteUrl?: string
     credentials?: IssuedCredentials
   }
 
   function run(fn: () => Promise<ActionResult>, onOk?: (r: ActionResult) => void) {
     setError("")
+    setErrorCode(undefined)
     startTransition(async () => {
       const res = await fn()
       if (!res.ok) {
         setError(res.error || "İşlem başarısız")
+        setErrorCode(res.code)
       } else {
         onOk?.(res)
         router.refresh()
       }
     })
   }
+
+  const errorCta = gateCtaFor(errorCode)
 
   function copy(text: string) {
     navigator.clipboard?.writeText(text)
@@ -266,7 +273,17 @@ export function TeamManagement({
 
       {error && (
         <Alert variant="destructive" className="mb-3">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            {error}
+            {errorCta && (
+              <>
+                {" "}
+                <Link href={errorCta.href} className="font-semibold underline underline-offset-2">
+                  {errorCta.label}
+                </Link>
+              </>
+            )}
+          </AlertDescription>
         </Alert>
       )}
 

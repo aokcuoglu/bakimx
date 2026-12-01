@@ -3,11 +3,12 @@
 import { useOptimistic, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Truck, BellRing, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react"
 import { checkRemindersAction } from "@/app/(app)/calendar/actions"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { GENERIC_ACTION_ERROR } from "@/lib/action-client-error"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { eventStartLabel, eventTimeRangeLabel } from "@/lib/calendar/event-time"
@@ -74,6 +75,7 @@ export function CalendarView({
   const [isNavigating, startNavigation] = useTransition()
   const [checking, setChecking] = useState(false)
   const [checkResult, setCheckResult] = useState<{ jobType: string; processed: number; sent: number; failed: number }[] | null>(null)
+  const [checkError, setCheckError] = useState<string | null>(null)
   const [, startTransition] = useTransition()
 
   const [optimistic, setOptimistic] = useOptimistic({ view, date })
@@ -89,17 +91,17 @@ export function CalendarView({
   async function handleCheckReminders() {
     setChecking(true)
     setCheckResult(null)
+    setCheckError(null)
     startTransition(async () => {
       try {
         const results = await checkRemindersAction()
         if (!Array.isArray(results)) {
-          toast.error(results.error)
-          setCheckResult(null)
+          setCheckError(results.error)
           return
         }
         setCheckResult(results)
       } catch {
-        setCheckResult([])
+        setCheckError(GENERIC_ACTION_ERROR)
       } finally {
         setChecking(false)
       }
@@ -159,6 +161,17 @@ export function CalendarView({
           </Button>
         </div>
       </div>
+
+      {checkError && (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>Hatırlatmalar kontrol edilemedi. {checkError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={handleCheckReminders} disabled={checking}>
+              Tekrar dene
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {checkResult && (
         <div className="rounded-lg border border-border bg-card p-4 space-y-2">
