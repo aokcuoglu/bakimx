@@ -42,11 +42,11 @@ const ALLOWLIST = new Map<string, string>([
   ],
   [
     "api/technician/push/route.ts::POST",
-    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue #1241'de eklenecek, plan kilidi altında da çalışmalı.",
+    "Kullanıcının kendi cihaz aboneliği; yalnız assertPasswordChanged (#1241) çağırır, plan kilidi/RBAC bilerek yok — plan kilidi altında da çalışmalı.",
   ],
   [
     "api/technician/push/route.ts::DELETE",
-    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue #1241'de eklenecek, plan kilidi altında da çalışmalı.",
+    "Kullanıcının kendi cihaz aboneliği; yalnız assertPasswordChanged (#1241) çağırır, plan kilidi/RBAC bilerek yok — plan kilidi altında da çalışmalı.",
   ],
   [
     "api/account/dashboard-tour/route.ts::POST",

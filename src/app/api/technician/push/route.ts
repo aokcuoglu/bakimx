@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
+import { assertPasswordChanged } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { getVapidConfig } from "@/lib/push/config"
 import { requireAuth } from "@/lib/technician/feature-auth"
@@ -16,6 +17,10 @@ import { pushSubscriptionSchema, pushUnsubscribeSchema } from "@/lib/validations
  *
  * Kimlik yalnız OTURUMDAN gelir; gövdedeki hiçbir alan kiracı/kullanıcı
  * belirlemez. `/api/technician/*` middleware'de zaten korumalı prefix.
+ *
+ * Yazma yolları (POST/DELETE) yalnız geçici şifre kapısından geçer
+ * (`assertPasswordChanged`, #1241). Plan kilidi ve rol kapısı BİLEREK yok:
+ * kullanıcının kendi cihaz aboneliği plan kilidi altında da çalışmalı.
  */
 export const dynamic = "force-dynamic"
 
@@ -37,6 +42,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireAuth()
+    assertPasswordChanged(user)
 
     if (!getVapidConfig()) {
       return NextResponse.json({ error: "Push bildirimleri bu ortamda yapılandırılmamış" }, { status: 503 })
@@ -81,6 +87,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const user = await requireAuth()
+    assertPasswordChanged(user)
 
     const parsed = pushUnsubscribeSchema.safeParse(await request.json().catch(() => null))
     if (!parsed.success) {
