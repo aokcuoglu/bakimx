@@ -98,7 +98,9 @@ export type MergeCustomerFields = Pick<
   Customer,
   "id" | "phone" | "createdAt" | MergeBackfillField | MergeSettingField | MergeConsentField
 >
-export type MergeBackfill = Partial<Pick<Customer, MergeBackfillField>>
+/** Ana kayıtta doldurulabilen alanlar: geri doldurma listesi + boşsa ana telefon. */
+export type MergeFilledField = MergeBackfillField | "phone"
+export type MergeBackfill = Partial<Pick<Customer, MergeFilledField>>
 
 export type CustomerMergePlan = {
   backfill: MergeBackfill
@@ -106,7 +108,7 @@ export type CustomerMergePlan = {
   conflicts: MergeConflictField[]
 }
 
-type FieldValue = Customer[MergeBackfillField]
+type FieldValue = Customer[MergeFilledField]
 
 function isEmpty(value: FieldValue | undefined): boolean {
   if (value == null) return true
@@ -124,11 +126,17 @@ function clean(value: FieldValue): FieldValue {
   return typeof value === "string" ? value.trim() : value
 }
 
+/** Telefonlar biçimden bağımsız karşılaştırılır; saklanan değer olduğu gibi kopyalanır. */
+function samePhone(a: FieldValue | undefined, b: FieldValue | undefined): boolean {
+  return normalizePhone(comparable(a)) === normalizePhone(comparable(b))
+}
+
 /**
- * Saf birleştirme planı: ana kayıtta boş alanlar, kopyaların (en eskiden yeniye)
- * ilk dolu değeriyle doldurulur; ana kaydın dolu alanı her zaman kazanır.
- * Kopyanın telefonu ana kaydın telefonlarından farklıysa ve ikinci telefon boşsa
- * ikinci telefona yazılır; yer yoksa çakışma olarak raporlanır.
+ * Saf birleştirme planı: ana kayıtta boş alanlar (`null`, `""` ya da yalnız boşluk),
+ * kopyaların (en eskiden yeniye) ilk dolu değeriyle doldurulur; ana kaydın dolu
+ * alanı her zaman kazanır. Ana telefon boşsa kopyanın telefonu oraya yazılır;
+ * doluysa ve farklıysa boş ikinci telefona yazılır, yer yoksa çakışma olarak
+ * raporlanır. Değerler yalnız kırpılır, telefon biçimi değiştirilmez.
  */
 export function planCustomerMerge(
   survivor: MergeCustomerFields,
@@ -137,20 +145,23 @@ export function planCustomerMerge(
   const ordered = [...duplicates].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   const backfill: MergeBackfill = {}
   const conflicts = new Set<MergeConflictField>()
-  const current = (field: MergeBackfillField): FieldValue =>
+  const current = (field: MergeFilledField): FieldValue =>
     (Object.hasOwn(backfill, field) ? backfill[field] : survivor[field]) as FieldValue
-  const setBackfill = (field: MergeBackfillField, value: FieldValue) => {
-    ;(backfill as Record<MergeBackfillField, FieldValue>)[field] = clean(value)
+  const setBackfill = (field: MergeFilledField, value: FieldValue) => {
+    ;(backfill as Record<MergeFilledField, FieldValue>)[field] = clean(value)
   }
-  const survivorPhone = normalizePhone(survivor.phone || "")
 
   // Kopyanın ana telefonu, kopyanın ikinci telefonundan önce gelir.
   for (const dup of ordered) {
-    const phone = normalizePhone(dup.phone || "")
-    if (!phone || phone === survivorPhone) continue
+    if (isEmpty(dup.phone) || !normalizePhone(dup.phone)) continue
+    if (isEmpty(current("phone"))) {
+      setBackfill("phone", dup.phone)
+      continue
+    }
+    if (samePhone(current("phone"), dup.phone)) continue
     const phone2 = current("phone2")
-    if (isEmpty(phone2)) setBackfill("phone2", phone)
-    else if (normalizePhone(String(phone2)) !== phone) conflicts.add("phone")
+    if (isEmpty(phone2)) setBackfill("phone2", dup.phone)
+    else if (!samePhone(phone2, dup.phone)) conflicts.add("phone")
   }
 
   for (const field of MERGE_BACKFILL_FIELDS) {
@@ -158,14 +169,15 @@ export function planCustomerMerge(
       const value = dup[field]
       if (isEmpty(value)) continue
       // Kopyanın ikinci telefonu ana kaydın telefonuysa taşınacak bilgi yok.
-      if (field === "phone2" && normalizePhone(String(value)) === survivorPhone) continue
+      if (field === "phone2" && samePhone(value, current("phone"))) continue
       const existing = current(field)
       if (isEmpty(existing)) {
         setBackfill(field, value)
         continue
       }
       if (NO_CONFLICT_FIELDS.has(field)) continue
-      if (comparable(existing) !== comparable(value)) conflicts.add(field)
+      const differs = field === "phone2" ? !samePhone(existing, value) : comparable(existing) !== comparable(value)
+      if (differs) conflicts.add(field)
     }
   }
 
@@ -209,7 +221,7 @@ export type CustomerMergePreview = {
   duplicates: CustomerMergeParty[]
   /** Ana kayda taşınacak satırlar (kopyaların toplamı). */
   totals: CustomerMergeCounts
-  backfilled: MergeBackfillField[]
+  backfilled: MergeFilledField[]
   conflicts: MergeConflictField[]
 }
 
@@ -268,7 +280,7 @@ export async function getCustomerMergePreview(
       survivor: party(survivor),
       duplicates: dupParties,
       totals: sumCounts(dupParties.map((d) => d.counts)),
-      backfilled: Object.keys(plan.backfill) as MergeBackfillField[],
+      backfilled: Object.keys(plan.backfill) as MergeFilledField[],
       conflicts: plan.conflicts,
     },
   }
@@ -299,6 +311,20 @@ const MOVE_CUSTOMER_ROWS = {
 } as const satisfies Record<string, readonly [keyof CustomerMergeMoved, MoveRows]>
 
 /** Birleştirmenin ana kayda taşıdığı modeller (Prisma model adları). */
+/**
+ * Silinen kopyanın denetim anlık görüntüsüne YAZILMAYAN alanlar. AuditLog
+ * yalnız eklenir (güncellenmez, silinmez); TC kimlik no gibi özel nitelikli
+ * kişisel veri oraya girerse KVKK kapsamındaki silme/anonimleştirme talebiyle
+ * kaldırılamaz. Ana kayıt boşsa değer yine ana kayda taşınır (geri doldurma);
+ * yalnız denetim kaydında tutulmaz.
+ */
+export const SNAPSHOT_EXCLUDED_FIELDS = ["identityNumber"] as const satisfies ReadonlyArray<keyof Customer>
+
+export function auditSnapshot(customer: Customer): Record<string, unknown> {
+  const excluded: ReadonlySet<string> = new Set(SNAPSHOT_EXCLUDED_FIELDS)
+  return Object.fromEntries(Object.entries(customer).filter(([key]) => !excluded.has(key)))
+}
+
 export const CUSTOMER_LINKED_MODELS = Object.keys(MOVE_CUSTOMER_ROWS) as Array<keyof typeof MOVE_CUSTOMER_ROWS>
 
 type MergeDatabase = {
@@ -348,7 +374,7 @@ export async function mergeCustomers(
         }
 
         const plan = planCustomerMerge(survivor, duplicates)
-        const backfilled = Object.keys(plan.backfill) as MergeBackfillField[]
+        const backfilled = Object.keys(plan.backfill) as MergeFilledField[]
         if (backfilled.length > 0) {
           await tx.customer.update({ where: { id: survivorId, workshopId }, data: plan.backfill })
         }
@@ -364,8 +390,8 @@ export async function mergeCustomers(
             entityId: survivorId,
             action: "customer_merged",
             metadataJson: JSON.stringify({
-              // Kopya kalıcı silinir: geri kurulabilmesi için tüm alanlarıyla saklanır.
-              merged: duplicates.map((d) => ({ id: d.id, name: customerDisplayName(d), snapshot: d })),
+              // Kopya kalıcı silinir: geri kurulabilmesi için (KVKK dışlamaları hariç) tüm alanlarıyla saklanır.
+              merged: duplicates.map((d) => ({ id: d.id, name: customerDisplayName(d), snapshot: auditSnapshot(d) })),
               moved: result,
               backfilled,
               conflicts: plan.conflicts,

@@ -121,7 +121,7 @@ function DuplicateGroupCard({ group }: { group: DuplicateGroupView }) {
                 </div>
                 {isPrimary ? null : (
                   <div className="grid w-full sm:w-auto">
-                    <Button type="button" variant="outline" size="sm" onClick={() => makePrimary(member.id)}>
+                    <Button type="button" variant="outline" onClick={() => makePrimary(member.id)}>
                       Ana kayıt yap
                     </Button>
                   </div>

@@ -7,6 +7,7 @@ import {
   MERGE_ERRORS,
   mergeCustomers,
   planCustomerMerge,
+  SNAPSHOT_EXCLUDED_FIELDS,
   type MergeCustomerFields,
 } from "./merge"
 
@@ -242,6 +243,30 @@ describe("mergeCustomers (#1237)", () => {
     expect(keep.phone2).toBe("5329876543")
   })
 
+  test("ana telefon boş dizeyse kopyanın telefonu ana telefona aynen yazılır", async () => {
+    const data = seed()
+    data.customer[0] = { ...data.customer[0], phone: "" }
+    data.customer[1] = { ...data.customer[1], phone: "05329876543" }
+    const { db, state } = createFakeDb(data)
+    await run(db, "keep", ["dup"])
+    const keep = state.customer.find((c) => c.id === "keep")!
+    expect(keep.phone).toBe("05329876543") // biçim değiştirilmez
+    expect(keep.phone2).toBeNull()
+  })
+
+  test("denetim anlık görüntüsüne TC kimlik no yazılmaz; değer ana kayda yine taşınır (KVKK)", async () => {
+    const data = seed()
+    data.customer[1] = { ...data.customer[1], identityNumber: "10000000146" }
+    const { db, state } = createFakeDb(data)
+    await run(db, "keep", ["dup"])
+    expect(state.customer.find((c) => c.id === "keep")!.identityNumber).toBe("10000000146")
+    const meta = JSON.parse(state.auditLog[0].metadataJson as string)
+    expect(Object.keys(meta.merged[0].snapshot)).not.toContain("identityNumber")
+    expect(state.auditLog[0].metadataJson as string).not.toContain("10000000146")
+    expect(meta.merged[0].snapshot).toMatchObject({ id: "dup", taxNumber: "1234567890" })
+    expect(SNAPSHOT_EXCLUDED_FIELDS).toContain("identityNumber")
+  })
+
   test("AuditLog ana kayıtta customer_merged yazar", async () => {
     const { db, state } = createFakeDb(seed())
     await run(db, "keep", ["dup"])
@@ -387,6 +412,39 @@ describe("planCustomerMerge", () => {
   test("aynı telefon taşınmaz; farklı telefon boş ikinci telefona yazılır", () => {
     expect(planCustomerMerge(fields("s"), [fields("d")]).backfill.phone2).toBeUndefined()
     expect(planCustomerMerge(fields("s"), [fields("d", { phone: "5320000000" })]).backfill.phone2).toBe("5320000000")
+  })
+
+  test("boş dize ya da yalnız boşluk olan ana telefon boş sayılır; kopyanın telefonu ana telefona yazılır", () => {
+    for (const empty of ["", "   "]) {
+      const plan = planCustomerMerge(fields("s", { phone: empty }), [fields("d", { phone: "5320000000" })])
+      expect(plan.backfill.phone).toBe("5320000000")
+      expect(plan.backfill.phone2).toBeUndefined()
+      expect(plan.conflicts).toEqual([])
+    }
+  })
+
+  test("ana telefon boşken ikinci kopyanın farklı telefonu ikinci telefona gider", () => {
+    const plan = planCustomerMerge(fields("s", { phone: "" }), [
+      fields("d1", { phone: "5320000000", createdAt: new Date("2026-02-01") }),
+      fields("d2", { phone: "5329999999", createdAt: new Date("2026-03-01") }),
+    ])
+    expect(plan.backfill.phone).toBe("5320000000")
+    expect(plan.backfill.phone2).toBe("5329999999")
+  })
+
+  test("telefon aynen kopyalanır; biçim farkı aynı numara sayılır", () => {
+    expect(planCustomerMerge(fields("s"), [fields("d", { phone: "0532 000 00 00" })]).backfill.phone2).toBe("0532 000 00 00")
+    const same = planCustomerMerge(fields("s", { phone2: "5320000000" }), [fields("d", { phone: "05320000000", phone2: "0532 000 00 00" })])
+    expect(same.backfill).toEqual({})
+    expect(same.conflicts).toEqual([])
+  })
+
+  test("boş dize olan diğer alanlar da boş sayılır ve doldurulur", () => {
+    const plan = planCustomerMerge(fields("s", { email: "", city: "  ", phone2: "" }), [
+      fields("d", { email: "b@x.example", city: "Bursa", phone2: "5321111111" }),
+    ])
+    expect(plan.backfill).toMatchObject({ email: "b@x.example", city: "Bursa", phone2: "5321111111" })
+    expect(plan.conflicts).toEqual([])
   })
 
   test("ikinci telefon doluysa farklı telefon çakışma olur", () => {
