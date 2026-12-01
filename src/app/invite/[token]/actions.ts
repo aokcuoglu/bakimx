@@ -114,13 +114,18 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
     await AuditLogAction(newUser.workshopId, newUser.id, "Invite", invite.id, "invite_accepted")
     return { ok: true }
   } catch (err) {
-    const isPrismaError = err instanceof Prisma.PrismaClientKnownRequestError
-    if (isPrismaError && err.code === "P2002") {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return { ok: false, error: "Bu e-posta zaten kayıtlı. Giriş yapmayı deneyin." }
     }
     // Bilinçli doğrulama hataları (koltuk limiti, davet geçersiz, kapı hataları) kullanıcıya
     // okunabilir mesaj taşır; `code` alanı Prisma hatası olmanın kanıtı DEĞİLDİR — yalnız
     // Prisma hataları genel mesaja düşer (mesajları şema detayı sızdırır).
+    const isPrismaError =
+      err instanceof Prisma.PrismaClientKnownRequestError ||
+      err instanceof Prisma.PrismaClientUnknownRequestError ||
+      err instanceof Prisma.PrismaClientValidationError ||
+      err instanceof Prisma.PrismaClientInitializationError ||
+      err instanceof Prisma.PrismaClientRustPanicError
     if (err instanceof Error && !isPrismaError) {
       return { ok: false, error: err.message }
     }
