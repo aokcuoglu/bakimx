@@ -88,10 +88,6 @@ const ALLOWLIST = new Map<string, string>([
     "api/technician/push/route.ts::GET",
     "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST/DELETE handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
   ],
-  [
-    "api/settings/route.ts::GET",
-    "getWorkshopSettings ilk okumada atölyenin varsayılan ayar satırını tembel oluşturur (yalnız kendi workshopId'si); plan kilidi altında da ayarlar okunabilmeli, yazma kapısı bunu kırar.",
-  ],
 ])
 
 /** Kendi kimlik/yetki modeline sahip rota ağaçları (kiracı oturumu değil). */
@@ -320,5 +316,9 @@ describe("API route kapı kapsamı (#1222)", () => {
         expect(files.some(({ rel }) => rel.startsWith(key))).toBe(true)
       }
     }
+  })
+
+  test("çıplak GET /api/settings rotası yok (ayar satırını süzmeden döndürüyordu, çağıranı yoktu)", () => {
+    expect(existsSync(join(APP_DIR, "api/settings/route.ts"))).toBe(false)
   })
 })
