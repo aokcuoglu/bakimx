@@ -169,6 +169,9 @@ const BRANCH_SAFE_GATES = [
 
 const SRC_DIR = join(import.meta.dir, "..")
 
+/** Dosya başı yönergesi: önündeki boş satır/yorumlara ve iki tırnak biçimine toleranslı. */
+const USE_SERVER_DIRECTIVE = /^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[^]*?\*\/)*["']use server["']/
+
 function serverActionFiles(dir: string = APP_DIR, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
@@ -177,7 +180,7 @@ function serverActionFiles(dir: string = APP_DIR, acc: string[] = []): string[] 
       const rel = full.slice(APP_DIR.length + 1)
       // /admin kendi ayrı yetki modeline sahip (platform yöneticisi, kiracı değil).
       if (rel.startsWith("admin/")) continue
-      if (readFileSync(full, "utf8").trimStart().startsWith('"use server"')) acc.push(full)
+      if (USE_SERVER_DIRECTIVE.test(readFileSync(full, "utf8"))) acc.push(full)
     }
   }
   return acc
@@ -251,7 +254,7 @@ test("yerel requireAuth sarmalayıcıları şube-güvenli kapıya devreder (#122
   const dishonest: string[] = []
   for (const file of serverActionFiles()) {
     const source = readFileSync(file, "utf8")
-    const local = source.match(/\nasync function requireAuth\(\)[^]*?\n\}/)
+    const local = source.match(/(?:^|\n)async function requireAuth\(\)[^]*?\n\}/)
     if (local && !local[0].includes("requireFeatureWorkshop(")) dishonest.push(file.slice(APP_DIR.length + 1))
   }
   // Paylaşılan sarmalayıcı: cashbox/technician `featureAuth(…)`'tan türer.
@@ -265,20 +268,60 @@ test("yerel requireAuth sarmalayıcıları şube-güvenli kapıya devreder (#122
   expect(dishonest).toEqual([])
 })
 
+const HONEST_REQUIRE_AUTH_SOURCES = new Set(["@/lib/cashbox/feature-auth", "@/lib/technician/feature-auth"])
+
+/** Dosyadaki `requireAuth` bağlarının sorunları; boş dizi = kaynak kanıtlı (#1228). */
+function requireAuthBindingProblems(source: string): string[] {
+  const problems: string[] = []
+  const specifiers = [
+    ...source.matchAll(/import\s*\{[^{}]*\brequireAuth\b[^{}]*\}\s*from\s*["']([^"']+)["']/g),
+    ...source.matchAll(/\{[^{}]*\brequireAuth\b[^{}]*\}\s*=\s*await\s+import\(\s*["']([^"']+)["']\s*\)/g),
+  ].map((m) => m[1])
+  for (const specifier of specifiers) {
+    if (!HONEST_REQUIRE_AUTH_SOURCES.has(specifier)) problems.push(`requireAuth ← ${specifier}`)
+  }
+  // Sarmalayıcı denetiminden kaçan bağlar ve `@/lib/auth`'u ad alanı olarak almak.
+  if (/\b(?:const|let|var)\s+requireAuth\b/.test(source)) problems.push("const/let/var requireAuth")
+  if (/(?<!async )\bfunction\s+requireAuth\b/.test(source)) problems.push("async olmayan function requireAuth")
+  if (/import\s*\*\s*as\s+\w+\s*from\s*["']@\/lib\/auth["']/.test(source)) problems.push('import * from "@/lib/auth"')
+  if (/(?:const|let|var)\s+\w+\s*=\s*await\s+import\(\s*["']@\/lib\/auth["']/.test(source)) {
+    problems.push('await import("@/lib/auth") ad alanı olarak')
+  }
+  // Çağrı varsa kaynağı kanıtlanmalı: dürüst içe aktarma ya da doğrulanmış yerel sarmalayıcı.
+  if (/(?<![.\w])requireAuth\(/.test(source)) {
+    const local = source.match(/(?:^|\n)async function requireAuth\(\)[^]*?\n\}/)
+    const honestLocal = !!local && local[0].includes("requireFeatureWorkshop(")
+    if (specifiers.length === 0 && !honestLocal) problems.push("requireAuth() kaynağı kanıtsız")
+  }
+  return problems
+}
+
 test("use server modülleri requireAuth'u yalnız dürüst sarmalayıcılardan alır (#1228)", () => {
-  const HONEST_SOURCES = new Set(["@/lib/cashbox/feature-auth", "@/lib/technician/feature-auth"])
   const unknown: string[] = []
   for (const file of serverActionFiles()) {
-    const source = readFileSync(file, "utf8")
-    const specifiers = [
-      ...source.matchAll(/import\s*\{[^{}]*\brequireAuth\b[^{}]*\}\s*from\s*["']([^"']+)["']/g),
-      ...source.matchAll(/\{[^{}]*\brequireAuth\b[^{}]*\}\s*=\s*await\s+import\(\s*["']([^"']+)["']\s*\)/g),
-    ].map((m) => m[1])
-    for (const specifier of specifiers) {
-      if (!HONEST_SOURCES.has(specifier)) unknown.push(`${file.slice(APP_DIR.length + 1)} ← ${specifier}`)
-    }
+    const rel = file.slice(APP_DIR.length + 1)
+    for (const problem of requireAuthBindingProblems(readFileSync(file, "utf8"))) unknown.push(`${rel}: ${problem}`)
   }
   expect(unknown).toEqual([])
+})
+
+test("şube kapısı tarayıcısı kendi kör noktalarını yakalar (#1228)", () => {
+  expect(USE_SERVER_DIRECTIVE.test("// açıklama\n\n/* blok */\n'use server'\n")).toBe(true)
+  expect(USE_SERVER_DIRECTIVE.test('"use server"\n')).toBe(true)
+  expect(USE_SERVER_DIRECTIVE.test('import x from "y"\n"use server"\n')).toBe(false)
+
+  const honestLocal = 'async function requireAuth() {\n  return (await requireFeatureWorkshop("cashbox")).user\n}\nconst u = await requireAuth()'
+  expect(requireAuthBindingProblems(honestLocal)).toEqual([])
+  expect(requireAuthBindingProblems('const { requireAuth } = await import("@/lib/cashbox/feature-auth")\nawait requireAuth()')).toEqual([])
+  expect(requireAuthBindingProblems("async function requireAuth() {\n  return getCurrentUser()\n}\nawait requireAuth()")).toEqual([
+    "requireAuth() kaynağı kanıtsız",
+  ])
+  expect(requireAuthBindingProblems("const requireAuth = getCurrentUser\nawait requireAuth()")).toContain("const/let/var requireAuth")
+  expect(requireAuthBindingProblems('import * as auth from "@/lib/auth"')).toEqual(['import * from "@/lib/auth"'])
+  expect(requireAuthBindingProblems('const auth = await import("@/lib/auth")')).toEqual(['await import("@/lib/auth") ad alanı olarak'])
+  expect(requireAuthBindingProblems('import { requireAuth } from "@/lib/auth"\nawait requireAuth()')).toEqual([
+    "requireAuth ← @/lib/auth",
+  ])
 })
 
 test("BRANCH_AUTH_ALLOWLIST gerekçeli ve bayat anahtar içermez (#1228)", () => {
