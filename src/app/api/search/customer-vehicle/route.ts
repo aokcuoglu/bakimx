@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { Prisma } from "@prisma/client"
 import { buildUnifiedResults } from "@/lib/search/unified-results"
@@ -11,7 +11,7 @@ import { customerNameKeyWhere } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     const { searchParams } = new URL(request.url)
     const q = (searchParams.get("q") || "").trim()
     if (!q) return NextResponse.json({ results: [] })

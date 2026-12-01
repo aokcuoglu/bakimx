@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { displayCustomerName } from "@/lib/search/unified-results"
 
 export async function GET(request: Request) {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     // Restricted roles cannot open /orders/[id]; do not return those records here.
     if (isTechnicianRestrictedRole(user.role)) return NextResponse.json({ results: [] })
 

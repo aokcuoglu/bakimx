@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
 
@@ -16,11 +16,13 @@ import { apiErrorResponse } from "@/lib/api-errors"
  * hidrasyonu / RSC render yoktur, sorgular indekslidir → tam sayfaya kıyasla
  * çok ucuzdur.
  *
- * Tenant izolasyonu: her sorgu `workshopId`'ye (requireAuth'tan) göre kısıtlanır.
+ * Tenant izolasyonu: her sorgu `workshopId`'ye (`requireBranchAuth`'tan) göre kısıtlanır;
+ * `requireBranchAuth` bayat kapalı-şube oturumunu ev atölyesine düşürmeden
+ * 403 `branch_closed` ile reddeder (#1282).
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     const { id } = await params
 
     const order = await prisma.serviceOrder.findFirst({

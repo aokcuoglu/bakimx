@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 
 export async function GET() {
   try {
-    await requireAuth()
+    await requireBranchAuth()
     const brands = await prisma.vehicleBrand.findMany({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
