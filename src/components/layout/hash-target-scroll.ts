@@ -41,8 +41,22 @@ function browserDeps(): HashAlignDeps {
   }
 }
 
-export function alignToHashWhenReady(id: string, deps: HashAlignDeps = browserDeps()): () => void {
-  if (!id || deps.getTarget(id)) return () => {}
+export type HashAlignOptions = {
+  /**
+   * Hedef zaten DOM'daysa da bir kez hizala (#1207): tam sayfa yüklemesinde ve
+   * aynı yolda sorgu+hash değişiminde hedef vardır ama konum yapışkan barın altında değildir.
+   */
+  alignIfPresent?: boolean
+}
+
+export function alignToHashWhenReady(
+  id: string,
+  deps: HashAlignDeps = browserDeps(),
+  { alignIfPresent = false }: HashAlignOptions = {},
+): () => void {
+  if (!id) return () => {}
+  const present = deps.getTarget(id) !== null
+  if (present && !alignIfPresent) return () => {}
 
   let frame: number | null = null
   let stopped = false
@@ -59,7 +73,7 @@ export function alignToHashWhenReady(id: string, deps: HashAlignDeps = browserDe
     if (frame !== null) deps.cancelFrame(frame)
   }
 
-  disconnect = deps.observe(() => {
+  const schedule = () => {
     if (stopped || frame !== null) return
     if (!deps.getTarget(id)) return
     // Yerleşim otursun diye bir kare bekle; `html` smooth olabilir → anlık.
@@ -71,8 +85,11 @@ export function alignToHashWhenReady(id: string, deps: HashAlignDeps = browserDe
       target.scrollIntoView({ block: "start", behavior: "instant" })
       stop()
     })
-  })
+  }
+
+  disconnect = deps.observe(schedule)
   removeInput = deps.onUserInput(stop)
   timer = deps.setTimer(stop, HASH_ALIGN_WINDOW_MS)
+  schedule()
   return stop
 }

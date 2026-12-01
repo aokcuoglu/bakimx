@@ -1,9 +1,72 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { usePathname } from "next/navigation"
+import { Suspense } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
 
 import { alignToHashWhenReady } from "@/components/layout/hash-target-scroll"
+
+function hashTargetId(): string {
+  const { hash } = window.location
+  let id = hash.slice(1)
+  try {
+    id = decodeURIComponent(id)
+  } catch {
+    // Bozuk kaçış dizisi: ham değerle dene.
+  }
+  return id
+}
+
+/**
+ * Tam sayfa yüklemesi (#1207): doğrudan `/yol#bölüm` girişinde Next hedefi
+ * hizalamaz ya da içerik gelince kayıp olur. Yeniden yükleme / geri-ileri
+ * kendi kaydırma geri yüklemesini yapar → yalnız `navigate` türünde hizalarız.
+ */
+function AlignHashOnFullLoad() {
+  useEffect(() => {
+    const id = hashTargetId()
+    if (!id) return
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
+    if (entry && entry.type !== "navigate") return
+    return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
+  }, [])
+  return null
+}
+
+/**
+ * Aynı yolda yalnız sorgu(+hash) değişimi (#1207). `useSearchParams` için
+ * Suspense sınırı gerekir; geri/ileri geçişinde tarayıcı konumu kendisi yönetir.
+ */
+function AlignHashOnQueryChange() {
+  const pathname = usePathname()
+  const search = useSearchParams().toString()
+  const previous = useRef({ pathname, search })
+  const historyTraversal = useRef(false)
+
+  useEffect(() => {
+    const mark = () => {
+      historyTraversal.current = true
+    }
+    window.addEventListener("popstate", mark)
+    return () => window.removeEventListener("popstate", mark)
+  }, [])
+
+  useEffect(() => {
+    const last = previous.current
+    previous.current = { pathname, search }
+    // Yol değişimini ScrollToTopOnNavigate yürütür.
+    if (last.pathname !== pathname || last.search === search) return
+    if (historyTraversal.current) {
+      historyTraversal.current = false
+      return
+    }
+    const id = hashTargetId()
+    if (!id) return
+    return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
+  }, [pathname, search])
+
+  return null
+}
 
 /**
  * Liste → detay geçişinde sayfayı en üste alır (#892).
@@ -45,18 +108,17 @@ export function ScrollToTopOnNavigate() {
     }
     // `#bölüm` bağlantısında üste almak hedefi bozar. Hedef yüklenme ekranı
     // yüzünden henüz yoksa Next kaydırmayı tüketmiştir: gelince biz hizalarız.
-    const { hash } = window.location
-    if (hash) {
-      let id = hash.slice(1)
-      try {
-        id = decodeURIComponent(id)
-      } catch {
-        // Bozuk kaçış dizisi: ham değerle dene.
-      }
-      return alignToHashWhenReady(id)
-    }
+    const id = hashTargetId()
+    if (id) return alignToHashWhenReady(id)
     window.scrollTo({ top: 0, left: 0, behavior: "instant" })
   }, [pathname])
 
-  return null
+  return (
+    <>
+      <AlignHashOnFullLoad />
+      <Suspense fallback={null}>
+        <AlignHashOnQueryChange />
+      </Suspense>
+    </>
+  )
 }

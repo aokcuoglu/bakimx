@@ -158,4 +158,29 @@ describe("alignToHashWhenReady (#1195)", () => {
     expect(h.log.disconnected).toBe(1)
     expect(h.log.frameCancelled).toBe(1)
   })
+
+  test("alignIfPresent: hedef zaten varsa bir kare sonra hizalar ve temizler (#1207)", () => {
+    const h = harness(true)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    expect(h.calls).toHaveLength(0)
+    h.runFrame()
+    expect(h.calls).toEqual([{ block: "start", behavior: "instant" }])
+    expect(h.log.disconnected).toBe(1)
+  })
+
+  test("alignIfPresent: kare öncesi kullanıcı girdisi hizalamayı engeller (#1207)", () => {
+    const h = harness(true)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.fireInput()
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+  })
+
+  test("alignIfPresent: hedef sonradan gelirse yine bekler (#1207)", () => {
+    const h = harness()
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.appear()
+    h.runFrame()
+    expect(h.calls).toHaveLength(1)
+  })
 })
