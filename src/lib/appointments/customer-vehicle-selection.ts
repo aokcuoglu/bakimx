@@ -1,3 +1,4 @@
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 /**
  * Randevu formundaki müşteri → araç seçim mantığı.
  *
@@ -55,7 +56,7 @@ export function withVehicle(vehicles: VehicleChoice[], created: VehicleChoice): 
 export async function fetchCustomerVehicles(customerId: string): Promise<VehicleChoice[]> {
   if (!customerId) return []
   try {
-    const res = await fetch(`/api/vehicles?customerId=${encodeURIComponent(customerId)}`)
+    const res = await branchFetch(`/api/vehicles?customerId=${encodeURIComponent(customerId)}`)
     if (!res.ok) return []
     return toVehicleChoices(await res.json())
   } catch {

@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, PHOTO_TYPES } from "@/lib/constants"
 import type { IntakeEntitlements } from "@/lib/intake/entitlements"
 import { isTechnicianFlow } from "@/lib/sidebarless-route"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type Customer = {
   id: string
@@ -174,7 +175,7 @@ export function IntakeWizard({
   useEffect(() => {
     if (!selectedVehicleId) { setVehicleInfo(null); return }
     let active = true
-    fetch(`/api/vehicles/${selectedVehicleId}`)
+    branchFetch(`/api/vehicles/${selectedVehicleId}`)
       .then((r) => r.json())
       .then((v: unknown) => {
         if (!active || !v || typeof v !== "object" || "error" in v) return
@@ -239,7 +240,7 @@ export function IntakeWizard({
       fd.set("label", PHOTO_TYPES.front.label)
       fd.set("requestId", photo.requestId)
       fd.set("file", photo.file, photo.file.name || "arac-on.jpg")
-      const res = await fetch("/api/intakes/photos", { method: "POST", body: fd })
+      const res = await branchFetch("/api/intakes/photos", { method: "POST", body: fd })
       const data = (await res.json().catch(() => null)) as { success?: boolean; error?: string } | null
       if (!res.ok || !data?.success) throw new Error(data?.error || "")
       pendingVehiclePhoto.current = null
@@ -275,7 +276,7 @@ export function IntakeWizard({
       formData.set("droppedOffByName", values.droppedOffByName)
       formData.set("droppedOffByPhone", values.droppedOffByPhone)
 
-      const res = await fetch("/api/intakes", { method: "POST", body: formData })
+      const res = await branchFetch("/api/intakes", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success && data.id) {
         await uploadPendingVehiclePhoto(data.id)
@@ -302,7 +303,7 @@ export function IntakeWizard({
     const formData = new FormData()
     formData.set("customerId", v.customerId)
     formData.set("vehicleId", v.vehicleId)
-    const res = await fetch("/api/intakes", { method: "POST", body: formData })
+    const res = await branchFetch("/api/intakes", { method: "POST", body: formData })
     const data = (await res.json().catch(() => null)) as { success?: boolean; id?: string; orderId?: string; error?: string } | null
     if (!data?.success || !data.id) return data?.error || "İş emri oluşturulamadı"
     await uploadPendingVehiclePhoto(data.id)

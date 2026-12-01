@@ -48,6 +48,7 @@ import { VehiclePhotoGrid } from "@/components/vehicles/vehicle-photo-history"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type PassportData = {
   vehicle: {
@@ -184,7 +185,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
   async function handleCreate() {
     setCreating(true)
     try {
-      const res = await fetch(`/api/vehicles/${vehicle.id}/passport`, {
+      const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -206,7 +207,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     try {
       const token = tokens.find((t) => t.id === tokenId)
       if (!token) return
-      await fetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
+      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !currentlyActive }),
@@ -221,7 +222,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     if (!deleteToken) return
     setDeleting(true)
     try {
-      await fetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
+      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
         method: "DELETE",
       })
       window.location.reload()

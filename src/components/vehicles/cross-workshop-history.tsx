@@ -17,6 +17,7 @@ import { AddonLockedNote } from "@/components/billing/addon-gate"
 import { useAddonAccess } from "@/components/billing/addon-access"
 import { lockedHistoryHint } from "@/lib/vehicle-history/locked-copy"
 import type { CrossWorkshopHistory } from "@/lib/vehicle-history/types"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Aracın BAŞKA servislerdeki geçmişi (BAK-77).
@@ -269,7 +270,7 @@ export function CrossWorkshopHistoryLoader({
     let active = true
     // Sihirbazda plaka harf harf yazılıyor; her tuşta sorgu atmamak için beklet.
     const t = setTimeout(() => {
-      fetch(`/api/vehicle-history?${query}`)
+      branchFetch(`/api/vehicle-history?${query}`)
         .then((r) => r.json())
         .then((d: CrossWorkshopHistory & { error?: string }) => {
           if (!active || d?.error) return
