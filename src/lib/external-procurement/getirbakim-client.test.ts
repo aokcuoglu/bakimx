@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { GetirBakimClient } from "./getirbakim-client"
-import { contractOrder, contractQuote, contractShippingAddress, OFFER_ID } from "./contract-v2.fixtures"
+import { contractOrder, contractOrderWithCustomerRef, contractQuote, contractShippingAddress, OFFER_ID } from "./contract-v2.fixtures"
 import { ProcurementProviderError } from "./types"
 
 const createInput = {
@@ -99,6 +99,13 @@ describe("GetirBakimClient (contract v2.0)", () => {
     }
     const { client } = capture(() => Response.json({ order: shipped }))
     await expect(client.getOrder(contractOrder.id)).resolves.toMatchObject({ status: "SHIPPED", shipment: { trackingNo: "123" }, cancellationRequest: { status: "REJECTED" } })
+  })
+
+  test("accepts orders with and without the optional customerRef (contract 2.5)", async () => {
+    const without = capture(() => Response.json({ order: contractOrder }))
+    expect((await without.client.getOrder(contractOrder.id)).customerRef).toBeUndefined()
+    const withRef = capture(() => Response.json({ order: contractOrderWithCustomerRef }))
+    await expect(withRef.client.getOrder(contractOrder.id)).resolves.toMatchObject({ customerRef: "cust-42" })
   })
 
   test("tolerates the nullable address columns GetirBakım stores", async () => {

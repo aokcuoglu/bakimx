@@ -50,6 +50,8 @@ export const procurementOrderSchema = z.object({
     status: z.enum(CANCELLATION_REQUEST_STATUSES), requestedAt: timestamp, decidedAt: timestamp.nullable(),
   }).strict().nullable(),
   createdAt: timestamp,
+  // Contract 2.5: present only for orders placed with X-Partner-Customer-Id, omitted otherwise.
+  customerRef: z.string().optional(),
 }).strict().transform((order) => ({
   ...order,
   shippingAddress: {
