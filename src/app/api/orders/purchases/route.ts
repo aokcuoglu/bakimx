@@ -1,6 +1,7 @@
 import { addPurchaseItemAction, updatePurchaseItemAction } from "@/app/(app)/orders/actions"
 import { NextResponse } from "next/server"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
+import { isGateActionError } from "@/lib/action-gate-result"
 
 // Dış alım (source=purchase) kalemleri. Fotoğraf 8MB'a kadar olabildiğinden
 // server-action body limitine takılmamak için API route üzerinden çağrılır.
@@ -9,6 +10,7 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData()
     const result = await addPurchaseItemAction(formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }
@@ -28,6 +30,7 @@ export async function PATCH(request: Request) {
     }
     const formData = await request.formData()
     const result = await updatePurchaseItemAction(id, orderId, formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }

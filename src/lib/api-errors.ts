@@ -9,6 +9,7 @@ import {
   UnauthenticatedError,
 } from "@/lib/auth-errors"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
+import { GATE_ACTION_STATUS, type GateActionError } from "@/lib/action-gate-result"
 
 // NOT: `@/lib/auth` burada İÇE AKTARILMAZ. Çok sayıda route testi onu kısmi
 // dışa aktarımlarla `mock.module` eder; buradan import etmek o testleri kırar.
@@ -67,6 +68,18 @@ export function gateErrorResponse(err: unknown): NextResponse | null {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 429 })
   }
   return null
+}
+
+/**
+ * Action'ın döndürdüğü kapı sonucunu (`resolveGate`) route'ta eski HTTP
+ * sözleşmesine geri çevirir: eskiden fırlayıp `gateErrorResponse`a düşüyordu.
+ * Route önce `isGateActionError(result)` ile daraltır; kapı sonucu değilse kendi `{ error }` → 400 yoluna devam eder.
+ */
+export function gateActionResultResponse(result: GateActionError): NextResponse {
+  return NextResponse.json(
+    { error: result.error, code: result.code, lockReason: result.lockReason, feature: result.feature },
+    { status: GATE_ACTION_STATUS[result.code] }
+  )
 }
 
 export function apiErrorResponse(err: unknown): NextResponse {

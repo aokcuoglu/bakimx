@@ -2,7 +2,8 @@ import { createCustomerAction } from "@/app/(app)/customers/actions"
 import { NextResponse } from "next/server"
 import { requireAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
+import { isGateActionError } from "@/lib/action-gate-result"
 import { customerNameKeyWhere } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData()
     const result = await createCustomerAction(formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json(
         {

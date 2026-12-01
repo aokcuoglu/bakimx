@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
 import { vehicleCreateSchema, vehicleUpdateSchema } from "@/lib/validations/vehicle"
@@ -59,7 +60,9 @@ async function validateCatalogSelection(data: {
 }
 
 export async function createVehicleAction(formData: FormData) {
-  const { user, workshop } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     customerId: formData.get("customerId") as string,
@@ -192,7 +195,9 @@ export async function getVehicleAction(vehicleId: string) {
 }
 
 export async function updateVehicleAction(vehicleId: string, formData: FormData) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -298,7 +303,9 @@ export async function linkVehicleCatalogAction(
   vehicleId: string,
   data: { catalogBrandId?: number; catalogModelId?: number; catalogVehicleTypeId: number }
 ) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -340,7 +347,9 @@ export async function linkVehicleCatalogAction(
 }
 
 export async function confirmVehicleVinAction(vehicleId: string) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -368,7 +377,9 @@ export async function confirmVehicleVinAction(vehicleId: string) {
 }
 
 export async function deleteVehicleAction(vehicleId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -388,7 +399,9 @@ export async function deleteVehicleAction(vehicleId: string) {
 }
 
 export async function changeVehicleOwnerAction(vehicleId: string, newCustomerId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
