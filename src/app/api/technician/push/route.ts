@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { assertPasswordChanged } from "@/lib/auth"
+import { assertPasswordChanged } from "@/lib/auth-errors"
 import { prisma } from "@/lib/db"
 import { getVapidConfig } from "@/lib/push/config"
 import { requireAuth } from "@/lib/technician/feature-auth"

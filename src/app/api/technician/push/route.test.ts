@@ -51,6 +51,12 @@ describe("/api/technician/push şifre kapısı (#1241)", () => {
     expect(deleteMany).not.toHaveBeenCalled()
   })
 
+  test("kurucu impersonation'ı kapıdan muaftır", async () => {
+    currentUser = { ...currentUser, mustChangePassword: true, impersonatorAdminId: "admin-1" }
+    const res = await POST(req("POST", sub))
+    expect(res.status).toBe(200)
+  })
+
   test("normal kullanıcı POST/DELETE çalışır", async () => {
     const ok = await POST(req("POST", sub))
     expect(ok.status).toBe(200)
