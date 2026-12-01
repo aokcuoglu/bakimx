@@ -13,13 +13,36 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { toTrUpper } from "@/lib/format"
+import { normalizeCustomerNameKey } from "@/lib/customers/name-key"
 
 const COMPANIES_ENDPOINT = "/api/customers/companies"
 
 /** Liste öğesi: kayıtlı firma ya da yazılan adla yeni firma. */
 type CompanyOption = { kind: "existing" | "create"; name: string }
 
-const sameName = (a: string, b: string) => a.toLocaleUpperCase("tr-TR") === b.toLocaleUpperCase("tr-TR")
+/**
+ * Aynı firma mı: boşluk / nokta / Türkçe harf farkı sayılmaz ("ABC OTO" =
+ * "abcoto", #1238). Anahtar üretilemeyen kısa adlarda düz büyük harf karşılaştırması.
+ */
+const sameName = (a: string, b: string) => {
+  const ka = normalizeCustomerNameKey(a)
+  const kb = normalizeCustomerNameKey(b)
+  if (ka && kb) return ka === kb
+  return a.toLocaleUpperCase("tr-TR") === b.toLocaleUpperCase("tr-TR")
+}
+
+/**
+ * Liste süzgeci: yazılan ad firma adının katlanmış anahtarında geçiyorsa
+ * eşleşir ("abcoto" → "ABC OTO"). "Yeni firma oluştur" satırı her zaman kalır.
+ */
+const matchesCompany = (option: CompanyOption, query: string) => {
+  if (option.kind === "create") return true
+  const q = query.trim()
+  if (!q) return true
+  const key = normalizeCustomerNameKey(q)
+  if (key) return normalizeCustomerNameKey(option.name).includes(key)
+  return option.name.toLocaleUpperCase("tr-TR").includes(q.toLocaleUpperCase("tr-TR"))
+}
 
 /**
  * Araç kabul kartındaki "Kurumsal" düğmesinin açtığı tam sayfa sheet. Firma adı
@@ -100,6 +123,7 @@ export function IntakeCompanySheet({
             inline
             open
             autoHighlight
+            filter={matchesCompany}
             itemToStringValue={(o: CompanyOption) => o.name}
             // Satır içi (inline) modda Base UI seçimi onValueChange ile
             // bildirmiyor (tarayıcıda ölçüldü): dokunma öğenin onClick'iyle,

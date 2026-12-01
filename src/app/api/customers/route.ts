@@ -3,21 +3,26 @@ import { NextResponse } from "next/server"
 import { requireAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
+import { findCustomerIdsByNameKey } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
   const user = await requireAuth()
   const { searchParams } = new URL(request.url)
   const q = (searchParams.get("q") || "").trim()
-  const limit = Math.min(Number(searchParams.get("limit")) || 20, 50)
+  // SQL LIMIT'e de gider: en az 1, tam sayı, en çok 50.
+  const limit = Math.max(1, Math.min(Math.trunc(Number(searchParams.get("limit"))) || 20, 50))
 
   const where: Record<string, unknown> = { workshopId: user.workshopId }
   if (q) {
+    // Boşluk / Türkçe harf duyarsız ad eşleşmesi ("abcoto" → "ABC OTO", #1238).
+    const nameKeyIds = await findCustomerIdsByNameKey(prisma, user.workshopId, q, limit)
     where.OR = [
       { firstName: { contains: q, mode: "insensitive" } },
       { lastName: { contains: q, mode: "insensitive" } },
       { fullName: { contains: q, mode: "insensitive" } },
       { companyName: { contains: q, mode: "insensitive" } },
       { phone: { contains: q } },
+      ...(nameKeyIds.length ? [{ id: { in: nameKeyIds } }] : []),
     ]
   }
 
@@ -47,6 +52,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error: result.error,
+          duplicateKind: result.duplicateKind,
           existingCustomer: result.existingCustomer,
           existingCustomers: result.existingCustomers,
         },

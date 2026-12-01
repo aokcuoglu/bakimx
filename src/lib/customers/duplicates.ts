@@ -40,7 +40,7 @@ export type DuplicateGroup<Row extends DuplicateCandidateRow = DuplicateCandidat
 const REASON_ORDER: DuplicateReason[] = ["phone", "taxNumber", "name"]
 
 /** Kayıt yer tutucusu gibi duran numaralar (0000000000, 5555555555) herkesi tek gruba toplamasın. */
-function isMeaningfulNumber(digits: string): boolean {
+export function isMeaningfulNumber(digits: string): boolean {
   return digits.length >= 10 && !/^(\d)\1+$/.test(digits)
 }
 

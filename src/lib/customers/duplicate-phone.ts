@@ -2,9 +2,17 @@
  * Same phone may belong to more than one customer in a workshop.
  * Create/update still warns first; a second submit with
  * {@link ALLOW_DUPLICATE_PHONE_FIELD} is required to proceed.
+ *
+ * #1238: the default path on a match is to USE the existing customer; opening
+ * a new record with the same phone is the exception (ghost "Yine de …" action).
+ * A tax-number match on a corporate customer is a hard block instead — see
+ * `@/lib/customers/duplicate-tax-number`.
  */
 
 export type ExistingCustomer = { id: string; label: string }
+
+/** Which key matched an existing customer: phone warns, tax number blocks. */
+export type DuplicateKind = "phone" | "taxNumber"
 
 export const ALLOW_DUPLICATE_PHONE_FIELD = "allowDuplicatePhone"
 
@@ -15,6 +23,7 @@ export function isDuplicatePhoneConfirmed(formData: FormData): boolean {
 
 export function duplicatePhoneWarning(existing: ExistingCustomer[]): {
   error: string
+  duplicateKind: Extract<DuplicateKind, "phone">
   existingCustomers: ExistingCustomer[]
   existingCustomer: ExistingCustomer
 } {
@@ -25,6 +34,7 @@ export function duplicatePhoneWarning(existing: ExistingCustomer[]): {
       : `Bu telefon numarası zaten şu müşterilere ait: ${names}.`
   return {
     error,
+    duplicateKind: "phone",
     existingCustomers: existing,
     existingCustomer: existing[0],
   }
