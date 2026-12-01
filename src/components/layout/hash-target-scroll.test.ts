@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test"
 
-import { alignToHashWhenReady, HASH_ALIGN_WINDOW_MS, type HashAlignDeps } from "./hash-target-scroll"
+import {
+  alignToHashWhenReady,
+  HASH_ALIGN_WINDOW_MS,
+  setupFullLoadAlignment,
+  shouldAlignOnFullLoad,
+  shouldAlignOnNavigation,
+  type HashAlignDeps,
+} from "./hash-target-scroll"
 
-function harness(initiallyPresent = false) {
+function harness(initiallyPresent = false, owns = false) {
   const calls: ScrollIntoViewOptions[] = []
   let present = initiallyPresent
   let mutate: (() => void) | null = null
@@ -11,6 +18,7 @@ function harness(initiallyPresent = false) {
   let frameCb: (() => void) | null = null
   const log = { disconnected: 0, inputRemoved: 0, timerCleared: 0, frameCancelled: 0 }
   const deps: HashAlignDeps = {
+    ownsScroll: () => owns,
     getTarget: () => (present ? { scrollIntoView: (o) => calls.push(o) } : null),
     observe: (cb) => {
       mutate = cb
@@ -53,6 +61,9 @@ function harness(initiallyPresent = false) {
     fireInput: () => input?.(),
     fireTimer: () => timer?.(),
     observing: () => mutate !== null,
+    setOwns: (v: boolean) => {
+      owns = v
+    },
   }
 }
 
@@ -157,5 +168,152 @@ describe("alignToHashWhenReady (#1195)", () => {
     expect(h.calls).toHaveLength(0)
     expect(h.log.disconnected).toBe(1)
     expect(h.log.frameCancelled).toBe(1)
+  })
+
+  test("alignIfPresent: hedef zaten varsa bir kare sonra hizalar ve temizler (#1207)", () => {
+    const h = harness(true)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    expect(h.calls).toHaveLength(0)
+    h.runFrame()
+    expect(h.calls).toEqual([{ block: "start", behavior: "instant" }])
+    expect(h.log.disconnected).toBe(1)
+  })
+
+  test("alignIfPresent: kare öncesi kullanıcı girdisi hizalamayı engeller (#1207)", () => {
+    const h = harness(true)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.fireInput()
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+  })
+
+  test("alignIfPresent: hedef sonradan gelirse yine bekler (#1207)", () => {
+    const h = harness()
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.appear()
+    h.runFrame()
+    expect(h.calls).toHaveLength(1)
+  })
+})
+
+describe("kendi kaydırmasını yöneten hedef (#1207)", () => {
+  test("data-section sahibi hedefe dokunmaz (mevcut hedef)", () => {
+    const h = harness(true, true)
+    alignToHashWhenReady("odeme", h.deps, { alignIfPresent: true })
+    expect(h.observing()).toBe(false)
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+  })
+
+  test("hedef sonradan gelse de sahibi kaydırıyorsa hizalamaz", () => {
+    const h = harness(false)
+    alignToHashWhenReady("odeme", h.deps)
+    h.setOwns(true)
+    h.appear()
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+    expect(h.log.disconnected).toBe(1)
+  })
+})
+
+describe("shouldAlignOnNavigation (#1207)", () => {
+  const a = { pathname: "/settings/plans", search: "" }
+  const q = { pathname: "/settings/plans", search: "x=1" }
+  const other = { pathname: "/orders", search: "" }
+
+  test("hash'siz sorgu değişimi dokunmaz", () => {
+    expect(shouldAlignOnNavigation(a, q, false, "", "")).toBe("none")
+  })
+  test("sorgu+yeni hash hizalar", () => {
+    expect(shouldAlignOnNavigation(a, q, false, "bolum", "")).toBe("align-hash")
+    expect(shouldAlignOnNavigation(a, q, false, "bolum", "baska")).toBe("align-hash")
+  })
+  test("sorgu düşer, hash aynı kalır (ek özellik penceresi) dokunmaz", () => {
+    expect(shouldAlignOnNavigation(q, a, false, "bolum", "bolum")).toBe("none")
+  })
+  test("yol değişimi: hash yoksa üst, varsa bekle", () => {
+    expect(shouldAlignOnNavigation(a, other, false, "", "")).toBe("top")
+    expect(shouldAlignOnNavigation(a, other, false, "bolum", "bolum")).toBe("wait-for-hash")
+  })
+  test("geri/ileri atlanır", () => {
+    expect(shouldAlignOnNavigation(a, other, true, "bolum", "")).toBe("none")
+    expect(shouldAlignOnNavigation(a, q, true, "bolum", "")).toBe("none")
+  })
+  test("popstate → yol değişimi → sorgu+hash hizalar (bayat bayrak yok)", () => {
+    let traversal = true // popstate
+    const run = (p: typeof a, n: typeof a, hash: string, prevHash: string) => {
+      const r = shouldAlignOnNavigation(p, n, traversal, hash, prevHash)
+      traversal = false // bileşen her çalışmada tüketir
+      return r
+    }
+    expect(run(other, a, "", "")).toBe("none")
+    expect(run(a, q, "bolum", "")).toBe("align-hash")
+  })
+})
+
+describe("setupFullLoadAlignment (Strict Mode, #1207)", () => {
+  const input = (over: Partial<Parameters<typeof setupFullLoadAlignment>[0]>) => ({
+    cell: { current: null as boolean | null },
+    gate: { handled: false },
+    hash: "bolum",
+    navigationType: "navigate",
+    scrollY: 0,
+    targetPresent: true,
+    align: () => () => {},
+    ...over,
+  })
+
+  test("setup → cleanup → setup: ikinci setup'ta da hizalama başlar", () => {
+    const cell = { current: null as boolean | null }
+    const gate = { handled: false }
+    let starts = 0
+    let stops = 0
+    const align = () => {
+      starts++
+      return () => {
+        stops++
+      }
+    }
+    const cleanup1 = setupFullLoadAlignment(input({ cell, gate, align }))
+    cleanup1?.()
+    const cleanup2 = setupFullLoadAlignment(input({ cell, gate, align }))
+    expect(starts).toBe(2)
+    expect(stops).toBe(1)
+    expect(cleanup2).toBeDefined()
+  })
+
+  test("belgede ikinci bileşen örneği hizalamaz", () => {
+    const gate = { handled: false }
+    let starts = 0
+    const align = () => {
+      starts++
+      return () => {}
+    }
+    setupFullLoadAlignment(input({ gate, align }))
+    setupFullLoadAlignment(input({ gate, align }))
+    expect(starts).toBe(1)
+  })
+
+  test("reload'da hizalamaz", () => {
+    let starts = 0
+    setupFullLoadAlignment(
+      input({ navigationType: "reload", align: () => (starts++, () => {}) }),
+    )
+    expect(starts).toBe(0)
+  })
+})
+
+describe("shouldAlignOnFullLoad (#1207)", () => {
+  const base = { hash: "x", navigationType: "navigate", firstMountOfDocument: true, scrollY: 0, targetPresent: true }
+  test("temel durum hizalar", () => expect(shouldAlignOnFullLoad(base)).toBe(true))
+  test("hash yoksa, reload/back_forward ise ya da belgede ilk mount değilse atlar", () => {
+    expect(shouldAlignOnFullLoad({ ...base, hash: "" })).toBe(false)
+    expect(shouldAlignOnFullLoad({ ...base, navigationType: "reload" })).toBe(false)
+    expect(shouldAlignOnFullLoad({ ...base, navigationType: "back_forward" })).toBe(false)
+    expect(shouldAlignOnFullLoad({ ...base, firstMountOfDocument: false })).toBe(false)
+  })
+  test("hedef var ve scrollY>0 ise atlar; hedef yoksa bekler", () => {
+    expect(shouldAlignOnFullLoad({ ...base, scrollY: 40 })).toBe(false)
+    expect(shouldAlignOnFullLoad({ ...base, scrollY: 40, targetPresent: false })).toBe(true)
   })
 })

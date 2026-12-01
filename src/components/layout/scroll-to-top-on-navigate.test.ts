@@ -10,7 +10,15 @@ describe("ScrollToTopOnNavigate (#892)", () => {
   test("yalnız pathname değişince en üste kaydırır", () => {
     expect(source).toContain("usePathname")
     expect(source).toContain('behavior: "instant"')
-    expect(source).not.toContain("useSearchParams")
+  })
+
+  test("tam yükleme ve aynı yol sorgu+hash hizalar (#1207)", () => {
+    expect(source).toContain("AlignHashOnFullLoad")
+    expect(source).toContain("NavigationScroll")
+    expect(source).toContain("setupFullLoadAlignment")
+    expect(source).toContain("documentGate")
+    expect(source).toContain("alignIfPresent: true")
+    expect(source).toContain("<Suspense")
   })
 
   test("tarayıcı geri/ileri geçişinde konuma dokunmaz", () => {
@@ -19,7 +27,9 @@ describe("ScrollToTopOnNavigate (#892)", () => {
 
   test("hash'li adreste hedefe dokunmaz", () => {
     expect(source).toContain("const { hash } = window.location")
+    expect(source).toContain("hashTargetId()")
     expect(source).toContain("alignToHashWhenReady(id)")
+    expect(source).toContain("shouldAlignOnNavigation")
   })
 
   test("kalıcı kabukta mount edilir", () => {
