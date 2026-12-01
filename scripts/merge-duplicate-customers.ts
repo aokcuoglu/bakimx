@@ -84,7 +84,7 @@ async function mergeGroup(workshopId: string, survivorId: string, duplicateIds: 
     console.error(`   ✗ ${merged.error}`)
     return false
   }
-  console.log(`   ✓ birleştirildi (${duplicateIds.length} kayıt silindi)`)
+  console.log(`   ✓ birleştirildi — taşınan satırlar: ${JSON.stringify(merged.moved)}`)
   return true
 }
 
