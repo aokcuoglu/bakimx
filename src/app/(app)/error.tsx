@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import Link from "next/link"
 import { AlertTriangle, RotateCw } from "lucide-react"
 import { BranchClosedBoundary, isBranchClosedError } from "@/components/branches/branch-closed-boundary"
+import { UserInactiveBoundary, isUserInactiveError } from "@/components/layout/user-inactive-boundary"
 import { Button } from "@/components/ui/button"
 import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
 
@@ -21,14 +22,16 @@ import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
  */
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const branchClosed = isBranchClosedError(error)
+  const userInactive = isUserInactiveError(error)
 
   useEffect(() => {
-    if (branchClosed) return
+    if (branchClosed || userInactive) return
     if (isChunkLoadError(error) && reloadOnceForChunkError()) return
     console.error("[app error boundary]", error)
-  }, [error, branchClosed])
+  }, [error, branchClosed, userInactive])
 
   if (branchClosed) return <BranchClosedBoundary />
+  if (userInactive) return <UserInactiveBoundary />
 
   // The read-only message is preserved in dev; prod masks it to a generic string.
   const isReadOnly = error.message?.includes("Salt-okunur")

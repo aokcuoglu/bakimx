@@ -6,7 +6,7 @@ import type { UserRole } from "@prisma/client"
  *
  * - taklit (impersonation) + etkin şube kapalı → salt-okunur bilgi (oturum değişmez)
  * - pasif hesap + şube kapalı → çıkış; pasif hesap + açık şube → dokunma (çağıran
- *   mevcut "oturum geçersiz" akışını sürdürür)
+ *   karar verir, #1230: taklitte bilgi ekranı, gerçek kullanıcı `session_inactive` ile çıkış)
  * - etkin şube kapalı, ya da çerez kapalı şubeyi gösteriyor (etkin şube ev
  *   atölyesine düşmüştür): 0 açık üyelik → çıkış, 1 → otomatik geçiş, 2+ → seçim
  * - aksi hâlde dokunma

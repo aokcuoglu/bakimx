@@ -46,3 +46,19 @@ test("getAppData kapalı/bayat şubede yönlendirmez, BranchClosedError fırlat�
   // Pasif hesap yine "devre dışı" yönlendirmesini alır, ama kapalı şube kontrolünden SONRA.
   expect(src.indexOf("closedAt")).toBeLessThan(src.indexOf("!user.isActive"))
 })
+
+test("pasif kullanıcı: taklitte bilgi ekranı, gerçek kullanıcı session_inactive ile çıkar (#1230)", () => {
+  const src = read("src/app/(app)/layout.tsx")
+  const start = src.indexOf("if (user && !user.isActive)")
+  const end = src.indexOf("if (!user) {")
+  const block = src.slice(start, end)
+  expect(block).toContain("<UserInactiveScreen />")
+  expect(block.indexOf("user.impersonatorAdminId")).toBeLessThan(
+    block.indexOf("SESSION_INACTIVE_REASON"),
+  )
+  expect(block).not.toContain("SESSION_INVALID_REASON")
+  expect(src.slice(end, end + 120)).toContain("SESSION_INVALID_REASON")
+  const data = read("src/app/(app)/data.ts")
+  expect(data).toContain("!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()")
+  expect(read("src/app/(app)/error.tsx")).toContain("isUserInactiveError(")
+})

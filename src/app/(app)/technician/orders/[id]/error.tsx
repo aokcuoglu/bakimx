@@ -1,11 +1,13 @@
 "use client"
 
 import { BranchClosedBoundary, isBranchClosedError } from "@/components/branches/branch-closed-boundary"
+import { UserInactiveBoundary, isUserInactiveError } from "@/components/layout/user-inactive-boundary"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 
 export default function TechnicianOrderError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   if (isBranchClosedError(error)) return <BranchClosedBoundary />
+  if (isUserInactiveError(error)) return <UserInactiveBoundary />
   return (
     <div className="mx-auto max-w-lg space-y-4 py-10">
       <Alert variant="destructive">
