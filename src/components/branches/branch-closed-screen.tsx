@@ -117,7 +117,7 @@ export function BranchClosedScreen({
         )}
         {mode !== "readonly" && (
           <form action={logoutAction}>
-            <Button type="submit" variant="ghost" size="sm">
+            <Button type="submit" variant="ghost">
               Çıkış yap
             </Button>
           </form>

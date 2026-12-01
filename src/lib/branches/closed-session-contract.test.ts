@@ -37,3 +37,12 @@ test("giriş formu kapalı şube bildirimini bilir (#1210)", () => {
 test("saf kurtarma kuralı veritabanına bağlanmaz (#1210)", () => {
   expect(read("src/lib/branches/closed-session.ts")).not.toContain("@/lib/db")
 })
+
+test("getAppData kapalı/bayat şubede yönlendirmez, BranchClosedError fırlatır (#1210)", () => {
+  const src = read("src/app/(app)/data.ts")
+  expect(src).toContain("user.staleClosedSession")
+  expect(src).toContain("if (workshop?.closedAt) throw new BranchClosedError()")
+  expect(src).not.toMatch(/closedAt\)\s*redirect\(/)
+  // Pasif hesap yine "devre dışı" yönlendirmesini alır, ama kapalı şube kontrolünden SONRA.
+  expect(src.indexOf("closedAt")).toBeLessThan(src.indexOf("!user.isActive"))
+})
