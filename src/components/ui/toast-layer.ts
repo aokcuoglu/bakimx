@@ -126,3 +126,32 @@ export function toastFocusRestoreTarget<E extends RestoreNode<unknown>, M>(
   if (returnTarget?.isConnected) return returnTarget
   return topmostOpenModal(doc)
 }
+
+/**
+ * Köprü kalkarken Radix `FocusScope` yığından çıkmayı `setTimeout(0)` ile
+ * geciktirir (`@radix-ui/react-focus-scope` temizlik efekti): odak toaster'dan
+ * diyaloğa dönse bile diyaloğun tuzağı bu kısa pencerede hâlâ DURAKLIDIR —
+ * keydown ve focusin işleyicileri `paused` ile erken döner. Pencerede (özellikle
+ * Tab'a basılı tutulurken, #1208) son kontrolden ileri Tab odağı diyaloğun
+ * dışına, odak korumasına (`span`) ve arka sayfaya bırakıyordu.
+ *
+ * Bu küçük durum makinesi pencereyi işaretler: `begin()` köprü kalkarken,
+ * `end()` Radix yığından çıkmadan hemen önce `onUnmountAutoFocus` atınca ya da
+ * yeni bir köprü bağlanınca çağrılır. Pencere açıkken diyaloğun dışına düşen
+ * odak en üstteki modala geri alınır.
+ */
+export function createScopeHandoff() {
+  let pending = false
+  return {
+    begin() {
+      pending = true
+    },
+    end() {
+      pending = false
+    },
+    isPending: () => pending,
+    shouldReclaim<M extends ModalLike>(target: unknown, doc: ModalDocument<M>): boolean {
+      return pending && shouldReturnFocusFromToast(target, null, doc)
+    },
+  }
+}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  createScopeHandoff,
   isToastFocused,
   keepOpenOnToastInteraction,
   matchesToastHotkey,
@@ -214,5 +215,42 @@ describe("toast odak dönüşü hedefi (#1208)", () => {
     expect(toastFocusRestoreTarget(fakeNode(outer, false), modalDoc(outer, inner))).toBe(inner)
     expect(toastFocusRestoreTarget(null, modalDoc(outer, inner))).toBe(inner)
     expect(toastFocusRestoreTarget(null, modalDoc())).toBeNull()
+  })
+})
+
+describe("köprü kalkarken tuzak devri (#1208)", () => {
+  // Radix yığından çıkmayı setTimeout(0) ile geciktirir; o pencerede diyaloğun
+  // tuzağı hâlâ duraklıdır ve son kontrolden ileri Tab odağı dışarı bırakır.
+  test("pencere açıkken diyaloğun dışına düşen odak geri alınır", () => {
+    const dialog = fakeModal("dialog")
+    const handoff = createScopeHandoff()
+    handoff.begin()
+    expect(handoff.shouldReclaim(fakeNode(null), modalDoc(dialog))).toBe(true)
+    expect(handoff.shouldReclaim(fakeNode(dialog), modalDoc(dialog))).toBe(false)
+  })
+
+  test("pencere kapalıyken (tuzak açık ya da köprü yok) odağa karışılmaz", () => {
+    const dialog = fakeModal("dialog")
+    const handoff = createScopeHandoff()
+    expect(handoff.shouldReclaim(fakeNode(null), modalDoc(dialog))).toBe(false)
+    handoff.begin()
+    handoff.end()
+    expect(handoff.isPending()).toBe(false)
+    expect(handoff.shouldReclaim(fakeNode(null), modalDoc(dialog))).toBe(false)
+  })
+
+  test("iç içe modalda ölçüt en üstteki modaldır", () => {
+    const outer = fakeModal("sheet")
+    const inner = fakeModal("alert")
+    const handoff = createScopeHandoff()
+    handoff.begin()
+    expect(handoff.shouldReclaim(fakeNode(outer), modalDoc(outer, inner))).toBe(true)
+    expect(handoff.shouldReclaim(fakeNode(inner), modalDoc(outer, inner))).toBe(false)
+  })
+
+  test("açık modal yoksa pencere açık olsa da odağa karışılmaz", () => {
+    const handoff = createScopeHandoff()
+    handoff.begin()
+    expect(handoff.shouldReclaim(fakeNode(null), modalDoc())).toBe(false)
   })
 })

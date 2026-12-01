@@ -5,11 +5,13 @@ import { FocusScope } from "radix-ui/internal"
 
 import { isModalOpen, subscribeModal } from "@/components/ui/modal-presence"
 import {
+  createScopeHandoff,
   isToastFocused,
   matchesToastHotkey,
   shouldReturnFocusFromToast,
   TOASTER_SELECTOR,
   toastFocusRestoreTarget,
+  topmostOpenModal,
 } from "@/components/ui/toast-layer"
 
 function isInside(target: EventTarget | null, selector: string): boolean {
@@ -21,8 +23,9 @@ function focusToaster(event: Event) {
   document.querySelector<HTMLElement>(TOASTER_SELECTOR)?.focus({ preventScroll: true })
 }
 
-function keepFocusOnUnmount(event: Event) {
-  event.preventDefault()
+function focusModal(modal: HTMLElement) {
+  if (!modal.hasAttribute("tabindex") && modal.tabIndex < 0) modal.tabIndex = -1
+  modal.focus({ preventScroll: true })
 }
 
 /**
@@ -41,31 +44,44 @@ function keepFocusOnUnmount(event: Event) {
  * yığına ekleme/çıkarmayı kapsayıcı öğe değişince yapar. Bileşenin kendisini
  * koşullu bağlamak StrictMode'un çift efektinde yığından erken düşmesine yol
  * açardı (temizlikteki `setTimeout` yeniden eklemeden SONRA çalışır).
+ *
+ * O `setTimeout` aynı zamanda diyaloğun tuzağını geri açar: köprü kalkınca bile
+ * kısa bir süre diyalog `paused` kalır. `createScopeHandoff` bu pencerede
+ * diyaloğun dışına düşen odağı modala geri alır (bkz. `toast-layer.ts`).
  */
 export function ToastFocusBridge() {
   const [active, setActive] = React.useState(false)
   const returnTarget = React.useRef<HTMLElement | null>(null)
+  const [handoff] = React.useState(createScopeHandoff)
 
   React.useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!matchesToastHotkey(event)) return
       if (!isModalOpen()) return
       if (!document.querySelector(TOASTER_SELECTOR)) return
+      handoff.end()
       if (!isToastFocused()) {
         const current = document.activeElement
         returnTarget.current = current instanceof HTMLElement && current !== document.body ? current : null
       }
       setActive(true)
     }
+    function reclaimFocus(event: FocusEvent) {
+      if (!handoff.shouldReclaim(event.target, document)) return
+      const modal = topmostOpenModal<HTMLElement>(document)
+      if (modal) focusModal(modal)
+    }
     document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("focusin", reclaimFocus)
     const unsubscribe = subscribeModal(() => {
       if (!isModalOpen()) setActive(false)
     })
     return () => {
       document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("focusin", reclaimFocus)
       unsubscribe()
     }
-  }, [])
+  }, [handoff])
 
   React.useEffect(() => {
     if (!active) return
@@ -75,10 +91,10 @@ export function ToastFocusBridge() {
       returnTarget.current = null
       if (!(target instanceof HTMLElement)) return
       // Yedek hedef modal Content'in kendisi: Radix ona zaten tabindex=-1 verir.
-      if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.tabIndex = -1
-      target.focus({ preventScroll: true })
+      focusModal(target)
     }
     const deactivate = (restoreFocus: boolean) => {
+      handoff.begin()
       setActive(false)
       if (restoreFocus) restore()
     }
@@ -122,11 +138,17 @@ export function ToastFocusBridge() {
       document.removeEventListener("focusout", onFocusOut)
       document.removeEventListener("keydown", onKeyDown)
     }
-  }, [active])
+  }, [active, handoff])
+
+  // Radix yığından çıkmadan hemen önce atılır: diyaloğun tuzağı bundan sonra açık.
+  function endHandoff(event: Event) {
+    event.preventDefault()
+    handoff.end()
+  }
 
   return (
     // Kapalıyken Slot null çocuk için null döner (@radix-ui/react-slot 1.3.3 dist/index.mjs:44-50): kapsayıcı yok, yığına eklenmez.
-    <FocusScope.Root asChild onMountAutoFocus={focusToaster} onUnmountAutoFocus={keepFocusOnUnmount}>
+    <FocusScope.Root asChild onMountAutoFocus={focusToaster} onUnmountAutoFocus={endHandoff}>
       {active ? <span hidden data-slot="toast-focus-bridge" /> : null}
     </FocusScope.Root>
   )
