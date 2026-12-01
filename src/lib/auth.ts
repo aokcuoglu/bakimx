@@ -6,9 +6,13 @@ import { assertBranchOpen, BranchClosedError } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import {
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  assertPasswordChanged,
+} from "@/lib/auth-errors"
 
-export { InternalWorkshopAccessError, PasswordChangeRequiredError }
+export { InternalWorkshopAccessError, PasswordChangeRequiredError, assertPasswordChanged }
 
 export interface AuthUser {
   id: string
@@ -283,26 +287,6 @@ export async function requireWritableFeatureWorkshop(
   const result = await requireWritableWorkshop(permission)
   assertFeature(result.workshop, feature)
   return result
-}
-
-/**
- * Geçici şifre kapısının SUNUCU tarafı (BAK-37).
- *
- * `(app)/layout.tsx` tam ekran şifre değiştirme ekranını gösterir, ama o yalnız
- * UX katmanıdır: geçici şifreyle açılmış bir oturum çerezini alıp server
- * action'lara doğrudan istek atmak HTML'i hiç görmez. Plan kilidinde
- * (`assertWriteAccess`) öğrenilen ders burada da geçerli — kapı yazma yolunun
- * kendisinde durmalı.
- *
- * Kendi şifresini değiştirme action'ı bu kapıdan BİLEREK geçmez
- * (`(app)/account/actions.ts`): geçmesi gerekseydi kullanıcı kilidi hiç açamazdı.
- */
-export function assertPasswordChanged(user: AuthUser): void {
-  // Kurucu impersonation'ı muaf: kilitli hesabı incelerken kurucunun elini
-  // bağlamaz, zaten kendi salt-okunur bayrağıyla sınırlı.
-  if (user.mustChangePassword && !user.impersonatorAdminId) {
-    throw new PasswordChangeRequiredError()
-  }
 }
 
 /**

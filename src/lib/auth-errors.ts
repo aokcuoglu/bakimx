@@ -18,3 +18,19 @@ export class InternalWorkshopAccessError extends Error {
     this.name = "InternalWorkshopAccessError"
   }
 }
+
+/**
+ * Geçici şifre kapısının SUNUCU tarafı (BAK-37). Bağımlılıksız tutulur ki
+ * `@/lib/auth`ı kısmen `mock.module` eden testler bu kapıyı kullanan route'ları
+ * kırmasın; `auth.ts` aynı adla yeniden dışa aktarır. Gerekçe: `auth.ts`.
+ */
+export function assertPasswordChanged(user: {
+  mustChangePassword: boolean
+  impersonatorAdminId?: string | null
+}): void {
+  // Kurucu impersonation'ı muaf: kilitli hesabı incelerken kurucunun elini
+  // bağlamaz, zaten kendi salt-okunur bayrağıyla sınırlı.
+  if (user.mustChangePassword && !user.impersonatorAdminId) {
+    throw new PasswordChangeRequiredError()
+  }
+}
