@@ -1,5 +1,6 @@
 "use server"
 
+import { buildCustomerName, fallbackFirstName, normalizeLastName } from "@/lib/customers/display-name"
 import { resolveGate } from "@/lib/action-gate-result"
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
@@ -29,21 +30,6 @@ function parseKvkkDate(value: string | null | undefined): Date | null {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return null
   return d
-}
-
-function buildCustomerName(data: {
-  type: CustomerType
-  firstName?: string | null
-  lastName?: string | null
-  fullName?: string | null
-  companyName?: string | null
-}) {
-  if (data.type === "corporate") return (data.companyName || "").trim()
-  const full = (data.fullName || "").trim()
-  if (full) return full
-  const first = (data.firstName || "").trim()
-  const last = (data.lastName || "").trim()
-  return [first, last].filter(Boolean).join(" ")
 }
 
 /**
@@ -132,8 +118,8 @@ export async function createCustomerAction(formData: FormData) {
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
@@ -264,8 +250,8 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
