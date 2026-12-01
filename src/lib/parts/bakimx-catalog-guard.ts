@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
-import { BranchClosedError } from "@/lib/branches/branch-open"
-import { hasWorkshopFeature, PlanFeatureLockedError } from "@/lib/plan"
+import { gateErrorResponse } from "@/lib/api-errors"
+import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
 import { type Permission } from "@/lib/roles"
 
@@ -78,19 +78,14 @@ export async function bakimxCatalogWriteGuard(
 
 /**
  * Kapıdan fırlayan hatayı ({@link bakimxCatalogWriteGuard}) istemcinin
- * anlayacağı 403'e çevirir. Beklenmeyen hatalar da 403'e düşer: yazma ucunda
- * "emin değilsen reddet" doğru varsayılan.
+ * anlayacağı yanıta çevirir. Kapı hataları tek eşleme kaynağından
+ * (`gateErrorResponse`, src/lib/api-errors.ts) gelir; tanınmayan hata 403'e
+ * düşer — yazma ucunda "emin değilsen reddet" doğru varsayılan (paylaşılan
+ * `apiErrorResponse`in jenerik 500'ü burada bilinçli olarak kullanılmaz).
  */
 export function bakimxWriteGuardResponse(error: unknown): NextResponse {
-  if (error instanceof PlanFeatureLockedError) {
-    return NextResponse.json(
-      { error: error.message, code: error.code, feature: error.feature },
-      { status: 403 },
-    )
-  }
-  if (error instanceof BranchClosedError) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: 403 })
-  }
+  const gate = gateErrorResponse(error)
+  if (gate) return gate
   const message =
     error instanceof Error && error.message
       ? error.message
