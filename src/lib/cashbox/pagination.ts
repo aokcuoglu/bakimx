@@ -10,10 +10,17 @@ export type CollectionPage = {
   to: number
 }
 
-/** `?page=` ham girdisini (1 tabanlı) güvenli bir tam sayıya çevirir. */
+/** Kabul edilen en büyük `?page=`; ötesi 1'e düşer. */
+export const MAX_PAGE_PARAM = 1_000_000
+
+/**
+ * `?page=` ham girdisini (1 tabanlı) güvenli bir tam sayıya çevirir. Üst sınır
+ * şart: `?page=99999999999999999999` 1e20 olurdu ve Prisma `skip` kırpma
+ * adımına gelmeden hata verirdi (#1250).
+ */
 export function parsePageParam(raw: string | undefined): number {
   const n = Number.parseInt(raw ?? "", 10)
-  return Number.isFinite(n) && n >= 1 ? n : 1
+  return Number.isSafeInteger(n) && n >= 1 && n <= MAX_PAGE_PARAM ? n : 1
 }
 
 /**

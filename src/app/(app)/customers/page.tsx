@@ -135,7 +135,6 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
           customers={rows}
           initialFilters={{ q, type, tag, source }}
           kpis={customerKpis}
-          total={total}
         />
         <ListPagination
           pageInfo={pageInfo}

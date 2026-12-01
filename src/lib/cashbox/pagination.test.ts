@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { computeCollectionPage, parsePageParam } from "./pagination"
+import { computeCollectionPage, MAX_PAGE_PARAM, parsePageParam } from "./pagination"
 
 describe("parsePageParam", () => {
   test("geçersiz girdi 1'e düşer", () => {
@@ -8,6 +8,13 @@ describe("parsePageParam", () => {
     expect(parsePageParam("0")).toBe(1)
     expect(parsePageParam("-3")).toBe(1)
     expect(parsePageParam("4")).toBe(4)
+  })
+
+  test("aşırı büyük sayfa 1'e düşer, Prisma skip'e taşmaz (#1250)", () => {
+    expect(parsePageParam("99999999999999999999")).toBe(1)
+    expect(parsePageParam(String(Number.MAX_SAFE_INTEGER + 1))).toBe(1)
+    expect(parsePageParam(String(MAX_PAGE_PARAM + 1))).toBe(1)
+    expect(parsePageParam(String(MAX_PAGE_PARAM))).toBe(MAX_PAGE_PARAM)
   })
 })
 

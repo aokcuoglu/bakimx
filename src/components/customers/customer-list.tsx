@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -113,14 +113,12 @@ export function CustomerList({
   customers,
   initialFilters,
   kpis,
-  total,
   onDelete,
 }: {
+  /** Sunucunun süzdüğü geçerli sayfa (#1250). */
   customers: CustomerRow[]
   initialFilters: Filters
   kpis?: CustomerKpis
-  /** Süzülmüş kümenin tamamı; `customers` yalnız geçerli sayfadır (#1250). */
-  total: number
   onDelete?: (id: string, label: string) => void
 }) {
   const router = useRouter()
@@ -155,16 +153,17 @@ export function CustomerList({
     return () => clearTimeout(timer)
   }, [q, type, tag, source, initialFilters, syncUrl])
 
-  const filtered = useMemo(() => {
-    return customers.filter((row) => {
-      if (type && row.type !== type) return false
-      if (tag && (row.tag || "") !== tag) return false
-      if (source && (row.source || "") !== source) return false
-      return true
-    })
-  }, [customers, type, tag, source])
-
+  // Satırlar sunucunun süzdüğü geçerli sayfadır (#1250); istemcide yeniden
+  // süzülmez. Filtre değişince URL güncellenir, yeni sayfa gelene kadar önceki
+  // satırlar görünür kalır. "Filtreli" göstergesi de sunucunun uyguladığı
+  // filtreden türer, yazılmakta olan yerel değerden değil.
   const hasFilter = !!(q || type || tag || source)
+  const serverHasFilter = !!(
+    initialFilters.q ||
+    initialFilters.type ||
+    initialFilters.tag ||
+    initialFilters.source
+  )
 
   function clearFilters() {
     setQ("")
@@ -287,23 +286,22 @@ export function CustomerList({
         </div>
       </form>
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-        <span>
-          {total} müşteri{hasFilter ? " (filtreli)" : ""}
-        </span>
-        {hasFilter ? (
+      {/* Kayıt sayısı alttaki sayfalama şeridinde ("1–25 / N müşteri"). */}
+      {serverHasFilter ? (
+        <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+          <span>Filtreli</span>
           <Button variant="link" size="sm" type="button" onClick={clearFilters}>
             Filtreleri temizle
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
-      {filtered.length === 0 ? (
+      {customers.length === 0 ? (
         <EmptyState
           icon={Users}
-          title={hasFilter ? "Aramanızla eşleşen müşteri bulunamadı" : "Henüz müşteri kaydı yok"}
+          title={serverHasFilter ? "Aramanızla eşleşen müşteri bulunamadı" : "Henüz müşteri kaydı yok"}
           description={
-            hasFilter
+            serverHasFilter
               ? "Farklı bir arama veya filtre deneyin"
               : "Yeni bir müşteri ekleyerek başlayabilirsiniz"
           }
@@ -312,10 +310,10 @@ export function CustomerList({
       ) : (
         <>
           <DesktopTable
-            rows={filtered}
+            rows={customers}
             onDelete={onDelete}
           />
-          <MobileCards rows={filtered} />
+          <MobileCards rows={customers} />
         </>
       )}
     </div>

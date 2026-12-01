@@ -11,7 +11,6 @@ export function CustomerListWithDelete({
   customers,
   initialFilters,
   kpis,
-  total,
 }: {
   customers: CustomerRow[]
   initialFilters: {
@@ -21,8 +20,6 @@ export function CustomerListWithDelete({
     source: string
   }
   kpis?: { total: number; newThisMonth: number; returning: number }
-  /** Süzülmüş kümenin tamamı; `customers` yalnız geçerli sayfadır (#1250). */
-  total: number
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -57,7 +54,6 @@ export function CustomerListWithDelete({
           source: initialFilters.source ?? "",
         }}
         kpis={kpis}
-        total={total}
         onDelete={onDelete}
       />
       {pending ? (
