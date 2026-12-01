@@ -3,6 +3,24 @@
  * çevirisi (`api-errors.ts`) bunları `@/lib/auth`'u (db, oturum) yüklemeden
  * tanıyabilsin. `auth.ts` aynı adlarla yeniden dışa aktarır.
  */
+/** Oturum yok / çözülemedi. API katmanında 401'e eşlenir. */
+export class UnauthenticatedError extends Error {
+  readonly code = "unauthenticated"
+  constructor() {
+    super("Unauthorized")
+    this.name = "UnauthenticatedError"
+  }
+}
+
+/** Oturum geçerli ama koltuk pasifleştirilmiş. Kimlik bilinir, erişim yasak: 403. */
+export class AccountDeactivatedError extends Error {
+  readonly code = "account_inactive"
+  constructor() {
+    super("Hesabınız devre dışı bırakılmıştır.")
+    this.name = "AccountDeactivatedError"
+  }
+}
+
 export class PasswordChangeRequiredError extends Error {
   readonly code = "password_change_required"
   constructor() {

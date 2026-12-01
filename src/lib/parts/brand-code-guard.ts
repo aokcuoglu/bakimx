@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { resolveOrGateResponse } from "@/lib/api-errors"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
@@ -18,7 +19,9 @@ import type { PartLookupScope } from "@/lib/parts/brand-code-queries"
 export async function partLookupGuard(
   request: Request,
 ): Promise<NextResponse | PartLookupScope> {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const resolved = await resolveOrGateResponse(getCurrentUserWithWorkshop)
+  if (resolved instanceof NextResponse) return resolved
+  const { user, workshop } = resolved
 
   const limit = await rateLimit(`part-lookup:${user.workshopId}`, 120, 60_000)
   if (!limit.allowed) {

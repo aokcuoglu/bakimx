@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { resolveOrGateResponse } from "@/lib/api-errors"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
@@ -7,7 +8,9 @@ import { TecdocError } from "./types"
 
 /** Shared auth + feature gate + rate limit for the /api/tecdoc/* routes. */
 export async function tecdocRouteGuard(): Promise<NextResponse | WorkshopQuotaContext> {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const resolved = await resolveOrGateResponse(getCurrentUserWithWorkshop)
+  if (resolved instanceof NextResponse) return resolved
+  const { user, workshop } = resolved
 
   if (!hasWorkshopFeature(workshop, "partsCatalog")) {
     return NextResponse.json(

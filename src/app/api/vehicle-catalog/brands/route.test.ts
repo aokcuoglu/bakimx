@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { AccountDeactivatedError, UnauthenticatedError } from "@/lib/auth-errors"
+
+let authError: Error | null
+
+mock.module("@/lib/auth", () => ({
+  requireAuth: async () => {
+    if (authError) throw authError
+    return { workshopId: "w1" }
+  },
+}))
+mock.module("@/lib/db", () => ({
+  prisma: { vehicleBrand: { findMany: async () => [{ id: 1, name: "Audi" }] } },
+}))
+
+const { GET } = await import("./route")
+
+beforeEach(() => {
+  authError = null
+})
+
+describe("GET /api/vehicle-catalog/brands", () => {
+  test("unauthenticated -> 401, not an unhandled 500 (#1224)", async () => {
+    authError = new UnauthenticatedError()
+    const res = await GET()
+    expect(res.status).toBe(401)
+    expect((await res.json()).code).toBe("unauthenticated")
+  })
+
+  test("deactivated seat -> 403", async () => {
+    authError = new AccountDeactivatedError()
+    expect((await GET()).status).toBe(403)
+  })
+
+  test("authenticated -> brands", async () => {
+    const res = await GET()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ brands: [{ id: 1, name: "Audi" }] })
+  })
+})

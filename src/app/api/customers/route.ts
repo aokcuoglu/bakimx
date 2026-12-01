@@ -6,42 +6,46 @@ import { apiErrorResponse } from "@/lib/api-errors"
 import { customerNameKeyWhere } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
-  const user = await requireAuth()
-  const { searchParams } = new URL(request.url)
-  const q = (searchParams.get("q") || "").trim()
-  // SQL LIMIT'e de gider: en az 1, tam sayı, en çok 50.
-  const limit = Math.max(1, Math.min(Math.trunc(Number(searchParams.get("limit"))) || 20, 50))
+  try {
+    const user = await requireAuth()
+    const { searchParams } = new URL(request.url)
+    const q = (searchParams.get("q") || "").trim()
+    // SQL LIMIT'e de gider: en az 1, tam sayı, en çok 50.
+    const limit = Math.max(1, Math.min(Math.trunc(Number(searchParams.get("limit"))) || 20, 50))
 
-  const where: Record<string, unknown> = { workshopId: user.workshopId }
-  if (q) {
-    // Boşluk / Türkçe harf duyarsız ad eşleşmesi ("abcoto" → "ABC OTO", #1238).
-    const nameKey = customerNameKeyWhere(q)
-    where.OR = [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { fullName: { contains: q, mode: "insensitive" } },
-      { companyName: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q } },
-      ...(nameKey ? [nameKey] : []),
-    ]
+    const where: Record<string, unknown> = { workshopId: user.workshopId }
+    if (q) {
+      // Boşluk / Türkçe harf duyarsız ad eşleşmesi ("abcoto" → "ABC OTO", #1238).
+      const nameKey = customerNameKeyWhere(q)
+      where.OR = [
+        { firstName: { contains: q, mode: "insensitive" } },
+        { lastName: { contains: q, mode: "insensitive" } },
+        { fullName: { contains: q, mode: "insensitive" } },
+        { companyName: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q } },
+        ...(nameKey ? [nameKey] : []),
+      ]
+    }
+
+    const customers = await prisma.customer.findMany({
+      where: where as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        fullName: true,
+        companyName: true,
+        type: true,
+        phone: true,
+      },
+      take: limit,
+      orderBy: { createdAt: "desc" },
+    })
+
+    return NextResponse.json({ customers })
+  } catch (error) {
+    return apiErrorResponse(error)
   }
-
-  const customers = await prisma.customer.findMany({
-    where: where as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      fullName: true,
-      companyName: true,
-      type: true,
-      phone: true,
-    },
-    take: limit,
-    orderBy: { createdAt: "desc" },
-  })
-
-  return NextResponse.json({ customers })
 }
 
 export async function POST(request: Request) {

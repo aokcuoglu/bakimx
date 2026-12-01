@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { apiErrorResponse, gateErrorResponse } from "@/lib/api-errors"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import { apiErrorResponse, gateErrorResponse, resolveOrGateResponse } from "@/lib/api-errors"
+import {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+} from "@/lib/auth-errors"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PermissionError, SeatLimitError } from "@/lib/rbac"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
@@ -37,6 +42,18 @@ describe("apiErrorResponse", () => {
     const internal = await read(new InternalWorkshopAccessError())
     expect(internal.status).toBe(403)
     expect(internal.body.code).toBe("internal_account")
+  })
+
+  test("UnauthenticatedError -> 401 with code, keeps the legacy message (#1224)", async () => {
+    const out = await read(new UnauthenticatedError())
+    expect(out).toEqual({ status: 401, body: { error: "Unauthorized", code: "unauthenticated" } })
+  })
+
+  test("AccountDeactivatedError -> 403 with code (#1224)", async () => {
+    const out = await read(new AccountDeactivatedError())
+    expect(out.status).toBe(403)
+    expect(out.body.code).toBe("account_inactive")
+    expect(out.body.error).toBe("Hesabınız devre dışı bırakılmıştır.")
   })
 
   test("SeatLimitError -> 409", async () => {
@@ -74,6 +91,24 @@ describe("gateErrorResponse", () => {
 
   test("non-gate error -> null", () => {
     expect(gateErrorResponse(new Error("boom"))).toBeNull()
+  })
+})
+
+describe("resolveOrGateResponse", () => {
+  test("returns the resolved value", async () => {
+    expect(await resolveOrGateResponse(async () => 7)).toBe(7)
+  })
+
+  test("gate error -> response, other error rethrown", async () => {
+    const res = await resolveOrGateResponse(async () => {
+      throw new UnauthenticatedError()
+    })
+    expect((res as Response).status).toBe(401)
+    await expect(
+      resolveOrGateResponse(async () => {
+        throw new Error("boom")
+      })
+    ).rejects.toThrow("boom")
   })
 })
 
