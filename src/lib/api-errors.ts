@@ -47,6 +47,7 @@ export function apiErrorResponse(err: unknown): NextResponse {
   if (err instanceof SeatLimitError) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 409 })
   }
+  // Savunmacı eşleme: mevcut API route'ları bu hatayı kendileri yakalıyor; buraya şu an ulaşan yol yok.
   if (err instanceof WorkshopQuotaExceededError) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 429 })
   }
