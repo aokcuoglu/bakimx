@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { gateErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse } from "@/lib/api-errors"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { getOcrProvider } from "@/lib/ocr/provider"
 import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
@@ -123,12 +123,10 @@ export async function POST(request: Request) {
       provider: provider.name,
     })
   } catch (err) {
-    const gate = gateErrorResponse(err)
-    if (gate) return gate
     const unavailable = ocrProviderErrorResponse(err, "parts")
     if (unavailable) return unavailable
-    const message = err instanceof Error ? err.message : "Bir hata oluştu"
-    console.error("[PART OCR ERROR]", err)
-    return NextResponse.json({ error: message }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[PART OCR ERROR]", err)
+    return response
   }
 }

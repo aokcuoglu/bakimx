@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { z } from "zod/v4"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateErrorResponse } from "@/lib/api-errors"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { featureLockedMessage, getPlanState, hasWorkshopFeature } from "@/lib/plan"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
@@ -78,6 +78,8 @@ export async function POST(request: Request) {
         err.code === "invalid_vin" ? 400 : err.code === "quota_exceeded" ? 429 : err.code === "config_error" ? 500 : 502
       return NextResponse.json({ error: err.message, code: err.code }, { status })
     }
+    const gateResponse = gateErrorResponse(err)
+    if (gateResponse) return gateResponse
     console.error("[vin/resolve]", err instanceof Error ? err.message : err)
     return NextResponse.json(
       { error: "Şase sorgulama sırasında beklenmeyen bir hata oluştu. Lütfen tekrar deneyin." },

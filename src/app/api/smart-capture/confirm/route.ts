@@ -1,6 +1,6 @@
 import { NextResponse, after } from "next/server"
 import { revalidatePath } from "next/cache"
-import { gateErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse } from "@/lib/api-errors"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { normalizePhone, normalizePlate } from "@/lib/format"
@@ -383,10 +383,8 @@ export async function POST(request: Request) {
       ...(warnings.length > 0 ? { warnings } : {}),
     })
   } catch (err) {
-    const gate = gateErrorResponse(err)
-    if (gate) return gate
-    const message = err instanceof Error ? err.message : "Bir hata oluştu"
-    console.error("[OCR CONFIRM ERROR]", err)
-    return NextResponse.json({ error: message }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[OCR CONFIRM ERROR]", err)
+    return response
   }
 }
