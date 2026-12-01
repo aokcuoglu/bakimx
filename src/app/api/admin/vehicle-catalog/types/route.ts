@@ -1,17 +1,23 @@
 import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { requireBranchAuth } from "@/lib/auth"
+import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
+import { parsePositiveId, parseVehicleTypeIds } from "@/lib/catalog/vehicle-type-lookup"
 
+/**
+ * GET /api/admin/vehicle-catalog/types (#1295)
+ * - `?ids=1,2,3` → seçili tiplerin adları: `{ names: { [id]: name } }`
+ * - `?modelId=`  → modelin araç tipleri: `{ types }`
+ */
 export async function GET(request: Request) {
+  // try dışında: notFound()/redirect() kontrol akışı hatasıdır, yakalanırsa 404 500'e döner.
+  await requireAdminCapability("manageCatalog")
+
   try {
-    await requireBranchAuth()
     const { searchParams } = new URL(request.url)
 
-    // Seçili tiplerin adlarını getir (names endpoint)
-    const idsParam = searchParams.get("ids")
-    if (idsParam) {
-      const ids = idsParam.split(",").map(Number).filter(Number.isInteger)
+    if (searchParams.has("ids")) {
+      const ids = parseVehicleTypeIds(searchParams.get("ids"))
       if (ids.length === 0) return NextResponse.json({ names: {} })
 
       const types = await prisma.vehicleType.findMany({
@@ -22,9 +28,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ names })
     }
 
-    // Model için araç tiplerini getir
-    const modelId = Number(searchParams.get("modelId"))
-    if (!Number.isInteger(modelId) || modelId <= 0) {
+    const modelId = parsePositiveId(searchParams.get("modelId"))
+    if (modelId === null) {
       return NextResponse.json({ error: "modelId zorunludur" }, { status: 400 })
     }
 

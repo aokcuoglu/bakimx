@@ -6,7 +6,7 @@ import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { toast } from "sonner"
 
 interface VehicleBrand {
   id: number
@@ -38,38 +38,47 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const [typeNames, setTypeNames] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(false)
 
-  // Declare fetch functions before useEffect to avoid "accessed before declaration" errors
+  // Declare fetch functions before useEffect to avoid "accessed before declaration" errors.
+  // Admin route'ları (#1295): marka/model/tip küresel referans verisidir; atölye
+  // route'ları iç personele 403 döner. Admin route'u branch_closed dönmez, bu
+  // yüzden düz fetch (branchFetch'in "/" kurtarması admin için yanlış olurdu).
   const fetchBrands = async () => {
     try {
-      const res = await branchFetch("/api/vehicle-catalog/brands")
+      const res = await fetch("/api/admin/vehicle-catalog/brands")
+      if (!res.ok) throw new Error(`Marka listesi alınamadı (${res.status})`)
       const data = await res.json()
       setBrands(data.brands || [])
     } catch (error) {
       console.error("Marka yükleme hatası:", error)
+      toast.error("Araç kataloğu yüklenemedi")
     }
   }
 
   const fetchModels = async (brandId: number) => {
     try {
       setLoading(true)
-      const res = await branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}`)
+      const res = await fetch(`/api/admin/vehicle-catalog/models?brandId=${brandId}`)
+      if (!res.ok) throw new Error(`Model listesi alınamadı (${res.status})`)
       const data = await res.json()
       setModels(data.models || [])
     } catch (error) {
       console.error("Model yükleme hatası:", error)
+      toast.error("Araç kataloğu yüklenemedi")
     } finally {
       setLoading(false)
     }
   }
 
-  const fetchTypes = async (brandId: number, modelId: number) => {
+  const fetchTypes = async (modelId: number) => {
     try {
       setLoading(true)
-      const res = await branchFetch(`/api/vehicle-catalog/types?brandId=${brandId}&modelId=${modelId}`)
+      const res = await fetch(`/api/admin/vehicle-catalog/types?modelId=${modelId}`)
+      if (!res.ok) throw new Error(`Araç tipi listesi alınamadı (${res.status})`)
       const data = await res.json()
       setTypes(data.types || [])
     } catch (error) {
       console.error("Araç tipi yükleme hatası:", error)
+      toast.error("Araç kataloğu yüklenemedi")
     } finally {
       setLoading(false)
     }
@@ -78,11 +87,13 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchTypeNames = async () => {
     if (selectedIds.length === 0) return
     try {
-      const res = await branchFetch(`/api/vehicle-catalog/types/names?ids=${selectedIds.join(",")}`)
+      const res = await fetch(`/api/admin/vehicle-catalog/types?ids=${selectedIds.join(",")}`)
+      if (!res.ok) throw new Error(`Araç tipi adları alınamadı (${res.status})`)
       const data = await res.json()
       setTypeNames(data.names || {})
     } catch (error) {
       console.error("Araç tipi adları yükleme hatası:", error)
+      toast.error("Araç kataloğu yüklenemedi")
     }
   }
 
@@ -105,12 +116,12 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
 
   useEffect(() => {
     if (selectedModel) {
-      fetchTypes(Number(selectedBrand), Number(selectedModel))
+      fetchTypes(Number(selectedModel))
       setSelectedType("")
     } else {
       setTypes([])
     }
-  }, [selectedModel, selectedBrand])
+  }, [selectedModel])
 
   const addType = () => {
     if (!selectedType) return
