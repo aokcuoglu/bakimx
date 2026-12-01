@@ -1,5 +1,6 @@
 "use server"
 
+import { gateOkFalse, resolveGate, type GateOkFalse } from "@/lib/action-gate-result"
 import { revalidatePath } from "next/cache"
 import { z } from "zod/v4"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
@@ -8,7 +9,7 @@ import { AuditLogAction } from "@/lib/audit"
 import { assertCanManageTeam } from "@/lib/rbac"
 import { PERMISSIONS, actorCan, parsePermissions } from "@/lib/roles"
 
-type Result = { ok: true; id?: string } | { ok: false; error: string }
+type Result = { ok: true; id?: string } | { ok: false; error: string } | GateOkFalse
 
 const nameSchema = z.string().trim().min(2, "Ekip adı en az 2 karakter.").max(40, "Ekip adı en fazla 40 karakter.")
 
@@ -23,7 +24,9 @@ export async function saveWorkshopTeamAction(input: {
   description: string
   permissions: string[]
 }): Promise<Result> {
-  const { user } = await requireWritableFeatureWorkshop("team.manage", "team")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("team.manage", "team"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const name = nameSchema.safeParse(input.name)
@@ -78,7 +81,9 @@ export async function saveWorkshopTeamAction(input: {
 }
 
 export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
-  const { user } = await requireWritableFeatureWorkshop("team.manage", "team")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("team.manage", "team"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const team = await prisma.workshopTeam.findFirst({
@@ -96,7 +101,9 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
 }
 
 export async function addTeamMembersAction(teamId: string, userIds: string[]): Promise<Result> {
-  const { user } = await requireWritableFeatureWorkshop("team.manage", "team")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("team.manage", "team"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const team = await prisma.workshopTeam.findFirst({
@@ -118,7 +125,9 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
 }
 
 export async function removeTeamMemberAction(teamId: string, userId: string): Promise<Result> {
-  const { user } = await requireWritableFeatureWorkshop("team.manage", "team")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("team.manage", "team"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     if (userId === user.id) return { ok: false, error: "Kendinizi ekipten çıkaramazsınız." }

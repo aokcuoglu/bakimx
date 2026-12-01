@@ -112,9 +112,11 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
       const action = mode === "edit" && reminderId
         ? (await import("@/app/(app)/reminders/actions")).updateReminderAction
         : (await import("@/app/(app)/reminders/actions")).createReminderAction
-      await action(formData)
+      const result = await action(formData)
+      if (result?.error) form.setError("root", { message: result.error })
     } catch {
-      // Hata zaten toast ile gösterilecek
+      // Başarılı kayıtta action redirect() eder ve istemcideki söz bununla reddedilir;
+      // gezinmeyi yönlendirici zaten yapar.
     }
   }
 

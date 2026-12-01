@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
 import { runAllReminderJobs } from "@/lib/calendar/reminder-scheduler"
@@ -14,7 +15,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function checkRemindersAction() {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const results = await runAllReminderJobs(user.workshopId)
   revalidatePath("/calendar")
   return results.map((r) => ({

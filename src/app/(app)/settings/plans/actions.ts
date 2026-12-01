@@ -1,5 +1,6 @@
 "use server"
 
+import { gateOkFalse, resolveGate, type GateOkFalse } from "@/lib/action-gate-result"
 import { revalidatePath } from "next/cache"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
@@ -7,7 +8,7 @@ import { BRANCH_CLOSE_ERRORS } from "@/lib/branches/close-branch"
 import { closeBranchTx } from "@/lib/branches/close-branch-db"
 import { closeBranchSchema } from "@/lib/validations/branch"
 
-export type CloseBranchActionResult = { ok: true } | { ok: false; error: string }
+export type CloseBranchActionResult = { ok: true } | { ok: false; error: string } | GateOkFalse
 
 /**
  * Self-servis şube kapatma (#1176). Yalnız iş yeri sahibi, ana şube oturumunda ve
@@ -16,7 +17,9 @@ export type CloseBranchActionResult = { ok: true } | { ok: false; error: string 
  * gönderir; kuruluş ve hesap oturumdan çözülür, engeller kilit altında yeniden sayılır.
  */
 export async function closeBranchAction(input: unknown): Promise<CloseBranchActionResult> {
-  const { user, workshop } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user, workshop } = gate.value
   if (user.impersonatorAdminId) return { ok: false, error: BRANCH_CLOSE_ERRORS.impersonating }
   if (user.role !== "owner") return { ok: false, error: BRANCH_CLOSE_ERRORS.not_owner }
   const parsed = closeBranchSchema.safeParse(input)

@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
@@ -20,7 +21,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     customerId: formData.get("customerId") as string,
@@ -125,7 +128,9 @@ export async function createReminderAction(formData: FormData) {
 }
 
 export async function updateReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -204,7 +209,9 @@ export async function updateReminderAction(formData: FormData) {
 }
 
 export async function completeReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -228,7 +235,9 @@ export async function completeReminderAction(formData: FormData) {
 }
 
 export async function postponeReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   const newDueDate = formData.get("dueDate") as string
@@ -258,7 +267,9 @@ export async function postponeReminderAction(formData: FormData) {
 }
 
 export async function cancelReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -279,7 +290,9 @@ export async function cancelReminderAction(formData: FormData) {
 }
 
 export async function createAppointmentFromReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")

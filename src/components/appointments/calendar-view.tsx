@@ -3,6 +3,7 @@
 import { useOptimistic, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Truck, BellRing, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react"
 import { checkRemindersAction } from "@/app/(app)/calendar/actions"
@@ -91,6 +92,11 @@ export function CalendarView({
     startTransition(async () => {
       try {
         const results = await checkRemindersAction()
+        if (!Array.isArray(results)) {
+          toast.error(results.error)
+          setCheckResult(null)
+          return
+        }
         setCheckResult(results)
       } catch {
         setCheckResult([])
