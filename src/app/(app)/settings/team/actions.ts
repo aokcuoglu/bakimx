@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
+import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
 import { prisma } from "@/lib/db"
@@ -18,7 +19,7 @@ import {
   ROLE_RANK,
 } from "@/lib/rbac"
 import { generateInviteToken, inviteExpiry, buildInviteUrl, isInviteExpired } from "@/lib/invite"
-import { getEffectiveSeatLimit, getPlanState } from "@/lib/plan"
+import { getEffectiveSeatLimit, getPlanState, PlanWriteLockedError } from "@/lib/plan"
 import { escapeHtml } from "@/lib/html-escape"
 import { rateLimit } from "@/lib/rate-limit"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
@@ -103,6 +104,14 @@ function fail(error: string, code?: ErrCode): Err {
  */
 function toErr(e: unknown, fallback = "İşlem başarısız"): Err {
   if (e instanceof SeatLimitError) return fail(e.message, "seat_limit")
+  // Kapı hataları artık `code` taşıyor; "kodsuz = kullanıcı mesajı" kuralına düşmeden mesajı göster.
+  if (
+    e instanceof PlanWriteLockedError ||
+    e instanceof PasswordChangeRequiredError ||
+    e instanceof InternalWorkshopAccessError
+  ) {
+    return fail(e.message)
+  }
   const code = (e as { code?: string })?.code
   if (e instanceof Error && !code) return fail(e.message || fallback)
   console.error("[team-actions] beklenmeyen hata:", e)

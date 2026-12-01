@@ -1,19 +1,36 @@
 import { NextResponse } from "next/server"
-import { PermissionError } from "@/lib/rbac"
-import { PlanFeatureLockedError } from "@/lib/plan"
+import { PermissionError, SeatLimitError } from "@/lib/rbac"
+import { PlanFeatureLockedError, PlanWriteLockedError } from "@/lib/plan"
 import { BranchClosedError } from "@/lib/branches/branch-open"
+import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
+
+// NOT: `@/lib/auth` burada İÇE AKTARILMAZ. Çok sayıda route testi onu kısmi
+// dışa aktarımlarla `mock.module` eder; buradan import etmek o testleri kırar.
+// Kimlik hata sınıfları bu yüzden `@/lib/auth-errors`ta durur.
+
+/** Plan kilidi (salt-okunur mod) için tek yanıt sözleşmesi; `plan-guard.ts` de bunu kullanır. */
+export function planLockedResponse(err: PlanWriteLockedError): NextResponse {
+  return NextResponse.json(
+    { error: err.message, code: err.code, lockReason: err.lockReason },
+    { status: 403 }
+  )
+}
 
 /**
  * API route'larının ortak hata çevirisi (#183).
  *
  * Yetki reddi 500 "Bir hata oluştu" olarak dönerse iki şey birden bozulur:
  * kullanıcı neden reddedildiğini öğrenemez, ve log'da gerçek hatalarla
- * yetki redleri birbirine karışır. Kapı hatası 403 + kendi mesajıyla döner;
+ * yetki redleri birbirine karışır. Kapı hatası 4xx + kendi mesajıyla döner;
  * geri kalan her şey eskisi gibi jenerik 500 kalır (iç detay sızmasın).
  */
 export function apiErrorResponse(err: unknown): NextResponse {
   if (err instanceof PermissionError) {
     return NextResponse.json({ error: err.message }, { status: 403 })
+  }
+  if (err instanceof PlanWriteLockedError) {
+    return planLockedResponse(err)
   }
   if (err instanceof PlanFeatureLockedError) {
     return NextResponse.json(
@@ -23,6 +40,16 @@ export function apiErrorResponse(err: unknown): NextResponse {
   }
   if (err instanceof BranchClosedError) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
+  }
+  if (err instanceof PasswordChangeRequiredError || err instanceof InternalWorkshopAccessError) {
+    return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
+  }
+  if (err instanceof SeatLimitError) {
+    return NextResponse.json({ error: err.message, code: err.code }, { status: 409 })
+  }
+  // Savunmacı eşleme: mevcut API route'ları bu hatayı kendileri yakalıyor; buraya şu an ulaşan yol yok.
+  if (err instanceof WorkshopQuotaExceededError) {
+    return NextResponse.json({ error: err.message, code: err.code }, { status: 429 })
   }
   return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
 }

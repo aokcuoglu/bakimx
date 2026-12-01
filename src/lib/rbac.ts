@@ -126,6 +126,7 @@ export async function getSeatUsage(
  * bunu açıkça söylemek zorundayız.
  */
 export class SeatLimitError extends Error {
+  readonly code = "seat_limit"
   readonly used: number
   readonly limit: number
   readonly tier: PlanTier
