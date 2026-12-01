@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import type { Prisma } from "@prisma/client"
-import type { RawQueryDb } from "@/lib/customers/duplicate-tax-number"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { normalizeCustomerNameKey } from "@/lib/customers/name-key"
-import { findCustomerIdsByNameKey, NAME_FOLD_FROM, NAME_FOLD_TO } from "@/lib/customers/name-search"
-
-function fakeDb(rows: { id: string }[] = []) {
-  const calls: Prisma.Sql[] = []
-  const db: RawQueryDb = {
-    async $queryRaw<T>(query: Prisma.Sql) {
-      calls.push(query)
-      return rows as T
-    },
-  }
-  return { db, calls }
-}
+import { customerNameKeyWhere, NAME_FOLD_FROM, NAME_FOLD_TO } from "@/lib/customers/name-search"
 
 /** SQL katlamasının JS ikizi: translate → lower → harf/rakam dışını sil. */
 function sqlFold(value: string): string {
@@ -44,43 +33,62 @@ describe("katlama tablosu", () => {
   })
 })
 
-describe("findCustomerIdsByNameKey", () => {
-  test("3 karakterden kısa ya da harf/rakam içermeyen sorgu veritabanına gitmez", async () => {
-    const { db, calls } = fakeDb()
-    expect(await findCustomerIdsByNameKey(db, "ws-1", "ab", 8)).toEqual([])
-    expect(await findCustomerIdsByNameKey(db, "ws-1", "  . - ", 8)).toEqual([])
-    expect(calls).toHaveLength(0)
+describe("customerNameKeyWhere", () => {
+  test("3 karakterden kısa ya da harf/rakam içermeyen sorgu koşul üretmez", () => {
+    expect(customerNameKeyWhere("ab")).toBeNull()
+    expect(customerNameKeyWhere("  . - ")).toBeNull()
   })
 
-  test("boşluk / nokta / büyük-küçük harf farkı aynı desene iner", async () => {
+  test("boşluk / nokta / büyük-küçük harf farkı aynı anahtara iner", () => {
     for (const query of ["ABC OTO", "abcoto", "Abc Oto."]) {
-      const { db, calls } = fakeDb()
-      await findCustomerIdsByNameKey(db, "ws-1", query, 8)
-      expect(calls[0].values).toContain("%abcoto%")
+      expect(customerNameKeyWhere(query)).toEqual({ nameKey: { contains: "abcoto" } })
     }
   })
 
-  test("Türkçe harfler katlanır: IŞIK / ışık → isik", async () => {
+  test("Türkçe harfler katlanır: IŞIK / ışık → isik", () => {
     for (const query of ["IŞIK", "ışık", "isik"]) {
-      const { db, calls } = fakeDb()
-      await findCustomerIdsByNameKey(db, "ws-1", query, 8)
-      expect(calls[0].values).toContain("%isik%")
+      expect(customerNameKeyWhere(query)).toEqual({ nameKey: { contains: "isik" } })
+    }
+  })
+})
+
+/**
+ * Kolonu tetikleyici doldurur (#1250); katlama migration SQL'inde yaşar. Bu
+ * tarama tablonun TS sabitleriyle birebir aynı kaldığını, dört ad alanının da
+ * katlandığını ve tetikleyicinin her INSERT/UPDATE'te koştuğunu bekçiler.
+ */
+describe("customer_name_key migration'ı", () => {
+  const migrationsDir = join(import.meta.dir, "..", "..", "..", "prisma", "migrations")
+  const dir = readdirSync(migrationsDir).find((name) => name.endsWith("_customer_name_key"))
+  const sql = dir ? readFileSync(join(migrationsDir, dir, "migration.sql"), "utf8") : ""
+
+  test("migration var", () => {
+    expect(dir).toBeDefined()
+  })
+
+  test("katlama tablosu name-search.ts sabitleriyle aynı", () => {
+    expect(sql).toContain(`'${NAME_FOLD_FROM}', '${NAME_FOLD_TO}'`)
+  })
+
+  test("tetikleyici her INSERT ve UPDATE'te, kolon kısıtı olmadan koşar", () => {
+    const trigger = sql.match(/CREATE TRIGGER[^;]*;/)?.[0] ?? ""
+    expect(trigger).toContain(`BEFORE INSERT OR UPDATE ON "Customer"`)
+    expect(trigger).toContain("FOR EACH ROW")
+    expect(trigger).not.toMatch(/UPDATE OF/i)
+  })
+
+  test("dört ad alanı katlanır", () => {
+    for (const field of [
+      `"customer_name_fold"(NEW."fullName")`,
+      `"customer_name_fold"(NEW."companyName")`,
+      `"customer_name_fold"(coalesce(NEW."firstName", '') || coalesce(NEW."lastName", ''))`,
+      `"customer_name_fold"(NEW."contactName")`,
+    ]) {
+      expect(sql).toContain(field)
     }
   })
 
-  test("atölyeye sabitli, limit bind parametresi, id'ler döner", async () => {
-    const { db, calls } = fakeDb([{ id: "c1" }, { id: "c2" }])
-    expect(await findCustomerIdsByNameKey(db, "ws-1", "abc oto", 500)).toEqual(["c1", "c2"])
-    const sql = calls[0]
-    expect(sql.values[0]).toBe("ws-1")
-    expect(sql.text).toContain(`"workshopId" = $1`)
-    expect(sql.values.at(-1)).toBe(500)
-    expect(sql.text).toMatch(/LIMIT \$\d+/)
-    // Her ad kolonu katlanır; tablo bind parametresi olarak gider.
-    for (const col of [`"fullName"`, `"companyName"`, `"contactName"`, `coalesce("firstName", '') || coalesce("lastName", '')`]) {
-      expect(sql.text).toContain(col)
-    }
-    expect(sql.values).toContain(NAME_FOLD_FROM)
-    expect(sql.values).toContain(NAME_FOLD_TO)
+  test("eklenti kurmaz (pg_trgm bilinçli olarak yok)", () => {
+    expect(sql).not.toMatch(/CREATE EXTENSION/i)
   })
 })

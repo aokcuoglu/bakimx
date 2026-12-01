@@ -3,7 +3,7 @@ import { NextResponse } from "next/server"
 import { requireAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { findCustomerIdsByNameKey } from "@/lib/customers/name-search"
+import { customerNameKeyWhere } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
   const user = await requireAuth()
@@ -15,14 +15,14 @@ export async function GET(request: Request) {
   const where: Record<string, unknown> = { workshopId: user.workshopId }
   if (q) {
     // Boşluk / Türkçe harf duyarsız ad eşleşmesi ("abcoto" → "ABC OTO", #1238).
-    const nameKeyIds = await findCustomerIdsByNameKey(prisma, user.workshopId, q, limit)
+    const nameKey = customerNameKeyWhere(q)
     where.OR = [
       { firstName: { contains: q, mode: "insensitive" } },
       { lastName: { contains: q, mode: "insensitive" } },
       { fullName: { contains: q, mode: "insensitive" } },
       { companyName: { contains: q, mode: "insensitive" } },
       { phone: { contains: q } },
-      ...(nameKeyIds.length ? [{ id: { in: nameKeyIds } }] : []),
+      ...(nameKey ? [nameKey] : []),
     ]
   }
 
