@@ -4,7 +4,7 @@ import { buildCustomerName, fallbackFirstName, normalizeLastName } from "@/lib/c
 import { resolveGate } from "@/lib/action-gate-result"
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
+import { requireBranchAuth, requireWritableWorkshop } from "@/lib/auth"
 import { customerContactUpdateSchema, customerCreateSchema, customerMergeSchema } from "@/lib/validations/customer"
 import { revalidatePath } from "next/cache"
 import { AuditLogAction } from "@/lib/audit"
@@ -462,7 +462,7 @@ export async function deleteCustomerAction(customerId: string) {
  * taşınır, hangi alanlar dolar/çakışır. `workshopId` oturumdan gelir.
  */
 export async function getCustomerMergePreviewAction(survivorId: string, duplicateIds: string[]) {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   // Birleştirmeyle ve Olası Mükerrerler sayfasıyla aynı yetki.
   if (!actorCan(user, "records.manage")) return { error: "Bu işlem için yetkiniz yok" }
   const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
@@ -503,7 +503,7 @@ export async function mergeCustomersAction(survivorId: string, duplicateIds: str
 }
 
 export async function getCustomersAction() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const customers = await prisma.customer.findMany({
     where: { workshopId: user.workshopId },
     orderBy: { createdAt: "desc" },
@@ -512,7 +512,7 @@ export async function getCustomersAction() {
 }
 
 export async function searchCustomersAction(query: string) {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const customers = await prisma.customer.findMany({
     where: {
       workshopId: user.workshopId,
@@ -544,7 +544,7 @@ export type CustomerListFilter = {
 export async function listCustomersForWorkshop(
   filter: CustomerListFilter
 ) {
-  const { workshopId } = await requireAuth()
+  const { workshopId } = await requireBranchAuth()
   const where: Prisma.CustomerWhereInput = { workshopId }
   if (filter.q && filter.q.trim()) {
     const q = filter.q.trim()

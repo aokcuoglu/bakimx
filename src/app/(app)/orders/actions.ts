@@ -1426,8 +1426,8 @@ export async function updateOrderArrivalReasonAction(orderId: string, reason: st
 }
 
 export async function getOrdersAction() {
-  const { requireAuth } = await import("@/lib/auth")
-  const user = await requireAuth()
+  const { requireBranchAuth } = await import("@/lib/auth")
+  const user = await requireBranchAuth()
   const orders = await prisma.serviceOrder.findMany({
     where: { workshopId: user.workshopId },
     include: {
@@ -1440,8 +1440,8 @@ export async function getOrdersAction() {
 }
 
 export async function getOrderAction(orderId: string) {
-  const { requireAuth } = await import("@/lib/auth")
-  const user = await requireAuth()
+  const { requireBranchAuth } = await import("@/lib/auth")
+  const user = await requireBranchAuth()
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
     include: {

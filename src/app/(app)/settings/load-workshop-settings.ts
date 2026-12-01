@@ -1,4 +1,4 @@
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { getWorkshopSettings } from "./actions"
 
 export type SerializedWorkshop = {
@@ -67,7 +67,7 @@ export type SerializedSettingsUser = {
 
 /** Shared workshop + settings payload for path-based settings pages. */
 export async function loadWorkshopSettings() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const { workshop, settings } = await getWorkshopSettings()
   if (!workshop) {
     return { user, workshop: null as null, settings: null as null, serializedWorkshop: null as null, serializedSettings: null as null, serializedUser: null as null }

@@ -2,7 +2,8 @@
 
 import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableWorkshop, requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
+import { requireWritableWorkshop, requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { damageMarkSchema, damageMarkUpdateSchema, damageInspectionSchema, photoUploadMetadataSchema, intakeCreateSchema, intakeCreateInputFromFormData, intakeUpdateSchema } from "@/lib/validations/intake"
 import { resolveHandoverField } from "@/lib/intake/handover"
 import { revalidatePath } from "next/cache"
@@ -105,7 +106,7 @@ export async function createIntakeAction(formData: FormData) {
 }
 
 export async function getIntakeAction(id: string) {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const intake = await prisma.vehicleIntakeForm.findFirst({
     where: { id, workshopId: user.workshopId },
     include: {
@@ -140,7 +141,7 @@ export async function getIntakeAction(id: string) {
 }
 
 export async function getIntakesAction() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
   const intakes = await prisma.vehicleIntakeForm.findMany({
     where: { workshopId: user.workshopId },
     include: { customer: true, vehicle: true },
@@ -500,7 +501,7 @@ export async function replacePhotoAction(_formData: FormData) {
   // Yerinde DEĞİŞTİRME hâlâ kapalı: bir karenin içeriğini sessizce başkasıyla
   // takas etmek denetim izini bozar. Hatalı kare `removePhotoAction` ile (soft,
   // loglu) kaldırılır ve yerine `addPhotoAction` ile yeni kare eklenir.
-  await requireAuth()
+  await requireBranchAuth()
   return { error: "Fotoğraf değiştirilemez. Hatalı kareyi silip yenisini ekleyin." }
 }
 

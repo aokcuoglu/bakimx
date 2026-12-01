@@ -218,3 +218,28 @@ test("salt-okunur çerez hatası sessiz; başka hata loglanır ama fırlatılmaz
     console.error = original
   }
 })
+
+test("requireBranchAuth bayat kapalı-şube oturumunda fırlatır; çıplak requireAuth fırlatmaz (#1228)", async () => {
+  resetStale()
+  membershipOverride = { role: "owner", isActive: false, workshop: { kind: "customer", closedAt: new Date() } }
+  const { requireAuth, requireBranchAuth } = await import("./auth")
+  await expect(requireBranchAuth()).rejects.toBeInstanceOf(BranchClosedError)
+  // Ev atölyesine düşen kimlik: okuma action'ları bu yüzden requireBranchAuth'a geçti.
+  const fallback = await requireAuth()
+  expect(fallback.workshopId).toBe("home")
+  expect(fallback.staleClosedSession).toBe(true)
+})
+
+test("requireBranchAuth geçerli şube oturumunda kullanıcıyı döndürür (#1228)", async () => {
+  resetStale()
+  membershipActive = true
+  sessionWorkshopId = "branch-2"
+  const { requireBranchAuth } = await import("./auth")
+  const user = await requireBranchAuth()
+  expect(user.workshopId).toBe("branch-2")
+  expect(user.staleClosedSession).toBeUndefined()
+
+  resetStale()
+  sessionWorkshopId = "home"
+  expect((await requireBranchAuth()).workshopId).toBe("home")
+})
