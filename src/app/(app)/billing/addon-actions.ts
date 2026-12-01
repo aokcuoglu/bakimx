@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
@@ -168,7 +168,7 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
       revalidatePath("/admin")
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
-      if ((err as { code?: string })?.code === "P2002") continue
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue
       console.error("[createAddonOrder] failed:", err)
       return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
     }
