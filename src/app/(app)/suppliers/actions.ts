@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -13,7 +14,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createSupplierAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, string | string[]> = {}
@@ -57,7 +60,9 @@ export async function createSupplierAction(formData: FormData) {
 }
 
 export async function updateSupplierAction(supplierId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const supplier = await prisma.supplier.findFirst({
@@ -107,7 +112,9 @@ export async function updateSupplierAction(supplierId: string, formData: FormDat
 }
 
 export async function deactivateSupplierAction(supplierId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const supplier = await prisma.supplier.findFirst({
@@ -127,7 +134,9 @@ export async function deactivateSupplierAction(supplierId: string) {
 }
 
 export async function reactivateSupplierAction(supplierId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const supplier = await prisma.supplier.findFirst({
@@ -147,7 +156,9 @@ export async function reactivateSupplierAction(supplierId: string) {
 }
 
 export async function deleteSupplierAction(supplierId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const supplier = await prisma.supplier.findFirst({

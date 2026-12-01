@@ -55,8 +55,8 @@ export function QuickSupplierModal({
       if (phone.trim()) fd.set("phone", phone.trim())
       if (city.trim()) fd.set("city", city.trim())
       const result = await createSupplierAction(fd)
-      if (result?.error || !result?.id) {
-        setError(result?.error ?? "Tedarikçi oluşturulamadı")
+      if ("gate" in result || result.error || !result.id) {
+        setError(result.error || "Tedarikçi oluşturulamadı")
         return
       }
       onCreated({ id: result.id, name: trimmed, phone: phone.trim() || null })

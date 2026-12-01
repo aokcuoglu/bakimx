@@ -9,7 +9,7 @@ import {
 } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
 import { gateActionResultResponse } from "@/lib/api-errors"
-import { gateActionError, isGateActionError, resolveGate } from "./action-gate-result"
+import { gateActionError, gateOkFalse, isGateActionError, resolveGate } from "./action-gate-result"
 
 const recognised: [string, unknown, string][] = [
   ["yetki", new PermissionError("records.create"), "permission_denied"],
@@ -93,5 +93,15 @@ describe("gateActionResultResponse", () => {
     const planRes = gateActionResultResponse(plan)
     expect(planRes.status).toBe(403)
     expect(await planRes.json()).toMatchObject({ code: "plan_locked", lockReason: "expired" })
+  })
+})
+
+describe("gateOkFalse", () => {
+  test("ok ayrımlı sonuca uyar ve kapı sonucu olarak tanınmaya devam eder", () => {
+    const plan = gateActionError(new PlanWriteLockedError("Kilitli", "expired"))
+    if (!plan) throw new Error("çevrilmedi")
+    const result = gateOkFalse(plan)
+    expect(result).toMatchObject({ ok: false, error: "Kilitli", code: "plan_locked", gate: true, lockReason: "expired" })
+    expect(isGateActionError(result)).toBe(true)
   })
 })

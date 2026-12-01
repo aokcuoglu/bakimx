@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
 
@@ -25,7 +26,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createAppointmentAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, unknown> = {}
@@ -109,7 +112,9 @@ export async function createAppointmentAction(formData: FormData) {
 }
 
 export async function updateAppointmentStatusAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const appointmentId = formData.get("appointmentId") as string
   const newStatus = formData.get("status") as string
@@ -145,7 +150,9 @@ export async function updateAppointmentStatusAction(formData: FormData) {
 }
 
 export async function convertAppointmentToWorkOrderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const appointmentId = formData.get("appointmentId") as string
   if (!appointmentId) return { error: "Randevu ID gerekli" }
