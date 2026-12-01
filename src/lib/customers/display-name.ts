@@ -1,10 +1,10 @@
 import type { CustomerType } from "@prisma/client"
 
 /**
- * `Customer.fullName` değeri. Bireyselde ad/soyad doluysa onlardan türetilir —
+ * `Customer.fullName` değeri. Bireyselde ad doluysa ad/soyaddan türetilir —
  * düzenleme formu eski `fullName`'i geri gönderdiği için ona öncelik vermek
  * ad/soyad değişince tam adı bayat bırakıyordu (#1269). `fullName` yalnız ad
- * ve soyadın ikisi de boşken (eski, yalnız tam ad taşıyan kayıtlar) kullanılır.
+ * boşken (eski, yalnız tam ad taşıyan kayıtlar) kullanılır.
  */
 export function buildCustomerName(data: {
   type: CustomerType
@@ -14,8 +14,12 @@ export function buildCustomerName(data: {
   companyName?: string | null
 }): string {
   if (data.type === "corporate") return (data.companyName || "").trim()
-  const first = (data.firstName || "").trim()
-  const last = (data.lastName || "").trim()
-  const composed = [first, last].filter(Boolean).join(" ")
-  return composed || (data.fullName || "").trim()
+  const clean = (value?: string | null) => (value || "").replace(/\s+/g, " ").trim()
+  const first = clean(data.firstName)
+  const last = clean(data.lastName)
+  const full = clean(data.fullName)
+  // Ad doluysa ad+soyaddan türet. Ad boşsa (eski kayıt: yalnız soyad + tam ad)
+  // gönderilen tam ad korunur; o da yoksa soyada düşülür.
+  if (first) return [first, last].filter(Boolean).join(" ")
+  return full || last
 }
