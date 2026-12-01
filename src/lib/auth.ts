@@ -110,10 +110,16 @@ async function readSessionState() {
 
 /**
  * Bayat şube çerezini ev atölyesine yerinde eşitler; kimlik damgaları korunur.
- * Çerez yalnız Route Handler / Server Action'da yazılabilir; Server Component'te
- * `cookies().set` fırlatır ve orada eşitleme sessizce atlanır. Hata güvenlidir:
- * çözümleme zaten ev atölyesine düşer, yani yazılamayan çerez yalnız bir
- * sonraki istekte aynı (tek) üyelik sorgusunu yineler.
+ *
+ * Sınırlar (kabul edilmiş):
+ * - Çerez yalnız Route Handler / Server Action'da yazılabilir. Server Component'te
+ *   `cookies().set` fırlatır; orada eşitleme atlanır ve çerez ilk Route Handler ya
+ *   da Server Action'da düzelir. O zamana dek her istek tek üyelik sorgusu yineler.
+ * - Yarış: `save()` oturumu istek başında okunduğu hâliyle baştan mühürler; eşzamanlı
+ *   bir çıkış ya da şube geçişi bir istek boyunca ezilebilir. Bu yalnız çerez bayatken
+ *   olur ve çözümleme zaten ev atölyesine düştüğü için yetki genişlemez.
+ * - Hata güvenlidir: salt-okunur çerez hatası yutulur, başkası loglanır ama
+ *   fırlatılmaz — kimlik çözümlemesi çoktan ev atölyesine düşmüştür.
  */
 async function healStaleSessionCookie(
   session: { workshopId?: string; role?: string; save: () => Promise<void> },
@@ -124,8 +130,15 @@ async function healStaleSessionCookie(
     session.workshopId = homeWorkshopId
     session.role = homeRole
     await session.save()
-  } catch {
-    // Salt-okunur çerez kapsamı (Server Component).
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (
+      error instanceof Error &&
+      (error.name === "ReadonlyRequestCookiesError" || message.startsWith("Cookies can only be modified"))
+    ) {
+      return
+    }
+    console.error("[auth] bayat şube çerezi eşitlenemedi", error)
   }
 }
 

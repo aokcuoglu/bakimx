@@ -10,6 +10,8 @@ let membershipClosed = true
 let userActive = true
 let homeClosedAt: Date | null = null
 let membershipActive = false
+let membershipOverride: { role: string; isActive: boolean; workshop: { kind: string; closedAt: Date | null } } | null | undefined
+let saveError: Error | null = null
 let membershipQueries = 0
 let saves = 0
 let failSave = false
@@ -24,6 +26,7 @@ mock.module("@/lib/session", () => ({
       authMethod: "google_sso",
       surface: "tenant",
       save: async () => {
+        if (saveError) throw saveError
         if (failSave) throw new Error("Cookies can only be modified in a Server Action or Route Handler")
         saves++
       },
@@ -54,6 +57,7 @@ mock.module("@/lib/db", () => ({
     workshopMembership: {
       findFirst: async () => {
         membershipQueries++
+        if (membershipOverride !== undefined) return membershipOverride
         if (membershipClosed) {
           return { role: "owner", isActive: false, workshop: { kind: "customer", closedAt: new Date() } }
         }
@@ -143,4 +147,74 @@ test("etkin üyelikli şube çerezi eşitlenmez, şube kimliği korunur (#1229)"
   expect(user?.workshopId).toBe("branch-2")
   expect(user?.role).toBe("technician")
   expect(saves).toBe(0)
+})
+
+function resetStale() {
+  membershipClosed = false
+  membershipActive = false
+  membershipOverride = undefined
+  userActive = true
+  homeClosedAt = null
+  sessionWorkshopId = "branch-x"
+  membershipQueries = 0
+  saves = 0
+  failSave = false
+  saveError = null
+}
+
+test("etkin üyelik ama KAPALI şube: ev atölyesi + staleClosedSession, çerez yazılmaz (#1229)", async () => {
+  resetStale()
+  membershipOverride = { role: "owner", isActive: true, workshop: { kind: "customer", closedAt: new Date() } }
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("home")
+  expect(user?.staleClosedSession).toBe(true)
+  expect(saves).toBe(0)
+})
+
+test("etkin üyelik ama şube türü customer değil: ev atölyesi, tek eşitleme (#1229)", async () => {
+  resetStale()
+  membershipOverride = { role: "owner", isActive: true, workshop: { kind: "internal", closedAt: null } }
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("home")
+  expect(user?.staleClosedSession).toBeUndefined()
+  expect(saves).toBe(1)
+})
+
+test("PASİF üyelik, açık şube: ev atölyesi, tam bir eşitleme; sonra ek sorgu yok (#1229)", async () => {
+  resetStale()
+  membershipOverride = { role: "owner", isActive: false, workshop: { kind: "customer", closedAt: null } }
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("home")
+  expect(saves).toBe(1)
+  expect(membershipQueries).toBe(1)
+
+  // Eşitlenmiş çerez ev atölyesini gösterir: üyelik sorgusu hiç çalışmaz.
+  sessionWorkshopId = "home"
+  membershipQueries = 0
+  const again = await getCurrentUser()
+  expect(again?.workshopId).toBe("home")
+  expect(membershipQueries).toBe(0)
+})
+
+test("salt-okunur çerez hatası sessiz; başka hata loglanır ama fırlatılmaz (#1229)", async () => {
+  const { getCurrentUser } = await import("./auth")
+  const original = console.error
+  const logged: unknown[][] = []
+  console.error = (...args: unknown[]) => void logged.push(args)
+  try {
+    resetStale()
+    saveError = Object.assign(new Error("x"), { name: "ReadonlyRequestCookiesError" })
+    expect((await getCurrentUser())?.workshopId).toBe("home")
+    expect(logged).toHaveLength(0)
+
+    resetStale()
+    saveError = new Error("disk full")
+    expect((await getCurrentUser())?.workshopId).toBe("home")
+    expect(logged).toHaveLength(1)
+  } finally {
+    console.error = original
+  }
 })
