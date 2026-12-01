@@ -7,6 +7,8 @@ import { BranchClosedError } from "@/lib/branches/branch-open"
 
 let sessionWorkshopId = "closed-branch"
 let membershipClosed = true
+let userActive = true
+let homeClosedAt: Date | null = null
 
 mock.module("@/lib/session", () => ({
   getSession: async () => ({ userId: "user-1", workshopId: sessionWorkshopId }),
@@ -23,11 +25,11 @@ mock.module("@/lib/db", () => ({
         firstName: null,
         lastName: null,
         role: "owner",
-        isActive: true,
+        isActive: userActive,
         mustChangePassword: false,
         dashboardTourCompletedAt: null,
         technicianId: null,
-        workshop: { kind: "customer" },
+        workshop: { kind: "customer", closedAt: homeClosedAt },
         team: null,
       }),
     },
@@ -59,4 +61,18 @@ test("çerez kapalı bir şubeyi göstermiyorsa işaret yoktur", async () => {
   const { getCurrentUser } = await import("./auth")
   const user = await getCurrentUser()
   expect(user?.staleClosedSession).toBeUndefined()
+})
+
+test("pasif kullanıcı + kapalı ev atölyesi: BranchClosedError; açık ev atölyesi: mevcut ileti (#1210)", async () => {
+  membershipClosed = false
+  sessionWorkshopId = "home"
+  userActive = false
+  const { requireAuth } = await import("./auth")
+
+  homeClosedAt = new Date()
+  await expect(requireAuth()).rejects.toBeInstanceOf(BranchClosedError)
+
+  homeClosedAt = null
+  await expect(requireAuth()).rejects.toThrow("Hesabınız devre dışı bırakılmıştır.")
+  await expect(requireAuth()).rejects.not.toBeInstanceOf(BranchClosedError)
 })

@@ -45,6 +45,8 @@ export interface AuthUser {
    * (#1210). Yazma kapıları bu durumda sessizce BAŞKA şubeye yazmaz.
    */
   staleClosedSession?: boolean
+  /** Ev atölyesi (`User.workshopId`) kapatılmış (#1210); pasif hesapta doğru hatayı seçmek için. */
+  homeWorkshopClosed?: boolean
 }
 
 const USER_SELECT = {
@@ -59,23 +61,28 @@ const USER_SELECT = {
   mustChangePassword: true,
   dashboardTourCompletedAt: true,
   technicianId: true,
-  workshop: { select: { kind: true } },
+  workshop: { select: { kind: true, closedAt: true } },
   team: { select: { workshopId: true, permissions: true } },
 } as const
 
 function toAuthUser(
   row: {
-    workshop: { kind: WorkshopKind }
+    workshop: { kind: WorkshopKind; closedAt: Date | null }
     team: { workshopId: string; permissions: string[] } | null
     [key: string]: unknown
   },
   workshopKind: WorkshopKind,
   effectiveWorkshopId: string,
 ): AuthUser {
-  const { workshop: _workshop, team, ...identity } = row
+  const { workshop: homeWorkshop, team, ...identity } = row
   const teamPermissions =
     team && team.workshopId === effectiveWorkshopId ? parsePermissions(team.permissions) : null
-  return { ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions">), workshopKind, teamPermissions }
+  return {
+    ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions" | "homeWorkshopClosed">),
+    workshopKind,
+    teamPermissions,
+    homeWorkshopClosed: homeWorkshop.closedAt !== null,
+  }
 }
 
 /**
@@ -194,6 +201,9 @@ export async function requireIdentity(): Promise<AuthUser> {
   // A seat deactivated mid-session must lose access immediately (not just at the
   // next login). Gating here covers every server action / page using requireAuth.
   if (!user.isActive) {
+    // #1210: kapatma kullanıcıyı pasifler; neden şube kapanışıysa hata sınırı
+    // `BRANCH_CLOSED` digest'iyle layout'un çıkış/geçiş kararına yollar.
+    if (user.homeWorkshopClosed) throw new BranchClosedError()
     throw new Error("Hesabınız devre dışı bırakılmıştır.")
   }
   return user
