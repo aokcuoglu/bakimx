@@ -1,14 +1,15 @@
-import { describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { UnauthenticatedError } from "@/lib/auth-errors"
 
 let authError: Error | null = new UnauthenticatedError()
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   getCurrentUserWithWorkshop: async () => {
     if (authError) throw authError
     throw new Error("unexpected")
   },
-}))
+}, { beforeEach, afterAll })
 
 const { tecdocRouteGuard } = await import("./api-helpers")
 

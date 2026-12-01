@@ -1,4 +1,5 @@
-import { describe, expect, it, mock } from "bun:test"
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 import { buildBakimxProductSearchKey } from "@/lib/parts/bakimx-search-key"
 
@@ -75,7 +76,7 @@ let planTier = "starter"
 /** Rate limit süreç genelinde tutulduğu için her test kendi atölyesiyle çalışır. */
 let workshopId = "ws-0"
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   getCurrentUserWithWorkshop: async () => ({
     user: { id: "user-1", workshopId },
     workshop: { id: workshopId, planTier },
@@ -84,7 +85,7 @@ mock.module("@/lib/auth", () => ({
     user: { id: "user-1", workshopId },
     workshop: { id: workshopId, planTier },
   }),
-}))
+}, { beforeEach, afterAll })
 
 type FakeFindManyArgs = {
   where: { categoryKey?: string; AND?: { searchKey?: { contains: string } }[] }

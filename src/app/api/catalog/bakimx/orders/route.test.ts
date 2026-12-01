@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test"
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { BRANCH_CLOSED_WRITE_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 /**
@@ -48,7 +49,7 @@ let branchClosedAt: Date | null = null
 let writes: { model: string; op: string; data: unknown }[] = []
 let createdOrder: Record<string, unknown> | null = null
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   requireWritableWorkshop: async (permission: string) => {
     // Kapı çağrılmadan uç çalışmamalı; hangi izinle çağrıldığı da sözleşmenin parçası.
     expect(permission).toBe("parts.purchase")
@@ -71,7 +72,7 @@ mock.module("@/lib/auth", () => ({
     user: { id: "user-1", workshopId },
     workshop: { id: workshopId, planTier },
   }),
-}))
+}, { beforeEach, afterAll })
 
 mock.module("@/lib/db", () => ({
   prisma: {
