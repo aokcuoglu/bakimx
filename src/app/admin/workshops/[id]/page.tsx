@@ -304,6 +304,8 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           {can(ctx, "impersonate") &&
             (workshop.closedAt ? (
               <p className="shrink-0 text-sm text-muted-foreground">Kapalı şubede oturum açılamaz</p>
+            ) : activeUsers === 0 ? (
+              <p className="shrink-0 text-sm text-muted-foreground">Aktif kullanıcı yok, taklit edilemez</p>
             ) : (
               <div className="shrink-0">
                 <ImpersonateButton workshopId={workshop.id} />

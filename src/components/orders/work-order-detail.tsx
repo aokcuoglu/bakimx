@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { GENERIC_REQUEST_ERROR, responseErrorMessage } from "@/lib/response-error-message"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -1052,13 +1053,19 @@ export function WorkOrderDetail({
                   const linkId = intake.shareLinks[0]?.id
                   if (!linkId) return
                   try {
-                    await fetch(`/api/intakes/${intake.id}/share-visibility`, {
+                    const res = await fetch(`/api/intakes/${intake.id}/share-visibility`, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ linkId, isActive: !intake.shareLinks[0].isActive }),
                     })
+                    if (!res.ok) {
+                      toast.error(await responseErrorMessage(res))
+                      return
+                    }
                     router.refresh()
-                  } catch {}
+                  } catch {
+                    toast.error(GENERIC_REQUEST_ERROR)
+                  }
                 }}
                 className="flex-1"
               >
