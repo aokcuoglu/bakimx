@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/db"
 import { registerSchema } from "@/lib/validations/auth"
@@ -412,8 +413,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: err.message }, { status: 410 })
     }
     // Unique-constraint race (duplicate e-mail) or any other failure.
-    const code = (err as { code?: string })?.code
-    if (code === "P2002") {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return NextResponse.json({ error: EMAIL_IN_USE_ERROR }, { status: 409 })
     }
     console.error("[register] failed:", err)

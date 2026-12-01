@@ -54,7 +54,7 @@ export async function createSalesCommissionRule(input: unknown): Promise<Result>
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   } catch (error) {
     if (error instanceof CommissionRuleError) return { ok: false, error: error.message }
-    if ((error as { code?: string })?.code === "P2002" || (error as { code?: string })?.code === "P2034") {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
       return { ok: false, error: "Kural aynı anda değiştirildi. Güncelleyip yeniden deneyin." }
     }
     throw error

@@ -1,5 +1,6 @@
 "use server"
 
+import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { parseIstanbulDate } from "@/lib/istanbul-time"
@@ -638,7 +639,7 @@ export async function generateSalesRegistrationLink(leadId: string): Promise<Reg
     })
   } catch (error) {
     if (error instanceof SalesWorkflowError) return { ok: false, error: error.message }
-    if ((error as { code?: string })?.code === "P2002") {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return { ok: false, error: "Bağlantı aynı anda başka bir işlem tarafından yenilendi. Tekrar deneyin." }
     }
     throw error
