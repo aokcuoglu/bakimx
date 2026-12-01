@@ -39,7 +39,6 @@ import type { OrderStatus, IntakeStatus } from "@prisma/client"
 import { notifyWorkOrderCompleted, notifyPaymentReminder } from "@/lib/communications/triggers"
 import { syncDeliveryToCalendar } from "@/lib/calendar/sync"
 import { z } from "zod/v4"
-import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { lockDamageIntake } from "@/lib/intake/damage"
 import { externalLaborCreatePrices, externalLaborUpdatePrices } from "@/lib/orders/external-labor-cost"
 
@@ -1423,33 +1422,6 @@ export async function updateOrderArrivalReasonAction(orderId: string, reason: st
 
   revalidatePath(`/orders/${orderId}`)
   return { success: true }
-}
-
-export async function getOrdersAction() {
-  const { requireBranchAuth } = await import("@/lib/auth")
-  const user = await requireBranchAuth()
-  const orders = await prisma.serviceOrder.findMany({
-    where: { workshopId: user.workshopId },
-    include: {
-      intakeForm: { include: { customer: true, vehicle: true } },
-      items: true,
-    },
-    orderBy: { createdAt: "desc" },
-  })
-  return orders
-}
-
-export async function getOrderAction(orderId: string) {
-  const { requireBranchAuth } = await import("@/lib/auth")
-  const user = await requireBranchAuth()
-  const order = await prisma.serviceOrder.findFirst({
-    where: { id: orderId, workshopId: user.workshopId },
-    include: {
-      intakeForm: { include: { customer: true, vehicle: true, damageMarks: { where: { deletedAt: null } }, photos: { where: VISIBLE_PHOTO } } },
-      items: true,
-    },
-  })
-  return order
 }
 
 /**

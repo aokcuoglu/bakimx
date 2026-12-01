@@ -25,16 +25,6 @@ export async function checkRemindersAction() {
   }))
 }
 
-export async function getCalendarSettings() {
-  const provider = process.env.CALENDAR_PROVIDER || "mock"
-  const googleConfigured = !!(process.env.GOOGLE_CALENDAR_ID && process.env.GOOGLE_CALENDAR_ACCESS_TOKEN)
-
-  return {
-    provider,
-    googleConfigured,
-  }
-}
-
 export async function getCalendarLogsAction() {
   const { workshopId } = await requireAuth()
   const [syncLogs, executionLogs] = await Promise.all([

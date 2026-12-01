@@ -145,14 +145,6 @@ const BRANCH_AUTH_ALLOWLIST = new Map<string, string>([
     "Yalnız sahip claim eder; bayat kapalı-şube oturumu canClaimMarketingConversions içinde sessizce reddedilir.",
   ],
   [
-    "(app)/calendar/actions.ts::getCalendarSettings",
-    "Yalnız ortam değişkenindeki sağlayıcı adlarını döndürür; atölye verisi okumaz.",
-  ],
-  [
-    "(app)/settings/notifications/actions.ts::getCommunicationProviders",
-    "Yalnız ortam değişkenindeki sağlayıcı adlarını döndürür; atölye verisi okumaz.",
-  ],
-  [
     "(app)/parts/labor-actions.ts::resolveLaborUniqueMessage",
     "Saf yardımcı; Prisma hatasını kullanıcı iletisine çevirir, veri okumaz/yazmaz.",
   ],

@@ -2,7 +2,7 @@
 
 import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireBranchAuth, requireWritableWorkshop } from "@/lib/auth"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { vehicleCreateSchema, vehicleUpdateSchema } from "@/lib/validations/vehicle"
 import { revalidatePath } from "next/cache"
 import { after } from "next/server"
@@ -11,7 +11,6 @@ import { normalizePlate } from "@/lib/format"
 import { isValidVin } from "@/lib/vin/types"
 import { deriveVinConfirmed } from "@/lib/vin/confirm"
 import { prefetchCommonVehicleParts, eagerPrefetchTarget } from "@/lib/tecdoc/prefetch"
-import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 
 /**
  * The catalog id columns have no DB foreign keys (the catalog is re-importable
@@ -161,37 +160,6 @@ export async function createVehicleAction(formData: FormData) {
     }
     throw createError
   }
-}
-
-export async function getVehiclesAction() {
-  const user = await requireBranchAuth()
-  const vehicles = await prisma.vehicle.findMany({
-    where: { workshopId: user.workshopId },
-    include: { customer: true },
-    orderBy: { createdAt: "desc" },
-  })
-  return vehicles
-}
-
-export async function getVehicleAction(vehicleId: string) {
-  const user = await requireBranchAuth()
-  const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, workshopId: user.workshopId },
-    include: {
-      customer: true,
-      intakes: {
-        include: {
-          order: { include: { items: true } },
-          damageMarks: { where: { deletedAt: null } },
-          photos: { where: VISIBLE_PHOTO, select: { id: true, type: true, label: true, fileUrl: true, createdAt: true } },
-          approvals: { orderBy: { createdAt: "desc" }, take: 1 },
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-  })
-  if (!vehicle) return null
-  return vehicle
 }
 
 export async function updateVehicleAction(vehicleId: string, formData: FormData) {
