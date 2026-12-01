@@ -1,10 +1,13 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import { Suspense } from "react"
+import { Suspense, useEffect, useRef } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
 
-import { alignToHashWhenReady } from "@/components/layout/hash-target-scroll"
+import {
+  alignToHashWhenReady,
+  shouldAlignOnFullLoad,
+  shouldAlignOnNavigation,
+} from "@/components/layout/hash-target-scroll"
 
 function hashTargetId(): string {
   const { hash } = window.location
@@ -17,27 +20,37 @@ function hashTargetId(): string {
   return id
 }
 
+/** Bu belgede tam yükleme hizalaması bir kez denenir (#1207): giriş türü belge ömrü boyunca "navigate" kalır. */
+let fullLoadHandled = false
+
 /**
- * Tam sayfa yüklemesi (#1207): doğrudan `/yol#bölüm` girişinde Next hedefi
- * hizalamaz ya da içerik gelince kayıp olur. Yeniden yükleme / geri-ileri
- * kendi kaydırma geri yüklemesini yapar → yalnız `navigate` türünde hizalarız.
+ * Tam sayfa yüklemesi (#1207): doğrudan `/yol#bölüm` girişinde hedef hizalanmaz
+ * ya da içerik gelince kaybolur. Yeniden yükleme / geri-ileri kendi kaydırma
+ * geri yüklemesini yapar.
  */
 function AlignHashOnFullLoad() {
   useEffect(() => {
+    const firstMountOfDocument = !fullLoadHandled
+    fullLoadHandled = true
     const id = hashTargetId()
-    if (!id) return
     const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
-    if (entry && entry.type !== "navigate") return
+    if (
+      !shouldAlignOnFullLoad({
+        hash: id,
+        navigationType: entry?.type,
+        firstMountOfDocument,
+        scrollY: window.scrollY,
+        targetPresent: document.getElementById(id) !== null,
+      })
+    )
+      return
     return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
   }, [])
   return null
 }
 
-/**
- * Aynı yolda yalnız sorgu(+hash) değişimi (#1207). `useSearchParams` için
- * Suspense sınırı gerekir; geri/ileri geçişinde tarayıcı konumu kendisi yönetir.
- */
-function AlignHashOnQueryChange() {
+/** Yol ve sorgu değişimini tek yerde, tek popstate bayrağıyla yürütür (#892, #1195, #1207). */
+function NavigationScroll() {
   const pathname = usePathname()
   const search = useSearchParams().toString()
   const previous = useRef({ pathname, search })
@@ -52,17 +65,16 @@ function AlignHashOnQueryChange() {
   }, [])
 
   useEffect(() => {
-    const last = previous.current
+    const prev = previous.current
     previous.current = { pathname, search }
-    // Yol değişimini ScrollToTopOnNavigate yürütür.
-    if (last.pathname !== pathname || last.search === search) return
-    if (historyTraversal.current) {
-      historyTraversal.current = false
-      return
-    }
+    // Bayrak her çalışmada tüketilir: bayat kalıp sonraki gezintiyi yutmaz.
+    const traversal = historyTraversal.current
+    historyTraversal.current = false
     const id = hashTargetId()
-    if (!id) return
-    return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
+    const action = shouldAlignOnNavigation(prev, { pathname, search }, traversal, id)
+    if (action === "top") window.scrollTo({ top: 0, left: 0, behavior: "instant" })
+    else if (action === "wait-for-hash") return alignToHashWhenReady(id)
+    else if (action === "align-hash") return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
   }, [pathname, search])
 
   return null
@@ -87,37 +99,11 @@ function AlignHashOnQueryChange() {
  * - tarayıcı geri'de Next listenin konumunu kendisi geri yükler.
  */
 export function ScrollToTopOnNavigate() {
-  const pathname = usePathname()
-  const previous = useRef(pathname)
-  const historyTraversal = useRef(false)
-
-  useEffect(() => {
-    const mark = () => {
-      historyTraversal.current = true
-    }
-    window.addEventListener("popstate", mark)
-    return () => window.removeEventListener("popstate", mark)
-  }, [])
-
-  useEffect(() => {
-    if (previous.current === pathname) return
-    previous.current = pathname
-    if (historyTraversal.current) {
-      historyTraversal.current = false
-      return
-    }
-    // `#bölüm` bağlantısında üste almak hedefi bozar. Hedef yüklenme ekranı
-    // yüzünden henüz yoksa Next kaydırmayı tüketmiştir: gelince biz hizalarız.
-    const id = hashTargetId()
-    if (id) return alignToHashWhenReady(id)
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" })
-  }, [pathname])
-
   return (
     <>
       <AlignHashOnFullLoad />
       <Suspense fallback={null}>
-        <AlignHashOnQueryChange />
+        <NavigationScroll />
       </Suspense>
     </>
   )

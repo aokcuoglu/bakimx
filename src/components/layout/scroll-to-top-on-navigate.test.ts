@@ -14,8 +14,9 @@ describe("ScrollToTopOnNavigate (#892)", () => {
 
   test("tam yükleme ve aynı yol sorgu+hash hizalar (#1207)", () => {
     expect(source).toContain("AlignHashOnFullLoad")
-    expect(source).toContain("AlignHashOnQueryChange")
-    expect(source).toContain('entry.type !== "navigate"')
+    expect(source).toContain("NavigationScroll")
+    expect(source).toContain("shouldAlignOnFullLoad")
+    expect(source).toContain("fullLoadHandled")
     expect(source).toContain("alignIfPresent: true")
     expect(source).toContain("<Suspense")
   })
@@ -28,6 +29,7 @@ describe("ScrollToTopOnNavigate (#892)", () => {
     expect(source).toContain("const { hash } = window.location")
     expect(source).toContain("hashTargetId()")
     expect(source).toContain("alignToHashWhenReady(id)")
+    expect(source).toContain("shouldAlignOnNavigation")
   })
 
   test("kalıcı kabukta mount edilir", () => {

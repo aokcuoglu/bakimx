@@ -18,6 +18,50 @@ export type HashAlignDeps = {
   clearTimer: (handle: number) => void
   /** Kullanıcı girdisi dinleyicisi ekler; dönen fonksiyon kaldırır. */
   onUserInput: (cb: () => void) => () => void
+  /**
+   * Hash'li kaydırmayı kendisi yöneten hedef mi? Öyleyse dokunmayız (#1207).
+   * Sözleşme: hedef öğede `data-section` varsa sayfa kendi kaydırmasını yürütür
+   * (ör. sipariş detayı `useOrderSectionScroll`); biz üstüne binmeyiz.
+   */
+  ownsScroll?: (id: string) => boolean
+}
+
+export type NavState = { pathname: string; search: string }
+export type NavAction = "none" | "top" | "wait-for-hash" | "align-hash"
+
+/**
+ * Gezinme sonrası ne yapılacağı (saf karar).
+ * - geri/ileri: tarayıcı konumu kendisi yönetir → none
+ * - yol değişti: hash yoksa üste (top), varsa hedef gelince hizala (wait-for-hash, #1195)
+ * - yalnız sorgu değişti: hash varsa hizala (align-hash, #1207), yoksa dokunma
+ */
+export function shouldAlignOnNavigation(
+  prev: NavState,
+  next: NavState,
+  traversal: boolean,
+  hash: string,
+): NavAction {
+  if (traversal) return "none"
+  if (prev.pathname !== next.pathname) return hash ? "wait-for-hash" : "top"
+  if (prev.search !== next.search && hash) return "align-hash"
+  return "none"
+}
+
+/**
+ * Belge ömründe ilk mount'ta, doğrudan `navigate` ile gelinmişse ve konum
+ * henüz kaydırılmamışsa (tarayıcı/kullanıcı kaydırdıysa dokunma) hizala.
+ */
+export function shouldAlignOnFullLoad(input: {
+  hash: string
+  navigationType: string | undefined
+  firstMountOfDocument: boolean
+  scrollY: number
+  targetPresent: boolean
+}): boolean {
+  if (!input.hash || !input.firstMountOfDocument) return false
+  if (input.navigationType !== undefined && input.navigationType !== "navigate") return false
+  if (input.targetPresent && input.scrollY > 0) return false
+  return true
 }
 
 function browserDeps(): HashAlignDeps {
@@ -32,6 +76,7 @@ function browserDeps(): HashAlignDeps {
     cancelFrame: (handle) => window.cancelAnimationFrame(handle),
     setTimer: (cb, ms) => window.setTimeout(cb, ms),
     clearTimer: (handle) => window.clearTimeout(handle),
+    ownsScroll: (id) => document.getElementById(id)?.hasAttribute("data-section") ?? false,
     onUserInput: (cb) => {
       for (const type of INPUT_EVENTS) window.addEventListener(type, cb, { passive: true })
       return () => {
@@ -54,7 +99,7 @@ export function alignToHashWhenReady(
   deps: HashAlignDeps = browserDeps(),
   { alignIfPresent = false }: HashAlignOptions = {},
 ): () => void {
-  if (!id) return () => {}
+  if (!id || deps.ownsScroll?.(id)) return () => {}
   const present = deps.getTarget(id) !== null
   if (present && !alignIfPresent) return () => {}
 
@@ -76,12 +121,20 @@ export function alignToHashWhenReady(
   const schedule = () => {
     if (stopped || frame !== null) return
     if (!deps.getTarget(id)) return
+    if (deps.ownsScroll?.(id)) {
+      stop()
+      return
+    }
     // Yerleşim otursun diye bir kare bekle; `html` smooth olabilir → anlık.
     // Düğüm kare içinde değişmiş olabilir (yeniden çizim) → yeniden sorgula.
     frame = deps.requestFrame(() => {
       frame = null
       const target = deps.getTarget(id)
       if (!target) return
+      if (deps.ownsScroll?.(id)) {
+        stop()
+        return
+      }
       target.scrollIntoView({ block: "start", behavior: "instant" })
       stop()
     })
