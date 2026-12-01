@@ -34,6 +34,9 @@ const getSession = mock(() => {
   return Promise.resolve(Object.assign(session, { save }))
 })
 const establishSession = mock(() => Promise.resolve())
+// Şeffaf olmalı (#1288): ham `mock.module` sahte session'ı gerçek `@/lib/auth`a sızdırıp
+// sonra koşan auth testlerini düşürür; `@/lib/session`ın kendi testi olmadığından
+// test-mock-isolation bunu YAKALAMAZ.
 await installTransparentMock(mock, "@/lib/session", { establishSession, getSession }, { beforeEach, afterAll })
 
 const { POST } = await import("./route")

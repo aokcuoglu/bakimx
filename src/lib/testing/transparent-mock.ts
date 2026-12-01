@@ -14,6 +14,17 @@
  * `fake`te olmayan dışa aktarımlar her zaman gerçeğe gider; `fake`teki işlevler yalnız
  * etkinken sahte çalışır. `@/lib/db` gibi birçok dosyada sahtelenen altyapı için değil,
  * işlev dışa aktaran modüller içindir (Prisma istemcisi için bkz. gate-action-mocks.ts).
+ *
+ * Sınırlar (inceleme, #1288):
+ * - "Gerçek" = belirteç İLK kurulduğunda kayıtlı modül. Daha önce koşan bir dosya aynı
+ *   belirteci ham `mock.module` ile sahtelediyse yakalanan o sahtedir ve pencere dışında
+ *   ona devredilir. Bugün `@/lib/session` böyledir (üç auth testi ham sahteler); gerçek
+ *   session'ı test eden dosya yok, yani bir şey düşmüyor.
+ * - Yakalanan modülde işlev karşılığı olmayan `fake` anahtarı sessizce sabit değer olarak
+ *   yazılır; bun yüklenmiş bir modüle yeni dışa aktarım adı eklemediği için böyle bir
+ *   sahte HİÇ uygulanmayabilir. Anahtar adını gerçek modülle karşılaştır.
+ * - Pencere ilk `beforeEach`te açılır: içe aktarma anındaki ya da `beforeAll` içindeki
+ *   çağrılar gerçek modüle gider.
  */
 
 type Fn = (...args: unknown[]) => unknown

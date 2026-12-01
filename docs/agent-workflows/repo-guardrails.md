@@ -324,6 +324,9 @@ dışa aktarımlar önce kopyalanır, sahte yalnız o dosyanın testleri koşark
 diğer her an gerçek modüle devreder. Kapı-sonucu testleri için eşdeğeri
 `gate-action-mocks.ts`. Bir modülün bağımlılığını (ör. `@/lib/session`) sahtelerken de aynısı
 geçerli: gerçek `@/lib/auth` erken yüklendiyse sahte bağımlılık ona sızar.
+Sınır: yardımcı "gerçeği" belirtecin ilk kurulduğu anda yakalar; daha önce koşan bir
+dosya aynı belirteci ham `mock.module` ile sahtelediyse yakalanan o sahtedir (bugün
+`@/lib/session`, gerçek testi olmadığı için zararsız). Ayrıntı yardımcının başlığında.
 
 Lokalde tek dosya çalıştırmak bu sınıfı **yakalamaz** — `bun test`i tam koş. Sıra
 şüphesi varsa sahteleyen dosyayı öne alarak dene, ama sırayı **varsayma, ölç**:
