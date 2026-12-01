@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { getCustomerMergePreviewAction, mergeCustomersAction } from "@/app/(app)/customers/actions"
+import { isBranchClosedError } from "@/components/branches/branch-closed-boundary"
 import { formatPhoneTR } from "@/lib/format"
 import {
   MERGE_FIELD_LABELS,
@@ -70,8 +71,15 @@ export function useCustomerMergePreview(survivorId: string | null, duplicateIds:
           state: res.success ? { status: "ready", preview: res.preview } : { status: "error", error: res.error },
         })
       })
-      .catch(() => {
-        if (active) setResult({ requestKey, state: { status: "error", error: PREVIEW_FAILED_MESSAGE } })
+      .catch((err: unknown) => {
+        if (!active) return
+        // Bayat kapalı-şube oturumu (#1228): üretimde yalnız `digest` korunur; tam
+        // sayfa yükleme layout'un kapalı şube kurtarmasını çalıştırır.
+        if (err instanceof Error && isBranchClosedError(err as Error & { digest?: string })) {
+          window.location.replace("/")
+          return
+        }
+        setResult({ requestKey, state: { status: "error", error: PREVIEW_FAILED_MESSAGE } })
       })
     return () => {
       active = false
