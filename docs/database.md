@@ -110,6 +110,25 @@ Geri alma: yeni bir migration ile
 `DROP INDEX "Customer_workshopId_taxNumberDigits_key";` — uygulama kontrolü
 dizin olmadan da çalışır.
 
+### Tetikleyiciyle dolan kolon: `Customer.nameKey` (#1250)
+
+Müşteri adı aramasının boşluk / Türkçe harf duyarsız anahtarı (`"ABC OTO"` →
+`abcoto`, `"IŞIK"` → `isik`). Kolonu uygulama değil `Customer_set_name_key`
+tetikleyicisi doldurur (migration `20261201115343_customer_name_key`): her
+INSERT/UPDATE'te fullName, companyName, firstName+lastName ve contactName
+katlanıp boşlukla birleştirilir, uygulamanın gönderdiği değer ezilir. Katlama
+tablosu `src/lib/customers/name-search.ts` ile birebir aynıdır; birini
+değiştiren diğerini de değiştirir (`name-search.test.ts` karşılaştırır).
+
+- `db push` tetikleyiciyi kurmaz: öyle kurulmuş bir veritabanında kolon boş
+  kalır ve katlanmış arama ("abcoto") hiçbir şey bulmaz — ham `contains` yine
+  çalışır. QA/yerel veritabanını `migrate deploy` ile kurun.
+- Katlama tablosu değişirse yeni bir migration fonksiyonu `CREATE OR REPLACE`
+  eder ve `UPDATE "Customer" SET "nameKey" = ''` ile anahtarları yeniden
+  hesaplatır.
+- Bu kolonda indeks yok (trigram/`pg_trgm` bilinçli olarak eklenmedi); arama
+  atölye indeksiyle daraltılıp tek kolonda `LIKE '%anahtar%'` yapar.
+
 ---
 
 ## 3. Veri-kaybı footgun'ları

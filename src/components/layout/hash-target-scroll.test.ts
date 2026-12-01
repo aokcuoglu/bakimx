@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test"
 import {
   alignToHashWhenReady,
   HASH_ALIGN_WINDOW_MS,
+  isHistoryTraversal,
+  popstateLocation,
   setupFullLoadAlignment,
   shouldAlignOnFullLoad,
   shouldAlignOnNavigation,
@@ -315,5 +317,44 @@ describe("shouldAlignOnFullLoad (#1207)", () => {
   test("hedef var ve scrollY>0 ise atlar; hedef yoksa bekler", () => {
     expect(shouldAlignOnFullLoad({ ...base, scrollY: 40 })).toBe(false)
     expect(shouldAlignOnFullLoad({ ...base, scrollY: 40, targetPresent: false })).toBe(true)
+  })
+})
+
+describe("isHistoryTraversal (#1261)", () => {
+  const list = { pathname: "/orders", search: "" }
+  const detail = { pathname: "/orders/1", search: "" }
+
+  test("bayrak yok → geri/ileri değil", () => {
+    expect(isHistoryTraversal(null, detail)).toBe(false)
+  })
+
+  test("gerçek geri/ileri: vardığı konum kayıtla eşleşir", () => {
+    expect(isHistoryTraversal(popstateLocation("/orders/1", ""), detail)).toBe(true)
+    expect(isHistoryTraversal(popstateLocation("/orders", "?tab=a"), { pathname: "/orders", search: "tab=a" })).toBe(true)
+  })
+
+  test("bayat bayrak (aynı URL'li adım, efekt çalışmadı) sonraki ileri gezintiyi yutmaz", () => {
+    // Lightbox Geri ile kapandı: popstate konumu /orders idi, sonra sidebar /orders/1'e gitti.
+    const stale = popstateLocation("/orders", "")
+    const traversal = isHistoryTraversal(stale, detail)
+    expect(traversal).toBe(false)
+    expect(shouldAlignOnNavigation(list, detail, traversal, "", "")).toBe("top")
+  })
+
+  test("yalnız sorgu farkı da bayatlığı yakalar", () => {
+    expect(isHistoryTraversal(popstateLocation("/orders", "?a=1"), { pathname: "/orders", search: "a=2" })).toBe(false)
+  })
+
+  test("popstateLocation sorguyu useSearchParams biçimine çevirir", () => {
+    expect(popstateLocation("/x", "?a=1&b=2")).toEqual({ pathname: "/x", search: "a=1&b=2" })
+    expect(popstateLocation("/x", "")).toEqual({ pathname: "/x", search: "" })
+    expect(popstateLocation("/x", "?")).toEqual({ pathname: "/x", search: "" })
+    // %20 ve + aynı biçime iner (URLSearchParams serileştirmesi, useSearchParams ile aynı yol)
+    expect(popstateLocation("/x", "?q=a%20b").search).toBe("q=a+b")
+    expect(popstateLocation("/x", "?q=a+b").search).toBe("q=a+b")
+    // Tekrarlanan anahtar sırası korunur
+    expect(popstateLocation("/x", "?a=1&a=2&b=3").search).toBe("a=1&a=2&b=3")
+    // ASCII dışı karakter ham da kodlanmış da aynı sonuca iner
+    expect(popstateLocation("/x", "?q=şube").search).toBe(popstateLocation("/x", "?q=%C5%9Fube").search)
   })
 })

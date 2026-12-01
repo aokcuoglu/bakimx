@@ -1,14 +1,16 @@
-import { Prisma } from "@prisma/client"
-import type { RawQueryDb } from "@/lib/customers/duplicate-tax-number"
+import type { Prisma } from "@prisma/client"
 import { normalizeCustomerNameKey } from "@/lib/customers/name-key"
 
 /**
- * Boşluk ve Türkçe harf duyarsız müşteri adı araması (#1238).
+ * Boşluk ve Türkçe harf duyarsız müşteri adı araması (#1238, #1250).
  *
  * Prisma `contains` + `insensitive` "ABC OTO" ile "abcoto"yu, "IŞIK" ile
- * "isik"i eşleştiremez. Sorgu `normalizeCustomerNameKey` ile anahtara indirilir;
- * kolonlar SQL'de aynı anahtara katlanır ve eşleşen id'ler döner. Çağıran bu
- * id'leri mevcut `OR` listesine `{ id: { in } }` olarak ekler.
+ * "isik"i eşleştiremez. Sorgu `normalizeCustomerNameKey` ile anahtara indirilir
+ * ve `Customer.nameKey` kolonunda aranır. Kolonu veritabanı tetikleyicisi
+ * (`Customer_set_name_key`, migration `20261201115343_customer_name_key`) her
+ * yazımda doldurur: fullName, companyName, firstName+lastName ve contactName
+ * aşağıdaki tabloyla katlanıp boşlukla birleştirilir. Boşluk anahtar
+ * alfabesinin dışında olduğundan eşleşme iki alanın sınırından geçemez.
  *
  * Katlama: önce `translate` (Türkçe büyük/küçük harfler, İ/I/ı dahil, ve
  * şapkalı harfler ASCII'ye), sonra `lower`, en son harf/rakam dışı her şey
@@ -17,43 +19,26 @@ import { normalizeCustomerNameKey } from "@/lib/customers/name-key"
  *
  * Sınırlar: tablo dışındaki aksanlı harfler (é, ñ …) SQL'de silinir, JS'te
  * ASCII'ye iner — bu harfleri taşıyan adlar katlanmış aramada eşleşmez (ham
- * `contains` yine bulur). Sorgu atölyenin tüm müşterilerini tarar; on binlerce
- * kayıtlı atölyeler için ayrık bir `nameKey` kolonu ya da fonksiyonel indeks
- * ayrı bir iş olarak ele alınmalı.
+ * `contains` yine bulur). `db push` ile kurulmuş veritabanında tetikleyici
+ * yoktur; kolon boş kalır ve yalnız ham `contains` eşleşir.
  */
 
-/** `translate` tablosu: her karakter `normalizeCustomerNameKey` ile aynı sonuca iner. */
+/**
+ * `translate` tablosu: her karakter `normalizeCustomerNameKey` ile aynı sonuca
+ * iner. Migration'daki SQL fonksiyonu bu iki dizeyi birebir taşır
+ * (name-search.test.ts karşılaştırır).
+ */
 export const NAME_FOLD_FROM = "İIıŞşĞğÜüÖöÇçÂâÎîÛû"
 export const NAME_FOLD_TO = "iiissgguuooccaaiiuu"
 
-const fold = (column: Prisma.Sql) =>
-  Prisma.sql`regexp_replace(lower(translate(coalesce(${column}, ''), ${NAME_FOLD_FROM}, ${NAME_FOLD_TO})), '[^a-z0-9]', '', 'g')`
-
 /**
- * Adı (bireysel tam ad, ad+soyad, firma adı, yetkili) katlanmış sorgu
- * anahtarını içeren müşterilerin id'leri; en yeni önce. Anahtar boşsa (3
- * karakterden kısa ya da harf/rakam içermiyor) veritabanına gidilmez.
+ * Mevcut arama `OR` listesine eklenecek katlanmış ad koşulu. Anahtar boşsa (3
+ * karakterden kısa ya da harf/rakam içermiyor) null döner; çağıran koşulu
+ * eklemez. Anahtar yalnız [a-z0-9] taşıdığı için `LIKE` joker karakteri
+ * içeremez.
  */
-export async function findCustomerIdsByNameKey(
-  db: RawQueryDb,
-  workshopId: string,
-  query: string,
-  limit: number,
-): Promise<string[]> {
+export function customerNameKeyWhere(query: string): Prisma.CustomerWhereInput | null {
   const key = normalizeCustomerNameKey(query)
-  if (!key) return []
-  const pattern = `%${key}%`
-  const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT id FROM "Customer"
-    WHERE "workshopId" = ${workshopId}
-      AND (
-        ${fold(Prisma.sql`"fullName"`)} LIKE ${pattern}
-        OR ${fold(Prisma.sql`"companyName"`)} LIKE ${pattern}
-        OR ${fold(Prisma.sql`coalesce("firstName", '') || coalesce("lastName", '')`)} LIKE ${pattern}
-        OR ${fold(Prisma.sql`"contactName"`)} LIKE ${pattern}
-      )
-    ORDER BY "createdAt" DESC
-    LIMIT ${limit}
-  `)
-  return rows.map((row) => row.id)
+  if (!key) return null
+  return { nameKey: { contains: key } }
 }
