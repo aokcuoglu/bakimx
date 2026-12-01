@@ -438,7 +438,10 @@ test("Radix overlay'leri ilk Escape'i açık Base UI popup'ına bırakıyor", ()
 
   for (const file of ["dialog.tsx", "sheet.tsx", "alert-dialog.tsx"]) {
     const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
-    expect(source).toContain("onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}")
+    // Zincir (#1208): çağıran → toast odağı → Base UI popup'ı.
+    expect(source).toContain(
+      "onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))}"
+    )
   }
 })
 
@@ -451,6 +454,38 @@ test("Dialog/Sheet toast etkileşiminde açık kalıyor, toaster dokunmaya açı
   const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
   const block = css.match(/\n\[data-sonner-toaster\] \{[^}]*\}/)?.[0] ?? ""
   expect(block).toContain("pointer-events: auto")
+})
+
+// #1208 — modal açıkken toast'a klavye (Alt+T) ve 390 px'te üst yerleşim.
+test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşınıyor", () => {
+  for (const file of ["dialog.tsx", "sheet.tsx", "alert-dialog.tsx"]) {
+    const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
+    // Content'in ilk çocuğu: açık modal sayacını `data-state`ten besler.
+    expect(source).toMatch(/Primitive\.Content\b[\s\S]*?>\n\s*<ModalPresence \/>\n\s*\{children\}/)
+  }
+
+  const sonner = readFileSync(join(SRC, "components", "ui", "sonner.tsx"), "utf8")
+  expect(sonner).toContain("<ToastFocusBridge />")
+  expect(sonner).toContain("const TOASTER_HOTKEY = [...TOAST_HOTKEY]")
+  expect(sonner).toContain("hotkey={TOASTER_HOTKEY}")
+  expect(sonner).toContain('modalOpen && narrow ? "top-center" : "bottom-right"')
+  // Çağrı yeri konumu yine ezebilsin: `{...props}` en sonda.
+  expect(sonner).toMatch(/\{\.\.\.props\}\s*\/>/)
+
+  const bridge = readFileSync(join(SRC, "components", "ui", "toast-focus-bridge.tsx"), "utf8")
+  expect(bridge).toContain('import { FocusScope } from "radix-ui/internal"')
+
+  // Köprü, Dialog'un tuzağını Radix'in MODÜL DÜZEYİNDEKİ odak yığınıyla
+  // duraklatır: iki taraf aynı `@radix-ui/react-focus-scope` kopyasını
+  // yüklemezse duraklatma sessizce hiç olmaz. `radix-ui/internal` resmi API
+  // değil; sürüm yükseltmesinde bu kapı kırmızıya düşer.
+  const modules = join(SRC, "..", "node_modules")
+  const pkg = (path: string) => JSON.parse(readFileSync(join(modules, path, "package.json"), "utf8"))
+  const focusScope = pkg("@radix-ui/react-focus-scope").version
+  expect(pkg("radix-ui").dependencies["@radix-ui/react-focus-scope"]).toBe(focusScope)
+  expect(pkg("@radix-ui/react-dialog").dependencies["@radix-ui/react-focus-scope"]).toBe(focusScope)
+  const internal = readFileSync(join(modules, "radix-ui", "dist", "internal.d.mts"), "utf8")
+  expect(internal).toContain("export { reactFocusScope as FocusScope }")
 })
 
 /**

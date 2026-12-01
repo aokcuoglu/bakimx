@@ -5,7 +5,8 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { yieldEscapeToBaseUIPopup } from "@/components/ui/base-ui-popup"
-import { keepOpenOnToastInteraction } from "@/components/ui/toast-layer"
+import { ModalPresence } from "@/components/ui/modal-presence"
+import { keepOpenOnToastInteraction, yieldEscapeToToastFocus } from "@/components/ui/toast-layer"
 import { useOpenerFocus } from "@/hooks/use-opener-focus"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -74,7 +75,7 @@ function DialogContent({
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}
+        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))}
         onInteractOutside={(event) => keepOpenOnToastInteraction(event, onInteractOutside)}
         onOpenAutoFocus={openerFocus.onOpenAutoFocus}
         onCloseAutoFocus={openerFocus.onCloseAutoFocus}
@@ -84,6 +85,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <ModalPresence />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>

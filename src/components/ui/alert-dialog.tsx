@@ -5,6 +5,8 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { yieldEscapeToBaseUIPopup } from "@/components/ui/base-ui-popup"
+import { ModalPresence } from "@/components/ui/modal-presence"
+import { yieldEscapeToToastFocus } from "@/components/ui/toast-layer"
 import { useOpenerFocus } from "@/hooks/use-opener-focus"
 import { Button } from "@/components/ui/button"
 
@@ -48,6 +50,7 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  children,
   size = "default",
   onEscapeKeyDown,
   onOpenAutoFocus,
@@ -63,7 +66,7 @@ function AlertDialogContent({
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
-        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}
+        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))}
         onOpenAutoFocus={openerFocus.onOpenAutoFocus}
         onCloseAutoFocus={openerFocus.onCloseAutoFocus}
         data-size={size}
@@ -72,7 +75,10 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        <ModalPresence />
+        {children}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }
