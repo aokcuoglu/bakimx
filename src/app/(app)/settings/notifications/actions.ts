@@ -121,6 +121,7 @@ export async function resetNotificationTemplateAction(formData: FormData) {
 }
 
 export async function getCommunicationProviders() {
+  await requireAuth()
   return {
     sms: process.env.SMS_PROVIDER || "mock",
     email: process.env.EMAIL_PROVIDER || "mock",

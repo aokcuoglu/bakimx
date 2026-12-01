@@ -2,7 +2,6 @@
 
 import { buildCustomerName, fallbackFirstName, normalizeLastName } from "@/lib/customers/display-name"
 import { resolveGate } from "@/lib/action-gate-result"
-import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
 import { requireBranchAuth, requireWritableWorkshop } from "@/lib/auth"
 import { customerContactUpdateSchema, customerCreateSchema, customerMergeSchema } from "@/lib/validations/customer"
@@ -500,96 +499,4 @@ export async function mergeCustomersAction(survivorId: string, duplicateIds: str
   revalidatePath("/customers/duplicates")
   revalidatePath("/vehicles")
   return { success: true as const, id: parsed.data.survivorId, moved: result.moved }
-}
-
-export async function getCustomersAction() {
-  const user = await requireBranchAuth()
-  const customers = await prisma.customer.findMany({
-    where: { workshopId: user.workshopId },
-    orderBy: { createdAt: "desc" },
-  })
-  return customers
-}
-
-export async function searchCustomersAction(query: string) {
-  const user = await requireBranchAuth()
-  const customers = await prisma.customer.findMany({
-    where: {
-      workshopId: user.workshopId,
-      OR: [
-        { firstName: { contains: query, mode: "insensitive" } },
-        { lastName: { contains: query, mode: "insensitive" } },
-        { fullName: { contains: query, mode: "insensitive" } },
-        { companyName: { contains: query, mode: "insensitive" } },
-        { contactName: { contains: query, mode: "insensitive" } },
-        { phone: { contains: query } },
-        { phone2: { contains: query } },
-        { email: { contains: query, mode: "insensitive" } },
-        { vehicles: { some: { plate: { contains: query, mode: "insensitive" } } } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  })
-  return customers
-}
-
-export type CustomerListFilter = {
-  q?: string
-  type?: "individual" | "corporate" | ""
-  tag?: string
-  source?: string
-}
-
-export async function listCustomersForWorkshop(
-  filter: CustomerListFilter
-) {
-  const { workshopId } = await requireBranchAuth()
-  const where: Prisma.CustomerWhereInput = { workshopId }
-  if (filter.q && filter.q.trim()) {
-    const q = filter.q.trim()
-    where.OR = [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { fullName: { contains: q, mode: "insensitive" } },
-      { companyName: { contains: q, mode: "insensitive" } },
-      { contactName: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q } },
-      { phone2: { contains: q } },
-      { email: { contains: q, mode: "insensitive" } },
-      { vehicles: { some: { plate: { contains: q, mode: "insensitive" } } } },
-    ]
-  }
-  if (filter.type === "individual" || filter.type === "corporate") {
-    where.type = filter.type
-  }
-  if (filter.tag) {
-    where.tag = filter.tag as CustomerTag
-  }
-  if (filter.source) {
-    where.source = filter.source as CustomerSource
-  }
-
-  return prisma.customer.findMany({
-    where,
-    include: {
-      _count: { select: { vehicles: true, intakes: true } },
-      vehicles: { select: { id: true, plate: true } },
-      intakes: {
-        select: {
-          id: true,
-          order: {
-            select: {
-              id: true,
-              workOrderNo: true,
-              status: true,
-              paymentStatus: true,
-              items: { select: ORDER_TOTALS_ITEM_SELECT },
-            },
-          },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  })
 }

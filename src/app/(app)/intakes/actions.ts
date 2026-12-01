@@ -140,16 +140,6 @@ export async function getIntakeAction(id: string) {
   return intake
 }
 
-export async function getIntakesAction() {
-  const user = await requireBranchAuth()
-  const intakes = await prisma.vehicleIntakeForm.findMany({
-    where: { workshopId: user.workshopId },
-    include: { customer: true, vehicle: true },
-    orderBy: { createdAt: "desc" },
-  })
-  return intakes
-}
-
 export async function updateIntakeDetailsAction(
   intakeFormId: string,
   input: {
