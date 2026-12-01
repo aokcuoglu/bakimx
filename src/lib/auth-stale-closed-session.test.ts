@@ -9,9 +9,27 @@ let sessionWorkshopId = "closed-branch"
 let membershipClosed = true
 let userActive = true
 let homeClosedAt: Date | null = null
+let membershipActive = false
+let membershipQueries = 0
+let saves = 0
+let failSave = false
+let liveSession: Record<string, unknown> = {}
 
 mock.module("@/lib/session", () => ({
-  getSession: async () => ({ userId: "user-1", workshopId: sessionWorkshopId }),
+  getSession: async () => {
+    liveSession = {
+      userId: "user-1",
+      workshopId: sessionWorkshopId,
+      authenticatedAt: 123,
+      authMethod: "google_sso",
+      surface: "tenant",
+      save: async () => {
+        if (failSave) throw new Error("Cookies can only be modified in a Server Action or Route Handler")
+        saves++
+      },
+    }
+    return liveSession
+  },
   getImpersonationOverlay: async () => null,
 }))
 mock.module("@/lib/db", () => ({
@@ -34,9 +52,16 @@ mock.module("@/lib/db", () => ({
       }),
     },
     workshopMembership: {
-      findFirst: async ({ where }: { where: { workshop: { closedAt: unknown } } }) =>
-        // Açık-şube aramasında (closedAt: null) üyelik yok; kapalı aramasında var.
-        where.workshop.closedAt === null ? null : membershipClosed ? { id: "m1" } : null,
+      findFirst: async () => {
+        membershipQueries++
+        if (membershipClosed) {
+          return { role: "owner", isActive: false, workshop: { kind: "customer", closedAt: new Date() } }
+        }
+        if (membershipActive) {
+          return { role: "technician", isActive: true, workshop: { kind: "customer", closedAt: null } }
+        }
+        return null
+      },
     },
     workshop: { findUnique: async () => ({ id: "home", closedAt: null, planTier: "pro" }) },
   },
@@ -75,4 +100,47 @@ test("pasif kullanıcı + kapalı ev atölyesi: BranchClosedError; açık ev at�
   homeClosedAt = null
   await expect(requireAuth()).rejects.toThrow("Hesabınız devre dışı bırakılmıştır.")
   await expect(requireAuth()).rejects.not.toBeInstanceOf(BranchClosedError)
+})
+
+test("kapanış dışı bayat çerez ev atölyesine tek sorguyla düşer, çerez yerinde eşitlenir (#1229)", async () => {
+  membershipClosed = false
+  membershipActive = false
+  userActive = true
+  homeClosedAt = null
+  sessionWorkshopId = "removed-branch"
+  membershipQueries = 0
+  saves = 0
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("home")
+  expect(user?.staleClosedSession).toBeUndefined()
+  expect(membershipQueries).toBe(1)
+  expect(saves).toBe(1)
+  expect(liveSession).toMatchObject({
+    workshopId: "home",
+    role: "owner",
+    authenticatedAt: 123,
+    authMethod: "google_sso",
+    surface: "tenant",
+  })
+})
+
+test("çerez yazılamayan kapsamda (Server Component) eşitleme atlanır, kimlik yine ev atölyesi (#1229)", async () => {
+  failSave = true
+  sessionWorkshopId = "removed-branch"
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  failSave = false
+  expect(user?.workshopId).toBe("home")
+})
+
+test("etkin üyelikli şube çerezi eşitlenmez, şube kimliği korunur (#1229)", async () => {
+  membershipActive = true
+  sessionWorkshopId = "branch-2"
+  saves = 0
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("branch-2")
+  expect(user?.role).toBe("technician")
+  expect(saves).toBe(0)
 })
