@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { addTimelineEvent } from "@/lib/intake/timeline"
@@ -110,7 +111,9 @@ function revalidateWorkOrder(orderId: string) {
 
 export async function assignTechnicianAction(orderId: string, technicianId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -155,7 +158,9 @@ export async function assignTechnicianAction(orderId: string, technicianId: stri
 
 export async function unassignTechnicianAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -196,7 +201,9 @@ export async function unassignTechnicianAction(orderId: string) {
  */
 export async function startWorkWithTimerAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.status")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.status"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -277,7 +284,9 @@ export async function startWorkWithTimerAction(orderId: string) {
 
 export async function holdWorkAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.status")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.status"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -319,7 +328,9 @@ export async function holdWorkAction(orderId: string) {
 
 export async function completeWorkAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.status")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.status"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -371,7 +382,9 @@ export async function completeWorkAction(orderId: string) {
 
 export async function addChecklistItemAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     serviceOrderId: formData.get("serviceOrderId") as string,
@@ -410,7 +423,9 @@ export async function addChecklistItemAction(formData: FormData) {
 
 export async function toggleChecklistItemAction(itemId: string, checked: boolean) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.checklistItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId, ...ACTIVE_CHECKLIST_ITEM },
@@ -448,7 +463,9 @@ export async function toggleChecklistItemAction(itemId: string, checked: boolean
  */
 export async function completeAllChecklistItemsAction(orderId: string, category: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsedCategory = checklistItemSchema.shape.category.safeParse(category)
   if (!parsedCategory.success) return { error: "Geçerli bir kategori seçiniz" }
@@ -494,7 +511,9 @@ export async function completeAllChecklistItemsAction(orderId: string, category:
 /** Bir kontrol listesi aşamasındaki işaretleri tek seferde kaldırır. */
 export async function uncompleteAllChecklistItemsAction(orderId: string, category: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsedCategory = checklistItemSchema.shape.category.safeParse(category)
   if (!parsedCategory.success) return { error: "Geçerli bir kategori seçiniz" }
@@ -535,7 +554,9 @@ export async function uncompleteAllChecklistItemsAction(orderId: string, categor
 
 export async function updateChecklistNoteAction(itemId: string, note: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.checklistItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId, ...ACTIVE_CHECKLIST_ITEM },
@@ -571,7 +592,9 @@ export async function updateChecklistNoteAction(itemId: string, note: string) {
  */
 export async function deleteChecklistItemAction(itemId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.checklistItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -607,7 +630,9 @@ export async function deleteChecklistItemAction(itemId: string) {
 /** Yanlışlıkla silinen maddeyi bu iş emrine geri alır (işaretli/notlu hâliyle). */
 export async function restoreChecklistItemAction(itemId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.checklistItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -641,7 +666,9 @@ export async function restoreChecklistItemAction(itemId: string) {
 
 export async function addInternalNoteAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     serviceOrderId: formData.get("serviceOrderId") as string,
@@ -684,7 +711,9 @@ export async function addInternalNoteAction(formData: FormData) {
 
 export async function deleteInternalNoteAction(noteId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const note = await prisma.internalNote.findFirst({
     where: { id: noteId, workshopId: user.workshopId },
@@ -707,7 +736,9 @@ export async function deleteInternalNoteAction(noteId: string) {
 
 export async function createPartsRequestAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     serviceOrderId: formData.get("serviceOrderId") as string,
@@ -777,7 +808,9 @@ export async function createPartsRequestAction(formData: FormData) {
  */
 export async function updatePartsRequestStatusAction(requestId: string, status: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   if (!PHYSICAL_PARTS_REQUEST_STATUSES.includes(status)) return { error: "Geçersiz talep durumu" }
 
@@ -837,7 +870,9 @@ export async function updatePartsRequestStatusAction(requestId: string, status: 
  */
 export async function stopLaborSessionAction(orderId: string, note?: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.status")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.status"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = laborSessionNoteSchema.safeParse({ note: note ?? "" })
   if (!parsed.success) return { error: parsed.error.issues[0]?.message || "Geçersiz açıklama" }
@@ -873,7 +908,9 @@ export async function stopLaborSessionAction(orderId: string, note?: string) {
  */
 export async function updateLaborSessionAction(sessionId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = laborSessionEditSchema.safeParse({
     startTime: (formData.get("startTime") as string) || "",
@@ -948,7 +985,9 @@ export async function updateLaborSessionAction(sessionId: string, formData: Form
  */
 export async function toggleOrderItemCompletedAction(itemId: string, done: boolean) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -999,7 +1038,9 @@ export async function toggleOrderItemCompletedAction(itemId: string, done: boole
  */
 export async function completeAllOrderItemsAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -1032,7 +1073,9 @@ export async function completeAllOrderItemsAction(orderId: string) {
 /** İş emrindeki tüm tamamlanmış kalemleri tek seferde tekrar açık duruma alır. */
 export async function uncompleteAllOrderItemsAction(orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const order = await prisma.serviceOrder.findFirst({
     where: { id: orderId, workshopId: user.workshopId },
@@ -1074,7 +1117,9 @@ export async function uncompleteAllOrderItemsAction(orderId: string) {
  */
 export async function convertPartsRequestToOrderItemAction(requestId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const request = await prisma.partsRequest.findFirst({
     where: { id: requestId, workshopId: user.workshopId },
@@ -1159,7 +1204,9 @@ export async function convertPartsRequestToOrderItemAction(requestId: string) {
  */
 export async function updatePartsRequestAction(requestId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = partsRequestEditSchema.safeParse({
     partName: (formData.get("partName") as string) || "",
@@ -1245,7 +1292,9 @@ export async function updatePartsRequestAction(requestId: string, formData: Form
  */
 export async function cancelPartsRequestAction(requestId: string, reason: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = partsRequestCancelSchema.safeParse({ reason: reason ?? "" })
   if (!parsed.success) return { error: parsed.error.issues[0]?.message || "Geçersiz gerekçe" }
@@ -1298,7 +1347,9 @@ export async function cancelPartsRequestAction(requestId: string, reason: string
 /** İptali geri alır: talep yeniden karar bekleyen `requested` durumuna döner. */
 export async function reopenPartsRequestAction(requestId: string) {
   const { requireWritableWorkshop } = await import("@/lib/technician/feature-auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const request = await prisma.partsRequest.findFirst({
     where: { id: requestId, workshopId: user.workshopId },

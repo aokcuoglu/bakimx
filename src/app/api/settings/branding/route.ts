@@ -1,7 +1,8 @@
 import { updateBrandingAction } from "@/app/(app)/settings/actions"
 import { rateLimit } from "@/lib/rate-limit"
 import { NextResponse } from "next/server"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
+import { isGateActionError } from "@/lib/action-gate-result"
 
 export async function POST(request: Request) {
   const clientId = request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "unknown"
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData()
     const result = await updateBrandingAction(formData)
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }

@@ -99,3 +99,17 @@ export async function resolveGate<T>(run: () => Promise<T>): Promise<GateResolut
     throw err
   }
 }
+
+/** `{ ok: true } | { ok: false, error, code? }` sonuç şekilli action'lar için kapı sonucu (#1280). */
+export type GateOkFalse = GateActionError & { ok: false }
+
+/**
+ * Kapı sonucunu `ok` ayrımlı birleşime uydurur; istemci mevcut `!res.ok` dalıyla
+ * okur, `isGateActionError` (API route'ları) yine tanır:
+ *
+ *   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+ *   if (!gate.ok) return gateOkFalse(gate.result)
+ */
+export function gateOkFalse(result: GateActionError): GateOkFalse {
+  return { ok: false, ...result }
+}
