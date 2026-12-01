@@ -14,8 +14,9 @@ import { join } from "node:path"
  * yardımcılar da böylece yakalanır).
  *
  * Kapsam dışı (sunucu): `src/app/api/**`, her `route.ts`/`route.tsx` ve yardımcının
- * kendisi. Sunucuda bekletilen söz hiç serbest kalmaz; bu yüzden sunucu dosyaları
- * `branchFetch(` İÇERMEMELİ (aşağıdaki test).
+ * kendisi. Sunucuda (`window` yok) `branchFetch` düz `fetch`e geçer ve süreç
+ * geneli kurtarma kilidine dokunmaz (#1294); yine de rotalarda anlamsız ve
+ * yanıltıcı olduğu için sunucu rotaları `branchFetch(` İÇERMEMELİ (aşağıdaki test).
  *
  * Kör noktalar:
  * - Takma ad: `const f = fetch`, `fetchImpl: typeof fetch = fetch` → `fetchImpl(`
@@ -29,7 +30,7 @@ const SRC = join(import.meta.dir, "..", "..")
 const SCAN_DIRS = ["components", "hooks", "lib", "app"]
 const HELPER = "lib/branches/branch-closed-fetch.ts"
 
-const BARE_FETCH = /(?<![\w.])fetch\(|(?<![\w.])(?:window|globalThis|self)\.fetch\(/
+const BARE_FETCH = /(?<![\w.])fetch\s*\(|(?<![\w.])(?:window|globalThis|self)\.fetch\s*\(/
 
 /** Dizin öneki (src'ye göreli) -> gerekçe (≥20 karakter). */
 const PREFIX_EXCLUDED: Record<string, string> = {
@@ -50,22 +51,22 @@ const ALLOWLIST: Record<string, string> = {
     "yalnız kimlik kapılı rota; keepalive POST dismiss içinde beklenir, bekletilen çağrı bayrağı hiç yazmazdı",
   "lib/sales/google-maps-client.ts":
     "satış danışmanı yüzeyi (getSalesAccess); iş yeri şubesine bağlı değil, branch_closed dönmez",
-  "lib/admin-sso.ts": "sunucu tarafı dış OAuth çağrısı; sunucuda bekletilen söz hiç serbest kalmaz",
+  "lib/admin-sso.ts": "sunucu tarafı dış OAuth çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/parts/getirbakim/http-getirbakim-provider.ts":
-    "sunucu tarafı GetirBakım partner HTTP çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı GetirBakım partner HTTP çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/calendar/google-calendar-provider.ts":
-    "sunucu tarafı Google Calendar API çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı Google Calendar API çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/communications/providers/netgsm-provider.ts":
-    "sunucu tarafı Netgsm SMS API çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı Netgsm SMS API çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/communications/providers/resend-provider.ts":
-    "sunucu tarafı Resend e-posta API çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı Resend e-posta API çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/ocr/openai-ocr-provider.ts":
-    "sunucu tarafı OpenAI OCR çağrısı; sunucuda bekletilen söz serbest kalmaz",
-  "lib/tami/client.ts": "sunucu tarafı TAMI ödeme API çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı OpenAI OCR çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
+  "lib/tami/client.ts": "sunucu tarafı TAMI ödeme API çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/tecdoc/rapidapi-provider.ts":
-    "sunucu tarafı TecDoc RapidAPI çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı TecDoc RapidAPI çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
   "lib/vin/rapidapi-provider.ts":
-    "sunucu tarafı VIN RapidAPI çağrısı; sunucuda bekletilen söz serbest kalmaz",
+    "sunucu tarafı VIN RapidAPI çağrısı; dış servis branch_closed dönmez, sunucuda branchFetch zaten düz geçiştir",
 }
 
 function isServerRoute(rel: string): boolean {
@@ -129,7 +130,7 @@ describe("branch-closed fetch kapısı (#1292, #1294)", () => {
   })
 
   test("desen çıplak fetch'i yakalar, benzer adları yakalamaz", () => {
-    for (const s of ["fetch(", "await fetch(", "window.fetch(", "globalThis.fetch(", "self.fetch("]) {
+    for (const s of ["fetch(", "await fetch(", "fetch (", "fetch\n  (", "window.fetch(", "globalThis.fetch (", "self.fetch("]) {
       expect(BARE_FETCH.test(s)).toBe(true)
     }
     for (const s of ["branchFetch(", "prefetch(", "this.fetcher(", "fetchImpl(", "router.prefetch("]) {

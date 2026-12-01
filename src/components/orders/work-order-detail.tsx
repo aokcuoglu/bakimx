@@ -120,6 +120,7 @@ import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-act
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
 import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 // Header aksiyon ikonları (eski orders ekranıyla aynı görünüm). Hedef duruma göre;
 // geri dönüş geçişi ileri geçişin ikonunu almasın diye `ORDER_BACK_ACTION_ICONS`
@@ -635,7 +636,7 @@ export function WorkOrderDetail({
 
   // Tek kare gönderir. Sunucu sözleşmesi değişmedi (istek başına bir dosya);
   // toplu yükleme istemcide sıralı tekrar ile yapılır.
-  async function uploadPhoto(file: File | null): Promise<{ ok: boolean; error?: string }> {
+  async function uploadPhoto(file: File | null): Promise<{ ok: boolean; error?: string; branchClosed?: boolean }> {
     const formData = new FormData()
     formData.set("intakeFormId", intake.id)
     formData.set("type", photoType)
@@ -648,7 +649,10 @@ export function WorkOrderDetail({
       const data = await res.json()
       if (data.success) return { ok: true }
       return { ok: false, error: data.error || "Fotoğraf eklenemedi" }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === BRANCH_CLOSED_SESSION_MESSAGE) {
+        return { ok: false, error: BRANCH_CLOSED_SESSION_MESSAGE, branchClosed: true }
+      }
       return { ok: false, error: "Bir hata oluştu" }
     }
   }
@@ -679,14 +683,19 @@ export function WorkOrderDetail({
     const failed: PendingPhoto[] = []
     let firstError = ""
     let done = 0
-    for (const pending of pendingPhotos) {
+    for (const [index, pending] of pendingPhotos.entries()) {
       const result = await uploadPhoto(pending.file)
       if (result.ok) {
         done++
         setUploadedCount(done)
       } else {
-        failed.push(pending)
         if (!firstError) firstError = result.error ?? ""
+        // Kapalı şube (#1294): kalan kareleri yeniden POST etme; hepsi tekrar denenebilir kalsın.
+        if (result.branchClosed) {
+          failed.push(...pendingPhotos.slice(index))
+          break
+        }
+        failed.push(pending)
       }
     }
 
