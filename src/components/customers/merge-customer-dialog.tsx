@@ -20,14 +20,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Badge } from "@/components/ui/badge"
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { MergeConfirmDialog, MergePreviewSummary, useCustomerMergePreview } from "@/components/customers/merge-preview"
+import { formatPhoneTR } from "@/lib/format"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
-type Party = { id: string; label: string }
+type Party = { id: string; label: string; phone: string }
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 /**
@@ -62,7 +64,7 @@ export function MergeCustomerDialog({
   }
 
   function choose(hit: CustomerHit) {
-    setTarget({ id: hit.customerId, label: hit.label })
+    setTarget({ id: hit.customerId, label: hit.label, phone: hit.sublabel })
     // Varsayılan: bu kayıt seçilen kayda katılır (kopyanın detayından açılır).
     setSurvivorId(hit.customerId)
   }
@@ -88,9 +90,9 @@ export function MergeCustomerDialog({
           {target ? (
             <div className="space-y-2">
               <Label>Birleştirilecek müşteri</Label>
-              <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm">
-                <User className="size-4 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate font-medium">{target.label}</span>
+              <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground-strong">
+                <User className="size-4" />
+                <span className="min-w-0 flex-1 truncate font-medium text-foreground">{target.label}</span>
                 <Button
                   type="button"
                   variant="ghost"
@@ -117,23 +119,38 @@ export function MergeCustomerDialog({
               <p className="text-sm font-medium" id="merge-survivor-label">
                 Ana kayıt (kalacak)
               </p>
+              {/* Silinecek kaydı seçerken adlar kırpılmasın: her seçenek tam satır kart. */}
               <ToggleGroup
                 type="single"
-                variant="segment"
-                size="control"
+                variant="outline"
+                size="row"
+                orientation="vertical"
                 aria-labelledby="merge-survivor-label"
-                className="grid w-full grid-cols-2"
+                className="w-full"
                 value={survivorId ?? ""}
                 onValueChange={(value) => {
                   if (value) setSurvivorId(value)
                 }}
               >
-                <ToggleGroupItem value={customer.id} className="min-w-0">
-                  <span className="truncate">{customer.label}</span>
-                </ToggleGroupItem>
-                <ToggleGroupItem value={target.id} className="min-w-0">
-                  <span className="truncate">{target.label}</span>
-                </ToggleGroupItem>
+                {[customer, target].map((party) => {
+                  const keeps = survivorId === party.id
+                  return (
+                    <ToggleGroupItem
+                      key={party.id}
+                      value={party.id}
+                      className="w-full"
+                      aria-label={`${party.label}${party.phone ? `, ${formatPhoneTR(party.phone)}` : ""}: ${keeps ? "kalacak" : "silinecek"}`}
+                    >
+                      <span className="flex w-full items-start gap-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium break-words">{party.label}</span>
+                          {party.phone ? <span className="block font-normal">{formatPhoneTR(party.phone)}</span> : null}
+                        </span>
+                        <Badge variant={keeps ? "primary-tint" : "destructive-tint"}>{keeps ? "Kalacak" : "Silinecek"}</Badge>
+                      </span>
+                    </ToggleGroupItem>
+                  )
+                })}
               </ToggleGroup>
             </div>
           ) : null}
@@ -163,6 +180,7 @@ export function MergeCustomerDialog({
             survivorLabel={survivor.label}
             duplicateIds={[duplicate.id]}
             duplicateLabels={[duplicate.label]}
+            confirmDisabled={preview.status !== "ready"}
             onMerged={() => {
               const keptId = survivor.id
               reset()
@@ -189,27 +207,35 @@ function CustomerPicker({
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<CustomerHit[]>([])
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (query.trim().length < 1) {
       const t = setTimeout(() => {
         setResults([])
         setLoading(false)
+        setFailed(false)
       }, 0)
       return () => clearTimeout(t)
     }
     let active = true
     const t = setTimeout(() => {
       setLoading(true)
+      setFailed(false)
       fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok) throw new Error(`search ${r.status}`)
+          return r.json()
+        })
         .then((d) => {
           if (!active) return
           const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
           setResults(list.filter((x): x is CustomerHit => x.kind === "customer" && x.customerId !== excludeId))
         })
         .catch(() => {
-          if (active) setResults([])
+          if (!active) return
+          setResults([])
+          setFailed(true)
         })
         .finally(() => {
           if (active) setLoading(false)
@@ -238,6 +264,8 @@ function CustomerPicker({
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Aranıyor…
             </span>
+          ) : failed ? (
+            <span className="text-sm text-destructive-strong">Arama yapılamadı. Tekrar deneyin.</span>
           ) : query.trim().length >= 1 ? (
             <span className="text-sm text-muted-foreground">Eşleşen müşteri yok</span>
           ) : (

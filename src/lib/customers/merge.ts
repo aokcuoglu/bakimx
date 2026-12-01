@@ -47,7 +47,26 @@ export const MERGE_BACKFILL_FIELDS = [
 ] as const
 
 export type MergeBackfillField = (typeof MERGE_BACKFILL_FIELDS)[number]
-export type MergeConflictField = MergeBackfillField | "phone"
+
+/**
+ * Ana kaydın belirlediği ve doldurulmayan alanlar. Kopyada varsayılan dışı bir
+ * değer varsa ve ana kayıttan farklıysa çakışma olarak raporlanır; iletişim
+ * izinlerinde yalnız kopyada verilmiş, ana kayıtta verilmemiş izin raporlanır.
+ * Ana kaydın değeri her durumda korunur.
+ */
+const MERGE_SETTING_FIELDS = ["tag", "priceGroup", "discountRate"] as const
+const MERGE_CONSENT_FIELDS = ["whatsappConsent", "smsConsent", "emailConsent"] as const
+type MergeSettingField = (typeof MERGE_SETTING_FIELDS)[number]
+type MergeConsentField = (typeof MERGE_CONSENT_FIELDS)[number]
+
+/** Şemadaki varsayılanlar (`prisma/schema.prisma` → Customer); boş değer varsayılan sayılır. */
+const SETTING_DEFAULTS: Record<MergeSettingField, string | number> = {
+  tag: "standard",
+  priceGroup: "standard",
+  discountRate: 0,
+}
+
+export type MergeConflictField = MergeBackfillField | "phone" | MergeSettingField | MergeConsentField
 
 export const MERGE_FIELD_LABELS: Record<MergeConflictField, string> = {
   phone: "Telefon",
@@ -64,12 +83,21 @@ export const MERGE_FIELD_LABELS: Record<MergeConflictField, string> = {
   riskNote: "Risk notu",
   source: "Müşteri kaynağı",
   kvkkApprovedAt: "KVKK onay tarihi",
+  tag: "Etiket",
+  priceGroup: "Fiyat grubu",
+  discountRate: "İndirim oranı",
+  whatsappConsent: "WhatsApp izni",
+  smsConsent: "SMS izni",
+  emailConsent: "E-posta izni",
 }
 
 /** Çakışma raporlanmayan alanlar: tarih iki kayıtta hemen her zaman farklıdır ve bilgi taşımaz. */
 const NO_CONFLICT_FIELDS: ReadonlySet<MergeBackfillField> = new Set(["kvkkApprovedAt"])
 
-export type MergeCustomerFields = Pick<Customer, "id" | "phone" | "createdAt" | MergeBackfillField>
+export type MergeCustomerFields = Pick<
+  Customer,
+  "id" | "phone" | "createdAt" | MergeBackfillField | MergeSettingField | MergeConsentField
+>
 export type MergeBackfill = Partial<Pick<Customer, MergeBackfillField>>
 
 export type CustomerMergePlan = {
@@ -139,6 +167,18 @@ export function planCustomerMerge(
       if (NO_CONFLICT_FIELDS.has(field)) continue
       if (comparable(existing) !== comparable(value)) conflicts.add(field)
     }
+  }
+
+  for (const field of MERGE_SETTING_FIELDS) {
+    const kept = survivor[field] ?? SETTING_DEFAULTS[field]
+    for (const dup of ordered) {
+      const value = dup[field] ?? SETTING_DEFAULTS[field]
+      if (value !== SETTING_DEFAULTS[field] && value !== kept) conflicts.add(field)
+    }
+  }
+
+  for (const field of MERGE_CONSENT_FIELDS) {
+    if (!survivor[field] && ordered.some((dup) => dup[field])) conflicts.add(field)
   }
 
   return { backfill, conflicts: [...conflicts] }
@@ -236,6 +276,31 @@ export async function getCustomerMergePreview(
 
 export type CustomerMergeMoved = CustomerMergeCounts & { ocrLogs: number }
 
+type MoveArgs = {
+  where: { customerId: { in: string[] }; workshopId: string }
+  data: { customerId: string }
+}
+type MoveRows = (tx: Prisma.TransactionClient, args: MoveArgs) => Promise<{ count: number }>
+
+/**
+ * `customerId` taşıyan her model (Customer ilişkisi olanlar + ilişkisiz OcrLog).
+ * Şemaya bu kolonla yeni bir model eklenirse buraya da eklenmeli; yoksa kopyayı
+ * silmek ya FK hatasıyla düşer ya da satırı sahipsiz bırakır.
+ * `merge.test.ts` şemayı tarayıp bu listeyle karşılaştırır.
+ */
+const MOVE_CUSTOMER_ROWS = {
+  Vehicle: ["vehicles", (tx, args) => tx.vehicle.updateMany(args)],
+  VehicleIntakeForm: ["intakes", (tx, args) => tx.vehicleIntakeForm.updateMany(args)],
+  Quote: ["quotes", (tx, args) => tx.quote.updateMany(args)],
+  Appointment: ["appointments", (tx, args) => tx.appointment.updateMany(args)],
+  MaintenanceReminder: ["reminders", (tx, args) => tx.maintenanceReminder.updateMany(args)],
+  CollectionPayment: ["collections", (tx, args) => tx.collectionPayment.updateMany(args)],
+  OcrLog: ["ocrLogs", (tx, args) => tx.ocrLog.updateMany(args)],
+} as const satisfies Record<string, readonly [keyof CustomerMergeMoved, MoveRows]>
+
+/** Birleştirmenin ana kayda taşıdığı modeller (Prisma model adları). */
+export const CUSTOMER_LINKED_MODELS = Object.keys(MOVE_CUSTOMER_ROWS) as Array<keyof typeof MOVE_CUSTOMER_ROWS>
+
 type MergeDatabase = {
   $transaction<T>(
     callback: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -268,16 +333,18 @@ export async function mergeCustomers(
         if (!survivor || dups.some((d) => !d)) throw new CustomerMergeError(MERGE_ERRORS.notFound)
         const duplicates = dups as Customer[]
 
-        const scope = { customerId: { in: dupIds }, workshopId }
-        const data = { customerId: survivorId }
+        const args: MoveArgs = { where: { customerId: { in: dupIds }, workshopId }, data: { customerId: survivorId } }
         const result: CustomerMergeMoved = {
-          vehicles: (await tx.vehicle.updateMany({ where: scope, data })).count,
-          intakes: (await tx.vehicleIntakeForm.updateMany({ where: scope, data })).count,
-          quotes: (await tx.quote.updateMany({ where: scope, data })).count,
-          appointments: (await tx.appointment.updateMany({ where: scope, data })).count,
-          reminders: (await tx.maintenanceReminder.updateMany({ where: scope, data })).count,
-          collections: (await tx.collectionPayment.updateMany({ where: scope, data })).count,
-          ocrLogs: (await tx.ocrLog.updateMany({ where: scope, data })).count,
+          vehicles: 0,
+          intakes: 0,
+          quotes: 0,
+          appointments: 0,
+          reminders: 0,
+          collections: 0,
+          ocrLogs: 0,
+        }
+        for (const [key, move] of Object.values(MOVE_CUSTOMER_ROWS)) {
+          result[key] = (await move(tx, args)).count
         }
 
         const plan = planCustomerMerge(survivor, duplicates)
@@ -297,7 +364,8 @@ export async function mergeCustomers(
             entityId: survivorId,
             action: "customer_merged",
             metadataJson: JSON.stringify({
-              merged: duplicates.map((d) => ({ id: d.id, name: customerDisplayName(d), phone: d.phone })),
+              // Kopya kalıcı silinir: geri kurulabilmesi için tüm alanlarıyla saklanır.
+              merged: duplicates.map((d) => ({ id: d.id, name: customerDisplayName(d), snapshot: d })),
               moved: result,
               backfilled,
               conflicts: plan.conflicts,

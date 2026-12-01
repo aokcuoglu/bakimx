@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +28,9 @@ import {
  * Olası Mükerrerler sayfası) aynı önizlemeyi ve aynı onay adımını kullanır (#1237).
  */
 
+export const MERGE_FAILED_MESSAGE = "Birleştirme tamamlanamadı. Tekrar deneyin."
+const PREVIEW_FAILED_MESSAGE = "Önizleme yüklenemedi. Tekrar deneyin."
+
 const COUNT_LABELS: Array<[keyof CustomerMergeCounts, string]> = [
   ["vehicles", "Araç"],
   ["intakes", "Araç kabul"],
@@ -40,35 +44,45 @@ type PreviewState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; preview: CustomerMergePreview }
-  | { status: "error"; error: string }
+  | { status: "error"; error: string; retry: () => void }
 
-/** Ana kayıt + kopyalar değiştikçe sunucudan salt okunur önizlemeyi çeker. */
+type FetchedState = { status: "ready"; preview: CustomerMergePreview } | { status: "error"; error: string }
+
+/**
+ * Ana kayıt + kopyalar değiştikçe sunucudan salt okunur önizlemeyi çeker.
+ * Hata durumunda `retry` aynı seçimi yeniden ister.
+ */
 export function useCustomerMergePreview(survivorId: string | null, duplicateIds: readonly string[]): PreviewState {
   const key = survivorId && duplicateIds.length > 0 ? `${survivorId}|${duplicateIds.join(",")}` : ""
-  const [result, setResult] = useState<{ key: string; state: PreviewState } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const requestKey = key ? `${key}#${attempt}` : ""
+  const [result, setResult] = useState<{ requestKey: string; state: FetchedState } | null>(null)
 
   useEffect(() => {
-    if (!key) return
+    if (!requestKey) return
     let active = true
-    const [survivor, rest] = key.split("|")
+    const [survivor, rest] = requestKey.split("#")[0].split("|")
     getCustomerMergePreviewAction(survivor, rest.split(","))
       .then((res) => {
         if (!active) return
         setResult({
-          key,
+          requestKey,
           state: res.success ? { status: "ready", preview: res.preview } : { status: "error", error: res.error },
         })
       })
       .catch(() => {
-        if (active) setResult({ key, state: { status: "error", error: "Önizleme yüklenemedi. Tekrar deneyin." } })
+        if (active) setResult({ requestKey, state: { status: "error", error: PREVIEW_FAILED_MESSAGE } })
       })
     return () => {
       active = false
     }
-  }, [key])
+  }, [requestKey])
 
-  if (!key) return { status: "idle" }
-  if (!result || result.key !== key) return { status: "loading" }
+  if (!requestKey) return { status: "idle" }
+  if (!result || result.requestKey !== requestKey) return { status: "loading" }
+  if (result.state.status === "error") {
+    return { ...result.state, retry: () => setAttempt((n) => n + 1) }
+  }
   return result.state
 }
 
@@ -85,7 +99,12 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
     return (
       <Alert variant="destructive">
         <AlertTriangle />
-        <AlertDescription>{state.error}</AlertDescription>
+        <AlertDescription className="space-y-2">
+          <div>{state.error}</div>
+          <Button type="button" variant="outline" size="sm" onClick={state.retry}>
+            Tekrar dene
+          </Button>
+        </AlertDescription>
       </Alert>
     )
   }
@@ -94,23 +113,23 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
   return (
     <div className="space-y-3 text-sm">
       <dl className="grid gap-2">
-        <div className="rounded-md bg-muted px-3 py-2">
-          <dt className="text-xs text-muted-foreground">Kalacak kayıt</dt>
-          <dd className="font-medium">
+        <div className="rounded-md bg-muted px-3 py-2 text-muted-foreground-strong">
+          <dt className="text-xs">Kalacak kayıt</dt>
+          <dd className="font-medium text-foreground">
             {preview.survivor.label}
             {preview.survivor.phone ? (
-              <span className="ml-2 font-normal text-muted-foreground">{formatPhoneTR(preview.survivor.phone)}</span>
+              <span className="ml-2 font-normal text-muted-foreground-strong">{formatPhoneTR(preview.survivor.phone)}</span>
             ) : null}
           </dd>
         </div>
-        <div className="rounded-md bg-muted px-3 py-2">
-          <dt className="text-xs text-muted-foreground">
-            {preview.duplicates.length > 1 ? "Silinecek kayıtlar" : "Silinecek kayıt"}
-          </dt>
+        <div className="rounded-md bg-muted px-3 py-2 text-muted-foreground-strong">
+          <dt className="text-xs">{preview.duplicates.length > 1 ? "Silinecek kayıtlar" : "Silinecek kayıt"}</dt>
           {preview.duplicates.map((d) => (
-            <dd key={d.id} className="font-medium">
+            <dd key={d.id} className="font-medium text-foreground">
               {d.label}
-              {d.phone ? <span className="ml-2 font-normal text-muted-foreground">{formatPhoneTR(d.phone)}</span> : null}
+              {d.phone ? (
+                <span className="ml-2 font-normal text-muted-foreground-strong">{formatPhoneTR(d.phone)}</span>
+              ) : null}
             </dd>
           ))}
         </div>
@@ -160,6 +179,7 @@ export function MergeConfirmDialog({
   duplicateIds,
   duplicateLabels,
   onMerged,
+  confirmDisabled = false,
   children,
 }: {
   open: boolean
@@ -169,6 +189,8 @@ export function MergeConfirmDialog({
   duplicateIds: readonly string[]
   duplicateLabels: readonly string[]
   onMerged: () => void
+  /** Önizleme hazır değilken onay kapalı kalır. */
+  confirmDisabled?: boolean
   /** Onay metninin altında gösterilecek ek içerik (ör. önizleme). */
   children?: ReactNode
 }) {
@@ -178,7 +200,13 @@ export function MergeConfirmDialog({
   function confirm() {
     setError(null)
     startTransition(async () => {
-      const result = await mergeCustomersAction(survivorId, [...duplicateIds])
+      let result: Awaited<ReturnType<typeof mergeCustomersAction>>
+      try {
+        result = await mergeCustomersAction(survivorId, [...duplicateIds])
+      } catch {
+        setError(MERGE_FAILED_MESSAGE)
+        return
+      }
       if (!result.success) {
         setError(result.error)
         return
@@ -190,6 +218,7 @@ export function MergeConfirmDialog({
   }
 
   const deleted = duplicateLabels.map((l) => `“${l}”`).join(", ")
+  const several = duplicateLabels.length > 1
 
   return (
     <AlertDialog
@@ -204,7 +233,8 @@ export function MergeConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Müşteriler birleştirilsin mi?</AlertDialogTitle>
           <AlertDialogDescription>
-            {deleted} silinecek, tüm kayıtları “{survivorLabel}” altına taşınacak. Bu işlem geri alınamaz.
+            {deleted} {several ? "silinecek; bunlara" : "silinecek;"} bağlı tüm kayıtlar “{survivorLabel}” altına
+            taşınacak. Bu işlem geri alınamaz.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
@@ -218,7 +248,7 @@ export function MergeConfirmDialog({
           <AlertDialogCancel disabled={pending}>Vazgeç</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             onClick={(e) => {
               e.preventDefault()
               confirm()

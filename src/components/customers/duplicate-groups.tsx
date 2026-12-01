@@ -8,9 +8,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
 import { EmptyState } from "@/components/shared/empty-state"
 import { MergeConfirmDialog, MergePreviewSummary, useCustomerMergePreview } from "@/components/customers/merge-preview"
-import type { DuplicateGroupView, DuplicateMemberView, DuplicateReason } from "@/lib/customers/duplicates"
+import {
+  defaultPrimaryId,
+  strongClusterIds,
+  type DuplicateGroupView,
+  type DuplicateReason,
+} from "@/lib/customers/duplicates"
 import { formatPhoneTR } from "@/lib/format"
 import { formatTrDate } from "@/lib/format-date"
 
@@ -18,11 +24,6 @@ const REASON_LABELS: Record<DuplicateReason, string> = {
   phone: "Aynı telefon",
   taxNumber: "Aynı vergi no",
   name: "Benzer ad",
-}
-
-/** Yalnız ad benzerliği zayıf bir bağdır; o kayıtlar varsayılan olarak seçilmez. */
-function selectedByDefault(member: DuplicateMemberView): boolean {
-  return member.matchedBy.includes("phone") || member.matchedBy.includes("taxNumber")
 }
 
 export function DuplicateGroups({ groups }: { groups: DuplicateGroupView[] }) {
@@ -47,24 +48,27 @@ export function DuplicateGroups({ groups }: { groups: DuplicateGroupView[] }) {
 
 function DuplicateGroupCard({ group }: { group: DuplicateGroupView }) {
   const router = useRouter()
-  const [primaryId, setPrimaryId] = useState(group.members[0].id)
-  const [included, setIncluded] = useState<Set<string>>(
-    () => new Set(group.members.filter(selectedByDefault).map((m) => m.id)),
-  )
+  const [primaryId, setPrimaryId] = useState(() => defaultPrimaryId(group.members))
+  // Ön seçim ana kayda göre hesaplanır (yalnız telefon / vergi no zinciri, ad
+  // bağı değil); kullanıcının işaretlemeleri bunun üstüne yazılır ve ana kayıt
+  // değişince sıfırlanır.
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [confirming, setConfirming] = useState(false)
 
   const primary = group.members.find((m) => m.id === primaryId) ?? group.members[0]
-  const duplicates = group.members.filter((m) => m.id !== primary.id && included.has(m.id))
+  const preselected = strongClusterIds(group.members, primary.id)
+  const isIncluded = (id: string) => overrides.get(id) ?? preselected.has(id)
+  const duplicates = group.members.filter((m) => m.id !== primary.id && isIncluded(m.id))
   const duplicateIds = duplicates.map((m) => m.id)
   const preview = useCustomerMergePreview(confirming ? primary.id : null, duplicateIds)
 
   function toggle(id: string, checked: boolean) {
-    setIncluded((prev) => {
-      const next = new Set(prev)
-      if (checked) next.add(id)
-      else next.delete(id)
-      return next
-    })
+    setOverrides((prev) => new Map(prev).set(id, checked))
+  }
+
+  function makePrimary(id: string) {
+    setPrimaryId(id)
+    setOverrides(new Map())
   }
 
   return (
@@ -85,34 +89,42 @@ function DuplicateGroupCard({ group }: { group: DuplicateGroupView }) {
             const isPrimary = member.id === primary.id
             const checkboxId = `merge-${group.key}-${member.id}`
             return (
-              <li key={member.id} className="flex items-start gap-3 rounded-md border border-border p-3">
-                <Checkbox
-                  id={checkboxId}
-                  className="mt-0.5"
-                  checked={isPrimary || included.has(member.id)}
-                  disabled={isPrimary}
-                  onCheckedChange={(checked) => toggle(member.id, checked === true)}
-                  aria-label={`${member.label} birleştirmeye dahil`}
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/customers/${member.id}`} className="font-medium text-primary hover:underline">
+              <li
+                key={member.id}
+                className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-md border border-border p-3"
+              >
+                <div className="flex min-w-0 flex-1 basis-60 items-start gap-3">
+                  <Checkbox
+                    id={checkboxId}
+                    className="mt-3.5 sm:mt-0.5"
+                    checked={isPrimary || isIncluded(member.id)}
+                    disabled={isPrimary}
+                    onCheckedChange={(checked) => toggle(member.id, checked === true)}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {/* Ad, onay kutusunun etiketi: telefonda 44px dokunma alanı. */}
+                    <Label htmlFor={checkboxId} className="min-h-11 cursor-pointer leading-5 sm:min-h-0">
                       {member.label}
-                    </Link>
-                    {isPrimary ? <Badge variant="primary-tint">Ana kayıt</Badge> : null}
+                    </Label>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      {isPrimary ? <Badge variant="primary-tint">Ana kayıt</Badge> : null}
+                      {member.phone ? <span>{formatPhoneTR(member.phone)}</span> : null}
+                      {member.taxNumber ? <span>Vergi no: {member.taxNumber}</span> : null}
+                      <span>{member.vehicles} araç</span>
+                      <span>{member.intakes} araç kabul</span>
+                      <span>Kayıt: {formatTrDate(member.createdAt)}</span>
+                      <Link href={`/customers/${member.id}`} className="text-primary hover:underline">
+                        Kaydı aç
+                      </Link>
+                    </div>
                   </div>
-                  <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                    {member.phone ? <span>{formatPhoneTR(member.phone)}</span> : null}
-                    {member.taxNumber ? <span>Vergi no: {member.taxNumber}</span> : null}
-                    <span>{member.vehicles} araç</span>
-                    <span>{member.intakes} araç kabul</span>
-                    <span>Kayıt: {formatTrDate(member.createdAt)}</span>
-                  </p>
                 </div>
                 {isPrimary ? null : (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setPrimaryId(member.id)}>
-                    Ana kayıt yap
-                  </Button>
+                  <div className="grid w-full sm:w-auto">
+                    <Button type="button" variant="outline" size="sm" onClick={() => makePrimary(member.id)}>
+                      Ana kayıt yap
+                    </Button>
+                  </div>
                 )}
               </li>
             )
@@ -144,6 +156,7 @@ function DuplicateGroupCard({ group }: { group: DuplicateGroupView }) {
           duplicateIds={duplicateIds}
           duplicateLabels={duplicates.map((m) => m.label)}
           onMerged={() => router.refresh()}
+          confirmDisabled={preview.status !== "ready"}
         >
           <MergePreviewSummary state={preview} />
         </MergeConfirmDialog>

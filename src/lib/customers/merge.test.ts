@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  CUSTOMER_LINKED_MODELS,
   getCustomerMergePreview,
   MERGE_ERRORS,
   mergeCustomers,
@@ -143,6 +144,12 @@ function customer(id: string, partial: Record<string, unknown> = {}): Row {
     riskNote: null,
     source: null,
     kvkkApprovedAt: null,
+    tag: "standard",
+    priceGroup: "standard",
+    discountRate: 0,
+    whatsappConsent: false,
+    smsConsent: false,
+    emailConsent: false,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     ...partial,
   }
@@ -248,7 +255,27 @@ describe("mergeCustomers (#1237)", () => {
       action: "customer_merged",
     })
     const meta = JSON.parse(log.metadataJson as string)
-    expect(meta.merged).toEqual([{ id: "dup", name: "ABCOTO", phone: "5329876543" }])
+    // Kopya kalıcı silindiği için tüm alanlarıyla saklanır.
+    expect(meta.merged).toHaveLength(1)
+    expect(meta.merged[0]).toMatchObject({ id: "dup", name: "ABCOTO" })
+    expect(meta.merged[0].snapshot).toMatchObject({
+      id: "dup",
+      workshopId: WS,
+      companyName: "ABCOTO",
+      phone: "5329876543",
+      email: "baska@abcoto.example",
+      taxNumber: "1234567890",
+      taxOffice: "Merkez",
+      address: "Sanayi Sitesi 1. Blok",
+      tag: "standard",
+      priceGroup: "standard",
+      discountRate: 0,
+      whatsappConsent: false,
+      smsConsent: false,
+      emailConsent: false,
+      kvkkApprovedAt: null,
+      createdAt: "2026-02-01T00:00:00.000Z",
+    })
     expect(meta.moved).toEqual({ vehicles: 2, intakes: 1, quotes: 1, appointments: 1, reminders: 1, collections: 1, ocrLogs: 1 })
     expect(meta.backfilled).toEqual(expect.arrayContaining(["phone2", "taxNumber", "taxOffice", "address"]))
     expect(meta.conflicts).toEqual(["email"])
@@ -381,6 +408,45 @@ describe("planCustomerMerge", () => {
     expect(both.conflicts).toEqual([])
     expect(both.backfill).toEqual({})
   })
+
+  test("etiket, fiyat grubu, indirim: kopyada varsayılan dışı ve farklıysa çakışma; ana kayıt korunur", () => {
+    const plan = planCustomerMerge(fields("s"), [
+      fields("d", { tag: "vip", priceGroup: "fleet", discountRate: 1500 } as Partial<MergeCustomerFields>),
+    ])
+    expect(plan.conflicts).toEqual(["tag", "priceGroup", "discountRate"])
+    expect(plan.backfill).toEqual({})
+  })
+
+  test("kopyada varsayılan ya da boş ayar ve aynı ayar çakışma sayılmaz", () => {
+    const same = { tag: "vip", priceGroup: "fleet", discountRate: 1500 } as Partial<MergeCustomerFields>
+    expect(planCustomerMerge(fields("s", same), [fields("d", same)]).conflicts).toEqual([])
+    expect(
+      planCustomerMerge(fields("s", same), [
+        fields("d", { tag: null, priceGroup: "standard", discountRate: null } as Partial<MergeCustomerFields>),
+      ]).conflicts,
+    ).toEqual([])
+  })
+
+  test("iletişim izni yalnız kopyada verilmişse çakışma olur", () => {
+    expect(
+      planCustomerMerge(fields("s"), [fields("d", { whatsappConsent: true, smsConsent: true, emailConsent: true })]).conflicts,
+    ).toEqual(["whatsappConsent", "smsConsent", "emailConsent"])
+    expect(planCustomerMerge(fields("s", { smsConsent: true }), [fields("d", { smsConsent: false })]).conflicts).toEqual([])
+    expect(planCustomerMerge(fields("s", { smsConsent: true }), [fields("d", { smsConsent: true })]).conflicts).toEqual([])
+  })
+})
+
+// Kopyayı silmeden önce `customerId` taşıyan her satır ana kayda geçmeli. Şemaya
+// bu kolonla yeni bir model eklenip taşıma listesine eklenmezse birleştirme ya
+// FK hatasıyla düşer ya da satırı silinmiş bir müşteriye bağlı bırakır.
+test("şemada customerId taşıyan her model birleştirmede taşınır", () => {
+  const schema = readFileSync(join(import.meta.dir, "..", "..", "..", "prisma", "schema.prisma"), "utf8")
+  const models = [...schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)]
+    .filter(([, , body]) => /^\s+customerId\s/m.test(body))
+    .map(([, name]) => name)
+    .sort()
+  expect(models.length).toBeGreaterThanOrEqual(7)
+  expect([...CUSTOMER_LINKED_MODELS].sort()).toEqual(models)
 })
 
 // rbac-coverage yalnız actions.ts içinde doğrudan `.update(` gibi yazımları
@@ -390,5 +456,13 @@ test("mergeCustomersAction records.manage yetki kapısından geçer", () => {
   const block = source.split("\nexport async function ").find((b) => b.startsWith("mergeCustomersAction("))
   expect(block).toBeDefined()
   expect(block).toContain('requireWritableWorkshop("records.manage")')
+  expect(block).toContain("workshopId: user.workshopId")
+})
+
+test("getCustomerMergePreviewAction da records.manage ister", () => {
+  const source = readFileSync(join(import.meta.dir, "..", "..", "app", "(app)", "customers", "actions.ts"), "utf8")
+  const block = source.split("\nexport async function ").find((b) => b.startsWith("getCustomerMergePreviewAction("))
+  expect(block).toBeDefined()
+  expect(block).toContain('actorCan(user, "records.manage")')
   expect(block).toContain("workshopId: user.workshopId")
 })

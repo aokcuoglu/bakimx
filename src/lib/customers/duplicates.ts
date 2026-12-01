@@ -32,6 +32,8 @@ export type DuplicateGroup<Row extends DuplicateCandidateRow = DuplicateCandidat
     row: Row
     /** Bu kaydın gruptaki başka bir kayıtla paylaştığı bağ türleri. */
     matchedBy: DuplicateReason[]
+    /** Gruptaki başka bir kayıtla paylaşılan güçlü anahtarlar (telefon / vergi no). */
+    strongKeys: string[]
   }>
 }
 
@@ -86,11 +88,13 @@ export function groupDuplicateCustomers<Row extends DuplicateCandidateRow>(rows:
   })
 
   const matched = rows.map(() => new Set<DuplicateReason>())
-  for (const { reason, indexes } of byKey.values()) {
+  const strong = rows.map(() => [] as string[])
+  for (const [key, { reason, indexes }] of byKey) {
     if (indexes.length < 2) continue
     for (const i of indexes) {
       union(indexes[0], i)
       matched[i].add(reason)
+      if (reason !== "name") strong[i].push(key)
     }
   }
 
@@ -110,7 +114,11 @@ export function groupDuplicateCustomers<Row extends DuplicateCandidateRow>(rows:
     for (const i of indexes) for (const r of matched[i]) reasons.add(r)
     result.push({
       reasons: REASON_ORDER.filter((r) => reasons.has(r)),
-      members: indexes.map((i) => ({ row: rows[i], matchedBy: REASON_ORDER.filter((r) => matched[i].has(r)) })),
+      members: indexes.map((i) => ({
+        row: rows[i],
+        matchedBy: REASON_ORDER.filter((r) => matched[i].has(r)),
+        strongKeys: strong[i],
+      })),
     })
   }
   return result.sort((a, b) => b.members.length - a.members.length)
@@ -125,6 +133,8 @@ export type DuplicateMemberView = {
   vehicles: number
   intakes: number
   matchedBy: DuplicateReason[]
+  /** Gruptaki başka bir kayıtla paylaşılan telefon / vergi no anahtarları. */
+  strongKeys: string[]
 }
 
 export type DuplicateGroupView = {
@@ -170,7 +180,7 @@ export async function listDuplicateCandidates(db: DuplicatesDatabase, workshopId
   const countById = new Map(counts.map((c) => [c.id, c._count]))
 
   return groups.map((group) => {
-    const members = group.members.map(({ row, matchedBy }) => {
+    const members = group.members.map(({ row, matchedBy, strongKeys }) => {
       const c = countById.get(row.id)
       return {
         view: {
@@ -182,6 +192,7 @@ export async function listDuplicateCandidates(db: DuplicatesDatabase, workshopId
           vehicles: c?.vehicles ?? 0,
           intakes: c?.intakes ?? 0,
           matchedBy,
+          strongKeys,
         },
         related: c ? c.vehicles + c.intakes + c.quotes + c.appointments + c.reminders + c.collections : 0,
         createdAt: row.createdAt.getTime(),
@@ -194,4 +205,37 @@ export async function listDuplicateCandidates(db: DuplicatesDatabase, workshopId
       members: members.map((m) => m.view),
     }
   })
+}
+
+/**
+ * Varsayılan ana kayıt: telefon ya da vergi no ile eşleşen ilk üye (üyeler
+ * zaten en çok ilişkili → en eski sırasında). Yalnız ad benzerliğiyle gruba
+ * girmiş bir kayıt, güçlü eşleşmesi olan varken ana kayıt önerilmez.
+ */
+export function defaultPrimaryId(members: readonly Pick<DuplicateMemberView, "id" | "strongKeys">[]): string {
+  return (members.find((m) => m.strongKeys.length > 0) ?? members[0]).id
+}
+
+/**
+ * Ana kayıtla telefon / vergi no üzerinden — doğrudan ya da yalnız güçlü
+ * bağlardan oluşan bir zincirle — bağlı üyeler. Ad bağı zinciri taşımaz:
+ * yalnız ada göre gelen kayıtlar varsayılan olarak birleştirmeye dahil edilmez.
+ */
+export function strongClusterIds(
+  members: readonly Pick<DuplicateMemberView, "id" | "strongKeys">[],
+  primaryId: string,
+): Set<string> {
+  const cluster = new Set([primaryId])
+  const keys = new Set(members.find((m) => m.id === primaryId)?.strongKeys ?? [])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const m of members) {
+      if (cluster.has(m.id) || !m.strongKeys.some((k) => keys.has(k))) continue
+      cluster.add(m.id)
+      for (const k of m.strongKeys) keys.add(k)
+      grew = true
+    }
+  }
+  return cluster
 }

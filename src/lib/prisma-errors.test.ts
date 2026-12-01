@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { isUniqueConstraintError } from "./prisma-errors"
+import { isConcurrentChangeError, isUniqueConstraintError } from "./prisma-errors"
 
 /**
  * Bu dosyanın varlık sebebi somut bir hata: kontrol yalnız `meta.target`'a
@@ -54,4 +54,11 @@ test("P2002 olmayan hiçbir şey benzersizlik ihlali sayılmaz", () => {
   expect(isUniqueConstraintError(new Error("boom"), "username")).toBe(false)
   expect(isUniqueConstraintError(null, "username")).toBe(false)
   expect(isUniqueConstraintError(undefined, "username")).toBe(false)
+})
+
+test("eşzamanlı değişiklik kodları tekrar dene mesajına çevrilir (#1237)", () => {
+  for (const code of ["P2003", "P2025", "P2034", "P2028"]) expect(isConcurrentChangeError({ code })).toBe(true)
+  expect(isConcurrentChangeError({ code: "P2002" })).toBe(false)
+  expect(isConcurrentChangeError(new Error("boom"))).toBe(false)
+  expect(isConcurrentChangeError(null)).toBe(false)
 })

@@ -13,6 +13,7 @@ import {
 } from "@/lib/customers/duplicate-phone"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
 import { getCustomerMergePreview, mergeCustomers } from "@/lib/customers/merge"
+import { actorCan } from "@/lib/roles"
 import type { CustomerTag, CustomerType, CustomerPriceGroup, CustomerSource, Prisma } from "@prisma/client"
 
 function parseKvkkDate(value: string | null | undefined): Date | null {
@@ -427,6 +428,8 @@ export async function deleteCustomerAction(customerId: string) {
  */
 export async function getCustomerMergePreviewAction(survivorId: string, duplicateIds: string[]) {
   const user = await requireAuth()
+  // Birleştirmeyle ve Olası Mükerrerler sayfasıyla aynı yetki.
+  if (!actorCan(user, "records.manage")) return { error: "Bu işlem için yetkiniz yok" }
   const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }

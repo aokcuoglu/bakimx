@@ -535,7 +535,7 @@ export function CustomerDetail({
             <AlertDescription className="text-xs">
               Müşteriyi silmek ilişkili araç ve kabul/araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
               {canMerge
-                ? " Aynı müşteri için ikinci bir kayıt açıldıysa silmek yerine ⋯ menüsünden “Başka müşteriyle birleştir”i kullanın; kayıtlar taşınır."
+                ? " Aynı müşteri için ikinci bir kayıt açıldıysa silmek yerine ⋯ menüsündeki “Başka müşteriyle birleştir” seçeneğini kullanın; kayıtlar taşınır."
                 : null}
             </AlertDescription>
             <DeleteCustomerButton
@@ -551,7 +551,7 @@ export function CustomerDetail({
         <MergeCustomerDialog
           open={merging}
           onOpenChange={setMerging}
-          customer={{ id: customer.id, label: displayName }}
+          customer={{ id: customer.id, label: displayName, phone: customer.phone || "" }}
         />
       ) : null}
     </div>

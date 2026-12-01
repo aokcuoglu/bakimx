@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { groupDuplicateCustomers, listDuplicateCandidates, type DuplicateCandidateRow } from "./duplicates"
+import {
+  defaultPrimaryId,
+  groupDuplicateCustomers,
+  listDuplicateCandidates,
+  strongClusterIds,
+  type DuplicateCandidateRow,
+} from "./duplicates"
 
 let seq = 0
 function row(partial: Partial<DuplicateCandidateRow> & { id: string }): DuplicateCandidateRow {
@@ -125,5 +131,42 @@ describe("listDuplicateCandidates", () => {
     expect(groups[0].members.map((m) => m.id)).toEqual(["rich", "old", "new"])
     expect(groups[0].members[0].vehicles).toBe(4)
     for (const where of wheres) expect(where).toMatchObject({ workshopId: "ws-1" })
+  })
+})
+
+describe("varsayılan ana kayıt ve ön seçim", () => {
+  // a–b aynı telefon, b–c aynı vergi no, c–d yalnız ad, e yalnız ad (d ile).
+  const members = [
+    { id: "d", strongKeys: [] },
+    { id: "a", strongKeys: ["p:5321111111"] },
+    { id: "b", strongKeys: ["p:5321111111", "t:1234567890"] },
+    { id: "c", strongKeys: ["t:1234567890"] },
+    { id: "x", strongKeys: ["p:5329999999"] },
+    { id: "y", strongKeys: ["p:5329999999"] },
+  ]
+
+  test("ana kayıt güçlü eşleşmesi olan ilk üye; yoksa ilk üye", () => {
+    expect(defaultPrimaryId(members)).toBe("a")
+    expect(defaultPrimaryId([{ id: "n1", strongKeys: [] }, { id: "n2", strongKeys: [] }])).toBe("n1")
+  })
+
+  test("yalnız güçlü bağ zinciriyle ana kayda bağlananlar seçilir", () => {
+    expect([...strongClusterIds(members, "a")].sort()).toEqual(["a", "b", "c"])
+    expect([...strongClusterIds(members, "c")].sort()).toEqual(["a", "b", "c"])
+    expect([...strongClusterIds(members, "x")].sort()).toEqual(["x", "y"])
+    // Yalnız ada göre gelen ana kayıt yalnız kendisini seçer.
+    expect([...strongClusterIds(members, "d")]).toEqual(["d"])
+  })
+
+  test("gruplama güçlü anahtarları üyeye yazar; ad bağı yazılmaz", () => {
+    const groups = groupDuplicateCustomers([
+      row({ id: "a", fullName: "Birinci Kişi", phone: "5321111111" }),
+      row({ id: "b", type: "corporate", companyName: "ABC OTO", phone: "5321111111" }),
+      row({ id: "c", type: "corporate", companyName: "ABC Oto", phone: "5322222222" }),
+    ])
+    const byId = new Map(groups[0].members.map((m) => [m.row.id, m.strongKeys]))
+    expect(byId.get("a")).toEqual(["p:5321111111"])
+    expect(byId.get("b")).toEqual(["p:5321111111"])
+    expect(byId.get("c")).toEqual([])
   })
 })
