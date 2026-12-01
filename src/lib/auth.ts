@@ -6,6 +6,9 @@ import { assertBranchOpen } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
+import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+
+export { InternalWorkshopAccessError, PasswordChangeRequiredError }
 
 export interface AuthUser {
   id: string
@@ -191,13 +194,6 @@ export async function requireAuth(): Promise<AuthUser> {
   return user
 }
 
-export class InternalWorkshopAccessError extends Error {
-  constructor() {
-    super("İç operasyon hesabı iş yeri uygulamasına erişemez.")
-    this.name = "InternalWorkshopAccessError"
-  }
-}
-
 /**
  * Returns the current user with workshop data.
  * Throws if user or workshop is missing.
@@ -278,13 +274,6 @@ export function assertPasswordChanged(user: AuthUser): void {
   // bağlamaz, zaten kendi salt-okunur bayrağıyla sınırlı.
   if (user.mustChangePassword && !user.impersonatorAdminId) {
     throw new PasswordChangeRequiredError()
-  }
-}
-
-export class PasswordChangeRequiredError extends Error {
-  constructor() {
-    super("Devam etmeden önce geçici şifrenizi değiştirmeniz gerekiyor.")
-    this.name = "PasswordChangeRequiredError"
   }
 }
 

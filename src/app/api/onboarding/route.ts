@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server"
-import { getCurrentUser, PasswordChangeRequiredError, requireWritableWorkshop } from "@/lib/auth"
+import { getCurrentUser, requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
-import { PlanWriteLockedError } from "@/lib/plan"
 import { onboardingSchema } from "@/lib/validations/onboarding"
 
 export async function POST(request: Request) {
@@ -36,9 +35,6 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ok: true })
   } catch (error) {
-    if (error instanceof PlanWriteLockedError || error instanceof PasswordChangeRequiredError) {
-      return NextResponse.json({ error: error.message }, { status: 403 })
-    }
     return apiErrorResponse(error)
   }
 }

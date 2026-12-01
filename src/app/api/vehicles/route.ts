@@ -13,8 +13,9 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ success: true, id: result.id })
   } catch (err) {
-    console.error("[POST /api/vehicles] failed:", err)
-    return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[POST /api/vehicles] failed:", err)
+    return response
   }
 }
 

@@ -9,7 +9,6 @@ let permission: string | null = null
 
 mock.module("@/lib/auth", () => ({
   getCurrentUser: async () => identity,
-  PasswordChangeRequiredError: class PasswordChangeRequiredError extends Error {},
   requireWritableWorkshop: async (requested: string) => {
     permission = requested
     if (gateError) throw gateError
@@ -56,7 +55,9 @@ describe("post-registration onboarding", () => {
     expect((await POST(request())).status).toBe(403)
     delete identity!.impersonatorAdminId
     gateError = new PlanWriteLockedError("Plan kilitli", "pending")
-    expect((await POST(request())).status).toBe(403)
+    const locked = await POST(request())
+    expect(locked.status).toBe(403)
+    expect((await locked.json()).code).toBe("plan_locked")
     expect(written).toBeNull()
   })
 
