@@ -409,7 +409,7 @@ function PhaseCompareDialog({
                         {canDelete ? (
                           <PhotoDeleteButton
                             photoId={photo.id}
-                            photoLabel={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} · ${ordinal}. fotoğraf`}
+                            photoLabel={`${row.label} · ${PHOTO_PHASE_SHORT_LABELS[phase]} (${ordinal}/${viewableCount})`}
                             onDeleted={() => {
                               onOpenChange(false)
                               onDeleted?.()
