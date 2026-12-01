@@ -1,5 +1,6 @@
 "use server"
 
+import { buildCustomerName } from "@/lib/customers/display-name"
 import { resolveGate } from "@/lib/action-gate-result"
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
@@ -29,21 +30,6 @@ function parseKvkkDate(value: string | null | undefined): Date | null {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return null
   return d
-}
-
-function buildCustomerName(data: {
-  type: CustomerType
-  firstName?: string | null
-  lastName?: string | null
-  fullName?: string | null
-  companyName?: string | null
-}) {
-  if (data.type === "corporate") return (data.companyName || "").trim()
-  const full = (data.fullName || "").trim()
-  if (full) return full
-  const first = (data.firstName || "").trim()
-  const last = (data.lastName || "").trim()
-  return [first, last].filter(Boolean).join(" ")
 }
 
 /**
