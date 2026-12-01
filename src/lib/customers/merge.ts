@@ -1,5 +1,6 @@
 import type { Customer, Prisma } from "@prisma/client"
 import { customerDisplayName, normalizePhone } from "@/lib/format"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import { isConcurrentChangeError } from "@/lib/prisma-errors"
 
 /**
@@ -374,14 +375,17 @@ export async function mergeCustomers(
           result[key] = (await move(tx, args)).count
         }
 
+        // Önce kopyalar silinir, SONRA ana kayıt doldurulur: vergi no tekil
+        // dizini (#1251) ertelenemez, numarayı kopyadan ana kayda taşımak
+        // kopya hâlâ dururken ihlal olurdu.
+        const deleted = await tx.customer.deleteMany({ where: { id: { in: dupIds }, workshopId } })
+        if (deleted.count !== dupIds.length) throw new CustomerMergeError(MERGE_ERRORS.changed)
+
         const plan = planCustomerMerge(survivor, duplicates)
         const backfilled = Object.keys(plan.backfill) as MergeFilledField[]
         if (backfilled.length > 0) {
           await tx.customer.update({ where: { id: survivorId, workshopId }, data: plan.backfill })
         }
-
-        const deleted = await tx.customer.deleteMany({ where: { id: { in: dupIds }, workshopId } })
-        if (deleted.count !== dupIds.length) throw new CustomerMergeError(MERGE_ERRORS.changed)
 
         await tx.auditLog.create({
           data: {
@@ -407,6 +411,8 @@ export async function mergeCustomers(
   } catch (error) {
     if (error instanceof CustomerMergeError) return { ok: false, error: error.message }
     if (isConcurrentChangeError(error)) return { ok: false, error: MERGE_ERRORS.changed }
+    // Birleştirme sırasında başka bir müşteri aynı vergi numarasını aldı.
+    if (isTaxNumberUniqueViolation(error)) return { ok: false, error: MERGE_ERRORS.changed }
     throw error
   }
 }

@@ -4,43 +4,46 @@ import type { DuplicateKind, ExistingCustomer } from "@/lib/customers/duplicate-
 import { displayCustomerName } from "@/lib/search/unified-results"
 
 /**
- * Kurumsal müşteride aynı vergi numarasıyla ikinci kayıt açılamaz (#1238).
+ * Atölyede aynı vergi numarasıyla ikinci müşteri açılamaz (#1238, #1251).
  *
  * Telefon eşleşmesi bir uyarıdır (aile, filo şoförü aynı numarayı paylaşabilir);
- * vergi numarası ise bir firmayı tekil olarak tanımlar, bu yüzden engel KESİNDİR:
- * `ALLOW_DUPLICATE_PHONE_FIELD` gibi bir onay alanı yoktur. Kontrol yalnız
- * kaydedilecek kayıt kurumsalsa yapılır; eşleşme her tipteki müşteriye bakar.
+ * vergi numarası ise bir kişiyi/firmayı tekil olarak tanımlar, bu yüzden engel
+ * KESİNDİR: `ALLOW_DUPLICATE_PHONE_FIELD` gibi bir onay alanı yoktur. Kural
+ * müşteri tipinden bağımsızdır — bireysel ve kurumsal kayıt aynı havuzdadır.
  *
  * Saklanan biçim değişmez: eşleştirme iki uçta da rakamlara indirgenmiş
- * değerle yapılır ("123 456 7890" ↔ "1234567890"). DB seviyesinde
- * `(workshopId, taxNumber)` tekillik kuralı yok — mevcut kopyalar #1237 ile
- * birleştirilmeden eklenirse migration düşer.
+ * değerle yapılır ("123 456 7890" ↔ "1234567890"). Uygulama kontrolü kullanıcıya
+ * dostça mesajı verir; eşzamanlı iki kaydın ikisinin de geçmesini DB'deki kısmi
+ * tekil ifade dizini engeller (bkz. `tax-number-index.ts`, migration
+ * 20261201115644). Dizinin koşulu `isMeaningfulNumber` ile birebirdir;
+ * `tax-number-index.test.ts` ikisini karşılaştırır.
  */
+
+/** Yarış kaybedildi ama numaranın sahibi okunamadı (ör. o kayıt da silindi). */
+export const TAX_NUMBER_RACE_ERROR =
+  "Bu vergi numarası başka bir müşteride kayıtlı. Sayfayı yenileyip tekrar deneyin."
 
 export function normalizeTaxNumber(value: string | null | undefined): string {
   return (value || "").replace(/\D/g, "")
 }
 
 export type TaxNumberCheckInput = {
-  type: string | null | undefined
   taxNumber: string | null | undefined
-  /** Güncellemede kaydın mevcut hali; oluşturmada verilmez. */
-  previous?: { type: string | null | undefined; taxNumber: string | null | undefined }
+  /** Güncellemede kayıttaki mevcut numara; oluşturmada verilmez. */
+  previousTaxNumber?: string | null
 }
 
 /**
  * Kontrol edilecek vergi numarası (rakamlar) ya da kontrol gerekmiyorsa `null`.
  * Yer tutucu numaralar (0000000000) ve 10 haneden kısa değerler aranmaz.
- * Güncellemede numara ve tip değişmediyse kontrol atlanır: geçmişten kalan
- * bir kopya, birleştirilene kadar düzenlenebilir kalır.
+ * Güncellemede numara değişmediyse kontrol atlanır: kayıt zaten bu numarayı
+ * taşıyor ve DB dizini başka bir kopyaya izin vermiyor.
  */
-export function shouldCheckTaxNumber({ type, taxNumber, previous }: TaxNumberCheckInput): string | null {
-  if (type !== "corporate") return null
+export function shouldCheckTaxNumber({ taxNumber, previousTaxNumber }: TaxNumberCheckInput): string | null {
   const digits = normalizeTaxNumber(taxNumber)
   if (!isMeaningfulNumber(digits)) return null
-  if (!previous) return digits
-  if (previous.type !== "corporate") return digits
-  return normalizeTaxNumber(previous.taxNumber) === digits ? null : digits
+  if (previousTaxNumber === undefined) return digits
+  return normalizeTaxNumber(previousTaxNumber) === digits ? null : digits
 }
 
 /** `$queryRaw` taşıyan herhangi bir istemci (PrismaClient ya da transaction). */
@@ -102,4 +105,19 @@ export function duplicateTaxNumberBlock(existing: ExistingCustomer[]): Duplicate
     existingCustomers: existing,
     existingCustomer: existing[0],
   }
+}
+
+/**
+ * Tekil dizin ihlalinden sonra kullanıcıya dönecek engel: numaranın sahibi
+ * yeniden okunur ve #1238'in mesajı verilir; sahip bulunamazsa genel yarış
+ * mesajı. Ham Prisma metni hiçbir durumda kullanıcıya gitmez.
+ */
+export async function taxNumberViolationBlock(
+  db: RawQueryDb,
+  workshopId: string,
+  taxNumber: string | null | undefined,
+  excludeId?: string,
+): Promise<DuplicateTaxNumberBlock | { error: string }> {
+  const owners = await findCustomersByTaxNumber(db, workshopId, normalizeTaxNumber(taxNumber), excludeId)
+  return owners.length > 0 ? duplicateTaxNumberBlock(owners) : { error: TAX_NUMBER_RACE_ERROR }
 }

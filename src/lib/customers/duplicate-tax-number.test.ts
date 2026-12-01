@@ -7,6 +7,8 @@ import {
   findCustomersByTaxNumber,
   normalizeTaxNumber,
   shouldCheckTaxNumber,
+  TAX_NUMBER_RACE_ERROR,
+  taxNumberViolationBlock,
   type RawQueryDb,
 } from "@/lib/customers/duplicate-tax-number"
 import { ALLOW_DUPLICATE_PHONE_FIELD } from "@/lib/customers/duplicate-phone"
@@ -34,56 +36,31 @@ describe("normalizeTaxNumber", () => {
 })
 
 describe("shouldCheckTaxNumber", () => {
-  test("kurumsal oluşturma → rakamlar", () => {
-    expect(shouldCheckTaxNumber({ type: "corporate", taxNumber: "123 456 7890" })).toBe("1234567890")
-  })
-
-  test("bireysel kayıt kontrol edilmez", () => {
-    expect(shouldCheckTaxNumber({ type: "individual", taxNumber: "1234567890" })).toBeNull()
+  test("oluşturma → rakamlar", () => {
+    expect(shouldCheckTaxNumber({ taxNumber: "123 456 7890" })).toBe("1234567890")
   })
 
   test("boş, kısa ya da yer tutucu numara kontrol edilmez", () => {
-    expect(shouldCheckTaxNumber({ type: "corporate", taxNumber: "" })).toBeNull()
-    expect(shouldCheckTaxNumber({ type: "corporate", taxNumber: "12345" })).toBeNull()
-    expect(shouldCheckTaxNumber({ type: "corporate", taxNumber: "0000000000" })).toBeNull()
-    expect(shouldCheckTaxNumber({ type: "corporate", taxNumber: "1111111111" })).toBeNull()
+    expect(shouldCheckTaxNumber({ taxNumber: "" })).toBeNull()
+    expect(shouldCheckTaxNumber({ taxNumber: null })).toBeNull()
+    expect(shouldCheckTaxNumber({ taxNumber: "12345" })).toBeNull()
+    expect(shouldCheckTaxNumber({ taxNumber: "0000000000" })).toBeNull()
+    expect(shouldCheckTaxNumber({ taxNumber: "1111111111" })).toBeNull()
   })
 
-  test("güncellemede numara ve tip değişmediyse kontrol atlanır (eski kopya düzenlenebilir)", () => {
-    expect(
-      shouldCheckTaxNumber({
-        type: "corporate",
-        taxNumber: "1234567890",
-        previous: { type: "corporate", taxNumber: "123 456 7890" },
-      }),
-    ).toBeNull()
+  test("güncellemede numara değişmediyse kontrol atlanır", () => {
+    expect(shouldCheckTaxNumber({ taxNumber: "1234567890", previousTaxNumber: "123 456 7890" })).toBeNull()
   })
 
-  test("güncellemede numara değiştiyse kontrol edilir", () => {
-    expect(
-      shouldCheckTaxNumber({
-        type: "corporate",
-        taxNumber: "9876543210",
-        previous: { type: "corporate", taxNumber: "1234567890" },
-      }),
-    ).toBe("9876543210")
-    expect(
-      shouldCheckTaxNumber({
-        type: "corporate",
-        taxNumber: "1234567890",
-        previous: { type: "corporate", taxNumber: null },
-      }),
-    ).toBe("1234567890")
+  test("güncellemede numara değiştiyse ya da önceden boşsa kontrol edilir", () => {
+    expect(shouldCheckTaxNumber({ taxNumber: "9876543210", previousTaxNumber: "1234567890" })).toBe("9876543210")
+    expect(shouldCheckTaxNumber({ taxNumber: "1234567890", previousTaxNumber: null })).toBe("1234567890")
   })
 
-  test("bireyselden kurumsala geçişte aynı numara da kontrol edilir", () => {
-    expect(
-      shouldCheckTaxNumber({
-        type: "corporate",
-        taxNumber: "1234567890",
-        previous: { type: "individual", taxNumber: "1234567890" },
-      }),
-    ).toBe("1234567890")
+  test("kural müşteri tipinden bağımsız: girişte tip yok (#1251)", () => {
+    const source = readFileSync(join(ROOT, "src", "lib", "customers", "duplicate-tax-number.ts"), "utf8")
+    const fn = source.slice(source.indexOf("export function shouldCheckTaxNumber("))
+    expect(fn.slice(0, fn.indexOf("\n}\n"))).not.toContain("corporate")
   })
 })
 
@@ -150,7 +127,7 @@ describe("müşteri action'ları vergi no engelini uygular", () => {
     return actions.slice(start, end === -1 ? undefined : end)
   }
 
-  for (const name of ["createCustomerAction", "updateCustomerAction", "updateCustomerContactAction"]) {
+  for (const name of ["createCustomerAction", "updateCustomerAction"]) {
     test(`${name}: vergi no kontrolü telefon onayından önce ve ona bağlı değil`, () => {
       const fn = body(name)
       expect(fn).toContain("shouldCheckTaxNumber(")
@@ -165,11 +142,44 @@ describe("müşteri action'ları vergi no engelini uygular", () => {
       expect(taxBlock).not.toContain("isDuplicatePhoneConfirmed")
       expect(taxBlock).not.toContain(ALLOW_DUPLICATE_PHONE_FIELD)
     })
+
+    test(`${name}: yazımdaki dizin ihlali #1238 mesajına çevrilir, telefon dalından önce (#1251)`, () => {
+      const fn = body(name)
+      const catchBlock = fn.slice(fn.indexOf("} catch (err) {"))
+      const taxAt = catchBlock.indexOf("isTaxNumberUniqueViolation(err)")
+      expect(taxAt).toBeGreaterThan(-1)
+      expect(catchBlock.indexOf('isUniqueConstraintError(err, "phone")')).toBeGreaterThan(taxAt)
+      expect(catchBlock).toContain("taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber")
+    })
   }
 
-  test("güncellemeler düzenlenen kaydı eşleşmeden hariç tutar", () => {
-    expect(body("updateCustomerAction")).toContain("findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)")
-    expect(body("updateCustomerContactAction")).toContain("findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)")
+  test("güncelleme düzenlenen kaydı eşleşmeden hariç tutar", () => {
+    const fn = body("updateCustomerAction")
+    expect(fn).toContain("findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)")
+    expect(fn).toContain("taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber, customerId)")
+  })
+
+  test("sahip kartı vergi numarası yazmaz: tip değişikliği için ayrıca kontrol yok", () => {
+    const fn = body("updateCustomerContactAction")
+    expect(fn).not.toContain("taxNumber")
+    expect(fn).not.toContain("shouldCheckTaxNumber(")
+  })
+})
+
+describe("taxNumberViolationBlock (#1251)", () => {
+  test("sahip yeniden okunur → #1238 engeli; düzenlenen kayıt hariç", async () => {
+    const { db, calls } = fakeDb([
+      { id: "c1", type: "corporate", firstName: null, lastName: null, fullName: "ABC OTO", companyName: "ABC OTO", phone: "5550000001" },
+    ])
+    expect(await taxNumberViolationBlock(db, "ws-1", "123 456 7890", "c9")).toEqual(
+      duplicateTaxNumberBlock([{ id: "c1", label: "ABC OTO" }]),
+    )
+    expect(calls[0].values).toEqual(["ws-1", "1234567890", "c9"])
+  })
+
+  test("sahip bulunamazsa genel yarış mesajı, ham hata yok", async () => {
+    const { db } = fakeDb([])
+    expect(await taxNumberViolationBlock(db, "ws-1", "1234567890")).toEqual({ error: TAX_NUMBER_RACE_ERROR })
   })
 })
 
@@ -180,11 +190,5 @@ describe("vergi no eşleşmesinin arayüz yolu", () => {
     const search = read("components", "customers", "customer-search-or-create.tsx")
     expect(search).toMatch(/kind === "taxNumber"\) setShowExtra\(true\)/)
     expect(search).toMatch(/duplicateKind === "taxNumber"\s*\?\s*\{ taxNumber:/)
-  })
-
-  test("kayıtlı plakada vergi no engeli ilerleme yolunu tarif eder (atlatma yok)", () => {
-    const wizard = read("components", "intake", "vehicle-entry-wizard.tsx")
-    expect(wizard).toMatch(/ownerDupeKind === "taxNumber" \? REGISTERED_OWNER_TAX_HINT/)
-    expect(wizard).toContain("Olası Mükerrerler")
   })
 })

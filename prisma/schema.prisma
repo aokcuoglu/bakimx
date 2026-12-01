@@ -532,6 +532,13 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+/// DİKKAT — şemada görünmeyen HAM dizin: `Customer_workshopId_taxNumberDigits_key`,
+/// `("workshopId", regexp_replace("taxNumber", '[^0-9]', '', 'g'))` üzerinde
+/// kısmi UNIQUE (#1251; migration 20261201115644). Atölye başına rakamlara
+/// indirgenmiş vergi no tekil, tüm müşteri tipleri; yalnız anlamlı numaralar
+/// (>= 10 hane, tümü aynı rakam değil — `isMeaningfulNumber`). Prisma ifade
+/// dizinini ifade edemez, `migrate dev` bunu "drift" diye düşürmeyi önerebilir —
+/// KABUL ETME, dizin bilinçlidir.
 model Customer {
   id              String              @id @default(cuid())
   workshopId      String
