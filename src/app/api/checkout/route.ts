@@ -9,7 +9,7 @@ import { getPlanPriceMinor } from "@/lib/billing/pricing"
 import { generateOrderReference } from "@/lib/billing/reference"
 import { createBillingTaxSnapshot } from "@/lib/billing/tax"
 import { workshopCodeCandidate } from "@/lib/workshop-code"
-import type { BillingCycle } from "@prisma/client"
+import { Prisma, type BillingCycle } from "@prisma/client"
 import { computeTrialEnd, type PlanTier } from "@/lib/plan"
 
 const MAX_ATTEMPTS = 5
@@ -183,9 +183,9 @@ export async function POST(request: Request) {
         })
         return NextResponse.json({ success: true, reference, amountMinor, method: data.method })
       } catch (err) {
-        const e = err as { code?: string; meta?: { target?: string[] | string } }
-        if (e.code === "P2002") {
-          const target = Array.isArray(e.meta?.target) ? e.meta.target.join(",") : String(e.meta?.target ?? "")
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const meta = err.meta as { target?: string[] | string } | undefined
+          const target = Array.isArray(meta?.target) ? meta.target.join(",") : String(meta?.target ?? "")
           if (target.toLowerCase().includes("email")) throw err // duplicate email → outer catch maps to 409
           continue // reference / loginCode collision (or unknown unique) → retry, bounded
         }
@@ -194,8 +194,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ error: GENERIC_ERROR }, { status: 500 })
   } catch (err) {
-    const code = (err as { code?: string })?.code
-    if (code === "P2002") {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return NextResponse.json({ error: "Bu e-posta adresi ile zaten bir hesap mevcut. Giriş yapmayı deneyin." }, { status: 409 })
     }
     console.error("[checkout] failed:", err instanceof Error ? err.message : err)

@@ -1,11 +1,12 @@
 "use server"
 
+import { Prisma } from "@prisma/client"
 import { z } from "zod/v4"
 import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { hashInviteToken, isInviteExpired } from "@/lib/invite"
-import { assertSeatAvailableTx, SeatLimitError } from "@/lib/rbac"
+import { assertSeatAvailableTx } from "@/lib/rbac"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -113,15 +114,14 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
     await AuditLogAction(newUser.workshopId, newUser.id, "Invite", invite.id, "invite_accepted")
     return { ok: true }
   } catch (err) {
-    // SeatLimitError artık `code` taşıyor; aşağıdaki "kodsuz = kullanıcı mesajı" kuralına düşmesin.
-    if (err instanceof SeatLimitError) return { ok: false, error: err.message }
-    const code = (err as { code?: string })?.code
-    if (code === "P2002") {
+    const isPrismaError = err instanceof Prisma.PrismaClientKnownRequestError
+    if (isPrismaError && err.code === "P2002") {
       return { ok: false, error: "Bu e-posta zaten kayıtlı. Giriş yapmayı deneyin." }
     }
-    // Our intentional validation throws (seat limit, invite no longer valid) carry
-    // a user-facing Turkish message and no Prisma error code — surface them.
-    if (err instanceof Error && !code) {
+    // Bilinçli doğrulama hataları (koltuk limiti, davet geçersiz, kapı hataları) kullanıcıya
+    // okunabilir mesaj taşır; `code` alanı Prisma hatası olmanın kanıtı DEĞİLDİR — yalnız
+    // Prisma hataları genel mesaja düşer (mesajları şema detayı sızdırır).
+    if (err instanceof Error && !isPrismaError) {
       return { ok: false, error: err.message }
     }
     console.error("[accept-invite] failed:", err)

@@ -1,5 +1,6 @@
 "use server"
 
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -55,10 +56,10 @@ async function uniqueViolationMessage(
   e: unknown,
   ctx: { workshopId: string; code: string | null; name: string; excludeId?: string }
 ): Promise<string | null> {
-  if (typeof e !== "object" || e === null || !("code" in e) || (e as { code?: string }).code !== "P2002") {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") {
     return null
   }
-  const meta = (e as { meta?: { target?: string[] | string } }).meta
+  const meta = e.meta as { target?: string[] | string } | undefined
   const target = meta?.target
   const targetStr = Array.isArray(target) ? target.join(",") : (target ?? "")
   const targetHasCode = targetStr.includes("code")

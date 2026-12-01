@@ -8,12 +8,11 @@ const root = join(import.meta.dir, "..")
 const read = (rel: string) => readFileSync(join(root, rel), "utf8")
 
 describe("code-aware catch blocks recognise gate errors", () => {
-  test("acceptInvite surfaces SeatLimitError before the code check", () => {
+  test("acceptInvite tells Prisma errors apart by instanceof, so coded gate errors surface their message", () => {
     const src = read("app/invite/[token]/actions.ts")
-    const seat = src.indexOf("err instanceof SeatLimitError")
-    const codeCheck = src.indexOf("(err as { code?: string })")
-    expect(seat).toBeGreaterThan(-1)
-    expect(seat).toBeLessThan(codeCheck)
+    expect(src).toContain("err instanceof Prisma.PrismaClientKnownRequestError")
+    expect(src).toContain("err instanceof Error && !isPrismaError")
+    expect(src).not.toMatch(/as \{ code\?: string \}/)
   })
 
   test("team toErr tells Prisma errors apart by instanceof, not by a code field", () => {

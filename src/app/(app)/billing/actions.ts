@@ -21,7 +21,7 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
 import { evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
 import { effectiveRenewalAddonInputs, evaluatePackageAddonSelection, isAddonPeriodOpen, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 
 /**
  * Creates a pending-payment BillingOrder for the current workshop (upgrade /
@@ -267,7 +267,7 @@ export async function createBillingOrder(input: {
       revalidatePath("/admin")
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
-      if ((err as { code?: string })?.code === "P2002") continue // reference collision → retry
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue // reference collision → retry
       console.error("[createBillingOrder] failed:", err)
       return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
     }
