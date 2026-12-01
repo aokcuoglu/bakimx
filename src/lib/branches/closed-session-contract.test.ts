@@ -59,5 +59,6 @@ test("pasif kullanıcı: taklitte bilgi ekranı, gerçek kullanıcı session_ina
   expect(block).not.toContain("SESSION_INVALID_REASON")
   expect(src.slice(end, end + 120)).toContain("SESSION_INVALID_REASON")
   const data = read("src/app/(app)/data.ts")
-  expect(data).toContain("!user.isActive && !user.impersonatorAdminId")
+  expect(data).toContain("!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()")
+  expect(read("src/app/(app)/error.tsx")).toContain("isUserInactiveError(")
 })

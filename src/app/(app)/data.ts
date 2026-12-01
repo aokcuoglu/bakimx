@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { BranchClosedError } from "@/lib/branches/branch-open"
+import { UserInactiveError } from "@/lib/user-inactive"
 import {
   LOGOUT_REASON_PARAM,
   SESSION_INACTIVE_REASON,
@@ -30,8 +31,10 @@ export const getAppData = cache(async function getAppData() {
   // yanıltıcı olurdu, layout planlayıcısı doğru çıkış/geçiş kararını verir.
   if (workshop?.closedAt) throw new BranchClosedError()
   // Deactivated seats lose page access immediately (mirrors requireAuth).
-  // Taklitte (#1230) yönlendirme yöneticinin oturumunu kapatırdı; layout bilgi ekranını çizer.
-  if (!user.isActive && !user.impersonatorAdminId) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
+  // Taklitte (#1230) login yönlendirmesi yöneticinin oturumunu kapatırdı: fırlat, hata
+  // sınırı tam yükleme ile layout'un bilgi ekranına yollar; sayfa verisi yüklenmez.
+  if (!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()
+  if (!user.isActive) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
 
   return { user, workshop }
 })
