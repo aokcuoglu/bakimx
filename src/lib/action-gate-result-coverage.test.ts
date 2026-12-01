@@ -28,6 +28,14 @@ import { join } from "node:path"
  *  - `src/lib` altındaki yardımcıların kapı çağrıları (ör.
  *    `lib/external-procurement/service.ts`) taranmaz.
  *  - Adı `*actions.ts` ile bitmeyen `"use server"` dosyaları taranmaz.
+ *  - Yalnız `export async function` gövdeleri ayrıştırılır. `export const x =
+ *    async () =>` biçimindeki bir action kendi bloğu olarak görünmez: dosyadaki
+ *    ilk `export async function`dan önceyse hiç taranmaz, sonraysa bir önceki
+ *    fonksiyonun bloğuna karışır (çıplak kapısı yanlış ada yazılır ya da 2.
+ *    iddiada `resolveGate(` hiç bulunmaz).
+ *  - 2. iddia yalnız `@/app/…actions` alias'ıyla yapılan STATİK `import { … }`u
+ *    eşler. Action'ı `await import(…)` ile ya da göreli yolla (`../actions`)
+ *    yükleyen route görünmez.
  *  - 2. iddia dosya düzeyindedir: route'ta `gateActionResultResponse` bir kez
  *    geçiyorsa, aynı dosyadaki başka bir handler'ın kontrolü unutması yakalanmaz.
  *  - Hiçbir iddia istemci tarafının sonucu gösterdiğini (toast/Alert) denetlemez;
