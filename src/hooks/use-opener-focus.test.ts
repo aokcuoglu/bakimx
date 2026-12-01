@@ -85,7 +85,8 @@ for (const file of ["dialog", "sheet", "alert-dialog"]) {
     expect(source).toContain("useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus")
     expect(source).toContain("onOpenAutoFocus={openerFocus.onOpenAutoFocus}")
     expect(source).toContain("onCloseAutoFocus={openerFocus.onCloseAutoFocus}")
-    expect(source).toContain("yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)")
+    // #1208: çağıranın handler'ı toast-odak halkasından geçip guard'a ulaşır.
+    expect(source).toContain("yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))")
   })
 }
 
