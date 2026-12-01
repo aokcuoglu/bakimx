@@ -261,6 +261,18 @@ export async function requireAuth(): Promise<AuthUser> {
 }
 
 /**
+ * Şubeye özel veri okuyan/yazan her yol için: bayat kapalı-şube oturumunda
+ * fırlatır (#1228). `requireAuth()` bu durumda ev atölyesine düşüp sessizce
+ * başka şubenin verisini döndürürdü; hata sınırı `BRANCH_CLOSED` digest'iyle
+ * layout'un çıkış/geçiş kararına yollar.
+ */
+export async function requireBranchAuth(): Promise<AuthUser> {
+  const user = await requireAuth()
+  if (user.staleClosedSession) throw new BranchClosedError()
+  return user
+}
+
+/**
  * Returns the current user with workshop data.
  * Throws if user or workshop is missing.
  * Use this for actions that need both user and workshop context.
@@ -288,7 +300,8 @@ export async function getCurrentUserWithWorkshop() {
  * read-only (plan-expired) state. Use this as the first line of any server
  * action that MUTATES tenant data, so an expired workshop can still read/list
  * everything but cannot write. Read-only actions should keep using
- * `requireAuth()` / `getCurrentUserWithWorkshop()`. Billing/purchase and auth
+ * `requireBranchAuth()` / `getCurrentUserWithWorkshop()` (bare `requireAuth()`
+ * does not reject a stale closed-branch session, #1228). Billing/purchase and auth
  * actions must stay exempt so a locked workshop can recover by paying.
  */
 /**

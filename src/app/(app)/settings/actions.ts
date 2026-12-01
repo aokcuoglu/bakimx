@@ -1,7 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableFeatureWorkshop, requireWritableWorkshop } from "@/lib/auth"
+import { requireWritableFeatureWorkshop, requireWritableWorkshop } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import {
   businessProfileSchema,
@@ -29,7 +30,7 @@ async function auditLog(workshopId: string, actorUserId: string | null, action: 
 }
 
 export async function getWorkshopSettings() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
 
   const [workshop, storedSettings] = await Promise.all([
     prisma.workshop.findUnique({ where: { id: user.workshopId } }),

@@ -40,9 +40,10 @@ export async function recordFirstWorkOrderConversion(tx: Prisma.TransactionClien
 }
 
 
-type ConversionViewer = { workshopId: string; role: string; impersonatorAdminId?: string; mustChangePassword: boolean } | null
+type ConversionViewer = { workshopId: string; role: string; impersonatorAdminId?: string; mustChangePassword: boolean; staleClosedSession?: boolean } | null
+/** Bayat kapalı-şube oturumu (#1228) ev atölyesine düşmüş `workshopId` taşır; claim sessizce atlanır. */
 export function canClaimMarketingConversions(user: ConversionViewer): boolean {
-  return process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === "true" && !!user && user.role === "owner" && !user.impersonatorAdminId && !user.mustChangePassword
+  return process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === "true" && !!user && user.role === "owner" && !user.impersonatorAdminId && !user.mustChangePassword && !user.staleClosedSession
 }
 
 /** Caller supplies the authenticated user, never request-provided tenant fields. */
