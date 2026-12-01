@@ -21,6 +21,11 @@ test("devre dışı bırakılan hesap (?reason=session_inactive) oturumu imha et
   expect(shouldClearSessionOnLogin(new URLSearchParams("reason=session_inactive"))).toBe(true)
 })
 
+test("kapatılmış şube (?reason=branch_closed) oturumu imha ettirir (#1210)", () => {
+  expect(shouldClearSessionOnLogin(new URLSearchParams("reason=branch_closed"))).toBe(true)
+  expect(shouldClearSessionOnLogin(new URLSearchParams("reason=baska_bir_sey"))).toBe(false)
+})
+
 test("sıradan /login ziyareti oturumu imha ETMEZ", () => {
   expect(shouldClearSessionOnLogin(new URLSearchParams(""))).toBe(false)
   expect(shouldClearSessionOnLogin(new URLSearchParams("redirect=/dashboard"))).toBe(false)

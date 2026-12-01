@@ -11,6 +11,7 @@ import { PillButton } from "@/components/marketing/kit/pill-button"
 import { TextLink } from "@/components/marketing/kit/text-link"
 import { SignupTrigger } from "@/components/marketing/landing/signup-dialog"
 import formStyles from "@/components/marketing/landing/dialog-form.module.css"
+import { BRANCH_CLOSED_MESSAGE } from "@/lib/branches/branch-open"
 import { isEmailIdentifier } from "@/lib/user-identity"
 import styles from "@/components/auth/login.module.css"
 
@@ -51,6 +52,7 @@ const EXPIRED_NOTICE: Record<string, string> = {
   // Oturum çerezi geçerliydi ama karşılığı bulunamadı (silinmiş kullanıcı, veri
   // taşıma, yerelde yeniden seed). Kullanıcı sebebi bilmek zorunda değil —
   // yapması gerekeni söylüyoruz.
+  branch_closed: BRANCH_CLOSED_MESSAGE,
   session_invalid: "Oturumunuz sona erdi. Lütfen tekrar giriş yapın.",
   session_inactive:
     "Hesabınız devre dışı bırakıldı. Yetkiniz olduğunu düşünüyorsanız iş yeri yöneticinizle görüşün.",

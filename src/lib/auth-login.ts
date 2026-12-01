@@ -1,3 +1,4 @@
+import { BRANCH_CLOSED_MESSAGE } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
 import bcrypt from "bcryptjs"
 import { getPlanState, isPlanExpiredLock, type PlanExpiredLockReason } from "@/lib/plan"
@@ -35,8 +36,7 @@ export const TOO_MANY_ATTEMPTS_MESSAGE =
   "Çok fazla deneme yapıldı. Lütfen bir dakika sonra tekrar deneyin."
 export const ACCOUNT_REJECTED_MESSAGE =
   "Başvurunuz onaylanmadı. Lütfen destek ile iletişime geçin."
-export const BRANCH_CLOSED_MESSAGE =
-  "Bağlı olduğunuz şube kapatılmış. Erişim için iş yeri sahibinizle görüşün."
+export { BRANCH_CLOSED_MESSAGE }
 
 const LOGIN_WORKSHOP_SELECT = {
   id: true,

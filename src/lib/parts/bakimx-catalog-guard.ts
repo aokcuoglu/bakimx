@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
+import { BranchClosedError } from "@/lib/branches/branch-open"
 import { hasWorkshopFeature, PlanFeatureLockedError } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
 import { type Permission } from "@/lib/roles"
@@ -86,6 +87,9 @@ export function bakimxWriteGuardResponse(error: unknown): NextResponse {
       { error: error.message, code: error.code, feature: error.feature },
       { status: 403 },
     )
+  }
+  if (error instanceof BranchClosedError) {
+    return NextResponse.json({ error: error.message, code: error.code }, { status: 403 })
   }
   const message =
     error instanceof Error && error.message

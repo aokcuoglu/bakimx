@@ -165,6 +165,33 @@ describe("POST /api/branches/switch", () => {
     expect(establishSession).not.toHaveBeenCalled()
   })
 
+  test("aynı şubeye istek bayat çerezi etkin şubeyle eşitler (#1210)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w1" }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(establishSession).toHaveBeenCalledWith("u1", "w1", "owner")
+    expect(activateWorkshopForUser).not.toHaveBeenCalled()
+  })
+
+  test("taklit modunda aynı şube isteği de oturumu değiştirmez (#1210)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: "admin" })
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w1" }),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(establishSession).not.toHaveBeenCalled()
+  })
+
   test("blocks impersonation", async () => {
     requireAuth.mockResolvedValue({
       id: "u1",

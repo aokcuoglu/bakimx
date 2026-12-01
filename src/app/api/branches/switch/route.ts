@@ -27,6 +27,8 @@ export async function POST(request: Request) {
 
     const { workshopId } = parsed.data
     if (workshopId === user.workshopId) {
+      // Bayat çerez (kapalı şubeyi gösteren oturum) etkin şubeyle eşitlenir (#1210).
+      await establishSession(user.id, workshopId, user.role)
       return NextResponse.json({ workshopId, role: user.role })
     }
 

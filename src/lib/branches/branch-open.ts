@@ -2,8 +2,27 @@ import type { Prisma } from "@prisma/client"
 
 export const BRANCH_CLOSED_WRITE_MESSAGE = "Bu şube kapatılmış. Kayıt eklenemez veya değiştirilemez."
 
+/** Bağlı olduğu şube kapatılmış kullanıcıya girişte/oturumda gösterilen ileti. */
+export const BRANCH_CLOSED_MESSAGE =
+  "Bağlı olduğunuz şube kapatılmış. Erişim için iş yeri sahibinizle görüşün."
+
+/** Kapalı şubeden sonra açık şubeye geçirilen kullanıcıya gösterilen bilgi (#1210). */
+export const BRANCH_CLOSED_SWITCHED_NOTICE =
+  "Çalıştığınız şube kapatılmış. Açık şubenize yönlendirildiniz."
+
+/** Geçiş sonrası hedef sayfaya taşınan tek seferlik bilgi bayrağı (`?notice=branch_closed`). */
+export const BRANCH_CLOSED_NOTICE_PARAM = "notice"
+export const BRANCH_CLOSED_NOTICE_VALUE = "branch_closed"
+
+/**
+ * Next, üretimde hata iletisini gizler ama özel `digest`'i korur; hata sınırı
+ * (`(app)/error.tsx`) kapalı şube hatasını bu değerden tanır (#1210).
+ */
+export const BRANCH_CLOSED_DIGEST = "BRANCH_CLOSED"
+
 export class BranchClosedError extends Error {
   readonly code = "branch_closed"
+  readonly digest = BRANCH_CLOSED_DIGEST
   constructor(message: string = BRANCH_CLOSED_WRITE_MESSAGE) {
     super(message)
     this.name = "BranchClosedError"

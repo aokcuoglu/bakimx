@@ -11,7 +11,17 @@ import { branchHealRedirectTarget, branchLapseRedirectTarget } from "@/lib/billi
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
-import { LOGOUT_REASON_PARAM, SESSION_INVALID_REASON } from "@/lib/session-recovery"
+import {
+  LOGOUT_REASON_PARAM,
+  SESSION_BRANCH_CLOSED_REASON,
+  SESSION_INVALID_REASON,
+} from "@/lib/session-recovery"
+import { getSession } from "@/lib/session"
+import { getAppHomeRoute } from "@/lib/technician-route-access"
+import { planClosedSessionRecovery } from "@/lib/branches/closed-session"
+import { isSessionBranchClosed } from "@/lib/branches/closed-session-db"
+import { BranchClosedScreen, type BranchClosedTarget } from "@/components/branches/branch-closed-screen"
+import { BranchClosedNotice } from "@/components/branches/branch-closed-notice"
 import { PlanLocked } from "@/components/billing/plan-locked"
 import { ForcePasswordChange } from "@/components/auth/force-password-change"
 import { AppShellChrome } from "@/components/layout/app-shell"
@@ -36,6 +46,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // SONSUZ DÖNGÜ yapar: middleware çerezi görüp bizi /dashboard'a geri yollar.
   // `reason` parametresi middleware'e çerezi imha etmesini söyler.
   const user = await getCurrentUser()
+  if (user && !user.isActive) {
+    // Pasif hesabın şubesi de kapatılmışsa neden bellidir (#1210); çerez yine imha edilir.
+    const home = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { closedAt: true },
+    })
+    if (home?.closedAt) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+  }
   if (!user || !user.isActive) {
     redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
   }
@@ -50,6 +68,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       id: true,
       name: true,
       city: true,
+      closedAt: true,
       planTier: true,
       subscriptionStatus: true,
       approvalStatus: true,
@@ -68,6 +87,60 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   if (workshop.kind === "internal") {
     redirect("/admin/sales")
+  }
+
+  // Kapalı şubede kalmış oturum (#1210): `getCurrentUser` kapalı şubeyi sessizce ev
+  // atölyesine düşürür, bu yüzden kapalılık burada çözülür. Yumuşak gezinmede layout
+  // yeniden render olmaz; o yol `(app)/error.tsx`'te (BRANCH_CLOSED_DIGEST) kurtarılır.
+  const membershipRows = await listUserMemberships(user.id)
+  if (impersonation && workshop.closedAt) {
+    // Taklit oturumu değiştirilmez: kurucu bandı ve salt-okunur bilgi.
+    return (
+      <>
+        <ImpersonationBanner workshopName={workshop.name} />
+        <BranchClosedScreen mode="readonly" />
+      </>
+    )
+  }
+  if (!impersonation) {
+    let staleSessionClosed = false
+    if (!workshop.closedAt) {
+      const session = await getSession()
+      staleSessionClosed =
+        Boolean(session.workshopId) &&
+        session.workshopId !== user.workshopId &&
+        (await isSessionBranchClosed(user.id, session.workshopId as string))
+    }
+    const recovery = planClosedSessionRecovery({
+      effectiveWorkshopId: workshop.id,
+      effectiveRole: user.role,
+      effectiveClosed: Boolean(workshop.closedAt),
+      staleSessionClosed,
+      openMemberships: membershipRows.map((row) => ({ workshopId: row.workshopId, role: row.role })),
+    })
+    if (recovery.kind === "logout") {
+      redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+    }
+    if (recovery.kind === "auto" || recovery.kind === "pick") {
+      const targets: BranchClosedTarget[] = membershipRows.map((row) => ({
+        workshopId: row.workshopId,
+        name: row.workshop.name,
+        city: row.workshop.city,
+        home: getAppHomeRoute(row.role),
+      }))
+      // Çerez bayatken etkin şube zaten açıktır; listede olmayabilir, ayrıca eklenir.
+      if (recovery.kind === "auto" && !targets.some((t) => t.workshopId === recovery.workshopId)) {
+        targets.push({
+          workshopId: workshop.id,
+          name: workshop.name,
+          city: workshop.city,
+          home: getAppHomeRoute(recovery.role),
+        })
+      }
+      const shown =
+        recovery.kind === "auto" ? targets.filter((t) => t.workshopId === recovery.workshopId) : targets
+      return <BranchClosedScreen mode={recovery.kind} targets={shown} />
+    }
   }
 
   const plan = getPlanState(workshop)
@@ -115,7 +188,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Paket + atölye bazında açılmış ek özellikler (#827).
   const enabledFeatures = getEnabledFeatures(workshop)
 
-  const membershipRows = await listUserMemberships(user.id)
   const workspaceMemberships =
     membershipRows.length > 0
       ? membershipRows.map((row) => ({ ...row.workshop, role: row.role }))
@@ -247,6 +319,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             teamPermissions: user.teamPermissions,
           }}
         >
+          <BranchClosedNotice />
           {children}
         </AppShellChrome>
       </div>
