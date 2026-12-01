@@ -8,6 +8,7 @@
 -- public), bu yüzden önce yalnız grup SAYISI raporlanıp migration durdurulur.
 -- Mükerrerler /customers/duplicates (#1237) ile birleştirilir, sonra yeniden
 -- deploy edilir.
+-- Kurtarma (P3018 → P3009, migrate resolve --rolled-back): docs/database.md › Vergi no dizini: sürüm öncesi kontrol ve kurtarma
 DO $$
 DECLARE dup_groups integer;
 BEGIN

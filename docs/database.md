@@ -71,9 +71,41 @@ drift kontrolü (`prisma migrate diff --from-config-datasource --exit-code`) ve
 #1251'de izole DB'de ikisi de boş çıktı verdi. Prisma sürümü yükseldiğinde bu
 değişebilir; o yüzden üretilen migration'ı yine oku.
 
+#### Vergi no dizini: sürüm öncesi kontrol ve kurtarma
+
 Vergi no dizini mükerrer veri varken kurulamaz: migration önce yalnız grup
-sayısını raporlayıp durur (değerleri loga basmaz). Öyle olursa mükerrerler
-Müşteriler › Olası Mükerrerler (#1237) ile birleştirilir, deploy yeniden koşar.
+sayısını raporlayıp durur (değerleri loga basmaz).
+
+**Sürüm öncesi (salt-okunur) kontrol** — dizinle aynı koşul, tüm müşteri
+tipleri; deploy'dan önce hedef ortamda `0` dönmeli (01-12-2026: dev ve prod `0`):
+
+```sql
+SELECT count(*) FROM (
+  SELECT 1 FROM "Customer"
+  WHERE length(regexp_replace("taxNumber", '[^0-9]', '', 'g')) >= 10
+    AND regexp_replace("taxNumber", '[^0-9]', '', 'g') !~ '^([0-9])\1+$'
+  GROUP BY "workshopId", regexp_replace("taxNumber", '[^0-9]', '', 'g')
+  HAVING count(*) > 1
+) g;
+```
+
+**Mükerrer varken deploy edilirse:** `migrate deploy` **P3018** ile düşer ve
+migration `_prisma_migrations`'a başarısız olarak yazılır. Mükerrerleri silmek
+yetmez — sonraki her `migrate deploy` **P3009** ile düşer. Bu çözülene kadar o
+ortamda bundan **sonraki hiçbir migration uygulanmaz** (deploy'un migrate kapısı
+kırmızı kalır). Kurtarma sırası:
+
+1. Yukarıdaki salt-okunur sayımı o ortamda koş; kaç grup olduğunu gör.
+2. Mükerrerleri Müşteriler › Olası Mükerrerler (`/customers/duplicates`, #1237)
+   ile birleştir; sayım `0` dönene kadar tekrarla.
+3. Başarısız kaydı geri alındı olarak işaretle — o ortamın veritabanına karşı:
+   `bunx prisma migrate resolve --rolled-back 20261201115644_customer_tax_number_unique`.
+   AWS'de (RDS yalnız VPC içinden erişilir) bunu deploy'un migrate adımı gibi
+   tek seferlik bir ECS görevi olarak koş: `deploy-dev-aws.yml` /
+   `deploy-prod-aws.yml`'deki `aws ecs run-task` çağrısı, komut ezmesi
+   `cd /migrate && node node_modules/prisma/build/index.js migrate resolve --rolled-back 20261201115644_customer_tax_number_unique`.
+4. Yeniden deploy et; `migrate deploy` migration'ı baştan uygular.
+
 Geri alma: yeni bir migration ile
 `DROP INDEX "Customer_workshopId_taxNumberDigits_key";` — uygulama kontrolü
 dizin olmadan da çalışır.
