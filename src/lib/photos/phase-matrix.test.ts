@@ -8,6 +8,7 @@ import {
   isVehiclePhotoType,
   partitionIntakePhotos,
   phaseAllSlides,
+  viewablePhotos,
 } from "./phase-matrix"
 
 describe("partitionIntakePhotos", () => {
@@ -87,6 +88,9 @@ describe("buildPhotoPhaseMatrix", () => {
     expect(slides.map((s) => s.phase)).toEqual(["intake", "intake", "repair_progress"])
     expect(slides.map((s) => `${s.index + 1}/${s.total}`)).toEqual(["1/2", "2/2", "1/1"])
     expect(countFilledPhases(front)).toBe(2)
+    // Diyalogdaki sıra numarası zoom "(n/N)" ile aynı kaynaktan gelir.
+    const intake = front.cells[0]
+    expect(viewablePhotos(intake).map((p) => p.id)).toEqual(["i1", "i2"])
   })
 })
 

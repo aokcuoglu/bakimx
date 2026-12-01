@@ -99,6 +99,11 @@ export function flattenTypeAcrossPhases(row: PhaseMatrixRow): PhaseMatrixPhoto[]
   return row.cells.flatMap((cell) => cell.photos)
 }
 
+/** Hücrenin görüntülenebilir kareleri (dosyası olanlar); diyalog ve zoom tek kaynaktan okur. */
+export function viewablePhotos(cell: PhaseMatrixCell): PhaseMatrixPhoto[] {
+  return cell.photos.filter((p) => p.fileUrl)
+}
+
 /**
  * Satırın görüntülenebilir TÜM kareleri (zoom carousel): Kabul → Onarım →
  * Teslim, aşama içinde hücre sırası. Dosyası olmayan kare gösterilemez, atlanır.
@@ -111,7 +116,7 @@ export function phaseAllSlides(row: PhaseMatrixRow): {
   total: number
 }[] {
   return row.cells.flatMap((cell) => {
-    const viewable = cell.photos.filter((p) => p.fileUrl)
+    const viewable = viewablePhotos(cell)
     return viewable.map((photo, index) => ({
       phase: cell.phase,
       photo,
