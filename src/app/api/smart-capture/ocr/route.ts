@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
-import { gateErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse } from "@/lib/api-errors"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 import { getOcrProvider } from "@/lib/ocr/provider"
-import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
+import { ocrProviderErrorResponse, ocrUserErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
@@ -199,12 +199,12 @@ export async function POST(request: Request) {
       ...(fairUseNotice ? { notice: fairUseNotice } : {}),
     })
   } catch (err) {
-    const gate = gateErrorResponse(err)
-    if (gate) return gate
+    const userError = ocrUserErrorResponse(err)
+    if (userError) return userError
     const unavailable = ocrProviderErrorResponse(err, "smart-capture")
     if (unavailable) return unavailable
-    const message = err instanceof Error ? err.message : "Bir hata oluştu"
-    console.error("[OCR ERROR]", err)
-    return NextResponse.json({ error: message }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[OCR ERROR]", err)
+    return response
   }
 }

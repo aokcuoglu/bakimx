@@ -46,7 +46,8 @@ export async function parseOcrImageRequest(request: Request): Promise<ParsedOcrI
     return { imageBuffer, mimeType }
   }
 
-  const body = await request.json()
+  const body = await request.json().catch(() => null)
+  if (!body) return NextResponse.json({ error: "Geçersiz istek gövdesi" }, { status: 400 })
   const { imageDataUrl, mimeType: bodyMimeType } = body
   if (!imageDataUrl || !bodyMimeType) {
     return NextResponse.json({ error: "Görsel verisi ve MIME tipi zorunludur" }, { status: 400 })
