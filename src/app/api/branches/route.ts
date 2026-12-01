@@ -18,7 +18,7 @@ import { getBranchSlotUsage } from "@/lib/billing/branch-slot-usage"
 import { actorCan } from "@/lib/roles"
 import { assertCan } from "@/lib/rbac"
 import { createBranchSchema } from "@/lib/validations/branch"
-import { establishSession } from "@/lib/session"
+import { moveSessionToWorkshop } from "@/lib/session-workshop"
 
 const MAX_LOGIN_CODE_RETRIES = 5
 
@@ -219,7 +219,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Şube oluşturulamadı." }, { status: 500 })
     }
 
-    await establishSession(user.id, created.id, "owner")
+    // Yeni şubeye geçiş yeniden giriş değildir: damgalar korunur (#1264).
+    await moveSessionToWorkshop(created.id, "owner")
 
     return NextResponse.json(
       { workshop: created },
