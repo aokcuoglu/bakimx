@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { resolveOrGateResponse } from "@/lib/api-errors"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
@@ -15,7 +16,9 @@ import { type Permission } from "@/lib/roles"
  * Yetki: herhangi bir atölye kullanıcısı (rol kapısı yok — okuma yolu).
  */
 export async function bakimxCatalogRouteGuard(): Promise<NextResponse | { workshopId: string }> {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const resolved = await resolveOrGateResponse(getCurrentUserWithWorkshop)
+  if (resolved instanceof NextResponse) return resolved
+  const { user, workshop } = resolved
 
   if (!hasWorkshopFeature(workshop, "bakimxCatalog")) {
     return NextResponse.json(
