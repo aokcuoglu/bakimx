@@ -66,9 +66,10 @@ ilgili modelin üstünde `/// DİKKAT — şemada görünmeyen HAM dizin` notu t
 
 Kural: `migrate dev`'in ürettiği bir migration bu dizinlerden birini `DROP INDEX`
 ediyorsa **kabul edilmez** — o satırı sil ya da migration'ı yeniden üret. CI'daki
-drift kontrolü (`prisma migrate diff --from-config-datasource --exit-code`) bu
-dizinleri fark olarak görmez; düşürme önerisi yalnız `migrate dev` tarafında
-çıkar.
+drift kontrolü (`prisma migrate diff --from-config-datasource --exit-code`) ve
+`migrate dev --create-only` bugün (Prisma 7.8) bu dizinleri fark olarak görmez —
+#1251'de izole DB'de ikisi de boş çıktı verdi. Prisma sürümü yükseldiğinde bu
+değişebilir; o yüzden üretilen migration'ı yine oku.
 
 Vergi no dizini mükerrer veri varken kurulamaz: migration önce yalnız grup
 sayısını raporlayıp durur (değerleri loga basmaz). Öyle olursa mükerrerler
