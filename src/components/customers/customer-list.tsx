@@ -113,11 +113,14 @@ export function CustomerList({
   customers,
   initialFilters,
   kpis,
+  total,
   onDelete,
 }: {
   customers: CustomerRow[]
   initialFilters: Filters
   kpis?: CustomerKpis
+  /** Süzülmüş kümenin tamamı; `customers` yalnız geçerli sayfadır (#1250). */
+  total: number
   onDelete?: (id: string, label: string) => void
 }) {
   const router = useRouter()
@@ -127,7 +130,8 @@ export function CustomerList({
   const [source, setSource] = useState(initialFilters.source)
 
   // Filtreler tek noktadan URL'e yazılır (sunucu tarafı q/type/tag/source okuyor).
-  // replace: yazdıkça arama her tuşta geçmişe kayıt bırakmasın.
+  // replace: yazdıkça arama her tuşta geçmişe kayıt bırakmasın. `page` bilinçli
+  // olarak yazılmaz: arama/filtre değişince liste 1. sayfaya döner (#1250).
   const syncUrl = useCallback(
     (next: Filters) => {
       const params = new URLSearchParams()
@@ -285,7 +289,7 @@ export function CustomerList({
 
       <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
         <span>
-          {filtered.length} müşteri{hasFilter ? " (filtreli)" : ""}
+          {total} müşteri{hasFilter ? " (filtreli)" : ""}
         </span>
         {hasFilter ? (
           <Button variant="link" size="sm" type="button" onClick={clearFilters}>

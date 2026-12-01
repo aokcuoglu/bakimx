@@ -561,6 +561,14 @@ model Customer {
   smsConsent      Boolean             @default(false)
   emailConsent    Boolean             @default(false)
   kvkkApprovedAt  DateTime?
+  /// DİKKAT — VERİTABANI DOLDURUR, uygulama YAZMAZ (#1250). Boşluk / Türkçe
+  /// harf duyarsız ad arama anahtarı: `Customer_set_name_key` tetikleyicisi
+  /// (migration `20261201115343_customer_name_key`) her INSERT/UPDATE'te
+  /// fullName, companyName, firstName+lastName ve contactName'i katlayıp
+  /// boşlukla birleştirir; uygulamanın gönderdiği değeri ezer. Arama
+  /// `customerNameKeyWhere` (`src/lib/customers/name-search.ts`) ile yapılır.
+  /// `db push` ile kurulan veritabanında tetikleyici YOKTUR, kolon boş kalır.
+  nameKey         String              @default("")
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
