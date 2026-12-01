@@ -85,10 +85,10 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
 
   async function handleToggleActive(id: string, isActive: boolean) {
     const mod = await import("@/app/(app)/suppliers/actions")
-    if (isActive) {
-      await mod.deactivateSupplierAction(id)
-    } else {
-      await mod.reactivateSupplierAction(id)
+    const res = isActive ? await mod.deactivateSupplierAction(id) : await mod.reactivateSupplierAction(id)
+    if (res.error) {
+      toast.error(res.error)
+      return
     }
     router.refresh()
   }

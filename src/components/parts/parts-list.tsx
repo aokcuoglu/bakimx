@@ -81,7 +81,11 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
 
   async function handleDeactivate(id: string) {
     const { deactivatePartAction } = await import("@/app/(app)/parts/actions")
-    await deactivatePartAction(id)
+    const res = await deactivatePartAction(id)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
     router.refresh()
   }
 

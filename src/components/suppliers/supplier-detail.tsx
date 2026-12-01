@@ -1,6 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -68,10 +69,12 @@ export function SupplierDetail({
 
   async function handleToggleActive() {
     const { deactivateSupplierAction, reactivateSupplierAction } = await import("@/app/(app)/suppliers/actions")
-    if (supplier.isActive) {
-      await deactivateSupplierAction(supplier.id)
-    } else {
-      await reactivateSupplierAction(supplier.id)
+    const res = supplier.isActive
+      ? await deactivateSupplierAction(supplier.id)
+      : await reactivateSupplierAction(supplier.id)
+    if (res.error) {
+      toast.error(res.error)
+      return
     }
     router.refresh()
   }

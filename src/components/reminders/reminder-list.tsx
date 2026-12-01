@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import {
   Plus,
   Search,
@@ -97,20 +98,32 @@ export function ReminderList({ initialReminders, stats }: Props) {
         case "complete": {
           const form = new FormData()
           form.append("id", id)
-          await completeReminderAction(form)
+          const res = await completeReminderAction(form)
+          if (res?.error) {
+            toast.error(res.error)
+            return
+          }
           break
         }
         case "cancel": {
           const form = new FormData()
           form.append("id", id)
-          await cancelReminderAction(form)
+          const res = await cancelReminderAction(form)
+          if (res?.error) {
+            toast.error(res.error)
+            return
+          }
           break
         }
         case "create-appointment": {
           const form = new FormData()
           form.append("id", id)
           const result = await createAppointmentFromReminderAction(form)
-          if (result?.redirect) {
+          if ("gate" in result) {
+            toast.error(result.error)
+            return
+          }
+          if (result.redirect) {
             router.push(result.redirect)
             return
           }
@@ -119,6 +132,7 @@ export function ReminderList({ initialReminders, stats }: Props) {
       }
       router.refresh()
     } catch {
+      toast.error("Bir hata oluştu")
     } finally {
       setActionLoading(null)
     }

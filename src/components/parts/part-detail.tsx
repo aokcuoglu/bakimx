@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -64,10 +65,10 @@ export function PartDetail({ part }: { part: PartType }) {
 
   async function handleDeactivate() {
     const { deactivatePartAction, reactivatePartAction } = await import("@/app/(app)/parts/actions")
-    if (part.isActive) {
-      await deactivatePartAction(part.id)
-    } else {
-      await reactivatePartAction(part.id)
+    const res = part.isActive ? await deactivatePartAction(part.id) : await reactivatePartAction(part.id)
+    if (res.error) {
+      toast.error(res.error)
+      return
     }
     router.refresh()
   }

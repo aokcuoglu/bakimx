@@ -34,6 +34,19 @@ function testFiles(dir: string, acc: string[] = []): string[] {
   return acc
 }
 
+/**
+ * Testlerin içe aktardığı ortak sahte kurulumları (`src/lib/testing/*.ts`, #1280):
+ * `mock.module` çağrısı oradan da süreç geneline kaydolur, tarama dışında kalırsa
+ * kural bir yardımcıya taşınarak sessizce atlanırdı.
+ */
+function sharedMockFiles(): string[] {
+  const dir = join(SRC_DIR, "lib", "testing")
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((entry) => entry.endsWith(".ts") && !entry.endsWith(".test.ts"))
+    .map((entry) => join(dir, entry))
+}
+
 /** Sahtelenen tanımlayıcıyı repo içi bir dosyaya çevirir; harici paket ise null. */
 function resolveModule(specifier: string, fromFile: string): string | null {
   const base = specifier.startsWith("@/")
@@ -60,7 +73,11 @@ function ownTestFile(modulePath: string): string | null {
 test("hiçbir test, kendi test dosyası olan bir modülü mock.module ile sahtelemiyor", () => {
   const violations: string[] = []
 
-  for (const file of [...testFiles(join(ROOT_DIR, "src")), ...testFiles(join(ROOT_DIR, "scripts"))]) {
+  for (const file of [
+    ...testFiles(join(ROOT_DIR, "src")),
+    ...testFiles(join(ROOT_DIR, "scripts")),
+    ...sharedMockFiles(),
+  ]) {
     const source = readFileSync(file, "utf8")
     for (const match of source.matchAll(MOCK_MODULE)) {
       const specifier = match[1]
