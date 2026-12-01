@@ -40,6 +40,8 @@ export function popstateLocation(pathname: string, rawSearch: string): NavState 
  * lightbox/damage-capture girdisini Geri ile kapatmak) efekti hiç çalıştırmaz;
  * bayat bayrak sonraki ileri gezintiye geldiğinde konum farklı olur → geri/ileri
  * sayılmaz. Gerçek geri/ileri'de Next vardığı konumu render eder → eşleşir.
+ * Varsayım: `basePath` yok (`usePathname()` onu düşürür, `location.pathname`
+ * düşürmez). Eklenirse karşılaştırma sessizce "ileri gezinme"ye kayar.
  */
 export function isHistoryTraversal(recorded: NavState | null, current: NavState): boolean {
   return recorded !== null && recorded.pathname === current.pathname && recorded.search === current.search

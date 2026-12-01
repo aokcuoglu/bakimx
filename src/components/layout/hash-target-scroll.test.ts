@@ -348,5 +348,13 @@ describe("isHistoryTraversal (#1261)", () => {
   test("popstateLocation sorguyu useSearchParams biçimine çevirir", () => {
     expect(popstateLocation("/x", "?a=1&b=2")).toEqual({ pathname: "/x", search: "a=1&b=2" })
     expect(popstateLocation("/x", "")).toEqual({ pathname: "/x", search: "" })
+    expect(popstateLocation("/x", "?")).toEqual({ pathname: "/x", search: "" })
+    // %20 ve + aynı biçime iner (URLSearchParams serileştirmesi, useSearchParams ile aynı yol)
+    expect(popstateLocation("/x", "?q=a%20b").search).toBe("q=a+b")
+    expect(popstateLocation("/x", "?q=a+b").search).toBe("q=a+b")
+    // Tekrarlanan anahtar sırası korunur
+    expect(popstateLocation("/x", "?a=1&a=2&b=3").search).toBe("a=1&a=2&b=3")
+    // ASCII dışı karakter ham da kodlanmış da aynı sonuca iner
+    expect(popstateLocation("/x", "?q=şube").search).toBe(popstateLocation("/x", "?q=%C5%9Fube").search)
   })
 })
