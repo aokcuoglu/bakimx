@@ -100,3 +100,26 @@ export const customerContactUpdateSchema = z.object({
   contactName: z.string().trim().max(200, "Yetkili adı en fazla 200 karakter olabilir").default(""),
   phone: z.string().min(10, "Geçerli bir telefon numarası giriniz (en az 10 hane)"),
 })
+
+/**
+ * Müşteri birleştirme (#1237): `survivorId` kalır, `duplicateIds` ona
+ * birleştirilip silinir. Atölye kapsamı sunucuda oturumdan gelir.
+ */
+export const MAX_MERGE_DUPLICATES = 20
+
+export const customerMergeSchema = z
+  .object({
+    survivorId: z.string().trim().min(1, "Ana kayıt seçin"),
+    duplicateIds: z
+      .array(z.string().trim().min(1))
+      .min(1, "Birleştirilecek müşteriyi seçin")
+      .max(MAX_MERGE_DUPLICATES, `Tek seferde en fazla ${MAX_MERGE_DUPLICATES} kayıt birleştirilebilir`),
+  })
+  .superRefine((data, ctx) => {
+    if (data.duplicateIds.includes(data.survivorId)) {
+      ctx.addIssue({ code: "custom", path: ["duplicateIds"], message: "Bir müşteri kendisiyle birleştirilemez" })
+    }
+    if (new Set(data.duplicateIds).size !== data.duplicateIds.length) {
+      ctx.addIssue({ code: "custom", path: ["duplicateIds"], message: "Aynı müşteri birden çok kez seçildi" })
+    }
+  })

@@ -3,7 +3,7 @@
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
 import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
-import { customerContactUpdateSchema, customerCreateSchema } from "@/lib/validations/customer"
+import { customerContactUpdateSchema, customerCreateSchema, customerMergeSchema } from "@/lib/validations/customer"
 import { revalidatePath } from "next/cache"
 import { AuditLogAction } from "@/lib/audit"
 import { normalizePhone } from "@/lib/format"
@@ -12,6 +12,7 @@ import {
   resolveDuplicatePhone,
 } from "@/lib/customers/duplicate-phone"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
+import { getCustomerMergePreview, mergeCustomers } from "@/lib/customers/merge"
 import type { CustomerTag, CustomerType, CustomerPriceGroup, CustomerSource, Prisma } from "@prisma/client"
 
 function parseKvkkDate(value: string | null | undefined): Date | null {
@@ -418,6 +419,47 @@ export async function deleteCustomerAction(customerId: string) {
   revalidatePath("/customers")
   revalidatePath("/customers/balances")
   return { success: true }
+}
+
+/**
+ * Birleştirme önizlemesi (#1237): salt okunur — hangi kayıt kalır, kaç satır
+ * taşınır, hangi alanlar dolar/çakışır. `workshopId` oturumdan gelir.
+ */
+export async function getCustomerMergePreviewAction(survivorId: string, duplicateIds: string[]) {
+  const user = await requireAuth()
+  const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }
+  }
+  const result = await getCustomerMergePreview(prisma, { workshopId: user.workshopId, ...parsed.data })
+  if (!result.ok) return { error: result.error }
+  return { success: true as const, preview: result.preview }
+}
+
+/**
+ * Mükerrer müşterileri ana kayda birleştirir (#1237): ilişkiler taşınır, boş
+ * alanlar doldurulur, kopyalar silinir, ana kayda `customer_merged` yazılır —
+ * tek transaction (`@/lib/customers/merge`).
+ */
+export async function mergeCustomersAction(survivorId: string, duplicateIds: string[]) {
+  const { user } = await requireWritableWorkshop("records.manage")
+  const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }
+  }
+  const result = await mergeCustomers(prisma, {
+    workshopId: user.workshopId,
+    actorUserId: user.id,
+    ...parsed.data,
+  })
+  if (!result.ok) return { error: result.error }
+
+  revalidatePath("/customers")
+  revalidatePath(`/customers/${parsed.data.survivorId}`)
+  revalidatePath("/customers/balances")
+  revalidatePath("/customers/duplicates")
+  revalidatePath("/vehicles")
+  return { success: true as const, id: parsed.data.survivorId, moved: result.moved }
 }
 
 export async function getCustomersAction() {

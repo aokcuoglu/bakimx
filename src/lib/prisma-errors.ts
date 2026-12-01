@@ -67,3 +67,15 @@ export function isUniqueConstraintError(error: unknown, field: string): boolean 
   if ((error as UniqueErrorShape)?.code !== "P2002") return false
   return constraintHaystack(error).includes(field.toLowerCase())
 }
+
+/**
+ * Okuma ile yazma arasında kayıtların değiştiğini gösteren Prisma hataları:
+ * `P2003` (yabancı anahtar — ör. silinecek kayda bu arada yeni bir satır
+ * bağlandı), `P2025` (güncellenecek/silinecek kayıt artık yok) ve `P2034`
+ * (eşzamanlı yazma çakışması). Çağıran kullanıcıya "sayfayı yenileyip tekrar
+ * deneyin" der; ham Prisma metni gösterilmez.
+ */
+export function isConcurrentChangeError(error: unknown): boolean {
+  const code = (error as UniqueErrorShape)?.code
+  return code === "P2003" || code === "P2025" || code === "P2034"
+}

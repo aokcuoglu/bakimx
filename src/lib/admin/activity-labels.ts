@@ -69,6 +69,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   customer_created_via_ocr: "Müşteri belgeden oluşturuldu",
   customer_updated: "Müşteri bilgileri güncellendi",
   customer_deleted: "Müşteri silindi",
+  customer_merged: "Müşteri kayıtları birleştirildi",
   vehicle_created: "Araç oluşturuldu",
   vehicle_updated: "Araç bilgileri güncellendi",
   vehicle_deleted: "Araç silindi",
