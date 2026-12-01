@@ -1,6 +1,6 @@
 "use server"
 
-import { buildCustomerName } from "@/lib/customers/display-name"
+import { buildCustomerName, fallbackFirstName, normalizeLastName } from "@/lib/customers/display-name"
 import { resolveGate } from "@/lib/action-gate-result"
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { prisma } from "@/lib/db"
@@ -118,8 +118,8 @@ export async function createCustomerAction(formData: FormData) {
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
@@ -250,8 +250,8 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
