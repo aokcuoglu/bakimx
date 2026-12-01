@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
 import { z } from "zod/v4"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
+import { apiErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { featureLockedMessage, getPlanState, hasWorkshopFeature } from "@/lib/plan"
-import { assertWritableOr403 } from "@/lib/plan-guard"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 import { rateLimit } from "@/lib/rate-limit"
 import { resolveVinToCatalog } from "@/lib/vin/resolve"
@@ -22,10 +22,13 @@ const bodySchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
-
-  const locked = assertWritableOr403(workshop)
-  if (locked) return locked
+  let gate: Awaited<ReturnType<typeof requireWritableWorkshop>>
+  try {
+    gate = await requireWritableWorkshop("records.create")
+  } catch (err) {
+    return apiErrorResponse(err)
+  }
+  const { user, workshop } = gate
 
   if (!hasWorkshopFeature(workshop, "vinLookup")) {
     return NextResponse.json(

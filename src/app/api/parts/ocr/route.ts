@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
-import { assertWritableOr403 } from "@/lib/plan-guard"
+import { gateErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { getOcrProvider } from "@/lib/ocr/provider"
 import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
@@ -16,9 +16,7 @@ const PARTBOX_HASH_PREFIX = "partbox:"
 
 export async function POST(request: Request) {
   try {
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("parts.purchase")
     if (!hasWorkshopFeature(workshop, "partsInventory")) {
       return NextResponse.json(
         { error: featureLockedMessage("partsInventory"), code: "feature_locked" },
@@ -125,6 +123,8 @@ export async function POST(request: Request) {
       provider: provider.name,
     })
   } catch (err) {
+    const gate = gateErrorResponse(err)
+    if (gate) return gate
     const unavailable = ocrProviderErrorResponse(err, "parts")
     if (unavailable) return unavailable
     const message = err instanceof Error ? err.message : "Bir hata oluştu"

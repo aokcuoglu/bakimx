@@ -143,6 +143,18 @@ test("düzenleme aksiyonu order.edit yetkisine bağlıdır", () => {
   expect(PAGE).toContain('canEditInfo={actorCan(user, "order.edit")}')
 })
 
+// #1222 — hatırlatma ve paylaşım aç/kapa route'ları izinle 403 döner; düğmeler
+// yetkisizden gizlenir. Karar sunucudan gelir, istemci varsayılanı kapalıdır.
+test("hatırlatma ve paylaşım aç/kapa düğmeleri izne bağlı", () => {
+  expect(SOURCE).toContain("canSendReminder = false")
+  expect(SOURCE).toContain("canToggleShare = false")
+  expect(SOURCE).toContain("{canToggleShare && (")
+  expect(SOURCE).toContain("canSendReminder={canSendReminder}")
+  expect(PAGE).toContain('canSendReminder={actorCan(user, "cashbox.manage")}')
+  expect(PAGE).toContain('canToggleShare={actorCan(user, "order.status")}')
+  expect(PANEL).toContain("{canSendReminder && remainingAmount > 0 && hasAnyPrice && (")
+})
+
 /**
  * #881 — hızlı butonlar başlığın hemen altında durur ve asıl düğmelerle aynı
  * kapıdan geçer: tahsilat kilidi hızlı buton ile Ödeme kartındaki "Tahsilat al"

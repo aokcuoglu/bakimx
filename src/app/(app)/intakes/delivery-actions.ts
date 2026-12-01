@@ -2,7 +2,7 @@
 
 import { randomInt, createHash } from "node:crypto"
 import { prisma } from "@/lib/db"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
+import { assertPasswordChanged, getCurrentUserWithWorkshop } from "@/lib/auth"
 import { PlanWriteLockedError, getPlanState } from "@/lib/plan"
 import { findUnpricedItems, unpricedItemsMessage } from "@/lib/orders/pricing-guard"
 import { findUndecidedPartsRequests, undecidedPartsRequestsMessage } from "@/lib/orders/parts-request-guard"
@@ -66,6 +66,7 @@ export async function requestDeliveryOtpAction(intakeFormId: string) {
   // de tamamlanabilmeli (aşağıdaki PlanWriteLockedError muafiyeti bu yüzden var).
   // Bu yüzden requireWritableWorkshop bilerek kullanılmıyor.
   assertCan(user, "order.status")
+  assertPasswordChanged(user)
 
   const intake = await prisma.vehicleIntakeForm.findFirst({
     where: { id: intakeFormId, workshopId: user.workshopId },
@@ -136,6 +137,7 @@ export async function verifyDeliveryOtpAction(intakeFormId: string, code: string
   // de tamamlanabilmeli (aşağıdaki PlanWriteLockedError muafiyeti bu yüzden var).
   // Bu yüzden requireWritableWorkshop bilerek kullanılmıyor.
   assertCan(user, "order.status")
+  assertPasswordChanged(user)
 
   const intake = await prisma.vehicleIntakeForm.findFirst({
     where: { id: intakeFormId, workshopId: user.workshopId },
