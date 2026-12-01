@@ -58,7 +58,11 @@ describe("page-headers (#823)", () => {
   test("birincil düğme ayrı, ikinciller sırasıyla", () => {
     const h = resolvePageHeader("/customers", ALL)!
     expect(h.primaryAction?.label).toBe("Yeni Müşteri")
-    expect(h.secondaryActions.map((a) => a.label)).toEqual(["Bakiye Özeti"])
+    expect(h.secondaryActions.map((a) => a.label)).toEqual(["Bakiye Özeti", "Olası Mükerrerler"])
+  })
+  test("Olası Mükerrerler yalnız records.manage yetkisiyle görünür (#1237)", () => {
+    const cirak = resolvePageHeader("/customers", { ...ALL, actor: { role: "cirak" } })!
+    expect(cirak.secondaryActions.map((a) => a.label)).toEqual(["Bakiye Özeti"])
   })
   test("rotanın paketi yoksa (yükseltme ekranı) başlık var, düğme yok", () => {
     const h = resolvePageHeader("/quotes", { enabledFeatures: [], actor: { role: "owner" } })!

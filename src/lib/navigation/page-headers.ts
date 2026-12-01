@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, PackageSearch, Plus, Wallet } from "lucide-react"
+import { BarChart3, PackageSearch, Plus, Users, Wallet } from "lucide-react"
 import type { UserRole } from "@prisma/client"
 import { newIntakeHref } from "@/lib/intake/entry-links"
 import type { GatedFeature } from "@/lib/plan"
@@ -111,6 +111,7 @@ export const PAGE_HEADERS: Readonly<Record<string, PageHeaderConfig>> = {
     actions: [
       { label: "Yeni Müşteri", href: "/customers/new", icon: Plus, primary: true, permission: "records.create" },
       { label: "Bakiye Özeti", href: "/customers/balances", icon: Wallet },
+      { label: "Olası Mükerrerler", href: "/customers/duplicates", icon: Users, permission: "records.manage" },
     ],
   },
   "/vehicles": {
@@ -166,6 +167,11 @@ export const SUB_PAGE_HEADERS: Readonly<Record<string, SubPageHeaderConfig>> = {
     parent: "/customers",
     title: "Yeni Müşteri",
     description: "Bireysel veya kurumsal müşteri bilgilerini girin",
+  },
+  "/customers/duplicates": {
+    parent: "/customers",
+    title: "Olası Mükerrerler",
+    description: "Aynı telefon, vergi no ya da ada sahip müşteri kayıtları",
   },
   "/customers/[id]": { parent: "/customers" },
   "/vehicles/new": { parent: "/vehicles", title: "Yeni Araç", description: "Araç bilgilerini eksiksiz girin" },

@@ -7,6 +7,7 @@ import { notFound } from "next/navigation"
 import { CustomerDetail } from "@/components/customers/customer-detail"
 import { getCustomerReminders } from "@/lib/reminders/queries"
 import { customerDisplayName } from "@/lib/format"
+import { actorCan } from "@/lib/roles"
 
 export const metadata = { title: "Müşteri Detayı" }
 
@@ -60,6 +61,7 @@ export default async function CustomerDetailPage({
     <AppShell workshopName={workshop?.name} recordTitle={customerDisplayName(customer)}>
       <CustomerDetail
         showEditInitially={showEdit}
+        canMerge={actorCan(user, "records.manage")}
         customer={{
           id: customer.id,
           type: customer.type || "individual",
