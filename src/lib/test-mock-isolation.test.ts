@@ -23,10 +23,6 @@ const ROOT_DIR = join(SRC_DIR, "..")
  * Sahteleme dışı bırakılan modüller. Anahtar: `"<modül>"` (tüm dosyalar için) ya da
  * `"<repo-göreli test dosyası>::<modül>"` (yalnız o dosya için); değer: gerekçe.
  */
-const PRE_EXISTING =
-  "#1280'de içe aktarma taraması eklenince ortaya çıkan, ondan önce var olan sahte; gerçek modülü " +
-  "içe aktaran testler bu dosyadan sonra koşarsa sahteyi alır. Takip issue'sunda şeffaf sahteye " +
-  "(gate-action-mocks kalıbı) ya da kodu ayırmaya taşınacak."
 const ALLOWLIST = new Map<string, string>([
   [
     "@/lib/db",
@@ -40,21 +36,6 @@ const ALLOWLIST = new Map<string, string>([
       "kapı testi koşarken (beforeEach → afterAll) geçerli, diğer her an gerçek modüle devreder. " +
       "Kapı testi auth-* testlerinden önce koşturularak doğrulandı.",
   ],
-  ["src/app/(app)/data.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/(app)/orders/bakimx-item-not-order.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/(app)/orders/bakimx-item-not-order.test.ts::@/lib/cashbox/recalc", PRE_EXISTING],
-  ["src/app/api/catalog/bakimx/match/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/catalog/bakimx/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/catalog/bakimx/orders/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/search/orders/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/branches/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/branches/route.test.ts::@/lib/membership", PRE_EXISTING],
-  ["src/app/api/branches/switch/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/branches/switch/route.test.ts::@/lib/membership", PRE_EXISTING],
-  ["src/app/api/account/dashboard-tour/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/onboarding/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/app/api/vehicle-catalog/brands/route.test.ts::@/lib/auth", PRE_EXISTING],
-  ["src/lib/tecdoc/api-helpers.test.ts::@/lib/auth", PRE_EXISTING],
 ])
 
 const MOCK_MODULE = /mock\.module\(\s*["']([^"']+)["']/g

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 const requireAuth = mock(() => Promise.resolve(null as unknown))
 const findActiveMembership = mock(() => Promise.resolve(null as unknown))
@@ -8,18 +9,21 @@ const save = mock(() => Promise.resolve())
 let sessionData: Record<string, unknown> = {}
 const getSession = mock(() => Promise.resolve({ ...sessionData, save }))
 
-mock.module("@/lib/auth", () => ({ requireAuth }))
-mock.module("@/lib/membership", () => ({
+await installTransparentMock(mock, "@/lib/auth", { requireAuth }, { beforeEach, afterAll })
+await installTransparentMock(mock, "@/lib/membership", {
   findActiveMembership,
   activateWorkshopForUser,
-}))
+}, { beforeEach, afterAll })
 let closedAt: Date | null = null
 mock.module("@/lib/db", () => ({
   prisma: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: async () => [{ closedAt }] }),
   },
 }))
-mock.module("@/lib/session", () => ({ establishSession, getSession }))
+// Şeffaf olmalı (#1288): ham `mock.module` sahte session'ı gerçek `@/lib/auth`a sızdırıp
+// sonra koşan auth testlerini düşürür; `@/lib/session`ın kendi testi olmadığından
+// test-mock-isolation bunu YAKALAMAZ.
+await installTransparentMock(mock, "@/lib/session", { establishSession, getSession }, { beforeEach, afterAll })
 const getBranchLapse = mock(() => Promise.resolve({ lapsedUnderActiveAccount: false, accountWorkshopId: null as string | null }))
 const healBranchLapse = mock(() => Promise.resolve(false))
 mock.module("@/lib/billing/branch-lapse-context", () => ({ getBranchLapse, healBranchLapse }))
