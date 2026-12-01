@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
 import { prisma } from "@/lib/db"
@@ -19,7 +19,7 @@ import {
   ROLE_RANK,
 } from "@/lib/rbac"
 import { generateInviteToken, inviteExpiry, buildInviteUrl, isInviteExpired } from "@/lib/invite"
-import { getEffectiveSeatLimit, getPlanState, PlanWriteLockedError } from "@/lib/plan"
+import { getEffectiveSeatLimit, getPlanState } from "@/lib/plan"
 import { escapeHtml } from "@/lib/html-escape"
 import { rateLimit } from "@/lib/rate-limit"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
@@ -44,13 +44,6 @@ function revalidateMembers() {
 }
 
 type Ok = { ok: true; inviteUrl?: string }
-/**
- * `code` yalnız arayüzün AYRI davranması gereken hatalar için doldurulur —
- * koltuk limiti düz bir hata satırı değil, paket yükseltme yönlendirmesi
- * göstermeli (BAK-37).
- */
-type ErrCode = "seat_limit"
-type Err = { ok: false; error: string; code?: ErrCode }
 type Result = Ok | Err
 
 /** Geçici şifre YALNIZ bu cevapta görünür; DB'de bcrypt özeti durur, log'a hiç düşmez. */
@@ -88,35 +81,6 @@ const localMemberSchema = z.object({
 const USERNAME_FORMAT_MESSAGE =
   "Kullanıcı adı yalnız küçük harf, rakam, nokta, tire ve alt tire içerebilir."
 const USERNAME_TAKEN_MESSAGE = "Bu kullanıcı adı iş yerinizde zaten kullanılıyor."
-
-function fail(error: string, code?: ErrCode): Err {
-  return code ? { ok: false, error, code } : { ok: false, error }
-}
-
-/**
- * Bilinen hataları (`SeatLimitError`, kapı hataları) kullanıcının okuyabileceği
- * cevaba çevirir.
- *
- * Prisma hatalarının mesajı BİLEREK dışarı verilmez: kullanıcıya "Unique
- * constraint failed on the fields: (`workshopId`, `username`)" göstermek hem
- * anlamsız hem de şema detayı sızdırır. Onlar `code` taşıdıkları için ayırt
- * edilir (davet kabul akışındaki desenin aynısı) ve sunucuya loglanır.
- */
-function toErr(e: unknown, fallback = "İşlem başarısız"): Err {
-  if (e instanceof SeatLimitError) return fail(e.message, "seat_limit")
-  // Kapı hataları artık `code` taşıyor; "kodsuz = kullanıcı mesajı" kuralına düşmeden mesajı göster.
-  if (
-    e instanceof PlanWriteLockedError ||
-    e instanceof PasswordChangeRequiredError ||
-    e instanceof InternalWorkshopAccessError
-  ) {
-    return fail(e.message)
-  }
-  const code = (e as { code?: string })?.code
-  if (e instanceof Error && !code) return fail(e.message || fallback)
-  console.error("[team-actions] beklenmeyen hata:", e)
-  return fail(fallback)
-}
 
 /** Prisma benzersizlik ihlali `User.username` üzerinde mi? */
 function isUsernameConflict(error: unknown): boolean {
