@@ -1,3 +1,4 @@
+import type { Customer, Prisma } from "@prisma/client"
 import { isMeaningfulNumber } from "@/lib/customers/duplicates"
 import type { ExistingCustomer } from "@/lib/customers/duplicate-phone"
 import {
@@ -5,6 +6,9 @@ import {
   normalizeTaxNumber,
   type RawQueryDb,
 } from "@/lib/customers/duplicate-tax-number"
+import type { CustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
+import { normalizePhone } from "@/lib/format"
+import { displayCustomerName } from "@/lib/search/unified-results"
 
 /**
  * Ruhsat okuma onayında (smart-capture) vergi numarası mükerrer kontrolü (#1249).
@@ -38,4 +42,137 @@ export function taxNumberOwnerReusedWarning(owner: ExistingCustomer): string {
 /** Mevcut müşterinin boş vergi numarası, başka müşteride kayıtlı olduğu için doldurulmadı. */
 export function taxNumberBackfillSkippedWarning(owner: ExistingCustomer): string {
   return `Ruhsattaki vergi numarası “${owner.label}” adlı müşteride kayıtlı olduğu için bu müşteriye eklenmedi.`
+}
+
+/**
+ * Ruhsat onayının müşteri çözümlemesinde kullandığı istemci yüzeyi — route'ta
+ * transaction istemcisi (`tx`) verilir, testte sahte nesne.
+ */
+export type CaptureCustomerDb = RawQueryDb & {
+  customer: {
+    findFirst(args: { where: { workshopId: string; phone?: string; id?: string } }): PromiseLike<Customer | null>
+    create(args: { data: Prisma.CustomerUncheckedCreateInput }): PromiseLike<Customer>
+    update(args: { where: { id: string }; data: Prisma.CustomerUncheckedUpdateInput }): PromiseLike<Customer>
+  }
+}
+
+export type CaptureCustomerMatch = "vehicleOwner" | "phone" | "taxNumber" | "created"
+
+export type ResolveCaptureCustomerInput = {
+  /** Oturumdan gelen atölye; istek gövdesinden ASLA alınmaz. */
+  workshopId: string
+  phone: string
+  ownerName: string
+  ownerSurname: string
+  taxIdentity: CustomerTaxIdentity
+  /** Plaka/şase ile bulunan aracın mevcut sahibi (atölyeye sabitli sorgudan). */
+  vehicleOwner: Customer | null
+}
+
+export type ResolveCaptureCustomerResult = {
+  customer: Customer
+  customerCreated: boolean
+  matchedBy: CaptureCustomerMatch
+  warnings: string[]
+}
+
+/**
+ * Ruhsat onayında aracın bağlanacağı müşteri:
+ * 1. aracın mevcut sahibi telefonla eşleşiyorsa o,
+ * 2. atölyede bu telefonla kayıtlı müşteri,
+ * 3. ruhsattaki vergi numarasının sahibi — aracın mevcut sahibi numarayı
+ *    taşıyorsa o (araç eski bir kopyaya taşınmaz), yoksa en eski sahip,
+ * 4. hiçbiri yoksa yeni müşteri.
+ */
+export async function resolveCaptureCustomer(
+  db: CaptureCustomerDb,
+  input: ResolveCaptureCustomerInput,
+): Promise<ResolveCaptureCustomerResult> {
+  const { workshopId, phone, ownerName, ownerSurname, taxIdentity, vehicleOwner } = input
+
+  if (vehicleOwner && normalizePhone(vehicleOwner.phone) === phone) {
+    return { customer: vehicleOwner, customerCreated: false, matchedBy: "vehicleOwner", warnings: [] }
+  }
+
+  const byPhone = await db.customer.findFirst({ where: { workshopId, phone } })
+  if (byPhone) {
+    return { customer: byPhone, customerCreated: false, matchedBy: "phone", warnings: [] }
+  }
+
+  const digits = normalizeTaxNumber(taxIdentity.taxNumber)
+  if (isMeaningfulNumber(digits)) {
+    if (vehicleOwner && normalizeTaxNumber(vehicleOwner.taxNumber) === digits) {
+      const owner = { id: vehicleOwner.id, label: displayCustomerName(vehicleOwner) }
+      return {
+        customer: vehicleOwner,
+        customerCreated: false,
+        matchedBy: "taxNumber",
+        warnings: [taxNumberOwnerReusedWarning(owner)],
+      }
+    }
+    const owner = await findTaxNumberOwner(db, workshopId, digits)
+    if (owner) {
+      const existing = await db.customer.findFirst({ where: { id: owner.id, workshopId } })
+      if (existing) {
+        return {
+          customer: existing,
+          customerCreated: false,
+          matchedBy: "taxNumber",
+          warnings: [taxNumberOwnerReusedWarning(owner)],
+        }
+      }
+    }
+  }
+
+  const created = await db.customer.create({
+    data: {
+      workshopId,
+      type: "individual",
+      firstName: ownerName,
+      lastName: ownerSurname,
+      fullName: `${ownerName} ${ownerSurname}`.trim(),
+      phone,
+      source: "walk_in",
+      notes: "Ruhsat okuma ile oluşturuldu.",
+      identityNumber: taxIdentity.identityNumber,
+      taxNumber: taxIdentity.taxNumber,
+    },
+  })
+  return { customer: created, customerCreated: true, matchedBy: "created", warnings: [] }
+}
+
+/**
+ * Müşterinin boş kimlik/vergi numarasını ruhsattan doldurur. Vergi numarası
+ * başka bir müşterideyse YALNIZ o alan atlanır (kimlik numarası yine yazılır)
+ * ve uyarı döner; müşterinin kendisi eşleşmeden hariç tutulur.
+ */
+export async function backfillCaptureTaxIdentity(
+  db: CaptureCustomerDb,
+  workshopId: string,
+  customer: Customer,
+  taxIdentity: CustomerTaxIdentity,
+): Promise<{ customer: Customer; warnings: string[] }> {
+  const warnings: string[] = []
+  const identityNumber =
+    !customer.identityNumber && taxIdentity.identityNumber ? taxIdentity.identityNumber : null
+  let taxNumber = !customer.taxNumber && taxIdentity.taxNumber ? taxIdentity.taxNumber : null
+
+  if (taxNumber) {
+    const owner = await findTaxNumberOwner(db, workshopId, taxNumber, customer.id)
+    if (owner) {
+      taxNumber = null
+      warnings.push(taxNumberBackfillSkippedWarning(owner))
+    }
+  }
+
+  if (!identityNumber && !taxNumber) return { customer, warnings }
+
+  const updated = await db.customer.update({
+    where: { id: customer.id },
+    data: {
+      ...(identityNumber ? { identityNumber } : {}),
+      ...(taxNumber ? { taxNumber } : {}),
+    },
+  })
+  return { customer: updated, warnings }
 }

@@ -13,9 +13,9 @@ import type { RuhsatHints } from "@/lib/vin/types"
 import type { Customer, Prisma, Vehicle } from "@prisma/client"
 import { classifyCustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
 import {
-  findTaxNumberOwner,
-  taxNumberBackfillSkippedWarning,
-  taxNumberOwnerReusedWarning,
+  backfillCaptureTaxIdentity,
+  resolveCaptureCustomer,
+  type CaptureCustomerMatch,
 } from "@/lib/customers/capture-tax-number"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 
@@ -158,87 +158,41 @@ export async function POST(request: Request) {
       )
     }
 
-    const seedCustomer: Customer | null =
-      existingVehicle && normalizePhone(existingVehicle.customer.phone) === phone
-        ? existingVehicle.customer
-        : null
-
     let result: {
       customer: Customer
       vehicle: Vehicle
       customerCreated: boolean
       vehicleCreated: boolean
       vehicleCustomerChanged: boolean
+      matchedBy: CaptureCustomerMatch
       /** Transaction içinde üretilen uyarılar; yalnız commit sonrası yanıta eklenir. */
       captureWarnings: string[]
     }
 
     try {
       result = await prisma.$transaction(async (tx) => {
-        let customer = seedCustomer
-        let customerCreated = false
         let vehicleCreated = false
         let vehicleCustomerChanged = false
-        const captureWarnings: string[] = []
 
-        if (!customer) {
-          customer = await tx.customer.findFirst({
-            where: { workshopId: user.workshopId, phone },
-          })
-
-          // Telefon eşleşmesi yoksa ve ruhsattaki vergi numarası başka bir
-          // müşterideyse ikinci kayıt açılmaz; araç o müşteriye bağlanır (#1249).
-          if (!customer) {
-            const taxOwner = await findTaxNumberOwner(tx, user.workshopId, taxIdentity.taxNumber)
-            if (taxOwner) {
-              customer = await tx.customer.findFirst({
-                where: { id: taxOwner.id, workshopId: user.workshopId },
-              })
-              if (customer) captureWarnings.push(taxNumberOwnerReusedWarning(taxOwner))
-            }
-          }
-
-          if (!customer) {
-            customer = await tx.customer.create({
-              data: {
-                workshopId: user.workshopId,
-                type: "individual",
-                firstName: ownerName,
-                lastName: ownerSurname,
-                fullName: `${ownerName} ${ownerSurname}`.trim(),
-                phone,
-                source: "walk_in",
-                notes: "Ruhsat okuma ile oluşturuldu.",
-                identityNumber: taxIdentity.identityNumber,
-                taxNumber: taxIdentity.taxNumber,
-              },
-            })
-            customerCreated = true
-          }
-        }
-
-        const backfillIdentityNumber =
-          !customer.identityNumber && taxIdentity.identityNumber ? taxIdentity.identityNumber : null
-        let backfillTaxNumber =
-          !customer.taxNumber && taxIdentity.taxNumber ? taxIdentity.taxNumber : null
-        // Boş vergi numarası, numara başka bir müşterideyse doldurulmaz (#1249).
-        if (backfillTaxNumber) {
-          const taxOwner = await findTaxNumberOwner(tx, user.workshopId, backfillTaxNumber, customer.id)
-          if (taxOwner) {
-            backfillTaxNumber = null
-            captureWarnings.push(taxNumberBackfillSkippedWarning(taxOwner))
-          }
-        }
-
-        if (backfillIdentityNumber || backfillTaxNumber) {
-          customer = await tx.customer.update({
-            where: { id: customer.id },
-            data: {
-              ...(backfillIdentityNumber ? { identityNumber: backfillIdentityNumber } : {}),
-              ...(backfillTaxNumber ? { taxNumber: backfillTaxNumber } : {}),
-            },
-          })
-        }
+        // Telefon önceliklidir; eşleşme yoksa ruhsattaki vergi numarasının
+        // sahibi kullanılır, ikinci kayıt açılmaz (#1249).
+        const resolved = await resolveCaptureCustomer(tx, {
+          workshopId: user.workshopId,
+          phone,
+          ownerName,
+          ownerSurname,
+          taxIdentity,
+          vehicleOwner: existingVehicle?.customer ?? null,
+        })
+        const { customerCreated, matchedBy } = resolved
+        const backfill = await backfillCaptureTaxIdentity(
+          tx,
+          user.workshopId,
+          resolved.customer,
+          taxIdentity,
+        )
+        const customer = backfill.customer
+        const captureWarnings = [...resolved.warnings, ...backfill.warnings]
 
         let vehicle: Vehicle
         if (existingVehicle) {
@@ -292,6 +246,7 @@ export async function POST(request: Request) {
           customerCreated,
           vehicleCreated,
           vehicleCustomerChanged,
+          matchedBy,
           captureWarnings,
         }
       })
@@ -319,6 +274,7 @@ export async function POST(request: Request) {
       customerCreated,
       vehicleCreated,
       vehicleCustomerChanged,
+      matchedBy,
       captureWarnings,
     } = result
     warnings.push(...captureWarnings)
@@ -339,7 +295,11 @@ export async function POST(request: Request) {
       "OcrLog",
       ocrLogId,
       "ocr_confirmed",
-      JSON.stringify({ vehicleId: vehicle.id, customerId: customer.id })
+      JSON.stringify({
+        vehicleId: vehicle.id,
+        customerId: customer.id,
+        ...(matchedBy === "taxNumber" ? { matchedBy: "taxNumber" } : {}),
+      })
     )
 
     // Best-effort: geçerli 17-hane VIN varsa aracı parça kataloğuna otomatik bağla,
