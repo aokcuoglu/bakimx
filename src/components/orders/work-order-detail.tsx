@@ -840,6 +840,11 @@ export function WorkOrderDetail({
     ? intake.approvals[0].status === "verified" ? "verified" as const : "pending" as const
     : "none" as const
 
+  // Panel en son linki isActive'den bağımsız yükler; devre dışı link aktifmiş
+  // gibi sunulmaz (aç/PDF/WhatsApp/kopyala gizlenir), yalnız yeniden etkinleştirilir.
+  const shareLink = intake.shareLinks[0]
+  // Yeni oluşturulan link router.refresh() gelene dek props'ta yoktur → aktif say.
+  const shareActive = shareLink ? shareLink.isActive : Boolean(shareToken)
   const shareLinkFull = shareToken
     ? (typeof window !== "undefined" ? `${window.location.origin}/s/${shareToken}` : `/s/${shareToken}`)
     : null
@@ -1023,11 +1028,13 @@ export function WorkOrderDetail({
         ) : (
           <>
             <div className="flex items-center gap-2 text-xs">
-              {intake.shareLinks[0]?.isActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
-              <span className={intake.shareLinks[0]?.isActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
-                {intake.shareLinks[0]?.isActive ? "Link aktif" : "Link devre dışı"}
+              {shareActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
+              <span className={shareActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
+                {shareActive ? "Link aktif" : "Link devre dışı"}
               </span>
             </div>
+            {shareActive ? (
+              <>
             <Button variant="outline" className="w-full justify-start" asChild>
               <Link href={`/s/${shareToken}`} target="_blank" rel="noopener noreferrer">
                 <FileText className="size-4 text-muted-foreground" /> Müşteri Çıktısını Aç
@@ -1051,20 +1058,25 @@ export function WorkOrderDetail({
             >
               <Share2 className="size-4" /> WhatsApp ile Paylaş
             </Button>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Bağlantı devre dışı; müşteri çıktısı, PDF ve WhatsApp paylaşımı yeniden etkinleştirilene kadar kapalı.
+              </p>
+            )}
             <div className="flex gap-2">
-              {canToggleShare && (
+              {canToggleShare && shareLink && (
               <Button
                 type="button"
                 variant="outline"
                 size="compact"
                 onClick={async () => {
-                  const linkId = intake.shareLinks[0]?.id
-                  if (!linkId) return
+                  const linkId = shareLink.id
                   try {
                     const res = await fetch(`/api/intakes/${intake.id}/share-visibility`, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ linkId, isActive: !intake.shareLinks[0].isActive }),
+                      body: JSON.stringify({ linkId, isActive: !shareLink.isActive }),
                     })
                     if (!res.ok) {
                       toast.error(await responseErrorMessage(res))
@@ -1077,9 +1089,10 @@ export function WorkOrderDetail({
                 }}
                 className="flex-1"
               >
-                {intake.shareLinks[0]?.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
+                {shareLink.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
               </Button>
               )}
+              {shareActive && (
               <Button
                 type="button"
                 variant="outline"
@@ -1089,6 +1102,7 @@ export function WorkOrderDetail({
               >
                 <LinkIcon className="size-3.5" /> Kopyala
               </Button>
+              )}
             </div>
           </>
         )}

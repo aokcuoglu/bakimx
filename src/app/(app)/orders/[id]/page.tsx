@@ -70,7 +70,8 @@ export default async function OrderDetailPage({
             },
           },
           approvals: { orderBy: { createdAt: "desc" }, take: 1 },
-          shareLinks: { where: { isActive: true }, take: 1, orderBy: { createdAt: "desc" } },
+          // Panel devre dışı linki de görmeli (yeniden etkinleştirme); herkese açık sayfa isActive'i kendisi denetler.
+          shareLinks: { take: 1, orderBy: { createdAt: "desc" } },
         },
       },
       items: {
@@ -297,7 +298,7 @@ export default async function OrderDetailPage({
       pickedUpByPhone: intakeForm.pickedUpByPhone,
       createdAt: intakeForm.createdAt.toISOString(),
       approvedAt: intakeForm.approvedAt ? intakeForm.approvedAt.toISOString() : null,
-      shareToken: intakeForm.shareLinks[0]?.token || null,
+      shareToken: intakeForm.shareLinks[0]?.isActive ? intakeForm.shareLinks[0].token : null,
     },
     paidAmount,
     remainingAmount,
