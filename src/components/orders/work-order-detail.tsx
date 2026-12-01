@@ -430,7 +430,7 @@ export function WorkOrderDetail({
   useEffect(() => () => { photoUrlsRef.current.forEach(URL.revokeObjectURL) }, [])
 
   // Share
-  const [shareToken, setShareToken] = useState(intake.shareLinks[0]?.token || "")
+  const [generatedShareToken, setShareToken] = useState(intake.shareLinks[0]?.token || "")
 
   // Delivery OTP
   const [deliveryOtpMode, setDeliveryOtpMode] = useState(false)
@@ -843,6 +843,10 @@ export function WorkOrderDetail({
   // Panel en son linki isActive'den bağımsız yükler; devre dışı link aktifmiş
   // gibi sunulmaz (aç/PDF/WhatsApp/kopyala gizlenir), yalnız yeniden etkinleştirilir.
   const shareLink = intake.shareLinks[0]
+  // Token props'tan türetilir: başka sekmede yeni link oluşturulursa refresh sonrası
+  // eylemler eski (devre dışı) token'ı göstermez. Yerel durum yalnız yeni oluşturulan
+  // link refresh ile props'a gelene kadar köprüdür.
+  const shareToken = shareLink?.token || generatedShareToken
   // Yeni oluşturulan link router.refresh() gelene dek props'ta yoktur → aktif say.
   const shareActive = shareLink ? shareLink.isActive : Boolean(shareToken)
   const shareLinkFull = shareToken
