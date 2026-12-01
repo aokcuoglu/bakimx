@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { gateErrorResponse } from "@/lib/api-errors"
 import { requireAuth } from "@/lib/cashbox/feature-auth"
 import { getCollections, getOpenReceivables, getReceivableAging } from "@/lib/cashbox/queries"
 import { collectionPeriodFromSearchParams, resolveCollectionRange } from "@/lib/cashbox/period"
@@ -96,6 +97,8 @@ export async function GET(request: Request) {
       },
     })
   } catch (error) {
+    const gate = gateErrorResponse(error)
+    if (gate) return gate
     console.error("Export error:", error)
     return NextResponse.json({ error: "Dışa aktarma hatası" }, { status: 500 })
   }

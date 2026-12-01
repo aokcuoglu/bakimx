@@ -7,12 +7,20 @@ import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
 import {
+  AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  UnauthenticatedError,
   assertPasswordChanged,
 } from "@/lib/auth-errors"
 
-export { InternalWorkshopAccessError, PasswordChangeRequiredError, assertPasswordChanged }
+export {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+  assertPasswordChanged,
+}
 
 export interface AuthUser {
   id: string
@@ -230,7 +238,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 export async function requireIdentity(): Promise<AuthUser> {
   const user = await getCurrentUser()
   if (!user) {
-    throw new Error("Unauthorized")
+    throw new UnauthenticatedError()
   }
   // A seat deactivated mid-session must lose access immediately (not just at the
   // next login). Gating here covers every server action / page using requireAuth.
@@ -238,7 +246,7 @@ export async function requireIdentity(): Promise<AuthUser> {
     // #1210: kapatma kullanıcıyı pasifler; neden şube kapanışıysa hata sınırı
     // `BRANCH_CLOSED` digest'iyle layout'un çıkış/geçiş kararına yollar.
     if (user.homeWorkshopClosed) throw new BranchClosedError()
-    throw new Error("Hesabınız devre dışı bırakılmıştır.")
+    throw new AccountDeactivatedError()
   }
   return user
 }

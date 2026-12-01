@@ -5,7 +5,12 @@ import bcrypt from "bcryptjs"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+} from "@/lib/auth-errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
 import { prisma } from "@/lib/db"
@@ -108,7 +113,9 @@ function toErr(e: unknown, fallback = "İşlem başarısız"): Err {
   if (
     e instanceof PlanWriteLockedError ||
     e instanceof PasswordChangeRequiredError ||
-    e instanceof InternalWorkshopAccessError
+    e instanceof InternalWorkshopAccessError ||
+    e instanceof UnauthenticatedError ||
+    e instanceof AccountDeactivatedError
   ) {
     return fail(e.message)
   }

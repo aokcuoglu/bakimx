@@ -2,7 +2,12 @@ import { NextResponse } from "next/server"
 import { PermissionError, SeatLimitError } from "@/lib/rbac"
 import { PlanFeatureLockedError, PlanWriteLockedError } from "@/lib/plan"
 import { BranchClosedError } from "@/lib/branches/branch-open"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+} from "@/lib/auth-errors"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
 
 // NOT: `@/lib/auth` burada İÇE AKTARILMAZ. Çok sayıda route testi onu kısmi
@@ -44,7 +49,14 @@ export function gateErrorResponse(err: unknown): NextResponse | null {
   if (err instanceof BranchClosedError) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
   }
-  if (err instanceof PasswordChangeRequiredError || err instanceof InternalWorkshopAccessError) {
+  if (err instanceof UnauthenticatedError) {
+    return NextResponse.json({ error: err.message, code: err.code }, { status: 401 })
+  }
+  if (
+    err instanceof AccountDeactivatedError ||
+    err instanceof PasswordChangeRequiredError ||
+    err instanceof InternalWorkshopAccessError
+  ) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
   }
   if (err instanceof SeatLimitError) {
@@ -59,4 +71,19 @@ export function gateErrorResponse(err: unknown): NextResponse | null {
 
 export function apiErrorResponse(err: unknown): NextResponse {
   return gateErrorResponse(err) ?? NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
+}
+
+/**
+ * Kapı hatası fırlatabilen bir çözümlemeyi (`getCurrentUserWithWorkshop` …) çalıştırır;
+ * kapı hatasını 4xx yanıta çevirip döndürür, tanınmayan hatayı yeniden fırlatır.
+ * try/catch'siz okuma kapıları (`*RouteGuard`) için: kapı hatası 500'e düşmesin.
+ */
+export async function resolveOrGateResponse<T>(resolve: () => Promise<T>): Promise<T | NextResponse> {
+  try {
+    return await resolve()
+  } catch (err) {
+    const gate = gateErrorResponse(err)
+    if (gate) return gate
+    throw err
+  }
 }
