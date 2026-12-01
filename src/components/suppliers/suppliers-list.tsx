@@ -47,6 +47,7 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
   const router = useRouter()
   const [search, setSearch] = useState(currentFilters.q)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [toggling, setToggling] = useState<string | null>(null)
 
   // Değişen alanı mevcut filtrelerin üzerine yazar: boş değer o filtreyi kaldırır,
   // diğer filtre korunur (önceden q her koşulda geri yazılıyor → temizlenemiyordu,
@@ -84,13 +85,21 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
   const hasFilters = currentFilters.q || currentFilters.status !== "all"
 
   async function handleToggleActive(id: string, isActive: boolean) {
-    const mod = await import("@/app/(app)/suppliers/actions")
-    const res = isActive ? await mod.deactivateSupplierAction(id) : await mod.reactivateSupplierAction(id)
-    if (res.error) {
-      toast.error(res.error)
-      return
+    if (toggling) return
+    setToggling(id)
+    try {
+      const mod = await import("@/app/(app)/suppliers/actions")
+      const res = isActive ? await mod.deactivateSupplierAction(id) : await mod.reactivateSupplierAction(id)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      router.refresh()
+    } catch {
+      toast.error("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
+    } finally {
+      setToggling(null)
     }
-    router.refresh()
   }
 
   async function handleDelete(id: string) {
@@ -254,7 +263,7 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
                       </Tooltip>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button variant="ghost" size="icon" onClick={() => handleToggleActive(s.id, s.isActive)}>
+                          <Button variant="ghost" size="icon" onClick={() => handleToggleActive(s.id, s.isActive)} disabled={toggling === s.id}>
                             {s.isActive ? <Archive className="size-3.5" /> : <RotateCcw className="size-3.5" />}
                           </Button>
                         </TooltipTrigger>

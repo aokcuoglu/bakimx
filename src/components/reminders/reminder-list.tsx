@@ -127,12 +127,16 @@ export function ReminderList({ initialReminders, stats }: Props) {
             router.push(result.redirect)
             return
           }
+          if (result.error) {
+            toast.error(result.error)
+            return
+          }
           break
         }
       }
       router.refresh()
     } catch {
-      toast.error("Bir hata oluştu")
+      toast.error("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
     } finally {
       setActionLoading(null)
     }

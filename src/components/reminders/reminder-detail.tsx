@@ -132,12 +132,16 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
             router.push(result.redirect)
             return
           }
+          if (result.error) {
+            setActionError(result.error)
+            return
+          }
           router.refresh()
           break
         }
       }
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Bir hata oluştu")
+    } catch {
+      setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
     } finally {
       setActionLoading(false)
     }
@@ -159,8 +163,8 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
       }
       router.refresh()
       setShowPostpone(false)
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Bir hata oluştu")
+    } catch {
+      setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
     } finally {
       setActionLoading(false)
     }

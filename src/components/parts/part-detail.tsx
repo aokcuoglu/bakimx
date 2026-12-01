@@ -62,15 +62,24 @@ type PartType = {
 export function PartDetail({ part }: { part: PartType }) {
   const router = useRouter()
   const [showMovement, setShowMovement] = useState(false)
+  const [toggling, setToggling] = useState(false)
 
   async function handleDeactivate() {
-    const { deactivatePartAction, reactivatePartAction } = await import("@/app/(app)/parts/actions")
-    const res = part.isActive ? await deactivatePartAction(part.id) : await reactivatePartAction(part.id)
-    if (res.error) {
-      toast.error(res.error)
-      return
+    if (toggling) return
+    setToggling(true)
+    try {
+      const { deactivatePartAction, reactivatePartAction } = await import("@/app/(app)/parts/actions")
+      const res = part.isActive ? await deactivatePartAction(part.id) : await reactivatePartAction(part.id)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      router.refresh()
+    } catch {
+      toast.error("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
+    } finally {
+      setToggling(false)
     }
-    router.refresh()
   }
 
   const movementLabels: Record<string, string> = {
@@ -118,7 +127,7 @@ export function PartDetail({ part }: { part: PartType }) {
               <Edit3 className="size-3.5 mr-1" /> Düzenle
             </Button>
           </Link>
-          <Button size="sm" variant="outline" onClick={handleDeactivate}>
+          <Button size="sm" variant="outline" onClick={handleDeactivate} disabled={toggling}>
             {part.isActive ? <Archive className="size-3.5 mr-1" /> : <RotateCcw className="size-3.5 mr-1" />}
             {part.isActive ? "Pasifleştir" : "Aktifleştir"}
           </Button>
