@@ -322,3 +322,160 @@ describe("API route kapı kapsamı (#1222)", () => {
     expect(existsSync(join(APP_DIR, "api/settings/route.ts"))).toBe(false)
   })
 })
+
+/**
+ * #1282 — API route'larında çıplak oturum okuması.
+ *
+ * `requireAuth()` (ve onu kullanan `requireIdentity` / `getCurrentUser` /
+ * `isAuthenticated`, ham `getSession`) bayat kapalı-şube oturumunu REDDETMEZ:
+ * çerez kapatılmış şubeyi gösterirken çözümleme ev atölyesine düşer ve route
+ * sessizce başka şubenin verisini döndürür (#1228 QA: bayat oturumda
+ * `GET /api/search/customer-vehicle` ev atölyesinin müşterisini 200 ile verdi).
+ * Şubeye özel okuma `requireBranchAuth()` (ya da `getCurrentUserWithWorkshop()` /
+ * yazma kapıları) ile yapılır; bunlar 403 `branch_closed` fırlatır, bu yüzden
+ * çağrı `try {` içinde durmalı ki `apiErrorResponse` onu 403'e çevirsin.
+ *
+ * Bu blok bilerek kendi başına durur: PREFIX_ALLOWLIST'i ATLAMAZ (`api/auth/`,
+ * `api/payments/tami/` de taranır); muafiyet yalnız dosya+içe aktarım bazında,
+ * gerekçesiyle BARE_AUTH_ALLOWLIST'e yazılır.
+ *
+ * Kör nokta: çıplak `requireAuth`'u saran yeni bir `@/lib/**` kapısı görünmez —
+ * tarama yalnız route dosyasının kendi içe aktarımlarına bakar. Bugünkü sarmalayıcılar
+ * (`tecdocRouteGuard`, `bakimxCatalogRouteGuard`, `getirbakimRouteGuard`,
+ * `partLookupGuard`, `getAppData`) elle doğrulandı.
+ */
+
+/** Modül → bayat kapalı-şube oturumunu reddetmeyen dışa aktarımlar. */
+const BARE_SESSION_ENTRIES = new Map<string, ReadonlySet<string>>([
+  ["@/lib/auth", new Set(["requireAuth", "requireIdentity", "getCurrentUser", "isAuthenticated"])],
+  ["@/lib/session", new Set(["getSession"])],
+])
+
+/**
+ * Kaynaktaki çıplak oturum içe aktarımları (dış adlarıyla; `x as y` → `x`).
+ * `import type` ve tip-only belirteçler sayılmaz. Ad alanı (`import * as`) ve
+ * dinamik `import("…")` tek tek ad göremediği için "*" döner.
+ */
+function bareSessionImports(source: string): string[] {
+  const found = new Set<string>()
+  const named = /import\s+(type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g
+  for (const m of source.matchAll(named)) {
+    if (m[1]) continue
+    const entries = BARE_SESSION_ENTRIES.get(m[3])
+    if (!entries) continue
+    for (const part of m[2].split(",")) {
+      const spec = part.trim()
+      if (!spec || /^type\s/.test(spec)) continue
+      const exported = spec.split(/\s+as\s+/)[0].trim()
+      if (entries.has(exported)) found.add(exported)
+    }
+  }
+  const namespace = /import\s+\*\s+as\s+[\w$]+\s+from\s*["']([^"']+)["']/g
+  for (const m of source.matchAll(namespace)) if (BARE_SESSION_ENTRIES.has(m[1])) found.add("*")
+  const dynamic = /\bimport\(\s*["']([^"']+)["']\s*\)/g
+  for (const m of source.matchAll(dynamic)) if (BARE_SESSION_ENTRIES.has(m[1])) found.add("*")
+  return [...found]
+}
+
+/** Anahtar: "<src/app'e göreli route.ts yolu>::<dış ad>". */
+const BARE_AUTH_ALLOWLIST = new Map<string, string>([
+  [
+    "api/branches/switch/route.ts::requireAuth",
+    "Toparlanma yolu: bayat kapalı-şube oturumu buradan açık şubeye geçer ya da çerezi eşitler; requireBranchAuth onu kilitlerdi.",
+  ],
+  [
+    "api/branches/switch/route.ts::getSession",
+    "Toparlanma yolu: bayat çerezin workshopId'sini etkin şubeyle eşitlemek için ham oturuma yazar; bayat oturumda çalışmak zorunda.",
+  ],
+  [
+    "api/auth/resend-verification/route.ts::requireAuth",
+    "Doğrulama öncesi kilit ekranı; yalnız kendi ev atölyesinin onay alanlarını okur, şube verisi döndürmez; catch her hatayı 401'e çevirir.",
+  ],
+  [
+    "api/account/dashboard-tour/route.ts::getCurrentUser",
+    "Yalnız kimlik: çağıranın kendi User satırındaki pano turu bayrağını yazar; şube verisi okumaz/döndürmez.",
+  ],
+  [
+    "api/onboarding/route.ts::getCurrentUser",
+    "Yalnız kimlik ön denetimi (401/403 iletisi); ardından requireWritableWorkshop gelir ve bayat oturumda branch_closed fırlatır.",
+  ],
+  [
+    "api/payments/tami/initiate/route.ts::getCurrentUser",
+    "Referansla çalışan herkese açık ödeme akışında isteğe bağlı oturum; yalnız tenant uyuşmazlığını reddetmek için okunur.",
+  ],
+  [
+    "api/billing/orders/[id]/receipt/route.ts::getSession",
+    "Hesap düzeyi fatura makbuzu; sahiplik DB'deki User.workshopId ile (ya da platform yöneticisi) doğrulanır, oturum şubesine dayanmaz.",
+  ],
+])
+
+/** Handler bloğunda `requireBranchAuth(` `try {`ten önce mi (ya da try hiç yok mu)? */
+function branchAuthOutsideTry(block: string): boolean {
+  const callAt = block.indexOf("requireBranchAuth(")
+  if (callAt === -1) return false
+  const tryAt = block.indexOf("try {")
+  return tryAt === -1 || callAt < tryAt
+}
+
+describe("API route'ları bayat kapalı-şube oturumunda ev atölyesine düşmez (#1282)", () => {
+  const routes = routeFiles(APP_DIR).map((file) => ({
+    file,
+    rel: file.slice(APP_DIR.length + 1),
+  }))
+
+  test("hiçbir route allowlist dışında çıplak oturum okuması içe aktarmaz", () => {
+    const offenders: string[] = []
+    for (const { file, rel } of routes) {
+      for (const entry of bareSessionImports(readFileSync(file, "utf8"))) {
+        const key = `${rel}::${entry}`
+        if (!BARE_AUTH_ALLOWLIST.has(key)) offenders.push(key)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  test("requireBranchAuth() çağrısı try içinde (branch_closed 500'e düşmez)", () => {
+    const outside: string[] = []
+    for (const { file, rel } of routes) {
+      const source = readFileSync(file, "utf8")
+      for (const method of SCANNED_METHODS) {
+        const block = exportBlock(source, method)
+        if (block && branchAuthOutsideTry(block)) outside.push(`${rel}::${method}`)
+      }
+    }
+    expect(outside).toEqual([])
+  })
+
+  test("BARE_AUTH_ALLOWLIST'te bayat anahtar yok, her muafiyetin gerekçesi yazılı", () => {
+    for (const [key, reason] of BARE_AUTH_ALLOWLIST) {
+      expect(reason.length).toBeGreaterThan(20)
+      const [rel, entry] = key.split("::")
+      const file = join(APP_DIR, rel)
+      expect(existsSync(file)).toBe(true)
+      expect(bareSessionImports(readFileSync(file, "utf8"))).toContain(entry)
+    }
+  })
+
+  test("örnek: çıplak içe aktarım biçimleri yakalanır, şube kapıları yakalanmaz", () => {
+    expect(bareSessionImports(`import { requireAuth } from "@/lib/auth"\n`)).toEqual(["requireAuth"])
+    expect(bareSessionImports(`import { requireAuth as auth } from "@/lib/auth"\n`)).toEqual(["requireAuth"])
+    expect(
+      bareSessionImports(`import {\n  getCurrentUserWithWorkshop,\n  requireIdentity,\n  isAuthenticated,\n} from '@/lib/auth'\n`).sort()
+    ).toEqual(["isAuthenticated", "requireIdentity"])
+    expect(bareSessionImports(`import { getSession } from "@/lib/session"\n`)).toEqual(["getSession"])
+    expect(bareSessionImports(`import * as auth from "@/lib/auth"\n`)).toEqual(["*"])
+    expect(bareSessionImports(`const { requireAuth } = await import("@/lib/auth")\n`)).toEqual(["*"])
+    // Başka modülün aynı adlı dışa aktarımı (özellik kapısı) çıplak değildir.
+    expect(bareSessionImports(`import { requireAuth } from "@/lib/cashbox/feature-auth"\n`)).toEqual([])
+    expect(bareSessionImports(`import { requireBranchAuth, getCurrentUserWithWorkshop } from "@/lib/auth"\n`)).toEqual([])
+    // Yalnız tip içe aktarımı çalışma zamanında oturum okumaz.
+    expect(bareSessionImports(`import type { getCurrentUser } from "@/lib/auth"\n`)).toEqual([])
+    expect(bareSessionImports(`import { type getCurrentUser, requireBranchAuth } from "@/lib/auth"\n`)).toEqual([])
+    expect(bareSessionImports(`import { establishSession } from "@/lib/session"\n`)).toEqual([])
+
+    expect(branchAuthOutsideTry(`GET() {\n  const u = await requireBranchAuth()\n  try {\n  } catch {}\n}`)).toBe(true)
+    expect(branchAuthOutsideTry(`GET() {\n  const u = await requireBranchAuth()\n}`)).toBe(true)
+    expect(branchAuthOutsideTry(`GET() {\n  try {\n    await requireBranchAuth()\n  } catch {}\n}`)).toBe(false)
+    expect(branchAuthOutsideTry(`GET() {\n  try {\n  } catch {}\n}`)).toBe(false)
+  })
+})

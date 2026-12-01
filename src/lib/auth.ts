@@ -2,7 +2,11 @@ import { cache } from "react"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
-import { assertBranchOpen, BranchClosedError } from "@/lib/branches/branch-open"
+import {
+  assertBranchOpen,
+  BRANCH_CLOSED_SESSION_MESSAGE,
+  BranchClosedError,
+} from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
@@ -268,7 +272,7 @@ export async function requireAuth(): Promise<AuthUser> {
  */
 export async function requireBranchAuth(): Promise<AuthUser> {
   const user = await requireAuth()
-  if (user.staleClosedSession) throw new BranchClosedError()
+  if (user.staleClosedSession) throw new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE)
   return user
 }
 
@@ -282,7 +286,7 @@ export async function getCurrentUserWithWorkshop() {
   // #1210: kapatma sonrası bayat sekme, çözümleme ev atölyesine düştüğü için
   // sessizce başka şubeye yazardı. Tüm yazma kapıları ve okuma sayfaları buradan
   // geçer; layout `getCurrentUser`i kullanır ve toparlamayı kendisi yapar.
-  if (user.staleClosedSession) throw new BranchClosedError()
+  if (user.staleClosedSession) throw new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE)
   const workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
   })

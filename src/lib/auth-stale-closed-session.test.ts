@@ -3,7 +3,7 @@
  * ev atölyesine düşer. Yazma kapıları o ev atölyesine SESSİZCE yazmamalı.
  */
 import { expect, mock, test } from "bun:test"
-import { BranchClosedError } from "@/lib/branches/branch-open"
+import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 let sessionWorkshopId = "closed-branch"
 let membershipClosed = true
@@ -242,4 +242,19 @@ test("requireBranchAuth geçerli şube oturumunda kullanıcıyı döndürür (#1
   resetStale()
   sessionWorkshopId = "home"
   expect((await requireBranchAuth()).workshopId).toBe("home")
+})
+
+test("bayat oturum kapıları yenileme iletisini ve branch_closed kodunu taşır (#1282)", async () => {
+  resetStale()
+  membershipOverride = { role: "owner", isActive: false, workshop: { kind: "customer", closedAt: new Date() } }
+  const { requireBranchAuth, getCurrentUserWithWorkshop } = await import("./auth")
+  for (const gate of [requireBranchAuth, getCurrentUserWithWorkshop]) {
+    const err = await gate().then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(BranchClosedError)
+    expect((err as BranchClosedError).message).toBe(BRANCH_CLOSED_SESSION_MESSAGE)
+    expect((err as BranchClosedError).code).toBe("branch_closed")
+  }
 })

@@ -6,6 +6,14 @@ export const BRANCH_CLOSED_WRITE_MESSAGE = "Bu şube kapatılmış. Kayıt eklen
 export const BRANCH_CLOSED_MESSAGE =
   "Bağlı olduğunuz şube kapatılmış. Erişim için iş yeri sahibinizle görüşün."
 
+/**
+ * Bayat kapalı-şube oturumunda (çerez kapatılmış şubeyi gösteriyor) okuma/yazma
+ * kapısının iletisi (#1282). Yazma kapısındaki "kayıt eklenemez" metni bir arama
+ * ya da liste isteği için yanlış yönlendirir; çözüm sayfayı yenilemektir.
+ */
+export const BRANCH_CLOSED_SESSION_MESSAGE =
+  "Çalıştığınız şube kapatıldı. Devam etmek için sayfayı yenileyin."
+
 /** Kapalı şubeden sonra açık şubeye geçirilen kullanıcıya gösterilen bilgi (#1210). */
 export const BRANCH_CLOSED_SWITCHED_NOTICE =
   "Çalıştığınız şube kapatıldı. Açık şubenize yönlendirildiniz."
