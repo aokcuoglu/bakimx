@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { getOcrProvider } from "@/lib/ocr/provider"
-import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
+import { ocrProviderErrorResponse, ocrUserErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
@@ -129,6 +129,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ vin, provider: provider.name, confident: result.confident })
   } catch (err) {
+    const userError = ocrUserErrorResponse(err)
+    if (userError) return userError
     const unavailable = ocrProviderErrorResponse(err, "vin")
     if (unavailable) return unavailable
     const response = apiErrorResponse(err)

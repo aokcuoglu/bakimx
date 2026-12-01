@@ -1,7 +1,8 @@
 import { describe, expect, it, spyOn } from "bun:test"
 import Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
-import { OCR_PROVIDER_UNAVAILABLE_MESSAGE, ocrProviderErrorResponse } from "./provider-error"
+import { OCR_PROVIDER_UNAVAILABLE_MESSAGE, ocrProviderErrorResponse, ocrUserErrorResponse } from "./provider-error"
+import { OcrUserError } from "./user-error"
 
 const creditBody = {
   type: "error",
@@ -46,5 +47,25 @@ describe("ocrProviderErrorResponse", () => {
     const result = z.string().safeParse(1)
     expect(result.success).toBe(false)
     expect(ocrProviderErrorResponse(result.error, "test")).toBeNull()
+  })
+})
+
+describe("ocrUserErrorResponse", () => {
+  it("OcrUserError mesajını ve durumunu olduğu gibi döner, loglamaz", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const res = ocrUserErrorResponse(new OcrUserError("Daha net bir fotoğraf deneyin.", 422))
+      expect(res!.status).toBe(422)
+      expect(await res!.json()).toEqual({ error: "Daha net bir fotoğraf deneyin." })
+      expect(ocrUserErrorResponse(new OcrUserError("Çok büyük", 413))!.status).toBe(413)
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("sıradan Error ve sağlayıcı hatası için null döner (ham mesaj sızmaz)", () => {
+    expect(ocrUserErrorResponse(new Error("iç ayrıntı"))).toBeNull()
+    expect(ocrUserErrorResponse("x")).toBeNull()
   })
 })

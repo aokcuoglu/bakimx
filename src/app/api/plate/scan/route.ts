@@ -10,7 +10,7 @@ import { parsePlateFromText } from "@/lib/ocr/plate"
 import { plateScanResponse, shouldMatchBrand } from "@/lib/ocr/plate-scan-response"
 import { matchCatalogBrand } from "@/lib/ocr/vehicle-brand"
 import { getOcrProvider } from "@/lib/ocr/provider"
-import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
+import { ocrProviderErrorResponse, ocrUserErrorResponse } from "@/lib/ocr/provider-error"
 import { extractRegistrationText } from "@/lib/ocr/tesseract-text-extractor"
 import { assertFeature } from "@/lib/plan"
 
@@ -105,6 +105,8 @@ export async function POST(request: Request) {
     const { status, body } = plateScanResponse({ plate, brand, allowNoPlate })
     return NextResponse.json(body, { status })
   } catch (err) {
+    const userError = ocrUserErrorResponse(err)
+    if (userError) return userError
     const unavailable = ocrProviderErrorResponse(err, "plate")
     if (unavailable) return unavailable
     const response = apiErrorResponse(err)
