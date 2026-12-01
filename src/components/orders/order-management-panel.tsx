@@ -627,6 +627,7 @@ function SummaryRow({
 export function PaymentHistoryCard({
   orderId,
   collectionsLocked,
+  canSendReminder,
   grandTotal,
   hasAnyPrice,
   paidAmount,
@@ -640,6 +641,8 @@ export function PaymentHistoryCard({
 }: {
   orderId: string
   collectionsLocked: boolean
+  /** `cashbox.manage`; hatırlatma route'u aynı izinle 403 döner, burada yalnız görünürlük. */
+  canSendReminder: boolean
   grandTotal: number
   hasAnyPrice: boolean
   paidAmount: number
@@ -694,7 +697,7 @@ export function PaymentHistoryCard({
             })}
           </div>
         )}
-        {remainingAmount > 0 && hasAnyPrice && (
+        {canSendReminder && remainingAmount > 0 && hasAnyPrice && (
           <div className={cn(detail.group, detail.block)}>
             <SendReminderButton
               customerId={customerId}
