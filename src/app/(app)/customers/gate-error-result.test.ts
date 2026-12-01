@@ -67,6 +67,14 @@ const calls: [string, () => Promise<unknown>][] = [
   ["createServiceOrderAction", () => orders.createServiceOrderAction("i1")],
   ["updateOrderMetaAction", () => orders.updateOrderMetaAction("o1", new FormData())],
   ["addOrderItemAction", () => orders.addOrderItemAction(new FormData())],
+  ["deleteCustomerAction", () => customers.deleteCustomerAction("c1")],
+  ["mergeCustomersAction", () => customers.mergeCustomersAction("c1", ["c2"])],
+  ["updateCustomerContactAction", () => customers.updateCustomerContactAction("c1", new FormData())],
+  ["reopenDeliveredOrderAction", () => orders.reopenDeliveredOrderAction("o1", "neden")],
+  ["removePurchaseItemAction", () => orders.removePurchaseItemAction("i1", "o1")],
+  ["changeVehicleOwnerAction", () => vehicles.changeVehicleOwnerAction("v1", "c1")],
+  ["linkVehicleCatalogAction", () => vehicles.linkVehicleCatalogAction("v1", { catalogVehicleTypeId: 1 })],
+  ["confirmVehicleVinAction", () => vehicles.confirmVehicleVinAction("v1")],
 ]
 
 for (const [name, call] of calls) {
