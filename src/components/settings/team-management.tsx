@@ -23,6 +23,7 @@ import { PLAN_LABELS, PLAN_SEATS, type PlanTier } from "@/lib/plan"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { cn } from "@/lib/utils"
+import { GENERIC_ACTION_ERROR, gateCtaFor, isNextRedirectError } from "@/lib/action-client-error"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -175,6 +176,8 @@ export function TeamManagement({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
+  const [errorCode, setErrorCode] = useState<string | undefined>()
+  const [lockReason, setLockReason] = useState<string | null | undefined>()
   const [showInvite, setShowInvite] = useState(canManage && initialInviteOpen)
   const [showAddLocal, setShowAddLocal] = useState(false)
   const [accountMissingId, setAccountMissingId] = useState<string | null>(null)
@@ -201,21 +204,56 @@ export function TeamManagement({
   type ActionResult = {
     ok: boolean
     error?: string
+    code?: string
+    lockReason?: string | null
     inviteUrl?: string
     credentials?: IssuedCredentials
   }
 
   function run(fn: () => Promise<ActionResult>, onOk?: (r: ActionResult) => void) {
-    setError("")
+    clearError()
     startTransition(async () => {
-      const res = await fn()
+      let res: ActionResult
+      try {
+        res = await fn()
+      } catch (err) {
+        if (isNextRedirectError(err)) return
+        setError(GENERIC_ACTION_ERROR)
+        return
+      }
       if (!res.ok) {
-        setError(res.error || "İşlem başarısız")
+        setError(res.error || GENERIC_ACTION_ERROR)
+        setErrorCode(res.code)
+        setLockReason(res.lockReason)
       } else {
         onOk?.(res)
         router.refresh()
       }
     })
+  }
+
+  const errorCta = gateCtaFor(errorCode, lockReason)
+  const inviteDialogOpen = showInvite && canManage
+  // Davet diyaloğu açıkken hata diyaloğun İÇİNDE gösterilir: sayfadaki Alert modal
+  // örtüsünün altında kalır, telefonda tamamen görünmez ve odak tuzağı yüzünden
+  // CTA'ya ulaşılamazdı (#1287 QA).
+  const errorAlert = (
+    <Alert variant="destructive" className="mb-3">
+      <AlertDescription>{error}</AlertDescription>
+      {errorCta && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button asChild variant="destructive-outline">
+            <Link href={errorCta.href}>{errorCta.label}</Link>
+          </Button>
+        </div>
+      )}
+    </Alert>
+  )
+
+  function clearError() {
+    setError("")
+    setErrorCode(undefined)
+    setLockReason(undefined)
   }
 
   function copy(text: string) {
@@ -264,11 +302,7 @@ export function TeamManagement({
         </Alert>
       )}
 
-      {error && (
-        <Alert variant="destructive" className="mb-3">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      {error && !inviteDialogOpen && errorAlert}
 
       {lastInviteUrl && (
         <Alert variant="info" role="status" className="mb-4">
@@ -328,7 +362,7 @@ export function TeamManagement({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showInvite && canManage} onOpenChange={(open) => !open && setShowInvite(false)}>
+      <Dialog open={inviteDialogOpen} onOpenChange={(open) => !open && setShowInvite(false)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Ekip üyesi davet et</DialogTitle>
@@ -350,6 +384,7 @@ export function TeamManagement({
             })}
             className="space-y-3"
           >
+            {error && errorAlert}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField
                 control={inviteForm.control}
@@ -457,6 +492,8 @@ export function TeamManagement({
               onClick={() => {
                 setShowAddLocal(false)
                 setAccountMissingId(null)
+                // Önceki bir satır işleminin hatası yeni davet diyaloğunda görünmesin.
+                clearError()
                 setShowInvite(true)
               }}
             >
