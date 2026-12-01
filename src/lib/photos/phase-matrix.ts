@@ -99,18 +99,31 @@ export function flattenTypeAcrossPhases(row: PhaseMatrixRow): PhaseMatrixPhoto[]
   return row.cells.flatMap((cell) => cell.photos)
 }
 
-/** Üç aşamanın kapak kareleri (zoom carousel: Kabul → Onarım → Teslim). */
-export function phaseCoverSlides(row: PhaseMatrixRow): {
+/** Hücrenin görüntülenebilir kareleri (dosyası olanlar); diyalog ve zoom tek kaynaktan okur. */
+export function viewablePhotos(cell: PhaseMatrixCell): PhaseMatrixPhoto[] {
+  return cell.photos.filter((p) => p.fileUrl)
+}
+
+/**
+ * Satırın görüntülenebilir TÜM kareleri (zoom carousel): Kabul → Onarım →
+ * Teslim, aşama içinde hücre sırası. Dosyası olmayan kare gösterilemez, atlanır.
+ * `index`/`total` karenin kendi aşamasındaki sırasını verir ("2/3" etiketi).
+ */
+export function phaseAllSlides(row: PhaseMatrixRow): {
   phase: PhotoPhaseKey
   photo: PhaseMatrixPhoto
+  index: number
+  total: number
 }[] {
-  const slides: { phase: PhotoPhaseKey; photo: PhaseMatrixPhoto }[] = []
-  for (const cell of row.cells) {
-    const cover = cell.photos.find((p) => p.fileUrl)
-    if (!cover?.fileUrl) continue
-    slides.push({ phase: cell.phase, photo: cover })
-  }
-  return slides
+  return row.cells.flatMap((cell) => {
+    const viewable = viewablePhotos(cell)
+    return viewable.map((photo, index) => ({
+      phase: cell.phase,
+      photo,
+      index,
+      total: viewable.length,
+    }))
+  })
 }
 
 export function countFilledPhases(row: PhaseMatrixRow): number {
