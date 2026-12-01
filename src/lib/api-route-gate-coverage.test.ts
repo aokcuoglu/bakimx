@@ -11,6 +11,11 @@ import { join } from "node:path"
  * POST/PUT/PATCH/DELETE handler'ının ya kapıyı kendisinin çağırdığını ya da kapıyı
  * çağıran bir server action'a (`@/app/**` `actions` modülü) devrettiğini doğrular.
  *
+ * Bilinen kör nokta: handler bloğu bir sonraki üst düzey `export`a kadar sürer
+ * (parantez eşlemesi yok), yani handler'dan sonra gelen bir yardımcıdaki ya da
+ * yorumdaki kapı çağrısı da sayılır. Re-export biçimleri (`export { x as POST }`,
+ * yapı bozan `export const { … }`, `export *`) tarama göremeyeceği için yasaktır.
+ *
  * Muafiyet gerekirse ALLOWLIST'e (route+metot) ya da PREFIX_ALLOWLIST'e (rota
  * ağacı) GEREKÇESİYLE eklenir.
  */
@@ -37,11 +42,11 @@ const ALLOWLIST = new Map<string, string>([
   ],
   [
     "api/technician/push/route.ts::POST",
-    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue'sunda eklenecek, plan kilidi altında da çalışmalı.",
+    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue #1241'de eklenecek, plan kilidi altında da çalışmalı.",
   ],
   [
     "api/technician/push/route.ts::DELETE",
-    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue'sunda eklenecek, plan kilidi altında da çalışmalı.",
+    "Kullanıcının kendi cihaz aboneliği; şifre kapısı takip issue #1241'de eklenecek, plan kilidi altında da çalışmalı.",
   ],
   [
     "api/account/dashboard-tour/route.ts::POST",
@@ -49,7 +54,7 @@ const ALLOWLIST = new Map<string, string>([
   ],
   [
     "api/branches/switch/route.ts::POST",
-    "Oturumun aktif şubesini değiştirir, veri yazmaz; plan kilidi altında da çalışmalı.",
+    "Yalnız çağıranın kendi aktif-şube üyeliğini ve oturumunu yazar; plan kilidi altında da çalışmalı.",
   ],
   [
     "api/catalog/bakimx/match/route.ts::POST",
@@ -114,14 +119,20 @@ function actionImports(source: string): Map<string, { file: string; exported: st
   return out
 }
 
+/** Bloğun çağırdığı her `actions` içe aktarması kapılıysa ve en az biri varsa true. */
 function delegatesToGatedAction(block: string, source: string): boolean {
+  let called = 0
   for (const [local, { file, exported }] of actionImports(source)) {
     if (!new RegExp(`\\b${local}\\(`).test(block)) continue
+    called++
     const action = exportBlock(readFileSync(file, "utf8"), exported)
-    if (action && hasGate(action)) return true
+    if (!action || !hasGate(action)) return false
   }
-  return false
+  return called > 0
 }
+
+const UNSCANNABLE_EXPORT =
+  /^export\s*\{[^}]*\bas\s+(?:POST|PUT|PATCH|DELETE)\b[^}]*\}|^export\s+const\s*\{|^export\s*\*/m
 
 function prefixReason(rel: string): string | undefined {
   for (const [prefix, reason] of PREFIX_ALLOWLIST) if (rel.startsWith(prefix)) return reason
@@ -155,6 +166,13 @@ describe("API route kapı kapsamı (#1222)", () => {
       }
     }
     expect(ungated).toEqual([])
+  })
+
+  test("route'lar taramanın göremediği export biçimlerini kullanmaz", () => {
+    const offenders = files
+      .filter(({ file }) => UNSCANNABLE_EXPORT.test(readFileSync(file, "utf8")))
+      .map(({ rel }) => rel)
+    expect(offenders).toEqual([])
   })
 
   test("plan-guard'ın eski elle yazılmış kapısı hiçbir yerde kalmadı", () => {
