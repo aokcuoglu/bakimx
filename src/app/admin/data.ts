@@ -60,6 +60,7 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
         acquisitionSource: true,
         acquisitionAdvisorId: true,
         createdAt: true,
+        closedAt: true,
         // İlk kullanıcı artık e-postasız olabilir (BAK-40); sütun "iletişim
         // e-postası" gösterdiği için e-postası olan ilk üyeyi seçiyoruz.
         users: {
@@ -89,6 +90,7 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
     acquisitionSource: w.acquisitionSource,
     acquisitionAdvisorId: w.acquisitionAdvisorId,
     createdAt: w.createdAt.toISOString(),
+    closedAt: w.closedAt ? w.closedAt.toISOString() : null,
   }))
 
   return { rows, total, totalPages: Math.max(1, Math.ceil(total / WORKSHOP_PAGE_SIZE)) }
@@ -99,7 +101,9 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
 const PENDING_PREVIEW_TAKE = 10
 
 export interface AdminWorkshopSummary {
+  /** Açık iş yeri/şube; kapalılar `closed`ta ayrı sayılır (#1191). */
   total: number
+  closed: number
   pending: number
   planRequests: number
   /** En eski bekleyenden başlayan kısa liste; `pending` toplamı bundan büyük olabilir. */
@@ -110,7 +114,7 @@ export async function getAcquisitionSummary() {
   const groups = await prisma.workshop.groupBy({ by: ["acquisitionSource"], _count: { _all: true }, where: { kind: "customer" } })
   const rows = await Promise.all(groups.map(async (group) => {
     const [active, purchased, revenue] = await Promise.all([
-      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, subscriptionStatus: { in: ["active", "trialing"] } } }),
+      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, closedAt: null, subscriptionStatus: { in: ["active", "trialing"] } } }),
       prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, billingOrders: { some: { status: "confirmed", type: { not: "addon" } } } } }),
       prisma.billingOrder.aggregate({ where: { status: "confirmed", workshop: { kind: "customer", acquisitionSource: group.acquisitionSource } }, _sum: { amountMinor: true } }),
     ])
@@ -121,8 +125,9 @@ export async function getAcquisitionSummary() {
 
 /** Ops ana sayfası sayaçları — tüm tabloyu çekmeden `count` ile hesaplanır. */
 export async function getWorkshopSummary(): Promise<AdminWorkshopSummary> {
-  const [total, pending, planRequests, pendingPreview] = await Promise.all([
-    prisma.workshop.count({ where: { kind: "customer" } }),
+  const [total, closed, pending, planRequests, pendingPreview] = await Promise.all([
+    prisma.workshop.count({ where: { kind: "customer", closedAt: null } }),
+    prisma.workshop.count({ where: { kind: "customer", closedAt: { not: null } } }),
     prisma.workshop.count({ where: { kind: "customer", approvalStatus: "pending" } }),
     prisma.workshop.count({ where: { kind: "customer", requestedPlanTier: { not: null } } }),
     prisma.workshop.findMany({
@@ -133,7 +138,7 @@ export async function getWorkshopSummary(): Promise<AdminWorkshopSummary> {
     }),
   ])
 
-  return { total, pending, planRequests, pendingPreview }
+  return { total, closed, pending, planRequests, pendingPreview }
 }
 
 /** Destek talebi listesinin sunucu tarafı filtresi. Boş = filtre yok. */

@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WorkshopActions } from "@/app/admin/workshop-actions"
 import { ImpersonateButton } from "@/app/admin/impersonate-button"
+import { ReopenBranchButton } from "@/app/admin/reopen-branch-button"
+import { WorkshopBranches } from "@/app/admin/workshop-branches"
+import { getBranchReopenPreview } from "@/lib/branches/reopen-branch-db"
 import { BakimxDiscountForm } from "@/app/admin/bakimx-discount-form"
 import { WorkshopAddonsForm } from "@/app/admin/workshop-addons-form"
 import { WorkshopOcrAllowanceForm } from "@/app/admin/workshop-ocr-allowance-form"
@@ -210,6 +213,15 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   // Erişim profili ek özelliklerin hepsini zaten açıyorsa admin'e nedenini söyle (#827).
   const allUnlockedReason =
     plan.accessTier === "premium" ? (plan.isTrialing ? ("trial" as const) : ("premium" as const)) : undefined
+  // Hesabın şubeleri (#1191): kapalılar ayrışır; kapalı şube için yeniden açma önizlemesi.
+  const branchRows = workshop.organizationId
+    ? await prisma.workshop.findMany({
+        where: { organizationId: workshop.organizationId, kind: "customer" },
+        select: { id: true, name: true, city: true, closedAt: true },
+      })
+    : []
+  const reopenPreview =
+    workshop.closedAt && canManageTeam ? await getBranchReopenPreview(workshop.id) : null
   const ownerEmail = workshop.users.find((u) => u.role === "owner")?.email ?? workshop.users[0]?.email ?? null
   const acquisitionAdvisorName = workshop.acquisitionAdvisor
     ? salesAdvisorDisplayName(workshop.acquisitionAdvisor.user)
@@ -249,6 +261,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[workshop.subscriptionStatus] ?? "bg-muted")}>
                 {SUB_LABELS[workshop.subscriptionStatus] ?? workshop.subscriptionStatus}
               </Badge>
+              {workshop.closedAt && <Badge variant="secondary" className="text-[11px]">Kapalı</Badge>}
               {isIndefiniteAccess({ ...workshop, lifetimeLite: hasLifetimeLite(workshop) }) && <IndefiniteAccessBadge />}
               <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
                 {planLabel(workshop.planTier)}
@@ -258,6 +271,9 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               {[workshop.city, workshop.district].filter(Boolean).join(" / ")}
               {ownerEmail && <span> · {ownerEmail}</span>}
             </p>
+            {workshop.closedAt && (
+              <p className="text-sm text-muted-foreground mt-1">Kapanış: {formatTrDate(workshop.closedAt)}</p>
+            )}
             {plan.isTrialing && plan.trialDaysLeft != null && (
               <p className="text-sm text-primary mt-1">Deneme: {plan.trialDaysLeft} iş günü kaldı</p>
             )}
@@ -285,11 +301,14 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               )}
             </p>
           </div>
-          {can(ctx, "impersonate") && (
-            <div className="shrink-0">
-              <ImpersonateButton workshopId={workshop.id} />
-            </div>
-          )}
+          {can(ctx, "impersonate") &&
+            (workshop.closedAt ? (
+              <p className="shrink-0 text-sm text-muted-foreground">Kapalı şubede oturum açılamaz</p>
+            ) : (
+              <div className="shrink-0">
+                <ImpersonateButton workshopId={workshop.id} />
+              </div>
+            ))}
         </div>
         {can(ctx, "manageWorkshops") && (
           <WorkshopActions
@@ -306,6 +325,14 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               activeUsers,
               branchSlots: branchSlotsView,
             }}
+          />
+        )}
+        {reopenPreview && (
+          <ReopenBranchButton
+            workshopId={workshop.id}
+            name={workshop.name}
+            slots={reopenPreview.slots}
+            restorable={reopenPreview.restorable}
           />
         )}
         {can(ctx, "manageWorkshops") && <DeleteWorkshopButton workshopId={workshop.id} name={workshop.name} blockers={deleteBlockers} />}
@@ -338,6 +365,18 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           <Field label="Fatura ünvanı" value={workshop.invoiceTitle} />
           <Field label="VKN" value={workshop.taxNumber} />
         </Section>
+
+        {branchRows.length > 1 && (
+          <Section title="Şubeler" className="w-full md:col-span-2">
+            <WorkshopBranches
+              rows={branchRows.map((b) => ({
+                ...b,
+                isAccount: b.id === billingAccount.accountWorkshopId,
+                isCurrent: b.id === workshop.id,
+              }))}
+            />
+          </Section>
+        )}
 
         <Section title="Referans Kaynağı">
           <div className="grid gap-3 sm:grid-cols-2">

@@ -327,7 +327,7 @@ export async function setWorkshopBranchSlots(workshopId: string, slots: unknown)
     const rows = self.organizationId
       ? await tx.workshop.findMany({
           where: { organizationId: self.organizationId, kind: "customer" },
-          select: { id: true, createdAt: true },
+          select: { id: true, createdAt: true, closedAt: true },
         })
       : []
     const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
@@ -365,7 +365,7 @@ export async function setWorkshopBranchSlots(workshopId: string, slots: unknown)
           before: account.extraBranchSlots,
           after: parsed.data,
           paidBranchSlotsRemoved: account.paidBranchSlots - paidBranchSlots,
-          used: Math.max(0, rows.length - 1),
+          used: Math.max(0, rows.filter((r) => r.closedAt == null).length - 1),
           ...(prune.branchSlot ? { branchSlotCancellation: prune.branchSlot } : {}),
         }),
       },
