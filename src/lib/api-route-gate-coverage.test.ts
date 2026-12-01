@@ -11,6 +11,12 @@ import { join } from "node:path"
  * POST/PUT/PATCH/DELETE handler'ının ya kapıyı kendisinin çağırdığını ya da kapıyı
  * çağıran bir server action'a (`@/app/**` `actions` modülü) devrettiğini doğrular.
  *
+ * #1242 — `GET` de taranır, ama yalnız YAZIYORSA: handler bloğunda (ya da devrettiği
+ * `actions` fonksiyonunda) Prisma yazma çağrısı (`.create(`, `.update(`, `.upsert(`,
+ * `.delete(`, `…Many(`, `$executeRaw`) varsa kapı ya da gerekçeli ALLOWLIST girdisi
+ * istenir; salt-okunur GET'e dokunulmaz. Kör nokta: yazmayı `@/lib/**` yardımcısına
+ * (`activateVerifiedWorkshop(…)`, `establishSession(…)` gibi) saklayan GET görünmez.
+ *
  * Bilinen kör nokta: handler bloğu bir sonraki üst düzey `export`a kadar sürer
  * (parantez eşlemesi yok), yani handler'dan sonra gelen bir yardımcıdaki ya da
  * yorumdaki kapı çağrısı da sayılır. Re-export biçimleri (`export { x as POST }`,
@@ -25,6 +31,16 @@ const APP_DIR = join(SRC_DIR, "app")
 
 const GATES = ["requireWritableWorkshop(", "requireWritableFeatureWorkshop(", "bakimxCatalogWriteGuard("]
 const METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+/**
+ * GET yalnız yazıyorsa kapıya tabidir (#1242). Yazma, bloğa değil TÜM route
+ * dosyasına bakılarak aranır (handler üstündeki yardımcılar, `export const
+ * dynamic` sonrası); yanlış pozitifin bedeli bir ALLOWLIST girdisidir. Prisma
+ * olmayan `.delete(` / `.update(` de bilerek eşleşir: tarama fail-closed.
+ */
+const SCANNED_METHODS = [...METHODS, "GET"]
+/** Prisma yazma çağrıları — `findMany` gibi okumalar eşleşmez. */
+const WRITE_CALL =
+  /\.(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(|\$executeRaw(?:Unsafe)?\b/
 
 /** Anahtar: "<src/app'e göreli route.ts yolu>::<METOT>". */
 const ALLOWLIST = new Map<string, string>([
@@ -59,6 +75,22 @@ const ALLOWLIST = new Map<string, string>([
   [
     "api/catalog/bakimx/match/route.ts::POST",
     "POST ile yapılan salt-okunur eşleştirme; yazma yapmaz, kendi okuma kapısı vardır.",
+  ],
+  [
+    "api/intakes/photos/annotations/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
+    "api/branches/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
+    "api/technician/push/route.ts::GET",
+    "Yanlış pozitif: GET salt-okunur; dosyadaki yazma çağrıları POST/DELETE handler'ında (kendi kapı denetimiyle taranır). GET taraması tüm dosyaya baktığı için burada muaf.",
+  ],
+  [
+    "api/settings/route.ts::GET",
+    "getWorkshopSettings ilk okumada atölyenin varsayılan ayar satırını tembel oluşturur (yalnız kendi workshopId'si); plan kilidi altında da ayarlar okunabilmeli, yazma kapısı bunu kırar.",
   ],
 ])
 
@@ -131,8 +163,48 @@ function delegatesToGatedAction(block: string, source: string): boolean {
   return called > 0
 }
 
-const UNSCANNABLE_EXPORT =
-  /^export\s*\{[^}]*\bas\s+(?:POST|PUT|PATCH|DELETE)\b[^}]*\}|^export\s+const\s*\{|^export\s*\*/m
+function writesData(text: string): boolean {
+  return WRITE_CALL.test(text)
+}
+
+/** Bloğun çağırdığı `actions` fonksiyonlarından biri yazıyor mu? */
+function delegatesToWritingAction(block: string, source: string): boolean {
+  for (const [local, { file, exported }] of actionImports(source)) {
+    if (!new RegExp(`\\b${local}\\(`).test(block)) continue
+    const action = exportBlock(readFileSync(file, "utf8"), exported)
+    if (action && writesData(action)) return true
+  }
+  return false
+}
+
+/** GET yalnız yazıyorsa taranır; diğer metotlar her zaman taranır. */
+function needsGate(method: string, block: string, source: string): boolean {
+  if (method !== "GET") return true
+  return writesData(source) || delegatesToWritingAction(block, source)
+}
+
+/** Handler'ın kapı açığı: null = sorun yok, aksi halde nedeni. */
+function gateGap(method: string, block: string, source: string): string | null {
+  if (!needsGate(method, block, source)) return null
+  const gateAt = GATES.map((g) => block.indexOf(g)).filter((i) => i >= 0)
+  if (gateAt.length > 0) {
+    // Kapı hatası fırlatır; try dışında kalırsa istemci 500 alır.
+    const tryAt = block.indexOf("try {")
+    return tryAt === -1 || Math.min(...gateAt) < tryAt ? "kapı try dışında" : null
+  }
+  return delegatesToGatedAction(block, source) ? null : "kapısız"
+}
+
+const UNSCANNABLE_EXPORT = new RegExp(
+  [
+    // `export { GET }`, `export { GET } from "./x"`, `export { x as POST }`
+    "^export\\s*(?:type\\s*)?\\{[^}]*\\b(?:POST|PUT|PATCH|DELETE|GET)\\b[^}]*\\}",
+    "^export\\s+(?:let|var)\\s+(?:POST|PUT|PATCH|DELETE|GET)\\b",
+    "^export\\s+const\\s*\\{",
+    "^export\\s*\\*",
+  ].join("|"),
+  "m"
+)
 
 function prefixReason(rel: string): string | undefined {
   for (const [prefix, reason] of PREFIX_ALLOWLIST) if (rel.startsWith(prefix)) return reason
@@ -150,22 +222,68 @@ describe("API route kapı kapsamı (#1222)", () => {
     for (const { file, rel } of files) {
       if (prefixReason(rel)) continue
       const source = readFileSync(file, "utf8")
-      for (const method of METHODS) {
+      for (const method of SCANNED_METHODS) {
         const block = exportBlock(source, method)
         if (!block) continue
         if (ALLOWLIST.has(`${rel}::${method}`)) continue
-        const gateAt = GATES.map((g) => block.indexOf(g)).filter((i) => i >= 0)
-        if (gateAt.length > 0) {
-          // Kapı hatası fırlatır; try dışında kalırsa istemci 500 alır.
-          const tryAt = block.indexOf("try {")
-          if (tryAt === -1 || Math.min(...gateAt) < tryAt) ungated.push(`${rel}::${method} (kapı try dışında)`)
-          continue
-        }
-        if (delegatesToGatedAction(block, source)) continue
-        ungated.push(`${rel}::${method}`)
+        const gap = gateGap(method, block, source)
+        if (gap) ungated.push(`${rel}::${method} (${gap})`)
       }
     }
     expect(ungated).toEqual([])
+  })
+
+  test("örnek: yazan GET yakalanır, salt-okunur GET yakalanmaz", () => {
+    const writingGet = `export async function GET() {\n  await prisma.thing.update({ where: { id } })\n}\n`
+    const readingGet = `export async function GET() {\n  return prisma.thing.findMany()\n}\n`
+    const gatedGet = `export async function GET() {\n  try {\n    await requireWritableWorkshop("x")\n    await prisma.thing.deleteMany({})\n  } catch {}\n}\n`
+    const rawGet = `export async function GET() {\n  await prisma.$executeRaw\`UPDATE t SET a = 1\`\n}\n`
+    expect(gateGap("GET", exportBlock(writingGet, "GET")!, writingGet)).toBe("kapısız")
+    expect(gateGap("GET", exportBlock(rawGet, "GET")!, rawGet)).toBe("kapısız")
+    expect(gateGap("GET", exportBlock(readingGet, "GET")!, readingGet)).toBeNull()
+    expect(gateGap("GET", exportBlock(gatedGet, "GET")!, gatedGet)).toBeNull()
+    // Salt-okunur olmayan metotlar yazma çağrısı olmasa da kapı ister.
+    expect(gateGap("POST", "return 1", "")).toBe("kapısız")
+  })
+
+  test("örnek: yazma çağrısı deseni okumaları yakalamaz", () => {
+    for (const call of ["x.create(", "x.createMany(", "x.update(", "x.updateMany(", "x.updateManyAndReturn(", "x.update (", "x.upsert(", "x.delete(", "x.deleteMany(", "p.$executeRaw`"]) {
+      expect(writesData(call)).toBe(true)
+    }
+    // Prisma olmayan `.delete(` / `.update(` (Map, cache…) bilerek eşleşir: tarama fail-closed.
+    for (const call of ["x.findMany(", "x.findFirst(", "x.count(", "x.aggregate(", "p.$queryRaw`", "updateTag("]) {
+      expect(writesData(call)).toBe(false)
+    }
+  })
+
+  test("örnek: yazan action'a devreden GET yakalanır", () => {
+    const get = `import { createCustomerAction } from "@/app/(app)/customers/actions"\nexport async function GET() {\n  return createCustomerAction()\n}\n`
+    expect(delegatesToWritingAction(exportBlock(get, "GET")!, get)).toBe(true)
+    const read = `import { getIntakeAction } from "@/app/(app)/intakes/actions"\nexport async function GET() {\n  return getIntakeAction()\n}\n`
+    expect(delegatesToWritingAction(exportBlock(read, "GET")!, read)).toBe(false)
+  })
+
+  test("örnek: taranamayan export biçimleri yakalanır", () => {
+    for (const bad of [
+      "export { GET }",
+      'export { GET } from "./impl"',
+      "export { x as POST }",
+      "export { a, handler as DELETE, b }",
+      "export let GET = h",
+      "export var PUT = h",
+      "export const { GET } = h",
+      'export * from "./x"',
+    ]) {
+      expect(UNSCANNABLE_EXPORT.test(`${bad}\n`)).toBe(true)
+    }
+    for (const ok of ["export async function GET() {}", "export const GET = async () => {}", "export const dynamic = \"force-dynamic\"", "export { dynamic }"]) {
+      expect(UNSCANNABLE_EXPORT.test(`${ok}\n`)).toBe(false)
+    }
+  })
+
+  test("örnek: handler dışındaki yardımcıdaki yazma da GET'i kapıya bağlar", () => {
+    const src = `async function touch() { await prisma.t.update({}) }\nexport const dynamic = "force-dynamic"\nexport async function GET() {\n  await touch()\n}\n`
+    expect(gateGap("GET", exportBlock(src, "GET")!, src)).toBe("kapısız")
   })
 
   test("route'lar taramanın göremediği export biçimlerini kullanmaz", () => {
