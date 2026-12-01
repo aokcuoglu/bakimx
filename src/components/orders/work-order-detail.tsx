@@ -246,6 +246,8 @@ export function WorkOrderDetail({
   canReopen = false,
   canEditInfo = false,
   canPurchase = false,
+  canSendReminder = false,
+  canToggleShare = false,
   suppliers = [],
   enabledFeatures,
   currentTier,
@@ -270,6 +272,11 @@ export function WorkOrderDetail({
   // #1070 — dış alım parça ekleme (`procurement` planda açık + `parts.purchase`).
   // Karar SUNUCUDA verilir; asıl kapı `addPurchaseItemAction`ta.
   canPurchase?: boolean
+  // Tahsilat hatırlatması (`cashbox.manage`) ve paylaşım bağlantısını açıp kapatma
+  // (`order.status`). Karar SUNUCUDA verilir (route'lar aynı izinle 403 döner);
+  // burada yalnız görünürlük.
+  canSendReminder?: boolean
+  canToggleShare?: boolean
   // Dış alım formunun tedarikçi önerileri; yalnız `canPurchase` iken yüklenir.
   suppliers?: SupplierInfo[]
   enabledFeatures: readonly GatedFeature[]
@@ -1045,6 +1052,7 @@ export function WorkOrderDetail({
               <Share2 className="size-4" /> WhatsApp ile Paylaş
             </Button>
             <div className="flex gap-2">
+              {canToggleShare && (
               <Button
                 type="button"
                 variant="outline"
@@ -1071,6 +1079,7 @@ export function WorkOrderDetail({
               >
                 {intake.shareLinks[0]?.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
               </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -1619,6 +1628,7 @@ export function WorkOrderDetail({
               <PaymentHistoryCard
                 orderId={order.id}
                 collectionsLocked={collectionsLocked}
+                canSendReminder={canSendReminder}
                 grandTotal={order.totals.grandTotal}
                 hasAnyPrice={order.totals.hasAnyPrice}
                 paidAmount={order.paidAmount}

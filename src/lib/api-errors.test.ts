@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateErrorResponse } from "@/lib/api-errors"
 import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
-import { assertWritableOr403 } from "@/lib/plan-guard"
 import { PlanWriteLockedError } from "@/lib/plan"
 import { PermissionError, SeatLimitError } from "@/lib/rbac"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
@@ -58,36 +57,23 @@ describe("apiErrorResponse", () => {
   })
 })
 
-describe("assertWritableOr403 parity", () => {
-  const base = {
-    planTier: "starter",
-    subscriptionStatus: "trialing",
-    approvalStatus: "approved",
-    trialEndsAt: new Date(Date.now() - 86_400_000),
-    currentPeriodEnd: null,
-  } as const
-
-  test("locked workshop returns the same body as apiErrorResponse", async () => {
-    const locked = assertWritableOr403(base)
-    expect(locked).not.toBeNull()
-    expect(locked!.status).toBe(403)
-    const body = await locked!.json()
-    expect(body.code).toBe("plan_locked")
-    expect(body.lockReason).toBe("trial_expired")
-    expect(body).toEqual(
-      (await read(new PlanWriteLockedError(body.error, "trial_expired"))).body
-    )
+describe("gateErrorResponse", () => {
+  test("gate errors map exactly like apiErrorResponse", async () => {
+    const errors = [
+      new PermissionError("settings.manage"),
+      new PlanWriteLockedError("Kilitli", "trial_expired"),
+      new PasswordChangeRequiredError(),
+      new SeatLimitError("starter", 1, 1),
+    ]
+    for (const err of errors) {
+      const gate = gateErrorResponse(err)
+      expect(gate).not.toBeNull()
+      expect({ status: gate!.status, body: await gate!.json() }).toEqual(await read(err))
+    }
   })
 
-  test("writable workshop returns null", () => {
-    expect(
-      assertWritableOr403({
-        ...base,
-        subscriptionStatus: "active",
-        trialEndsAt: null,
-        currentPeriodEnd: new Date(Date.now() + 86_400_000),
-      })
-    ).toBeNull()
+  test("non-gate error -> null", () => {
+    expect(gateErrorResponse(new Error("boom"))).toBeNull()
   })
 })
 
@@ -102,17 +88,13 @@ describe("single mapping source (source scan)", () => {
   const root = join(import.meta.dir, "..")
   const files = [
     ...walk(join(root, "app", "api")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f)),
-    join(root, "lib", "plan-guard.ts"),
   ]
 
-  test("routes and plan-guard do not hand-map gate errors", () => {
+  test("routes do not hand-map gate errors", () => {
     for (const file of files) {
       const src = readFileSync(file, "utf8")
       expect(src.includes('"plan_locked"')).toBe(false)
-      // plan-guard.ts yakalamak için PlanWriteLockedError'a instanceof yapmak zorunda; yanıtı yine tek yardımcıdan üretir.
-      const pattern = file.endsWith("plan-guard.ts")
-        ? /instanceof\s+PasswordChangeRequiredError/
-        : /instanceof\s+(PlanWriteLockedError|PasswordChangeRequiredError)/
+      const pattern = /instanceof\s+(PlanWriteLockedError|PasswordChangeRequiredError)/
       expect(pattern.test(src)).toBe(false)
     }
   })

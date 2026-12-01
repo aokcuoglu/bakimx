@@ -421,6 +421,8 @@ export default async function OrderDetailPage({
         canReopen={actorCan(user, "order.reopen")}
         canEditInfo={actorCan(user, "order.edit")}
         canPurchase={canPurchase}
+        canSendReminder={actorCan(user, "cashbox.manage")}
+        canToggleShare={actorCan(user, "order.status")}
         suppliers={suppliers}
       />
     </AppShell>

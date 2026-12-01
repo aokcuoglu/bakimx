@@ -9,7 +9,7 @@ import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
 // dışa aktarımlarla `mock.module` eder; buradan import etmek o testleri kırar.
 // Kimlik hata sınıfları bu yüzden `@/lib/auth-errors`ta durur.
 
-/** Plan kilidi (salt-okunur mod) için tek yanıt sözleşmesi; `plan-guard.ts` de bunu kullanır. */
+/** Plan kilidi (salt-okunur mod) için tek yanıt sözleşmesi. */
 export function planLockedResponse(err: PlanWriteLockedError): NextResponse {
   return NextResponse.json(
     { error: err.message, code: err.code, lockReason: err.lockReason },
@@ -24,8 +24,11 @@ export function planLockedResponse(err: PlanWriteLockedError): NextResponse {
  * kullanıcı neden reddedildiğini öğrenemez, ve log'da gerçek hatalarla
  * yetki redleri birbirine karışır. Kapı hatası 4xx + kendi mesajıyla döner;
  * geri kalan her şey eskisi gibi jenerik 500 kalır (iç detay sızmasın).
+ *
+ * `gateErrorResponse` yalnız kapı hatalarını çevirir (başka hata için `null`);
+ * kendi log/500 yanıtı olan catch blokları önce bunu çağırır.
  */
-export function apiErrorResponse(err: unknown): NextResponse {
+export function gateErrorResponse(err: unknown): NextResponse | null {
   if (err instanceof PermissionError) {
     return NextResponse.json({ error: err.message }, { status: 403 })
   }
@@ -51,5 +54,9 @@ export function apiErrorResponse(err: unknown): NextResponse {
   if (err instanceof WorkshopQuotaExceededError) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 429 })
   }
-  return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
+  return null
+}
+
+export function apiErrorResponse(err: unknown): NextResponse {
+  return gateErrorResponse(err) ?? NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
 }

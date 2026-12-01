@@ -90,7 +90,7 @@ test("eski Lite satırı: ek özellikler de paket özellikleri de kapalı", () =
 
 test("premium + past_due: özellik kapısı sunucuyla aynı; erişim kilidi ayrı katman", () => {
   // Ödemesi gecikmiş atölye (app)/layout'taki ödeme duvarına düşer ve her
-  // yazma/OCR/şase isteği önce `assertWritableOr403` ile reddedilir. Özellik
+  // yazma/OCR/şase isteği önce `requireWritableWorkshop` ile reddedilir. Özellik
   // kapısı (`hasWorkshopFeature`) ise kayıtlı profile bakar — burada da aynısı.
   const ws = wsFields({ planTier: "premium", subscriptionStatus: "past_due" })
   expect(resolveIntakeEntitlements(ws, "owner")).toMatchObject({

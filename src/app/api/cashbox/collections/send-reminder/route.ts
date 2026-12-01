@@ -1,7 +1,7 @@
 import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { NextResponse } from "next/server"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
-import { assertWritableOr403 } from "@/lib/plan-guard"
+import { gateErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { notifyCollectionReminder } from "@/lib/communications/triggers"
 import type { SendableChannel } from "@/lib/communications/types"
@@ -9,9 +9,7 @@ import { featureLockedMessage, hasWorkshopFeature } from "@/lib/plan"
 
 export async function POST(request: Request) {
   try {
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("cashbox.manage")
     if (!hasWorkshopFeature(workshop, "cashbox")) {
       return NextResponse.json(
         { error: featureLockedMessage("cashbox"), code: "feature_locked" },
@@ -91,6 +89,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, result })
   } catch (error) {
+    const gate = gateErrorResponse(error)
+    if (gate) return gate
     console.error("Collection reminder error:", error)
     return NextResponse.json({ error: "Bir hata oluştu" }, { status: 500 })
   }
