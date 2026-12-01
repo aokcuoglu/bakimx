@@ -1,4 +1,5 @@
-import { describe, expect, it, mock } from "bun:test"
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 /**
  * BAK-60 REGRESYONU — **kalem ≠ sipariş**.
@@ -71,7 +72,7 @@ const SERVICE_ORDER = {
 }
 
 mock.module("server-only", () => ({}))
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   requireWritableWorkshop: async () => ({
     user: { id: "user-1", workshopId: "ws-1" },
     workshop: { id: "ws-1", planTier: "pro" },
@@ -80,11 +81,11 @@ mock.module("@/lib/auth", () => ({
     user: { id: "user-1", workshopId: "ws-1" },
     workshop: { id: "ws-1", planTier: "pro" },
   }),
-}))
+}, { beforeEach, afterAll })
 
 mock.module("next/cache", () => ({ revalidatePath: () => {} }))
 mock.module("@/lib/audit", () => ({ AuditLogAction: async () => {} }))
-mock.module("@/lib/cashbox/recalc", () => ({ recalcOrderPayment: async () => null }))
+await installTransparentMock(mock, "@/lib/cashbox/recalc", { recalcOrderPayment: async () => null }, { beforeEach, afterAll })
 
 const txClient = {
   serviceOrderItem: recordWrites("serviceOrderItem"),

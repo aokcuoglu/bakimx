@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 const requireBranchAuth = mock(() => Promise.resolve({ role: "owner", workshopId: "workshop-1" }))
 const findMany = mock(() => Promise.resolve([] as unknown[]))
 
-mock.module("@/lib/auth", () => ({ requireBranchAuth }))
+await installTransparentMock(mock, "@/lib/auth", { requireBranchAuth }, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({ prisma: { serviceOrder: { findMany } } }))
 
 const { GET } = await import("./route")
