@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
 import { SeatLimitError } from "@/lib/rbac"
 
 /**
