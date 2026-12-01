@@ -2,7 +2,7 @@ import { cache } from "react"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
-import { assertBranchOpen } from "@/lib/branches/branch-open"
+import { assertBranchOpen, BranchClosedError } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
@@ -37,6 +37,11 @@ export interface AuthUser {
   impersonatorAdminId?: string
   /** True when the impersonation context forbids tenant-data writes. */
   impersonationReadOnly?: boolean
+  /**
+   * Oturum çerezi kapatılmış bir şubeyi gösteriyor ve kimlik ev atölyesine düştü
+   * (#1210). Yazma kapıları bu durumda sessizce BAŞKA şubeye yazmaz.
+   */
+  staleClosedSession?: boolean
 }
 
 const USER_SELECT = {
@@ -163,6 +168,15 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         teamPermissions: null,
       }
     }
+    // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Yalnız bu
+    // başarısız yolda sorulur; kullanıcı yine ev atölyesine düşer ama işaretlenir.
+    const closed = await prisma.workshopMembership.findFirst({
+      where: { userId: user.id, workshopId: sessionWorkshopId, workshop: { closedAt: { not: null } } },
+      select: { id: true },
+    })
+    if (closed) {
+      return { ...toAuthUser(user, user.workshop.kind, user.workshopId), staleClosedSession: true }
+    }
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)
@@ -205,6 +219,10 @@ export class InternalWorkshopAccessError extends Error {
  */
 export async function getCurrentUserWithWorkshop() {
   const user = await requireAuth()
+  // #1210: kapatma sonrası bayat sekme, çözümleme ev atölyesine düştüğü için
+  // sessizce başka şubeye yazardı. Tüm yazma kapıları ve okuma sayfaları buradan
+  // geçer; layout `getCurrentUser`i kullanır ve toparlamayı kendisi yapar.
+  if (user.staleClosedSession) throw new BranchClosedError()
   const workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
   })

@@ -16,10 +16,8 @@ import {
   SESSION_BRANCH_CLOSED_REASON,
   SESSION_INVALID_REASON,
 } from "@/lib/session-recovery"
-import { getSession } from "@/lib/session"
 import { getAppHomeRoute } from "@/lib/technician-route-access"
 import { planClosedSessionRecovery } from "@/lib/branches/closed-session"
-import { isSessionBranchClosed } from "@/lib/branches/closed-session-db"
 import { BranchClosedScreen, type BranchClosedTarget } from "@/components/branches/branch-closed-screen"
 import { BranchClosedNotice } from "@/components/branches/branch-closed-notice"
 import { PlanLocked } from "@/components/billing/plan-locked"
@@ -47,12 +45,32 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // `reason` parametresi middleware'e çerezi imha etmesini söyler.
   const user = await getCurrentUser()
   if (user && !user.isActive) {
-    // Pasif hesabın şubesi de kapatılmışsa neden bellidir (#1210); çerez yine imha edilir.
+    // Pasif hesabın şubesi de kapatılmışsa neden bellidir (#1210). Taklitte kurucu
+    // oturumu çıkışa gönderilmez: bant + salt-okunur bilgi.
     const home = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
-      select: { closedAt: true },
+      select: { name: true, closedAt: true },
     })
-    if (home?.closedAt) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+    const inactivePlan = planClosedSessionRecovery({
+      isActive: false,
+      impersonating: Boolean(user.impersonatorAdminId),
+      effectiveWorkshopId: user.workshopId,
+      effectiveRole: user.role,
+      effectiveClosed: Boolean(home?.closedAt),
+      staleSessionClosed: false,
+      openMemberships: [],
+    })
+    if (inactivePlan.kind === "readonly") {
+      return (
+        <>
+          <ImpersonationBanner workshopName={home?.name ?? ""} />
+          <BranchClosedScreen mode="readonly" />
+        </>
+      )
+    }
+    if (inactivePlan.kind === "logout") {
+      redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+    }
   }
   if (!user || !user.isActive) {
     redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
@@ -93,7 +111,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // atölyesine düşürür, bu yüzden kapalılık burada çözülür. Yumuşak gezinmede layout
   // yeniden render olmaz; o yol `(app)/error.tsx`'te (BRANCH_CLOSED_DIGEST) kurtarılır.
   const membershipRows = await listUserMemberships(user.id)
-  if (impersonation && workshop.closedAt) {
+  const recovery = planClosedSessionRecovery({
+    isActive: user.isActive,
+    impersonating: impersonation,
+    effectiveWorkshopId: workshop.id,
+    effectiveRole: user.role,
+    effectiveClosed: Boolean(workshop.closedAt),
+    staleSessionClosed: Boolean(user.staleClosedSession),
+    openMemberships: membershipRows.map((row) => ({ workshopId: row.workshopId, role: row.role })),
+  })
+  if (recovery.kind === "readonly") {
     // Taklit oturumu değiştirilmez: kurucu bandı ve salt-okunur bilgi.
     return (
       <>
@@ -102,45 +129,27 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </>
     )
   }
-  if (!impersonation) {
-    let staleSessionClosed = false
-    if (!workshop.closedAt) {
-      const session = await getSession()
-      staleSessionClosed =
-        Boolean(session.workshopId) &&
-        session.workshopId !== user.workshopId &&
-        (await isSessionBranchClosed(user.id, session.workshopId as string))
+  if (recovery.kind === "logout") {
+    redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+  }
+  if (recovery.kind === "auto" || recovery.kind === "pick") {
+    const targets: BranchClosedTarget[] = membershipRows.map((row) => ({
+      workshopId: row.workshopId,
+      name: row.workshop.name,
+      city: row.workshop.city,
+      home: getAppHomeRoute(row.role),
+    }))
+    const shown =
+      recovery.kind === "auto" ? targets.filter((t) => t.workshopId === recovery.workshopId) : targets
+    if (recovery.kind === "auto" && shown.length === 0) {
+      shown.push({
+        workshopId: workshop.id,
+        name: workshop.name,
+        city: workshop.city,
+        home: getAppHomeRoute(recovery.role),
+      })
     }
-    const recovery = planClosedSessionRecovery({
-      effectiveWorkshopId: workshop.id,
-      effectiveRole: user.role,
-      effectiveClosed: Boolean(workshop.closedAt),
-      staleSessionClosed,
-      openMemberships: membershipRows.map((row) => ({ workshopId: row.workshopId, role: row.role })),
-    })
-    if (recovery.kind === "logout") {
-      redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
-    }
-    if (recovery.kind === "auto" || recovery.kind === "pick") {
-      const targets: BranchClosedTarget[] = membershipRows.map((row) => ({
-        workshopId: row.workshopId,
-        name: row.workshop.name,
-        city: row.workshop.city,
-        home: getAppHomeRoute(row.role),
-      }))
-      // Çerez bayatken etkin şube zaten açıktır; listede olmayabilir, ayrıca eklenir.
-      if (recovery.kind === "auto" && !targets.some((t) => t.workshopId === recovery.workshopId)) {
-        targets.push({
-          workshopId: workshop.id,
-          name: workshop.name,
-          city: workshop.city,
-          home: getAppHomeRoute(recovery.role),
-        })
-      }
-      const shown =
-        recovery.kind === "auto" ? targets.filter((t) => t.workshopId === recovery.workshopId) : targets
-      return <BranchClosedScreen mode={recovery.kind} targets={shown} />
-    }
+    return <BranchClosedScreen mode={recovery.kind} targets={shown} />
   }
 
   const plan = getPlanState(workshop)

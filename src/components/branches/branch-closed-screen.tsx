@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Building2 } from "lucide-react"
+import { Building2, Loader2 } from "lucide-react"
 import { logoutAction } from "@/app/(site)/(auth)/login/actions"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { Button } from "@/components/ui/button"
@@ -37,17 +37,18 @@ export function BranchClosedScreen({
   mode: Mode
   targets?: BranchClosedTarget[]
 }) {
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const started = useRef(false)
   const autoTarget = mode === "auto" ? targets[0] : undefined
 
   async function switchTo(target: BranchClosedTarget) {
     setBusyId(target.workshopId)
+    setFailure(null)
     const result = await requestBranchSwitch(target.workshopId)
     if (!result.ok) {
       setBusyId(null)
-      setFailed(true)
+      setFailure(result.message)
       return
     }
     window.location.assign(targetHref(target))
@@ -59,63 +60,64 @@ export function BranchClosedScreen({
     void switchTo(autoTarget)
   }, [autoTarget])
 
+  const failed = failure !== null
   const switching = Boolean(autoTarget) && !failed
   const listed = mode === "pick" || failed ? targets : []
 
+  let description: string
+  if (mode === "readonly") {
+    description =
+      "Taklit ettiğiniz kullanıcının şubesi kapatıldı; veri görüntülenemez. Üstteki bantta bulunan Çık düğmesiyle taklidi bitirebilirsiniz."
+  } else if (failed) {
+    description = `${failure} Aşağıdaki şubeye dokunarak tekrar deneyin.`
+  } else if (switching && autoTarget) {
+    description = `${autoTarget.name} şubesine geçiliyor…`
+  } else {
+    description = "Devam etmek için bir şube seçin."
+  }
+
   return (
-    <div className="min-h-screen bg-muted px-4 py-10">
+    <div className="min-h-dvh bg-muted px-4 py-10">
       <div className="mx-auto flex max-w-md flex-col items-center gap-6 text-center">
         <div className="flex size-14 items-center justify-center rounded-full bg-primary/10">
           <Building2 className="size-7 text-primary-strong" aria-hidden="true" />
         </div>
-        <div className="space-y-2">
-          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">Bu şube kapatılmış</h1>
-          {mode === "readonly" && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Taklit edilen kullanıcının şubesi kapatılmış; veri görüntülenemez.
-            </p>
-          )}
-          {switching && autoTarget && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {autoTarget.name} şubesine geçiliyor…
-            </p>
-          )}
-          {listed.length > 0 && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Devam etmek için bir şube seçin.
-            </p>
-          )}
+        <div role="status" aria-live="polite" className="space-y-2">
+          <h1 className="text-lg font-semibold text-foreground">Çalıştığınız şube kapatıldı</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
         </div>
-        {switching && <BrandSpinner size={40} label="Şube değiştiriliyor" />}
+        {switching && <BrandSpinner size={40} label="" />}
         {listed.length > 0 && (
           <ul className="flex w-full flex-col gap-2">
-            {listed.map((target) => (
-              <li key={target.workshopId}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="row"
-                  className="w-full"
-                  disabled={busyId !== null}
-                  onClick={() => void switchTo(target)}
-                >
-                  <span className="flex flex-col items-start text-left">
-                    <span className="font-medium text-foreground">{target.name}</span>
-                    <span className="text-xs text-muted-foreground">{target.city}</span>
-                  </span>
-                </Button>
-              </li>
-            ))}
+            {listed.map((target) => {
+              const active = busyId === target.workshopId
+              return (
+                <li key={target.workshopId}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="row"
+                    className="w-full"
+                    aria-busy={active || undefined}
+                    aria-disabled={busyId !== null || undefined}
+                    onClick={() => {
+                      if (busyId === null) void switchTo(target)
+                    }}
+                  >
+                    <span className="flex flex-col items-start text-left">
+                      <span className="font-medium text-foreground">{target.name}</span>
+                      <span className="text-xs text-muted-foreground">{active ? "Geçiliyor…" : target.city}</span>
+                    </span>
+                    {active && <Loader2 className="ml-auto animate-spin" aria-hidden="true" />}
+                  </Button>
+                </li>
+              )
+            })}
           </ul>
-        )}
-        {failed && (
-          <p role="alert" className="text-sm text-destructive-strong">
-            Şube değiştirilemedi. Listeden tekrar deneyin.
-          </p>
         )}
         {mode !== "readonly" && (
           <form action={logoutAction}>
-            <Button type="submit" variant="ghost" size="sm" className="text-muted-foreground">
+            <Button type="submit" variant="ghost" size="sm">
               Çıkış yap
             </Button>
           </form>

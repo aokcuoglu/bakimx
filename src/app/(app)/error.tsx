@@ -3,9 +3,8 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { AlertTriangle, RotateCw } from "lucide-react"
-import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { BranchClosedBoundary, isBranchClosedError } from "@/components/branches/branch-closed-boundary"
 import { Button } from "@/components/ui/button"
-import { BRANCH_CLOSED_DIGEST, BRANCH_CLOSED_WRITE_MESSAGE } from "@/lib/branches/branch-open"
 import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
 
 /**
@@ -21,28 +20,15 @@ import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
  * burada: tam sayfa yükleme `(app)/layout.tsx`'in kapalı şube kararını çalıştırır.
  */
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const branchClosed = error.digest === BRANCH_CLOSED_DIGEST
+  const branchClosed = isBranchClosedError(error)
 
   useEffect(() => {
-    if (branchClosed) {
-      window.location.replace("/")
-      return
-    }
+    if (branchClosed) return
     if (isChunkLoadError(error) && reloadOnceForChunkError()) return
     console.error("[app error boundary]", error)
   }, [error, branchClosed])
 
-  if (branchClosed) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 sm:px-6 text-center">
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold text-foreground">Bu şube kapatılmış</h1>
-          <p className="max-w-sm text-sm text-muted-foreground">{BRANCH_CLOSED_WRITE_MESSAGE}</p>
-        </div>
-        <BrandSpinner size={40} label="Açık şubenize yönlendiriliyorsunuz" />
-      </div>
-    )
-  }
+  if (branchClosed) return <BranchClosedBoundary />
 
   // The read-only message is preserved in dev; prod masks it to a generic string.
   const isReadOnly = error.message?.includes("Salt-okunur")

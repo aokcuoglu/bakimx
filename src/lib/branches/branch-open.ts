@@ -8,7 +8,11 @@ export const BRANCH_CLOSED_MESSAGE =
 
 /** Kapalı şubeden sonra açık şubeye geçirilen kullanıcıya gösterilen bilgi (#1210). */
 export const BRANCH_CLOSED_SWITCHED_NOTICE =
-  "Çalıştığınız şube kapatılmış. Açık şubenize yönlendirildiniz."
+  "Çalıştığınız şube kapatıldı. Açık şubenize yönlendirildiniz."
+
+/** Geçiş sürerken (hata sınırı ve ara ekran) gösterilen ileti (#1210). */
+export const BRANCH_CLOSED_REDIRECT_MESSAGE =
+  "Çalıştığınız şube kapatıldı. Açık şubenize yönlendiriliyorsunuz."
 
 /** Geçiş sonrası hedef sayfaya taşınan tek seferlik bilgi bayrağı (`?notice=branch_closed`). */
 export const BRANCH_CLOSED_NOTICE_PARAM = "notice"

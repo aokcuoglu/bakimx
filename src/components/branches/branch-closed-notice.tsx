@@ -17,7 +17,7 @@ function BranchClosedNoticeInner() {
 
   useEffect(() => {
     if (!active) return
-    toast.warning(BRANCH_CLOSED_SWITCHED_NOTICE, { id: "branch-closed" })
+    toast.info(BRANCH_CLOSED_SWITCHED_NOTICE, { id: "branch-closed" })
     const rest = new URLSearchParams(searchParams.toString())
     rest.delete(BRANCH_CLOSED_NOTICE_PARAM)
     const query = rest.toString()
