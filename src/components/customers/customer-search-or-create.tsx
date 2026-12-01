@@ -20,11 +20,12 @@ import type { UnifiedResult } from "@/lib/search/unified-results"
 import { formatPhoneTR, toTrUpper } from "@/lib/format"
 import {
   ALLOW_DUPLICATE_PHONE_FIELD,
+  type DuplicateKind,
   type ExistingCustomer,
 } from "@/lib/customers/duplicate-phone"
+import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
@@ -75,9 +76,12 @@ export function CustomerSearchOrCreate({
   const [city, setCity] = useState("")
   const [district, setDistrict] = useState("")
   const [address, setAddress] = useState("")
-  // When the entered phone already belongs to a customer, offer to select them
-  // or confirm creating another customer with the same number.
+  // When the entered phone (or a corporate tax number) already belongs to a
+  // customer, the default path is selecting that customer. A same-phone new
+  // record is the ghost exception; a tax-number match has no bypass (#1238).
   const [duplicates, setDuplicates] = useState<ExistingCustomer[]>([])
+  const [duplicateKind, setDuplicateKind] = useState<DuplicateKind>("phone")
+  const clearDuplicates = () => { setDuplicates([]); setError("") }
 
   useEffect(() => {
     if (creating || query.trim().length < 1) {
@@ -172,6 +176,7 @@ export function CustomerSearchOrCreate({
         success?: boolean
         id?: string
         error?: string
+        duplicateKind?: DuplicateKind
         existingCustomer?: ExistingCustomer
         existingCustomers?: ExistingCustomer[]
       }
@@ -180,7 +185,13 @@ export function CustomerSearchOrCreate({
         : data.existingCustomer
           ? [data.existingCustomer]
           : []
-      if (existing.length) { setDuplicates(existing); setError(data.error || ""); setBusy(false); return }
+      if (existing.length) {
+        setDuplicateKind(data.duplicateKind ?? "phone")
+        setDuplicates(existing)
+        setError(data.error || "")
+        setBusy(false)
+        return
+      }
       if (!data?.success || !data.id) { setError(data?.error || "Müşteri oluşturulamadı"); setBusy(false); return }
       const label = type === "corporate" ? companyName.trim() : [firstName.trim(), lastName.trim()].filter(Boolean).join(" ")
       setBusy(false)
@@ -194,8 +205,8 @@ export function CustomerSearchOrCreate({
     return (
       <div className="space-y-3 rounded-md border border-border p-3">
         <div className="flex gap-2">
-          <Button type="button" size="sm" variant={type === "individual" ? "secondary" : "outline"} className="flex-1" onClick={() => setType("individual")}>Bireysel</Button>
-          <Button type="button" size="sm" variant={type === "corporate" ? "secondary" : "outline"} className="flex-1" onClick={() => setType("corporate")}>Kurumsal</Button>
+          <Button type="button" size="sm" variant={type === "individual" ? "secondary" : "outline"} className="flex-1" onClick={() => { setType("individual"); clearDuplicates() }}>Bireysel</Button>
+          <Button type="button" size="sm" variant={type === "corporate" ? "secondary" : "outline"} className="flex-1" onClick={() => { setType("corporate"); clearDuplicates() }}>Kurumsal</Button>
         </div>
         {type === "individual" ? (
           <div className="grid grid-cols-2 gap-2">
@@ -205,7 +216,7 @@ export function CustomerSearchOrCreate({
         ) : (
           <div className="space-y-1"><Label>Şirket adı *</Label><Input autoFocus value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
         )}
-        <div className="space-y-1"><Label>Telefon *</Label><Input value={phone} onChange={(e) => { setPhone(formatPhoneTR(e.target.value)); setDuplicates([]); setError("") }} inputMode="tel" placeholder="0544 515 74 08" /></div>
+        <div className="space-y-1"><Label>Telefon *</Label><Input value={phone} onChange={(e) => { setPhone(formatPhoneTR(e.target.value)); clearDuplicates() }} inputMode="tel" placeholder="0544 515 74 08" /></div>
         <Collapsible open={showExtra} onOpenChange={setShowExtra}>
           <CollapsibleTrigger asChild>
             <Button type="button" variant="outline" size="row" className="w-full justify-between text-foreground">
@@ -221,7 +232,7 @@ export function CustomerSearchOrCreate({
                 taxNumber={taxNumber}
                 taxOffice={taxOffice}
                 onIdentityChange={setIdentityNumber}
-                onTaxNumberChange={setTaxNumber}
+                onTaxNumberChange={(v) => { setTaxNumber(v); clearDuplicates() }}
                 onTaxOfficeChange={setTaxOffice}
               />
               <CityDistrictFields
@@ -238,35 +249,27 @@ export function CustomerSearchOrCreate({
           </CollapsibleContent>
         </Collapsible>
         {duplicates.length > 0 ? (
-          <Alert variant="warning" role="status" className="space-y-2">
-            <AlertDescription>
-              {duplicates.length === 1 ? (
-                <>Bu telefon <span className="font-medium">{duplicates[0].label}</span> adlı müşteriye ait. Mevcut kaydı seçebilir veya yine de yeni müşteri oluşturabilirsiniz.</>
-              ) : (
-                <>Bu telefon {duplicates.length} müşteriye ait. Mevcut kayıtlardan birini seçebilir veya yine de yeni müşteri oluşturabilirsiniz.</>
-              )}
-            </AlertDescription>
-            {duplicates.map((customer) => (
-              <Button
-                key={customer.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                className="w-full"
-                onClick={() => onSelected(customer.id, customer.label)}
-              >
-                <User className="size-4 mr-1" /> {customer.label} müşterisini seç
-              </Button>
-            ))}
-          </Alert>
+          <DuplicateCustomerNotice
+            kind={duplicateKind}
+            duplicates={duplicates}
+            onUseExisting={(customer) => onSelected(customer.id, customer.label)}
+            onCreateAnyway={duplicateKind === "phone" ? () => void handleCreate(true) : undefined}
+            createAnywayLabel="Yine de yeni müşteri oluştur"
+            pending={busy}
+            className="bg-transparent p-0"
+          />
         ) : error ? (
           <p className="text-sm text-destructive-strong">{error}</p>
         ) : null}
+        {/* Eşleşme gösterilirken alt şerit eylem değiştirmez: seçim ya da
+            "Yine de …" uyarının içinde; burada yalnız Vazgeç kalır. */}
         <div className="flex justify-end gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={() => { setCreating(false); setError(""); setDuplicates([]) }}>Vazgeç</Button>
-          <Button variant="foreground" type="button" size="sm" onClick={() => handleCreate(duplicates.length > 0)} disabled={busy}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : duplicates.length > 0 ? "Yine de yeni müşteri oluştur" : "Müşteriyi oluştur"}
-          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => { setCreating(false); clearDuplicates() }}>Vazgeç</Button>
+          {duplicates.length === 0 && (
+            <Button variant="foreground" type="button" size="sm" onClick={() => void handleCreate()} disabled={busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : "Müşteriyi oluştur"}
+            </Button>
+          )}
         </div>
       </div>
     )

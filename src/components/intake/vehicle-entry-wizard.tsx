@@ -32,10 +32,11 @@ import { PlateScanner } from "@/components/intake/plate-scanner"
 import { RegistrationCameraScanner } from "@/components/intake/registration-camera-scanner"
 import { RuhsattanOku, type RuhsattanOkuResult } from "@/components/vehicles/ruhsattan-oku"
 import { AddonGate } from "@/components/billing/addon-gate"
-import { IntakeDuplicatePhoneNotice, IntakeOwnerCard } from "@/components/intake/intake-owner-card"
+import { IntakeOwnerCard } from "@/components/intake/intake-owner-card"
+import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
 import { VehiclePhotoCapture, createPendingVehiclePhoto, type PendingVehiclePhoto } from "@/components/intake/vehicle-photo-capture"
 import { updateCustomerContactAction } from "@/app/(app)/customers/actions"
-import { ALLOW_DUPLICATE_PHONE_FIELD, type ExistingCustomer } from "@/lib/customers/duplicate-phone"
+import { ALLOW_DUPLICATE_PHONE_FIELD, type DuplicateKind, type ExistingCustomer } from "@/lib/customers/duplicate-phone"
 import { dataUrlToBlob } from "@/lib/image/data-url"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { CrossWorkshopHistoryLoader } from "@/components/vehicles/cross-workshop-history"
@@ -71,7 +72,12 @@ import {
 type VehicleResult = Extract<UnifiedResult, { kind: "vehicle" }>
 type CustVehicle = { id: string; plate: string; brand: string; model: string }
 type OwnerSeed = { isCorporate: boolean; firstName: string; lastName: string; companyName: string; label: string }
-type DuplicatePhoneResponse = { error?: string; existingCustomer?: ExistingCustomer; existingCustomers?: ExistingCustomer[] }
+type DuplicatePhoneResponse = {
+  error?: string
+  duplicateKind?: DuplicateKind
+  existingCustomer?: ExistingCustomer
+  existingCustomers?: ExistingCustomer[]
+}
 
 /** Sunucunun "telefon başka müşteride kayıtlı" yanıtından eşleşme listesi. */
 function duplicatesFrom(data: DuplicatePhoneResponse): ExistingCustomer[] {
@@ -288,6 +294,7 @@ export function VehicleEntryWizard({
   const [ownerOriginal, setOwnerOriginal] = useState<{ vehicleId: string; customerId: string; fields: OwnerFields } | null>(null)
   const [ownerLoading, setOwnerLoading] = useState(false)
   const [ownerDupes, setOwnerDupes] = useState<ExistingCustomer[]>([])
+  const [ownerDupeKind, setOwnerDupeKind] = useState<DuplicateKind>("phone")
   const ownerPrefillFor = useRef("")
   // Müşteri açıldı ama araç kaydı düştüyse tekrar denemede ikinci müşteri açılmasın.
   // Müşteriden açılan odaklı kabulde (#832) bu müşteri "zaten var" sayılır:
@@ -823,6 +830,7 @@ export function VehicleEntryWizard({
         try {
           const res = await updateCustomerContactAction(ownerOriginal.customerId, ownerFormData(ownerForm, !!opts.allowDuplicatePhone))
           if ("error" in res && res.error) {
+            setOwnerDupeKind(("duplicateKind" in res && res.duplicateKind) || "phone")
             setOwnerDupes(duplicatesFrom(res))
             setError(res.error)
             return
@@ -850,6 +858,7 @@ export function VehicleEntryWizard({
         const existing = duplicatesFrom(data)
         if (existing.length) {
           // Mesaj kartın içinde gösterilir; üstte ayrı bir hata kutusu tekrar etmez.
+          setOwnerDupeKind(data.duplicateKind ?? "phone")
           setOwnerDupes(existing)
           setError("")
           return
@@ -1280,11 +1289,17 @@ export function VehicleEntryWizard({
       {/* ——— Adım: araç bilgileri — odaklı plaka akışı ——— */}
       {step === "vehicle" && plateFirst && !ruhsatView && (
         <div className="space-y-5">
-          <IntakeDuplicatePhoneNotice
+          {/* Kaydet düğmesi ekranın altında: uyarı adımın EN ÜSTÜNDE. Yeni
+              plakada her eşleşme "Bu müşteriyi kullan" ile sahip yapılabilir;
+              kayıtlı plakada sahip değişmez, yalnız iletişim güncellenir (#1238). */}
+          <DuplicateCustomerNotice
             ref={ownerDupesRef}
+            kind={ownerDupeKind}
             duplicates={ownerDupes}
             onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}
-            onConfirm={() => void submitPlateFirst({ allowDuplicatePhone: true })}
+            onCreateAnyway={() => void submitPlateFirst({ allowDuplicatePhone: true })}
+            createAnywayLabel={duplicate ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
+            pending={saving}
           />
           {/* Ruhsat okuma bu ekranın asıl işi değil: başlığın yanında tek düğme.
               Dokununca "Aracı Çek" ile aynı tam ekran kamera açılır (ruhsatı

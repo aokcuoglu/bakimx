@@ -8,6 +8,7 @@ import { type CustomerRow } from "@/components/customers/customer-list"
 import { summarizeCustomerOrders } from "@/lib/customer-totals"
 import { istanbulMonthStart } from "@/lib/istanbul-time"
 import type { Prisma } from "@prisma/client"
+import { findCustomerIdsByNameKey } from "@/lib/customers/name-search"
 
 type SP = { q?: string; type?: string; tag?: string; source?: string }
 
@@ -23,7 +24,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
 
   const where: Prisma.CustomerWhereInput = { workshopId: user.workshopId }
   if (q) {
+    // Boşluk / Türkçe harf duyarsız ad eşleşmesi: "abcoto" → "ABC OTO" (#1238).
+    const nameKeyIds = await findCustomerIdsByNameKey(prisma, user.workshopId, q, 500)
     where.OR = [
+      ...(nameKeyIds.length ? [{ id: { in: nameKeyIds } }] : []),
       { firstName: { contains: q, mode: "insensitive" } },
       { lastName: { contains: q, mode: "insensitive" } },
       { fullName: { contains: q, mode: "insensitive" } },

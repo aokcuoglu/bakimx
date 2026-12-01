@@ -6,6 +6,7 @@ import { buildUnifiedResults } from "@/lib/search/unified-results"
 import { phoneSearchTerm } from "@/lib/search/phone-search"
 import { normalizePlate } from "@/lib/format"
 import { plateSearchTerm } from "@/lib/search/plate-search"
+import { findCustomerIdsByNameKey } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
   const user = await requireAuth()
@@ -53,21 +54,24 @@ export async function GET(request: Request) {
   // Üç harften kısa terimlerde 2. katman atlanır: hem gereksiz tarama olur hem
   // de neredeyse tüm kayıtlar eşleşir.
   const phoneQ = phoneSearchTerm(q)
-  const phoneDigitMatchIds =
+  // Ad araması boşluk / Türkçe harf duyarsız (#1238): "abcoto" → "ABC OTO",
+  // "isik" → "IŞIK". Telefon sorgusuyla aynı desen: raw SQL id'lere iner.
+  const [phoneDigitMatchIds, nameKeyIds] = await Promise.all([
     phoneQ.length >= 3
-      ? (
-          await prisma.$queryRaw<{ id: string }[]>`
-            SELECT id FROM "Customer"
-            WHERE "workshopId" = ${user.workshopId}
-              AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${phoneQ}%`}
-            LIMIT 8
-          `
-        ).map((r) => r.id)
-      : []
+      ? prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Customer"
+          WHERE "workshopId" = ${user.workshopId}
+            AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${phoneQ}%`}
+          LIMIT 8
+        `.then((rows) => rows.map((r) => r.id))
+      : Promise.resolve([] as string[]),
+    findCustomerIdsByNameKey(prisma, user.workshopId, q, 8),
+  ])
 
   const phoneClauses: Prisma.CustomerWhereInput[] = [
     ...(phoneQ && phoneQ !== q ? [{ phone: { contains: phoneQ } } satisfies Prisma.CustomerWhereInput] : []),
     ...(phoneDigitMatchIds.length ? [{ id: { in: phoneDigitMatchIds } } satisfies Prisma.CustomerWhereInput] : []),
+    ...(nameKeyIds.length ? [{ id: { in: nameKeyIds } } satisfies Prisma.CustomerWhereInput] : []),
   ]
 
   const customerSelect = Prisma.validator<Prisma.CustomerSelect>()({

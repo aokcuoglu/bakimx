@@ -36,6 +36,7 @@ test("existing owner without confirmation → warning, not a hard block payload"
   expect(result.ok).toBe(false)
   if (result.ok) throw new Error("expected warning")
   expect(result.error).toBe("Bu telefon numarası zaten AHMET YILMAZ adlı müşteriye ait.")
+  expect(result.duplicateKind).toBe("phone")
   expect(result.existingCustomers).toEqual([{ id: "c1", label: "AHMET YILMAZ" }])
   expect(result.existingCustomer).toEqual({ id: "c1", label: "AHMET YILMAZ" })
 })
@@ -68,10 +69,30 @@ test("create surfaces keep the warn-then-confirm contract", () => {
   const actions = readFileSync(join(ROOT, "src", "app", "(app)", "customers", "actions.ts"), "utf8")
   const search = readFileSync(join(ROOT, "src", "components", "customers", "customer-search-or-create.tsx"), "utf8")
   const form = readFileSync(join(ROOT, "src", "components", "customers", "customer-create-form.tsx"), "utf8")
+  const wizard = readFileSync(join(ROOT, "src", "components", "intake", "vehicle-entry-wizard.tsx"), "utf8")
   expect(actions).toContain("resolveDuplicatePhone")
   expect(actions).toContain("isDuplicatePhoneConfirmed")
+  expect(actions).toContain("duplicateKind: duplicate.duplicateKind")
   expect(search).toContain("ALLOW_DUPLICATE_PHONE_FIELD")
-  expect(search).toContain("Yine de yeni müşteri oluştur")
   expect(form).toContain("ALLOW_DUPLICATE_PHONE_FIELD")
+  expect(wizard).toContain("ALLOW_DUPLICATE_PHONE_FIELD")
+  // #1238: three surfaces share one notice; using the existing customer is the
+  // primary action, a same-phone new record is only offered for phone matches.
+  for (const source of [search, form, wizard]) {
+    expect(source).toContain("<DuplicateCustomerNotice")
+  }
+  expect(search).toContain("onUseExisting={(customer) => onSelected(customer.id, customer.label)}")
+  expect(search).toContain('onCreateAnyway={duplicateKind === "phone" ?')
+  expect(form).toContain('onCreateAnyway={duplicateKind === "phone" ?')
   expect(form).toContain("Yine de kaydet")
+  expect(wizard).toContain("onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}")
+})
+
+test("shared notice: existing customer is primary, create-anyway is ghost and phone-only", () => {
+  const notice = readFileSync(join(ROOT, "src", "components", "customers", "duplicate-customer-notice.tsx"), "utf8")
+  expect(notice).toContain('useExistingLabel = "Bu müşteriyi kullan"')
+  expect(notice).toContain('createAnywayLabel = "Yine de yeni müşteri oluştur"')
+  expect(notice).toContain("const showCreateAnyway = !tax && !!onCreateAnyway")
+  expect(notice).toMatch(/variant="ghost"[\s\S]*onClick=\{onCreateAnyway\}/)
+  expect(notice).toContain("Aynı vergi numarasıyla ikinci müşteri açılamaz.")
 })
