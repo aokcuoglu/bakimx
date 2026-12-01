@@ -339,7 +339,9 @@
      body'nin doğrudan çocuğu olduğundan bunu miras alır ve dokunuşlar toast'ın
      altına düşer. Açıkça `auto` ver (Dialog/Sheet açıkken de eylem düğmesi çalışsın). */
   pointer-events: auto;
-  /* <600px: sonner mobil offset'i kullanır */
+  /* <600px: sonner mobil offset'i kullanır. Açık Dialog/Sheet varken toaster
+     bu genişlikte üste geçer (`position="top-center"`, #1208) — diyalog alt
+     çubuğu aynı bantta duruyor; üst pay `sonner.tsx`teki `mobileOffset`ten gelir. */
   --mobile-offset-bottom: calc(78px + env(safe-area-inset-bottom)) !important;
   /* 600–1023px: masaüstü offset'i kullanılır ama alt nav hâlâ ekranda */
   --offset-bottom: calc(86px + env(safe-area-inset-bottom)) !important;
