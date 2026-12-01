@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { BakimxCategoryNode, BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/bakimx/*` uçlarının İSTEMCİ tarafı (BAK-35).
@@ -38,7 +39,7 @@ export function resetBakimxGateCache(): void {
 async function getJson<T>(url: string, key: string): Promise<BakimxFetchResult<T>> {
   if (gateLocked) return { status: "locked" }
   try {
-    const res = await fetch(url)
+    const res = await branchFetch(url)
     if (res.status === 403) {
       gateLocked = true
       return { status: "locked" }
@@ -103,7 +104,7 @@ export async function fetchBakimxMatches(
   if (articleNumbers.length === 0) return { status: "ok", data: {} }
 
   try {
-    const res = await fetch("/api/catalog/bakimx/match", {
+    const res = await branchFetch("/api/catalog/bakimx/match", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ articleNumbers, vehicleTypeId: vehicleTypeId ?? undefined }),
@@ -151,7 +152,7 @@ export async function createBakimxOrder(input: {
   note?: string
 }): Promise<{ ok: true; orderId: string } | { ok: false; error: string }> {
   try {
-    const res = await fetch("/api/catalog/bakimx/orders", {
+    const res = await branchFetch("/api/catalog/bakimx/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),

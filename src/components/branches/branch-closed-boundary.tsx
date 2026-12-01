@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { BRANCH_CLOSED_DIGEST, BRANCH_CLOSED_REDIRECT_MESSAGE } from "@/lib/branches/branch-open"
+import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
 
 /** Hata sınırlarının ortak ayrımı: üretimde yalnız `digest` korunur (#1210). */
 export function isBranchClosedError(error: { digest?: string }): boolean {
@@ -11,11 +12,12 @@ export function isBranchClosedError(error: { digest?: string }): boolean {
 
 /**
  * Kapalı şube hatası için ortak sınır gövdesi. Tam sayfa yükleme `(app)/layout.tsx`'in
- * kapalı şube kurtarmasını çalıştırır (`/` rol ana sayfasına gider).
+ * kapalı şube kurtarmasını çalıştırır (`/` rol ana sayfasına gider). `branchFetch` ile
+ * aynı kilidi paylaşır: bir fetch kurtarmayı zaten başlattıysa ikinci gezinme yapılmaz (#1294).
  */
 export function BranchClosedBoundary() {
   useEffect(() => {
-    window.location.replace("/")
+    recoverFromBranchClosed()
   }, [])
 
   return (

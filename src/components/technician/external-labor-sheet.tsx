@@ -11,6 +11,7 @@ import { FormSurface, type FormSurfaceKind } from "@/components/shared/form-surf
 import { parseTRYToKurus } from "@/lib/money"
 import { formatTrDate } from "@/lib/format-date"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Dış İşçilik Ekle" — teknisyenin araca dışarıda yaptırdığı işçiliği (rot
@@ -140,7 +141,7 @@ export function ExternalLaborSheet({
 
     setSubmitting(true)
     try {
-      const res = await fetch(
+      const res = await branchFetch(
         editing ? `/api/orders/items?id=${item.id}&orderId=${orderId}` : "/api/orders/items",
         { method: editing ? "PATCH" : "POST", body: fd },
       )

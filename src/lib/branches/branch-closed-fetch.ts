@@ -1,10 +1,12 @@
 import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 /**
- * Bayat kapalı-şube oturumunda (#1282) API okuma rotaları 403 `branch_closed`
- * döner. İstemci fetch tüketicileri bunu genel bir hata gibi göstermez: tek bir
- * tam sayfa yüklemesiyle `/`'e gider ve (app) layout'unun kapalı şube kurtarması
- * (planClosedSessionRecovery) oturumu açık şubeye geçirir (#1292).
+ * Bayat kapalı-şube oturumunda (#1282) iş yeri API rotaları (okuma ve yazma) 403
+ * `branch_closed` döner. İstemci fetch tüketicileri bunu genel bir hata gibi
+ * göstermez: tek bir tam sayfa yüklemesiyle `/`'e gider ve (app) layout'unun
+ * kapalı şube kurtarması (planClosedSessionRecovery) oturumu açık şubeye geçirir
+ * (#1292). İstemcinin iş yeri `/api` çağrıları bu yardımcıdan geçer (#1294; kapı:
+ * `branch-closed-fetch-coverage.test.ts`).
  *
  * Neden `/`: kayıt sayfaları kapalı şubeye aittir, olduğu yerde yenilemek aynı
  * 403'e düşerdi.

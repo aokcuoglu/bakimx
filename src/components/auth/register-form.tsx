@@ -112,6 +112,7 @@ import { createRegisterFormSchema } from "@/lib/validations/register-form"
 import { onboardingSchema } from "@/lib/validations/onboarding"
 import { FIRST_ONBOARDING_PATH, onboardingStepIndex, onboardingStepPath } from "@/lib/onboarding-steps"
 import { typedResolver } from "@/lib/validations/resolver"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type IconType = ComponentType<{ className?: string }>
 
@@ -391,7 +392,7 @@ export function RegisterForm({
 
     try {
       if (onboarding) {
-        const response = await fetch("/api/onboarding", {
+        const response = await branchFetch("/api/onboarding", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sector: values.sector, businessFeatures: values.businessFeatures, teamSize: values.teamSize, selectedModules: values.selectedModules, setupPreference: values.setupPreference }),

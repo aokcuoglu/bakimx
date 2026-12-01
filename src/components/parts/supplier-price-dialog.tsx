@@ -17,6 +17,7 @@ import {
 } from "@/lib/parts/supplier-price-responses"
 import { transactionalAvailability } from "./supplier-offer-availability"
 import { formatTrDateTime } from "@/lib/format-date"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type PartInfo = { name: string; sku?: string | null; brand?: string | null }
 type SelectedOffer = { product: GetirbakimExactProduct; offer: GetirbakimOffer }
@@ -46,7 +47,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
   useEffect(() => {
     if (!open || !partNo) return
     const controller = new AbortController()
-    void fetch(`/api/catalog/getirbakim/offers?partNo=${encodeURIComponent(partNo)}`, { signal: controller.signal })
+    void branchFetch(`/api/catalog/getirbakim/offers?partNo=${encodeURIComponent(partNo)}`, { signal: controller.signal })
       .then(async (response) => {
         const data = await readOfferResponse(response)
         setRequest({
@@ -65,7 +66,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
     idempotencyKey.current = null
     setSelected({ product, offer }); setQuote(null); setConfirmationChanged(false); setPending(true)
     try {
-      const response = await fetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "quote", selectedOfferId: offer.selectedOfferId, quantity: purchaseQuantity }) })
+      const response = await branchFetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "quote", selectedOfferId: offer.selectedOfferId, quantity: purchaseQuantity }) })
       setQuote(await readQuoteResponse(response))
     } catch (error) { toast.error(error instanceof Error ? error.message : "Bağlayıcı fiyat alınamadı.") }
     finally { setPending(false) }
@@ -85,7 +86,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
     idempotencyKey.current ??= crypto.randomUUID()
     setPending(true)
     try {
-      const response = await fetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      const response = await branchFetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         action: "purchase", orderId, orderItemId, idempotencyKey: idempotencyKey.current,
         externalProductId: selected.product.sourceProductId, selectedOfferId: selected.offer.selectedOfferId,
         // One work-order item = one contract line; GetirBakım binds its quoted unit net price.

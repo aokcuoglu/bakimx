@@ -20,7 +20,8 @@ test("hata sınırları kapalı şubeyi ortak bileşenle tanır ve tam yükleme 
   }
   const shared = read("src/components/branches/branch-closed-boundary.tsx")
   expect(shared).toContain("BRANCH_CLOSED_DIGEST")
-  expect(shared).toContain("window.location.replace")
+  expect(shared).toContain("recoverFromBranchClosed(")
+  expect(shared).not.toContain("window.location.replace")
 })
 
 test("yazma kapılarının ortak noktası bayat kapalı şube çerezinde fırlatır (#1210)", () => {

@@ -34,6 +34,7 @@ import { buildBakimxCategoryBranch, isBakimxNode } from "@/lib/parts/bakimx-tree
 import type { ArticleSummary, CategoryMatch, CategoryNode } from "@/lib/tecdoc/types"
 import { CATEGORY_MATCH_LIMIT, searchCategoryTree } from "@/lib/tecdoc/tree"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /** Vehicle fields the picker needs: the catalog link + VIN/hints to build it. */
 export type PickerVehicle = {
@@ -194,7 +195,7 @@ export function TecdocPartPicker({
     setError("")
     try {
       const base = `/api/tecdoc/categories?vehicleId=${tecdocTypeId}`
-      const res = await fetch(supplierId != null ? `${base}&supplierId=${supplierId}` : base)
+      const res = await branchFetch(supplierId != null ? `${base}&supplierId=${supplierId}` : base)
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Katalog yüklenemedi.")
       let cats = (data.categories as CategoryNode[]) ?? []
@@ -202,7 +203,7 @@ export function TecdocPartPicker({
       // sağlayıcıda marka→kategori ters-indeksi yok). Boş dönerse çıkmaz sokak
       // olmasın diye tam ağaca düş.
       if (supplierId != null && cats.length === 0) {
-        const full = await fetch(base)
+        const full = await branchFetch(base)
         const fullData = await full.json()
         if (full.ok) cats = (fullData.categories as CategoryNode[]) ?? []
       }
@@ -281,7 +282,7 @@ export function TecdocPartPicker({
           q: trimmedQuery,
           limit: String(SEARCH_LIMIT),
         })
-        const res = await fetch(`/api/tecdoc/articles/search?${qs.toString()}`)
+        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
         const data = await res.json()
         if (!active) return
         const list: ArticleSearchResult[] = res.ok && Array.isArray(data.articles) ? data.articles : []
@@ -317,7 +318,7 @@ export function TecdocPartPicker({
     try {
       // TecDoc parçalarını ve kategoriyle bağlı BakımX ürünlerini paralel yükle
       const [articlesRes, bakimxRes] = await Promise.all([
-        fetch(`/api/tecdoc/articles?vehicleId=${tecdocTypeId}&categoryId=${node.id}`),
+        branchFetch(`/api/tecdoc/articles?vehicleId=${tecdocTypeId}&categoryId=${node.id}`),
         fetchBakimxProductsByTecdocCategory(node.id, vehicleTypeId),
       ])
 

@@ -119,6 +119,7 @@ import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
 import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 // Header aksiyon ikonları (eski orders ekranıyla aynı görünüm). Hedef duruma göre;
 // geri dönüş geçişi ileri geçişin ikonunu almasın diye `ORDER_BACK_ACTION_ICONS`
@@ -441,7 +442,7 @@ export function WorkOrderDetail({
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(`/api/orders/${order.id}/status`, {
+      const res = await branchFetch(`/api/orders/${order.id}/status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus }),
@@ -494,7 +495,7 @@ export function WorkOrderDetail({
       formData.set("discountAmount", String(liraToKurus(Math.max(0, Number(metaDraft.discountAmount) || 0))))
       formData.set("taxRate", String(percentToBps(Number(metaDraft.taxRate) || 0)))
       formData.set("notes", metaDraft.notes)
-      const res = await fetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
+      const res = await branchFetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         setEditingMeta(false)
@@ -529,7 +530,7 @@ export function WorkOrderDetail({
       formData.set("discountAmount", String(order.discountAmount ?? 0))
       formData.set("taxRate", String(STANDARD_TAX_BPS))
       formData.set("notes", order.notes ?? "")
-      const res = await fetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
+      const res = await branchFetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         setMetaDraft((draft) => ({ ...draft, taxRate: String(bpsToPercent(STANDARD_TAX_BPS)) }))
@@ -565,7 +566,7 @@ export function WorkOrderDetail({
     setSavingInfo(true)
     setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}`, {
+      const res = await branchFetch(`/api/intakes/${intake.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -643,7 +644,7 @@ export function WorkOrderDetail({
     if (photoPhase) formData.set("phase", photoPhase)
     if (file) formData.set("file", file)
     try {
-      const res = await fetch("/api/intakes/photos", { method: "POST", body: formData })
+      const res = await branchFetch("/api/intakes/photos", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) return { ok: true }
       return { ok: false, error: data.error || "Fotoğraf eklenemedi" }
@@ -713,7 +714,7 @@ export function WorkOrderDetail({
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/share`, { method: "POST" })
+      const res = await branchFetch(`/api/intakes/${intake.id}/share`, { method: "POST" })
       const data = await res.json()
       if (data.success) {
         setShareToken(data.token)
@@ -729,7 +730,7 @@ export function WorkOrderDetail({
   async function handleRequestDeliveryOtp() {
     setLoading(true); setError(""); setDeliverySentCode(null); setDeliveryOtpCode("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/delivery-otp`, { method: "POST" })
+      const res = await branchFetch(`/api/intakes/${intake.id}/delivery-otp`, { method: "POST" })
       const data = await res.json() as { success?: boolean; otpCode?: string; error?: string }
       if (data.success) {
         setDeliveryOtpMode(true)
@@ -745,7 +746,7 @@ export function WorkOrderDetail({
   async function handleVerifyDeliveryOtp() {
     setLoading(true); setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/delivery-otp/verify`, {
+      const res = await branchFetch(`/api/intakes/${intake.id}/delivery-otp/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: deliveryOtpCode }),
@@ -1077,7 +1078,7 @@ export function WorkOrderDetail({
                 onClick={async () => {
                   const linkId = shareLink.id
                   try {
-                    const res = await fetch(`/api/intakes/${intake.id}/share-visibility`, {
+                    const res = await branchFetch(`/api/intakes/${intake.id}/share-visibility`, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ linkId, isActive: !shareLink.isActive }),
