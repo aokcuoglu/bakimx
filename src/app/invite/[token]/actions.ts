@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { hashInviteToken, isInviteExpired } from "@/lib/invite"
-import { assertSeatAvailableTx } from "@/lib/rbac"
+import { assertSeatAvailableTx, SeatLimitError } from "@/lib/rbac"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -113,6 +113,8 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
     await AuditLogAction(newUser.workshopId, newUser.id, "Invite", invite.id, "invite_accepted")
     return { ok: true }
   } catch (err) {
+    // SeatLimitError artık `code` taşıyor; aşağıdaki "kodsuz = kullanıcı mesajı" kuralına düşmesin.
+    if (err instanceof SeatLimitError) return { ok: false, error: err.message }
     const code = (err as { code?: string })?.code
     if (code === "P2002") {
       return { ok: false, error: "Bu e-posta zaten kayıtlı. Giriş yapmayı deneyin." }

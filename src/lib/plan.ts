@@ -442,6 +442,7 @@ export function getPlanState(workshop: WorkshopPlanFields): PlanState {
  * (`plan_locked`) plus the user-facing message.
  */
 export class PlanWriteLockedError extends Error {
+  readonly code = "plan_locked"
   readonly lockReason: LockReason
   constructor(message: string, lockReason: LockReason) {
     super(message)
