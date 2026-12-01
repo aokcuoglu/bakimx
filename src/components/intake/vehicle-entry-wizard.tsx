@@ -33,7 +33,7 @@ import { RegistrationCameraScanner } from "@/components/intake/registration-came
 import { RuhsattanOku, type RuhsattanOkuResult } from "@/components/vehicles/ruhsattan-oku"
 import { AddonGate } from "@/components/billing/addon-gate"
 import { IntakeOwnerCard } from "@/components/intake/intake-owner-card"
-import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
+import { DuplicateCustomerNotice, EDIT_PHONE_HINT, revealDuplicateNotice } from "@/components/customers/duplicate-customer-notice"
 import { VehiclePhotoCapture, createPendingVehiclePhoto, type PendingVehiclePhoto } from "@/components/intake/vehicle-photo-capture"
 import { updateCustomerContactAction } from "@/app/(app)/customers/actions"
 import { ALLOW_DUPLICATE_PHONE_FIELD, type DuplicateKind, type ExistingCustomer } from "@/lib/customers/duplicate-phone"
@@ -105,6 +105,12 @@ function ownerFormData(o: OwnerFields, allowDuplicatePhone: boolean): FormData {
   if (allowDuplicatePhone) fd.set(ALLOW_DUPLICATE_PHONE_FIELD, "on")
   return fd
 }
+
+// Kayıtlı plakada sahip kartı vergi numarası yazmaz ama tipi Kurumsal'a
+// çevirebilir; kayıttaki vergi numarası başka bir müşterideyse sunucu bunu
+// engeller (#1238). Atlatma yok — ilerleme yolu tarif edilir.
+const REGISTERED_OWNER_TAX_HINT =
+  "Bu kaydın vergi numarası başka bir müşteride. Bireysel bırakarak devam edebilirsiniz; vergi numarasını müşteri sayfasından düzeltin ya da kayıtları Müşteriler › Olası Mükerrerler ekranından birleştirin."
 
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
@@ -507,7 +513,7 @@ export function VehicleEntryWizard({
   const ownerDupesRef = useRef<HTMLDivElement>(null)
   const hasOwnerDupes = ownerDupes.length > 0
   useEffect(() => {
-    if (hasOwnerDupes) ownerDupesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    if (hasOwnerDupes) revealDuplicateNotice(ownerDupesRef.current)
   }, [hasOwnerDupes])
 
   // ——— Odaklı plaka akışı: plaka kayıtlıysa müşteri kartını sahiple doldur ———
@@ -1299,6 +1305,7 @@ export function VehicleEntryWizard({
             onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}
             onCreateAnyway={() => void submitPlateFirst({ allowDuplicatePhone: true })}
             createAnywayLabel={duplicate ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
+            hint={duplicate ? (ownerDupeKind === "taxNumber" ? REGISTERED_OWNER_TAX_HINT : EDIT_PHONE_HINT) : undefined}
             pending={saving}
           />
           {/* Ruhsat okuma bu ekranın asıl işi değil: başlığın yanında tek düğme.

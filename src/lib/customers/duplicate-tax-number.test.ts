@@ -172,3 +172,19 @@ describe("müşteri action'ları vergi no engelini uygular", () => {
     expect(body("updateCustomerContactAction")).toContain("findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)")
   })
 })
+
+describe("vergi no eşleşmesinin arayüz yolu", () => {
+  const read = (...parts: string[]) => readFileSync(join(ROOT, "src", ...parts), "utf8")
+
+  test("müşteri arama/oluşturma: alan hatası ve kapalı Vergi bölümü açılır", () => {
+    const search = read("components", "customers", "customer-search-or-create.tsx")
+    expect(search).toMatch(/kind === "taxNumber"\) setShowExtra\(true\)/)
+    expect(search).toMatch(/duplicateKind === "taxNumber"\s*\?\s*\{ taxNumber:/)
+  })
+
+  test("kayıtlı plakada vergi no engeli ilerleme yolunu tarif eder (atlatma yok)", () => {
+    const wizard = read("components", "intake", "vehicle-entry-wizard.tsx")
+    expect(wizard).toMatch(/ownerDupeKind === "taxNumber" \? REGISTERED_OWNER_TAX_HINT/)
+    expect(wizard).toContain("Olası Mükerrerler")
+  })
+})

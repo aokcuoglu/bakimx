@@ -43,7 +43,7 @@ import {
   type DuplicateKind,
   type ExistingCustomer,
 } from "@/lib/customers/duplicate-phone"
-import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
+import { DuplicateCustomerNotice, EDIT_PHONE_HINT, revealDuplicateNotice } from "@/components/customers/duplicate-customer-notice"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
 
@@ -158,7 +158,7 @@ export function CustomerCreateForm({ initial, mode = "create", onCancel }: { ini
   // gönderimde zod çözücüsü hatayı temizler (#1238).
   useEffect(() => {
     if (!state?.existingCustomers?.length && !state?.existingCustomer) return
-    noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    revealDuplicateNotice(noticeRef.current)
     if (state.duplicateKind === "taxNumber") {
       form.setError("taxNumber", { type: "server", message: "Bu vergi numarası başka bir müşteride kayıtlı" })
     }
@@ -212,6 +212,7 @@ export function CustomerCreateForm({ initial, mode = "create", onCancel }: { ini
             useExistingLabel={isEdit ? "Kaydı aç" : "Bu müşteriyi kullan"}
             onCreateAnyway={duplicateKind === "phone" ? onConfirmDuplicate : undefined}
             createAnywayLabel={isEdit ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
+            hint={isEdit && duplicateKind === "phone" ? EDIT_PHONE_HINT : undefined}
             pending={pending}
           />
         ) : state?.error ? (

@@ -186,7 +186,10 @@ export function CustomerSearchOrCreate({
           ? [data.existingCustomer]
           : []
       if (existing.length) {
-        setDuplicateKind(data.duplicateKind ?? "phone")
+        const kind = data.duplicateKind ?? "phone"
+        setDuplicateKind(kind)
+        // Vergi no eşleşmesi alanın altında da gösterilir; alan kapalı bölümdeyse açılır.
+        if (kind === "taxNumber") setShowExtra(true)
         setDuplicates(existing)
         setError(data.error || "")
         setBusy(false)
@@ -234,6 +237,11 @@ export function CustomerSearchOrCreate({
                 onIdentityChange={setIdentityNumber}
                 onTaxNumberChange={(v) => { setTaxNumber(v); clearDuplicates() }}
                 onTaxOfficeChange={setTaxOffice}
+                errors={
+                  duplicates.length > 0 && duplicateKind === "taxNumber"
+                    ? { taxNumber: "Bu vergi numarası başka bir müşteride kayıtlı" }
+                    : undefined
+                }
               />
               <CityDistrictFields
                 city={city}
@@ -256,7 +264,7 @@ export function CustomerSearchOrCreate({
             onCreateAnyway={duplicateKind === "phone" ? () => void handleCreate(true) : undefined}
             createAnywayLabel="Yine de yeni müşteri oluştur"
             pending={busy}
-            className="bg-transparent p-0"
+            variant="bare"
           />
         ) : error ? (
           <p className="text-sm text-destructive-strong">{error}</p>

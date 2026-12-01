@@ -9,7 +9,8 @@ export async function GET(request: Request) {
   const user = await requireAuth()
   const { searchParams } = new URL(request.url)
   const q = (searchParams.get("q") || "").trim()
-  const limit = Math.min(Number(searchParams.get("limit")) || 20, 50)
+  // SQL LIMIT'e de gider: en az 1, tam sayı, en çok 50.
+  const limit = Math.max(1, Math.min(Math.trunc(Number(searchParams.get("limit"))) || 20, 50))
 
   const where: Record<string, unknown> = { workshopId: user.workshopId }
   if (q) {

@@ -7,6 +7,16 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import type { DuplicateKind, ExistingCustomer } from "@/lib/customers/duplicate-phone"
 
+/** Mevcut kaydı düzenlerken ("Yine de kaydet") telefon eşleşmesinin açıklaması. */
+export const EDIT_PHONE_HINT = "Aynı numara başka bir müşteride de kayıtlı. Doğruysa yine de kaydedebilirsiniz."
+
+/** Uyarıyı görünür alana kaydırır; azaltılmış hareket tercihinde animasyonsuz. */
+export function revealDuplicateNotice(element: HTMLElement | null) {
+  if (!element) return
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  element.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
+}
+
 /**
  * Mükerrer müşteri uyarısı — yeni müşteri formu, müşteri arama/oluşturma ve
  * araç kabulü sahip kartı aynı bileşeni kullanır (#1238).
@@ -25,7 +35,8 @@ export function DuplicateCustomerNotice({
   onCreateAnyway,
   createAnywayLabel = "Yine de yeni müşteri oluştur",
   pending = false,
-  className,
+  hint,
+  variant = "card",
   ref,
 }: {
   kind: DuplicateKind
@@ -40,7 +51,13 @@ export function DuplicateCustomerNotice({
   onCreateAnyway?: () => void
   createAnywayLabel?: string
   pending?: boolean
-  className?: string
+  /** Varsayılan açıklamanın yerine geçer (ör. düzenlemede "Yine de kaydet" bağlamı). */
+  hint?: string
+  /**
+   * `card`: kendi beyaz kartı (sayfa zemininde). `bare`: zaten çerçeveli bir
+   * kabın içinde; zemin/dolgu yok, satır köşeleri bir kademe küçülür.
+   */
+  variant?: "card" | "bare"
   ref?: Ref<HTMLDivElement>
 }) {
   if (duplicates.length === 0) return null
@@ -53,13 +70,16 @@ export function DuplicateCustomerNotice({
     : single
       ? "Bu numara şu müşteride kayıtlı"
       : "Bu numara şu müşterilerde kayıtlı"
-  const hint = tax
-    ? "Aynı vergi numarasıyla ikinci müşteri açılamaz."
-    : "Mevcut müşteriyi kullanın; yeni kayıt yalnız farklı bir kişi ya da firma içinse açılmalı."
+  const description =
+    hint ??
+    (tax
+      ? "Aynı vergi numarasıyla ikinci müşteri açılamaz."
+      : "Mevcut müşteriyi kullanın; yeni kayıt yalnız farklı bir kişi ya da firma içinse açılmalı.")
+  const bare = variant === "bare"
   const showCreateAnyway = !tax && !!onCreateAnyway
 
   return (
-    <div ref={ref} role="alert" className={cn("scroll-mt-20 space-y-3 rounded-xl bg-card p-4", className)}>
+    <div ref={ref} role="alert" className={cn("scroll-mt-20 space-y-3", !bare && "rounded-xl bg-card p-4")}>
       <div className="flex items-start gap-2">
         <AlertTriangle
           className={cn("mt-0.5 size-4 shrink-0", tax ? "text-destructive-strong" : "text-warning-strong")}
@@ -67,7 +87,7 @@ export function DuplicateCustomerNotice({
         />
         <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-semibold text-foreground">{heading}</p>
-          <p className="text-sm text-muted-foreground">{hint}</p>
+          <p className="text-sm text-muted-foreground">{description}</p>
         </div>
       </div>
 
@@ -75,7 +95,10 @@ export function DuplicateCustomerNotice({
         {duplicates.map((customer) => (
           <li
             key={customer.id}
-            className="flex flex-col gap-2 rounded-md border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+            className={cn(
+              "flex flex-col gap-2 border border-border p-3 sm:flex-row sm:items-center sm:justify-between",
+              bare ? "rounded-sm" : "rounded-md",
+            )}
           >
             <span className="min-w-0 break-words text-sm font-medium text-foreground">{customer.label}</span>
             {onUseExisting ? (

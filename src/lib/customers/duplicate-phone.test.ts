@@ -81,11 +81,15 @@ test("create surfaces keep the warn-then-confirm contract", () => {
   for (const source of [search, form, wizard]) {
     expect(source).toContain("<DuplicateCustomerNotice")
   }
-  expect(search).toContain("onUseExisting={(customer) => onSelected(customer.id, customer.label)}")
-  expect(search).toContain('onCreateAnyway={duplicateKind === "phone" ?')
-  expect(form).toContain('onCreateAnyway={duplicateKind === "phone" ?')
+  // Prop adları ve bağlandıkları şey aranır; JSX biçimi serbest.
+  expect(search).toMatch(/onUseExisting=\{[^}]*onSelected\(/)
+  expect(search).toMatch(/onCreateAnyway=\{\s*duplicateKind === "phone"/)
+  expect(form).toMatch(/onCreateAnyway=\{\s*duplicateKind === "phone"/)
   expect(form).toContain("Yine de kaydet")
-  expect(wizard).toContain("onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}")
+  expect(wizard).toMatch(/onUseExisting=\{[^}]*pickExistingOwner\(/)
+  // Düzenleme bağlamında ("Yine de kaydet") açıklama da düzenlemeye uyar.
+  expect(form).toMatch(/hint=\{[^}]*EDIT_PHONE_HINT/)
+  expect(wizard).toMatch(/hint=\{[^}]*EDIT_PHONE_HINT/)
 })
 
 test("shared notice: existing customer is primary, create-anyway is ghost and phone-only", () => {
@@ -95,4 +99,7 @@ test("shared notice: existing customer is primary, create-anyway is ghost and ph
   expect(notice).toContain("const showCreateAnyway = !tax && !!onCreateAnyway")
   expect(notice).toMatch(/variant="ghost"[\s\S]*onClick=\{onCreateAnyway\}/)
   expect(notice).toContain("Aynı vergi numarasıyla ikinci müşteri açılamaz.")
+  // Çağıran açıklamayı ezebilir; çerçeveli kap içinde satırlar bir kademe küçük köşe alır.
+  expect(notice).toMatch(/hint \?\?/)
+  expect(notice).toMatch(/bare \? "rounded-sm" : "rounded-md"/)
 })
