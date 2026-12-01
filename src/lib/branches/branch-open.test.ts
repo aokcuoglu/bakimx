@@ -4,6 +4,7 @@ import { apiErrorResponse } from "@/lib/api-errors"
 import {
   assertBranchOpen,
   assertBranchOpenTx,
+  BRANCH_CLOSED_DIGEST,
   BRANCH_CLOSED_WRITE_MESSAGE,
   BranchClosedError,
 } from "./branch-open"
@@ -49,5 +50,13 @@ describe("apiErrorResponse (#1192)", () => {
     const res = apiErrorResponse(new BranchClosedError())
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: BRANCH_CLOSED_WRITE_MESSAGE, code: "branch_closed" })
+  })
+})
+
+describe("BranchClosedError digest (#1210)", () => {
+  test("üretimde de korunan özel digest taşır; kod değişmez", () => {
+    const error = new BranchClosedError()
+    expect(error.digest).toBe(BRANCH_CLOSED_DIGEST)
+    expect(error.code).toBe("branch_closed")
   })
 })

@@ -4,6 +4,9 @@ const requireAuth = mock(() => Promise.resolve(null as unknown))
 const findActiveMembership = mock(() => Promise.resolve(null as unknown))
 const activateWorkshopForUser = mock(() => Promise.resolve())
 const establishSession = mock(() => Promise.resolve())
+const save = mock(() => Promise.resolve())
+let sessionData: Record<string, unknown> = {}
+const getSession = mock(() => Promise.resolve({ ...sessionData, save }))
 
 mock.module("@/lib/auth", () => ({ requireAuth }))
 mock.module("@/lib/membership", () => ({
@@ -16,7 +19,7 @@ mock.module("@/lib/db", () => ({
     $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: async () => [{ closedAt }] }),
   },
 }))
-mock.module("@/lib/session", () => ({ establishSession }))
+mock.module("@/lib/session", () => ({ establishSession, getSession }))
 const getBranchLapse = mock(() => Promise.resolve({ lapsedUnderActiveAccount: false, accountWorkshopId: null as string | null }))
 const healBranchLapse = mock(() => Promise.resolve(false))
 mock.module("@/lib/billing/branch-lapse-context", () => ({ getBranchLapse, healBranchLapse }))
@@ -30,6 +33,8 @@ describe("POST /api/branches/switch", () => {
     findActiveMembership.mockReset()
     activateWorkshopForUser.mockReset()
     establishSession.mockReset()
+    save.mockClear()
+    sessionData = {}
     getBranchLapse.mockClear()
     healBranchLapse.mockReset()
     healBranchLapse.mockResolvedValue(false)
@@ -163,6 +168,58 @@ describe("POST /api/branches/switch", () => {
     expect((await res.json()).code).toBe("branch_closed")
     expect(activateWorkshopForUser).not.toHaveBeenCalled()
     expect(establishSession).not.toHaveBeenCalled()
+  })
+
+  test("aynı şubeye istek bayat çerezi yerinde eşitler, damgayı korur (#1210)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    const live: Record<string, unknown> = {
+      userId: "u1",
+      workshopId: "closed-w",
+      authenticatedAt: 123,
+      authMethod: "google_sso",
+      surface: "tenant",
+      save,
+    }
+    getSession.mockResolvedValueOnce(live as never)
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w1" }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(live).toMatchObject({ workshopId: "w1", role: "owner", authenticatedAt: 123, authMethod: "google_sso", surface: "tenant" })
+    expect(establishSession).not.toHaveBeenCalled()
+    expect(activateWorkshopForUser).not.toHaveBeenCalled()
+  })
+
+  test("çerez zaten etkin şubedeyse hiçbir şey yazılmaz (#1210)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: undefined })
+    sessionData = { userId: "u1", workshopId: "w1" }
+
+    await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w1" }),
+      }),
+    )
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  test("taklit modunda aynı şube isteği de oturumu değiştirmez (#1210)", async () => {
+    requireAuth.mockResolvedValue({ id: "u1", workshopId: "w1", role: "owner", impersonatorAdminId: "admin" })
+
+    const res = await POST(
+      new Request("http://localhost/api/branches/switch", {
+        method: "POST",
+        body: JSON.stringify({ workshopId: "w1" }),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(establishSession).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
   })
 
   test("blocks impersonation", async () => {

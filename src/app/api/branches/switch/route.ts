@@ -6,7 +6,7 @@ import { apiErrorResponse } from "@/lib/api-errors"
 import { activateWorkshopForUser, findActiveMembership } from "@/lib/membership"
 import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { BRANCH_LAPSED_CODE, BRANCH_LAPSED_SWITCH_MESSAGE } from "@/lib/billing/branch-lapse"
-import { establishSession } from "@/lib/session"
+import { establishSession, getSession } from "@/lib/session"
 import { switchBranchSchema } from "@/lib/validations/branch"
 
 export async function POST(request: Request) {
@@ -27,6 +27,15 @@ export async function POST(request: Request) {
 
     const { workshopId } = parsed.data
     if (workshopId === user.workshopId) {
+      // Bayat çerez (kapalı şubeyi gösteren oturum) etkin şubeyle eşitlenir (#1210).
+      // Yerinde değişir: authenticatedAt/authMethod/surface damgası korunur, yoksa
+      // yönetici oturum iptal kontrolü ve SSO yöntemi sıfırlanırdı.
+      const session = await getSession()
+      if (session.workshopId !== workshopId) {
+        session.workshopId = workshopId
+        session.role = user.role
+        await session.save()
+      }
       return NextResponse.json({ workshopId, role: user.role })
     }
 

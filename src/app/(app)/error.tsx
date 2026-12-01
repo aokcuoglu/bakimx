@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { AlertTriangle, RotateCw } from "lucide-react"
+import { BranchClosedBoundary, isBranchClosedError } from "@/components/branches/branch-closed-boundary"
 import { Button } from "@/components/ui/button"
 import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
 
@@ -13,12 +14,21 @@ import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-error"
  *
  * Deploy sonrası bayat chunk hatasını yakalarsa sayfayı bir kez yeniler
  * (cache/history temizlemeye gerek kalmadan kurtarır).
+ *
+ * Kapalı şube (#1210): üretimde Next iletiyi gizler ama `digest`'i korur. Yumuşak
+ * gezinme ve server action'larda layout yeniden render olmadığından kurtarma
+ * burada: tam sayfa yükleme `(app)/layout.tsx`'in kapalı şube kararını çalıştırır.
  */
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const branchClosed = isBranchClosedError(error)
+
   useEffect(() => {
+    if (branchClosed) return
     if (isChunkLoadError(error) && reloadOnceForChunkError()) return
     console.error("[app error boundary]", error)
-  }, [error])
+  }, [error, branchClosed])
+
+  if (branchClosed) return <BranchClosedBoundary />
 
   // The read-only message is preserved in dev; prod masks it to a generic string.
   const isReadOnly = error.message?.includes("Salt-okunur")

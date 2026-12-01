@@ -31,6 +31,9 @@ export const SESSION_INVALID_REASON = "session_invalid"
 /** Hesap oturum açıkken pasife alındı (kullanıcı çözülür ama erişimi yok). */
 export const SESSION_INACTIVE_REASON = "session_inactive"
 
+/** Bağlı olunan şube kapatılmış ve açık üyelik yok (#1210). */
+export const SESSION_BRANCH_CLOSED_REASON = "branch_closed"
+
 /** Sayacın limite dayanması sonucu zorla çıkış (yalnız bilgilendirme metni için). */
 export const SESSION_LOOP_REASON = "session_loop"
 
@@ -38,6 +41,7 @@ const FORCED_LOGOUT_REASONS = new Set<string>([
   SESSION_INVALID_REASON,
   SESSION_INACTIVE_REASON,
   SESSION_LOOP_REASON,
+  SESSION_BRANCH_CLOSED_REASON,
 ])
 
 /**

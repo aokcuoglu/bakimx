@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test"
+import { BRANCH_CLOSED_WRITE_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 /**
  * `POST /api/catalog/bakimx/orders` SÖZLEŞMESİ (BAK-60):
@@ -149,6 +150,17 @@ describe("POST /api/catalog/bakimx/orders", () => {
 
     expect(response.status).toBe(403)
     expect(await response.json()).toMatchObject({ error: "Bu işlem için yetkiniz yok." })
+    expect(writes).toEqual([])
+  })
+
+  it("kapıdan fırlayan BranchClosedError kodunu da taşır (#1210)", async () => {
+    guardError = new BranchClosedError()
+    workshopId = "ws-closed-gate"
+
+    const response = await POST(request({ items: [{ bakimxProductId: "bx-aku", quantity: 1 }] }))
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ code: "branch_closed", error: BRANCH_CLOSED_WRITE_MESSAGE })
     expect(writes).toEqual([])
   })
 
