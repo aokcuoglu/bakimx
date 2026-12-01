@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { normalizePlate } from "@/lib/format"
@@ -21,7 +21,7 @@ import { emptyCrossWorkshopHistory } from "@/lib/vehicle-history/build"
  */
 export async function GET(request: Request) {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     const { searchParams } = new URL(request.url)
 
     const vehicleId = searchParams.get("vehicleId")?.trim()

@@ -1,6 +1,6 @@
 import { createCustomerAction } from "@/app/(app)/customers/actions"
 import { NextResponse } from "next/server"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
 import { isGateActionError } from "@/lib/action-gate-result"
@@ -8,7 +8,7 @@ import { customerNameKeyWhere } from "@/lib/customers/name-search"
 
 export async function GET(request: Request) {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     const { searchParams } = new URL(request.url)
     const q = (searchParams.get("q") || "").trim()
     // SQL LIMIT'e de gider: en az 1, tam sayı, en çok 50.

@@ -5,6 +5,7 @@ import {
   assertBranchOpen,
   assertBranchOpenTx,
   BRANCH_CLOSED_DIGEST,
+  BRANCH_CLOSED_SESSION_MESSAGE,
   BRANCH_CLOSED_WRITE_MESSAGE,
   BranchClosedError,
 } from "./branch-open"
@@ -50,6 +51,11 @@ describe("apiErrorResponse (#1192)", () => {
     const res = apiErrorResponse(new BranchClosedError())
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: BRANCH_CLOSED_WRITE_MESSAGE, code: "branch_closed" })
+  })
+  test("bayat oturum iletisi 403 gövdesine aynen taşınır (#1282)", async () => {
+    const res = apiErrorResponse(new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: BRANCH_CLOSED_SESSION_MESSAGE, code: "branch_closed" })
   })
 })
 
