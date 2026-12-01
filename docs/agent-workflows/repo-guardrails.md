@@ -318,6 +318,17 @@ Ortak bir modülü sahtelemek şartsa sahteyi **şeffaf** yap:
 kopyalar ve sahte davranışı yalnız kendi test dosyası koşarken (`beforeEach` →
 `afterAll`) gösterir; diğer her an çağrıyı gerçek modüle devreder.
 
+Şeffaf sahte kalıbı (#1288): gerçek testi olan bir modülü sahtelemek zorundaysan
+`mock.module` yerine `src/lib/testing/transparent-mock.ts` içindeki
+`installTransparentMock(mock, specifier, fake, { beforeEach, afterAll })` kullan — gerçek
+dışa aktarımlar önce kopyalanır, sahte yalnız o dosyanın testleri koşarken etkindir,
+diğer her an gerçek modüle devreder. Kapı-sonucu testleri için eşdeğeri
+`gate-action-mocks.ts`. Bir modülün bağımlılığını (ör. `@/lib/session`) sahtelerken de aynısı
+geçerli: gerçek `@/lib/auth` erken yüklendiyse sahte bağımlılık ona sızar.
+Sınır: yardımcı "gerçeği" belirtecin ilk kurulduğu anda yakalar; daha önce koşan bir
+dosya aynı belirteci ham `mock.module` ile sahtelediyse yakalanan o sahtedir (bugün
+`@/lib/session`, gerçek testi olmadığı için zararsız). Ayrıntı yardımcının başlığında.
+
 Lokalde tek dosya çalıştırmak bu sınıfı **yakalamaz** — `bun test`i tam koş. Sıra
 şüphesi varsa sahteleyen dosyayı öne alarak dene, ama sırayı **varsayma, ölç**:
 `bun test` (1.3) dosyaları ne argüman ne de alfabe sırasıyla koşar. Sahteleyen
