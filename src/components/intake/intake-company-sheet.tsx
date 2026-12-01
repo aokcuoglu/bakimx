@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { toTrUpper } from "@/lib/format"
 import { normalizeCustomerNameKey } from "@/lib/customers/name-key"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 const COMPANIES_ENDPOINT = "/api/customers/companies"
 
@@ -74,7 +75,7 @@ export function IntakeCompanySheet({
     if (!open) return
     let active = true
     const t = setTimeout(() => setDraft(companyName), 0)
-    fetch(COMPANIES_ENDPOINT)
+    branchFetch(COMPANIES_ENDPOINT)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: unknown) => {
         if (!active || !data || typeof data !== "object" || !("companies" in data)) return

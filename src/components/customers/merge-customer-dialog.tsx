@@ -27,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { MergeConfirmDialog, MergePreviewSummary, useCustomerMergePreview } from "@/components/customers/merge-preview"
 import { formatPhoneTR } from "@/lib/format"
 import type { UnifiedResult } from "@/lib/search/unified-results"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 type Party = { id: string; label: string; phone: string }
@@ -222,7 +223,7 @@ function CustomerPicker({
     const t = setTimeout(() => {
       setLoading(true)
       setFailed(false)
-      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
+      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
         .then((r) => {
           if (!r.ok) throw new Error(`search ${r.status}`)
           return r.json()

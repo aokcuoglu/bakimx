@@ -26,6 +26,7 @@ import {
 import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
@@ -91,7 +92,7 @@ export function CustomerSearchOrCreate({
     let active = true
     const t = setTimeout(() => {
       setLoading(true)
-      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
+      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
         .then((r) => r.json())
         .then((d) => {
           if (!active) return
@@ -171,7 +172,7 @@ export function CustomerSearchOrCreate({
       if (district.trim()) cf.set("district", district.trim())
       if (address.trim()) cf.set("address", address.trim())
       if (allowDuplicate) cf.set(ALLOW_DUPLICATE_PHONE_FIELD, "on")
-      const res = await fetch("/api/customers", { method: "POST", body: cf })
+      const res = await branchFetch("/api/customers", { method: "POST", body: cf })
       const data = await res.json() as {
         success?: boolean
         id?: string

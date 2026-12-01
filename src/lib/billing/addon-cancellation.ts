@@ -1,6 +1,6 @@
-import { normalizeAddons, type AddonFeature } from "../plan"
+import type { AddonFeature } from "../plan"
 import { ADDON_CATALOG } from "../plans-catalog"
-import type { AddonOrderKey } from "./addon-pricing"
+import { addonKeyFeatures, isEffectivelyPaidAddonKey, type AddonOrderKey } from "./addon-paid"
 
 /**
  * Ek özelliğin dönem sonunda self-servis iptali (#1052) — saf kararlar.
@@ -11,8 +11,8 @@ import type { AddonOrderKey } from "./addon-pricing"
  * girdi `applyDueAddonCancellationsTx` ile uygulanır (faturalama action'ları,
  * aktivasyon, faturalama cron'u).
  *
- * `addon-pricing.ts` bu modülü içe aktarır; döngü olmasın diye buradan oraya
- * yalnız TİP aktarılır, anahtar/özellik bilgisi katalogdan okunur.
+ * `addon-pricing.ts` bu modülü içe aktarır; döngü olmasın diye anahtar kümesi ve
+ * "ücretli anahtar" süzgeci yaprak `addon-paid.ts`ten alınır (#1204).
  */
 
 /** Girdi taşıyabilen anahtarlar (`ADDON_ORDER_KEYS` ile aynı küme; test eşitliği bekçiler). */
@@ -103,21 +103,6 @@ export function pendingCancelledKeys(value: unknown): AddonOrderKey[] {
   return parseAddonCancellations(value).map((e) => e.key)
 }
 
-function featuresOf(keys: readonly string[]): AddonFeature[] {
-  const set = new Set<AddonFeature>()
-  for (const key of keys) {
-    for (const f of ADDON_CATALOG.find((a) => a.key === key)?.features ?? []) set.add(f)
-  }
-  return [...set]
-}
-
-/** Satın alınmış VE özellikleri hâlâ açık mı (`effectivePaidAddonKeys` ile aynı süzgeç)? */
-function isEffectivelyPaid(key: string, paidAddons: readonly string[], addons: readonly string[]): boolean {
-  if (!paidAddons.includes(key)) return false
-  const have = new Set<string>(normalizeAddons(addons))
-  return featuresOf([key]).every((f) => have.has(f))
-}
-
 export function addonName(key: string): string {
   return ADDON_CATALOG.find((a) => a.key === key)?.name ?? key
 }
@@ -178,7 +163,7 @@ export function evaluateAddonCancelEligibility(i: AddonCancelEligibilityInput): 
   if (i.subscriptionStatus !== "active" || !end || end.getTime() <= i.now.getTime()) {
     return { ok: false, reason: "no_open_period", error: ADDON_CANCEL_ERRORS.no_open_period }
   }
-  if (!isEffectivelyPaid(i.key, i.paidAddons, i.addons)) {
+  if (!isEffectivelyPaidAddonKey(i.key, i.paidAddons, i.addons)) {
     return { ok: false, reason: "not_paid", error: ADDON_CANCEL_ERRORS.not_paid }
   }
   if (pendingCancelledKeys(i.existing).includes(i.key)) {
@@ -269,12 +254,12 @@ export function planDueCancellations(i: {
   const dueKeys = new Set(due.map((e) => e.key).filter((k) => !isPerBranchKey(k)))
   const removeKeys = [...dueKeys].filter((k) => i.paidAddons.includes(k))
   const keptPaid = i.paidAddons.filter((k) => !(removeKeys as readonly string[]).includes(k))
-  const kept = new Set<AddonFeature>(featuresOf(keptPaid))
-  const removeFeatures = featuresOf(removeKeys).filter((f) => !kept.has(f))
+  const kept = new Set<AddonFeature>(addonKeyFeatures(keptPaid))
+  const removeFeatures = addonKeyFeatures(removeKeys).filter((f) => !kept.has(f))
   const removedFeaturesByKey: Partial<Record<AddonOrderKey, AddonFeature[]>> = {}
   for (const key of dueKeys) {
     removedFeaturesByKey[key] = (removeKeys as readonly string[]).includes(key)
-      ? featuresOf([key]).filter((f) => !kept.has(f))
+      ? addonKeyFeatures([key]).filter((f) => !kept.has(f))
       : []
   }
   const dueBranchSlots = due.find((e) => isPerBranchKey(e.key)) ?? null
