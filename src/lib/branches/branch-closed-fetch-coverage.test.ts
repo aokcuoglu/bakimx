@@ -9,7 +9,8 @@ import { join } from "node:path"
  * `*_ENDPOINT` sabiti kullanır).
  *
  * Kör nokta: URL'si içe aktarılan bir sabitten gelen ya da fetch'i başka bir
- * yardımcının ardına saklayan dosya görünmez; yalnız aşağıdaki yol sözcükleri aranır.
+ * yardımcının ardına saklayan dosya görünmez; `const f = fetch` gibi takma ad, yol
+ * sözcüğü içermeyen `/api` rotaları ve `src/app/api` altı da kapsam dışıdır.
  */
 const SRC = join(import.meta.dir, "..", "..")
 const SCAN_DIRS = ["components", "hooks", "lib", "app"]
@@ -22,7 +23,7 @@ const COVERED = [
   "/api/vehicles",
 ]
 const ORDER_VERSION = /\/api\/orders\/\$\{[^}]*\}\/version/
-const BARE_FETCH = /(?<![\w.])fetch\(/
+const BARE_FETCH = /(?<![\w.])fetch\(|(?<![\w.])(?:window|globalThis|self)\.fetch\(/
 
 /** Dosya (src'ye göreli) -> gerekçe (≥20 karakter). */
 const ALLOWLIST: Record<string, string> = {}
@@ -68,6 +69,7 @@ describe("branch-closed fetch kapısı (#1292)", () => {
       const f = files.find((x) => x.rel === rel)
       expect(f).toBeDefined()
       expect(BARE_FETCH.test(f!.text)).toBe(true)
+      expect(COVERED.some((p) => f!.text.includes(p)) || ORDER_VERSION.test(f!.text)).toBe(true)
     }
   })
 

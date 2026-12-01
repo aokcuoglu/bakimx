@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "./branch-open"
 import {
+  BRANCH_CLOSED_REARM_MS,
   createBranchClosedRecovery,
   isBranchClosedBody,
   isBranchClosedResponse,
@@ -87,5 +89,46 @@ describe("createBranchClosedRecovery", () => {
     expect(await settles(r.fetch("/b"))).toBe(SENTINEL)
     expect(calls()).toBe(before)
     expect(r.recover()).toBe(false)
+  })
+
+  test("reddedilen fetch yönlendirmeden reddedilir", async () => {
+    const urls: string[] = []
+    const r = createBranchClosedRecovery((u) => urls.push(u))
+    globalThis.fetch = (async () => {
+      throw new DOMException("aborted", "AbortError")
+    }) as unknown as typeof fetch
+    await expect(r.fetch("/a")).rejects.toThrow("aborted")
+    expect(urls).toHaveLength(0)
+    expect(r.isRecovering()).toBe(false)
+  })
+
+  test("gezinme iptal edilirse kilit yeniden kurulur, bekleyenler reddedilir", async () => {
+    const urls: string[] = []
+    let fire: () => void = () => {}
+    let delay = 0
+    const r = createBranchClosedRecovery((u) => urls.push(u), {
+      setTimer: (fn, ms) => {
+        fire = fn
+        delay = ms
+      },
+    })
+    stubFetch(closed)
+    const p1 = r.fetch("/a")
+    const p2 = r.fetch("/b")
+    const outcomes = Promise.allSettled([p1, p2])
+    expect(await settles(outcomes)).toBe(SENTINEL) // zamanlayıcıdan önce reddedilmez
+    expect(delay).toBe(BRANCH_CLOSED_REARM_MS)
+    expect(r.isRecovering()).toBe(true)
+    fire()
+    expect(r.isRecovering()).toBe(false)
+    for (const o of await outcomes) {
+      expect(o.status).toBe("rejected")
+      expect((o as PromiseRejectedResult).reason.message).toBe(BRANCH_CLOSED_SESSION_MESSAGE)
+    }
+    const p3 = r.fetch("/c")
+    expect(await settles(p3)).toBe(SENTINEL)
+    expect(urls).toEqual(["/", "/"])
+    fire()
+    await expect(p3).rejects.toThrow(BRANCH_CLOSED_SESSION_MESSAGE)
   })
 })
