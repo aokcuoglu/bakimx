@@ -48,6 +48,25 @@ describe("vehicle-type-selector API yolları (#1295)", () => {
   })
 })
 
+describe("vehicle-type-selector yükleme davranışı (#1295)", () => {
+  const source = readFileSync(SELECTOR, "utf8")
+
+  test("hata toast'ı sabit kimlik taşır (paralel yüklemeler tek toast)", () => {
+    expect(source).toContain('const CATALOG_LOAD_ERROR_TOAST_ID = "vehicle-catalog-load-error"')
+    expect(source).toContain("{ id: CATALOG_LOAD_ERROR_TOAST_ID }")
+    expect(source.match(/toast\.error\(/g)).toHaveLength(1)
+  })
+
+  test("istekler AbortSignal ile iptal edilebilir", () => {
+    expect(source).toContain("fetch(url, { signal })")
+    expect(source.match(/controller\.abort\(\)/g)?.length).toBeGreaterThanOrEqual(3)
+  })
+
+  test("rozet yedek adı Türkçe", () => {
+    expect(source).not.toContain("`Type ${")
+  })
+})
+
 describe("admin araç kataloğu route'ları (#1295)", () => {
   for (const file of ADMIN_ROUTES) {
     const label = file.slice(ROOT.length + 1)

@@ -28,6 +28,20 @@ interface VehicleTypeSelectorProps {
   onChange: (ids: number[]) => void
 }
 
+/** Tek kimlik: aynı kesintide paralel yüklemeler tek toast gösterir. */
+const CATALOG_LOAD_ERROR_TOAST_ID = "vehicle-catalog-load-error"
+
+async function loadCatalog<T>(url: string, signal: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal })
+  if (!res.ok) throw new Error(`Araç kataloğu isteği başarısız (${res.status}): ${url}`)
+  return (await res.json()) as T
+}
+
+function reportLoadError(label: string, error: unknown) {
+  console.error(label, error)
+  toast.error("Araç kataloğu yüklenemedi", { id: CATALOG_LOAD_ERROR_TOAST_ID })
+}
+
 export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelectorProps) {
   const [brands, setBrands] = useState<VehicleBrand[]>([])
   const [models, setModels] = useState<VehicleModel[]>([])
@@ -36,90 +50,112 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const [selectedModel, setSelectedModel] = useState<string>("")
   const [selectedType, setSelectedType] = useState<string>("")
   const [typeNames, setTypeNames] = useState<Record<number, string>>({})
-  const [loading, setLoading] = useState(false)
+  const [loadingModels, setLoadingModels] = useState(false)
+  const [loadingTypes, setLoadingTypes] = useState(false)
+  const loading = loadingModels || loadingTypes
 
   // Declare fetch functions before useEffect to avoid "accessed before declaration" errors.
   // Admin route'ları (#1295): marka/model/tip küresel referans verisidir; atölye
   // route'ları iç personele 403 döner. Admin route'u branch_closed dönmez, bu
   // yüzden düz fetch (branchFetch'in "/" kurtarması admin için yanlış olurdu).
-  const fetchBrands = async () => {
+  // Her effect kendi AbortController'ını taşır: iptal edilen (eski seçim,
+  // unmount) yükleme sessizce biter ve state'e yazmaz.
+  const fetchBrands = async (signal: AbortSignal) => {
     try {
-      const res = await fetch("/api/admin/vehicle-catalog/brands")
-      if (!res.ok) throw new Error(`Marka listesi alınamadı (${res.status})`)
-      const data = await res.json()
+      const data = await loadCatalog<{ brands?: VehicleBrand[] }>("/api/admin/vehicle-catalog/brands", signal)
+      if (signal.aborted) return
       setBrands(data.brands || [])
     } catch (error) {
-      console.error("Marka yükleme hatası:", error)
-      toast.error("Araç kataloğu yüklenemedi")
+      if (signal.aborted) return
+      reportLoadError("Marka yükleme hatası:", error)
     }
   }
 
-  const fetchModels = async (brandId: number) => {
+  const fetchModels = async (brandId: number, signal: AbortSignal) => {
+    setLoadingModels(true)
     try {
-      setLoading(true)
-      const res = await fetch(`/api/admin/vehicle-catalog/models?brandId=${brandId}`)
-      if (!res.ok) throw new Error(`Model listesi alınamadı (${res.status})`)
-      const data = await res.json()
+      const data = await loadCatalog<{ models?: VehicleModel[] }>(
+        `/api/admin/vehicle-catalog/models?brandId=${brandId}`,
+        signal,
+      )
+      if (signal.aborted) return
       setModels(data.models || [])
     } catch (error) {
-      console.error("Model yükleme hatası:", error)
-      toast.error("Araç kataloğu yüklenemedi")
+      if (signal.aborted) return
+      reportLoadError("Model yükleme hatası:", error)
     } finally {
-      setLoading(false)
+      // İptalde bayrağı effect temizliği indirir; yeni yükleme kendi bayrağını kaldırmış olabilir.
+      if (!signal.aborted) setLoadingModels(false)
     }
   }
 
-  const fetchTypes = async (modelId: number) => {
+  const fetchTypes = async (modelId: number, signal: AbortSignal) => {
+    setLoadingTypes(true)
     try {
-      setLoading(true)
-      const res = await fetch(`/api/admin/vehicle-catalog/types?modelId=${modelId}`)
-      if (!res.ok) throw new Error(`Araç tipi listesi alınamadı (${res.status})`)
-      const data = await res.json()
+      const data = await loadCatalog<{ types?: VehicleType[] }>(
+        `/api/admin/vehicle-catalog/types?modelId=${modelId}`,
+        signal,
+      )
+      if (signal.aborted) return
       setTypes(data.types || [])
     } catch (error) {
-      console.error("Araç tipi yükleme hatası:", error)
-      toast.error("Araç kataloğu yüklenemedi")
+      if (signal.aborted) return
+      reportLoadError("Araç tipi yükleme hatası:", error)
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoadingTypes(false)
     }
   }
 
-  const fetchTypeNames = async () => {
+  const fetchTypeNames = async (signal: AbortSignal) => {
     if (selectedIds.length === 0) return
     try {
-      const res = await fetch(`/api/admin/vehicle-catalog/types?ids=${selectedIds.join(",")}`)
-      if (!res.ok) throw new Error(`Araç tipi adları alınamadı (${res.status})`)
-      const data = await res.json()
+      const data = await loadCatalog<{ names?: Record<number, string> }>(
+        `/api/admin/vehicle-catalog/types?ids=${selectedIds.join(",")}`,
+        signal,
+      )
+      if (signal.aborted) return
       setTypeNames(data.names || {})
     } catch (error) {
-      console.error("Araç tipi adları yükleme hatası:", error)
-      toast.error("Araç kataloğu yüklenemedi")
+      if (signal.aborted) return
+      reportLoadError("Araç tipi adları yükleme hatası:", error)
     }
   }
 
   useEffect(() => {
-    fetchBrands()
-    fetchTypeNames()
+    const controller = new AbortController()
+    fetchBrands(controller.signal)
+    fetchTypeNames(controller.signal)
+    return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
+    const controller = new AbortController()
     if (selectedBrand) {
-      fetchModels(Number(selectedBrand))
+      fetchModels(Number(selectedBrand), controller.signal)
       setSelectedModel("")
       setTypes([])
     } else {
       setModels([])
       setTypes([])
     }
+    return () => {
+      controller.abort()
+      setLoadingModels(false)
+    }
   }, [selectedBrand])
 
   useEffect(() => {
+    const controller = new AbortController()
     if (selectedModel) {
-      fetchTypes(Number(selectedModel))
+      fetchTypes(Number(selectedModel), controller.signal)
       setSelectedType("")
     } else {
       setTypes([])
+    }
+    return () => {
+      controller.abort()
+      setLoadingTypes(false)
     }
   }, [selectedModel])
 
@@ -129,7 +165,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
     if (!selectedIds.includes(typeId)) {
       const newIds = [...selectedIds, typeId]
       onChange(newIds)
-      const typeName = types.find((t) => t.id === typeId)?.name || `Type ${typeId}`
+      const typeName = types.find((t) => t.id === typeId)?.name || `Araç tipi #${typeId}`
       setTypeNames({ ...typeNames, [typeId]: typeName })
     }
     setSelectedType("")
@@ -195,7 +231,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
           <div className="flex flex-wrap gap-2">
             {selectedIds.map((typeId) => (
               <Badge key={typeId} variant="secondary" className="gap-1">
-                {typeNames[typeId] || `Type ${typeId}`}
+                {typeNames[typeId] || `Araç tipi #${typeId}`}
                 <Button
                   type="button"
                   variant="destructive-ghost"
