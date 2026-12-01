@@ -14,6 +14,7 @@ import {
 function harness(initiallyPresent = false, owns = false) {
   const calls: ScrollIntoViewOptions[] = []
   let present = initiallyPresent
+  let laidOut = true
   let mutate: (() => void) | null = null
   let input: (() => void) | null = null
   let timer: (() => void) | null = null
@@ -21,7 +22,10 @@ function harness(initiallyPresent = false, owns = false) {
   const log = { disconnected: 0, inputRemoved: 0, timerCleared: 0, frameCancelled: 0 }
   const deps: HashAlignDeps = {
     ownsScroll: () => owns,
-    getTarget: () => (present ? { scrollIntoView: (o) => calls.push(o) } : null),
+    getTarget: () =>
+      present
+        ? { scrollIntoView: (o) => calls.push(o), getClientRects: () => ({ length: laidOut ? 1 : 0 }) }
+        : null,
     observe: (cb) => {
       mutate = cb
       return () => {
@@ -57,6 +61,10 @@ function harness(initiallyPresent = false, owns = false) {
     log,
     appear: () => {
       present = true
+      mutate?.()
+    },
+    setLaidOut: (v: boolean) => {
+      laidOut = v
       mutate?.()
     },
     runFrame: () => frameCb?.(),
@@ -193,6 +201,32 @@ describe("alignToHashWhenReady (#1195)", () => {
     const h = harness()
     alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
     h.appear()
+    h.runFrame()
+    expect(h.calls).toHaveLength(1)
+  })
+})
+
+describe("gizli kaptaki hedef (#1263)", () => {
+  test("hedef DOM'da ama yerleşimsiz (akışlı Suspense kabı): kaydırmaz, görününce hizalar", () => {
+    const h = harness(true)
+    h.setLaidOut(false)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+    expect(h.log.disconnected).toBe(0)
+    h.setLaidOut(true)
+    h.runFrame()
+    expect(h.calls).toEqual([{ block: "start", behavior: "instant" }])
+    expect(h.log.disconnected).toBe(1)
+  })
+
+  test("kare içinde gizlenirse hizalamayı tüketmez, sonra yine dener", () => {
+    const h = harness(true)
+    alignToHashWhenReady("x", h.deps, { alignIfPresent: true })
+    h.setLaidOut(false)
+    h.runFrame()
+    expect(h.calls).toHaveLength(0)
+    h.setLaidOut(true)
     h.runFrame()
     expect(h.calls).toHaveLength(1)
   })

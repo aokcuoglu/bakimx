@@ -8,8 +8,23 @@ export const HASH_ALIGN_WINDOW_MS = 6000
 
 const INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const
 
+export type HashTarget = {
+  scrollIntoView: (options: ScrollIntoViewOptions) => void
+  /**
+   * Yerleşim kutusu var mı? Akışlı (streaming) Suspense içeriği `hidden` bir
+   * kapta DOM'a önce gelir: öğe vardır ama `display: none` olduğundan
+   * `scrollIntoView` hiçbir şey yapmaz (#1263). Sağlanmazsa çizilmiş sayılır.
+   */
+  getClientRects?: () => { length: number }
+}
+
+/** Hedef çizilmiş mi (yerleşim kutusu var mı)? */
+export function isLaidOut(target: HashTarget): boolean {
+  return target.getClientRects === undefined || target.getClientRects().length > 0
+}
+
 export type HashAlignDeps = {
-  getTarget: (id: string) => { scrollIntoView: (options: ScrollIntoViewOptions) => void } | null
+  getTarget: (id: string) => HashTarget | null
   /** DOM değişimini izler; dönen fonksiyon izlemeyi bırakır. */
   observe: (onMutate: () => void) => () => void
   requestFrame: (cb: () => void) => number
@@ -126,7 +141,13 @@ function browserDeps(): HashAlignDeps {
     getTarget: (id) => document.getElementById(id),
     observe: (onMutate) => {
       const observer = new MutationObserver(onMutate)
-      observer.observe(document.body, { childList: true, subtree: true })
+      // `hidden`/stil değişimi de yerleşimi açar (akışlı içerik görünür olunca).
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "style", "class"],
+      })
       return () => observer.disconnect()
     },
     requestFrame: (cb) => window.requestAnimationFrame(cb),
@@ -177,11 +198,14 @@ export function alignToHashWhenReady(
 
   const schedule = () => {
     if (stopped || frame !== null) return
-    if (!deps.getTarget(id)) return
+    const present = deps.getTarget(id)
+    if (!present) return
     if (deps.ownsScroll?.(id)) {
       stop()
       return
     }
+    // Gizli kaptaki hedef kaydırılamaz; kap açılınca (DOM değişimi) yeniden denenir (#1263).
+    if (!isLaidOut(present)) return
     // Yerleşim otursun diye bir kare bekle; `html` smooth olabilir → anlık.
     // Düğüm kare içinde değişmiş olabilir (yeniden çizim) → yeniden sorgula.
     frame = deps.requestFrame(() => {
@@ -192,6 +216,7 @@ export function alignToHashWhenReady(
         stop()
         return
       }
+      if (!isLaidOut(target)) return
       target.scrollIntoView({ block: "start", behavior: "instant" })
       stop()
     })
