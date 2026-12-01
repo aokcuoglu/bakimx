@@ -15,7 +15,9 @@ import {
   duplicateTaxNumberBlock,
   findCustomersByTaxNumber,
   shouldCheckTaxNumber,
+  taxNumberViolationBlock,
 } from "@/lib/customers/duplicate-tax-number"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
 import { getCustomerMergePreview, mergeCustomers } from "@/lib/customers/merge"
 import { actorCan } from "@/lib/roles"
@@ -107,9 +109,9 @@ export async function createCustomerAction(formData: FormData) {
 
   const data = parsed.data
 
-  // Vergi no eşleşmesi kesin engeldir (onay alanı yok); telefon eşleşmesi
-  // uyarıdır. Önce kesin olan bakılır (#1238).
-  const taxDigits = shouldCheckTaxNumber({ type: data.type, taxNumber: data.taxNumber })
+  // Vergi no eşleşmesi kesin engeldir (onay alanı yok, müşteri tipinden
+  // bağımsız); telefon eşleşmesi uyarıdır. Önce kesin olan bakılır (#1238).
+  const taxDigits = shouldCheckTaxNumber({ taxNumber: data.taxNumber })
   if (taxDigits) {
     const taxOwners = await findCustomersByTaxNumber(prisma, user.workshopId, taxDigits)
     if (taxOwners.length > 0) return { ...duplicateTaxNumberBlock(taxOwners) }
@@ -171,6 +173,10 @@ export async function createCustomerAction(formData: FormData) {
       },
     })
   } catch (err) {
+    // Kontrolden sonra başka bir istek aynı vergi numarasını kaydetti (#1251).
+    if (isTaxNumberUniqueViolation(err)) {
+      return { ...(await taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber)) }
+    }
     if (isUniqueConstraintError(err, "phone")) {
       return { error: "Bu telefon numarası henüz ikinci müşteriye açılamadı. Sayfayı yenileyip tekrar deneyin." }
     }
@@ -230,12 +236,11 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
 
   const data = parsed.data
 
-  // Başka bir müşterinin vergi numarasına geçilemez (#1238). Numara ve tip
-  // değişmediyse kontrol atlanır: geçmişten kalan kopya düzenlenebilir kalır.
+  // Başka bir müşterinin vergi numarasına geçilemez (#1238). Numara
+  // değişmediyse kontrol atlanır; tip değişikliği kuralı etkilemez (#1251).
   const taxDigits = shouldCheckTaxNumber({
-    type: data.type,
     taxNumber: data.taxNumber,
-    previous: { type: existing.type, taxNumber: existing.taxNumber },
+    previousTaxNumber: existing.taxNumber,
   })
   if (taxDigits) {
     const taxOwners = await findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)
@@ -297,6 +302,10 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
       },
     })
   } catch (err) {
+    // Kontrolden sonra başka bir istek aynı vergi numarasını kaydetti (#1251).
+    if (isTaxNumberUniqueViolation(err)) {
+      return { ...(await taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber, customerId)) }
+    }
     if (isUniqueConstraintError(err, "phone")) {
       return { error: "Bu telefon numarası henüz ikinci müşteriye açılamadı. Sayfayı yenileyip tekrar deneyin." }
     }
@@ -322,7 +331,7 @@ export async function updateCustomerContactAction(customerId: string, formData: 
 
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
-    select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true, taxNumber: true },
+    select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true },
   })
   if (!existing) {
     return { error: "Müşteri bulunamadı veya bu iş yerine ait değil" }
@@ -350,17 +359,8 @@ export async function updateCustomerContactAction(customerId: string, formData: 
   if (customerType === "individual" && !data.firstName) return { error: "Ad zorunludur" }
   if (customerType === "corporate" && !data.companyName) return { error: "Firma adı zorunludur" }
 
-  // Kart vergi numarası yazmaz ama tipi kurumsala çevirebilir: kayıttaki vergi
-  // numarası başka bir müşterideyse kurumsala geçiş engellenir (#1238).
-  const taxDigits = shouldCheckTaxNumber({
-    type: customerType,
-    taxNumber: existing.taxNumber,
-    previous: { type: previousType, taxNumber: existing.taxNumber },
-  })
-  if (taxDigits) {
-    const taxOwners = await findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)
-    if (taxOwners.length > 0) return { ...duplicateTaxNumberBlock(taxOwners) }
-  }
+  // Kart vergi numarası yazmaz; vergi no kuralı tipten bağımsız olduğundan
+  // (#1251) tip değişikliği için ayrıca kontrol gerekmez.
 
   const phoneOwners = await findCustomersByPhone(user.workshopId, data.phone, customerId)
   const duplicate = resolveDuplicatePhone(phoneOwners, isDuplicatePhoneConfirmed(formData))

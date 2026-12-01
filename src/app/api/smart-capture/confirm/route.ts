@@ -15,8 +15,11 @@ import { classifyCustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
 import {
   backfillCaptureTaxIdentity,
   resolveCaptureCustomer,
+  withTaxNumberRaceRetry,
   type CaptureCustomerMatch,
 } from "@/lib/customers/capture-tax-number"
+import { TAX_NUMBER_RACE_ERROR } from "@/lib/customers/duplicate-tax-number"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 
 function clean(value: unknown): string {
@@ -170,7 +173,9 @@ export async function POST(request: Request) {
     }
 
     try {
-      result = await prisma.$transaction(async (tx) => {
+      // Vergi no yarışında (#1251) transaction bir kez baştan koşar; uyarılar
+      // her denemede yeniden üretilir, yanıta yalnız commit edilenin uyarısı girer.
+      result = await withTaxNumberRaceRetry(() => prisma.$transaction(async (tx) => {
         let vehicleCreated = false
         let vehicleCustomerChanged = false
 
@@ -249,8 +254,12 @@ export async function POST(request: Request) {
           matchedBy,
           captureWarnings,
         }
-      })
+      }))
     } catch (createError: unknown) {
+      // Aşağıdaki genel tekillik dalından ÖNCE: o dal plaka çakışması der.
+      if (isTaxNumberUniqueViolation(createError)) {
+        return NextResponse.json({ error: TAX_NUMBER_RACE_ERROR }, { status: 409 })
+      }
       if (
         createError instanceof Error &&
         (createError.message.includes("Unique constraint") ||

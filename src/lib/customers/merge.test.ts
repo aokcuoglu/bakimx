@@ -357,6 +357,40 @@ describe("mergeCustomers (#1237)", () => {
   })
 })
 
+describe("mergeCustomers vergi no tekil dizini (#1251)", () => {
+  test("kopya, ana kayıt doldurulmadan ÖNCE silinir (dizin ertelenemez)", async () => {
+    const { db, state, calls } = createFakeDb(seed())
+    const result = await run(db, "keep", ["dup"])
+    expect(result.ok).toBe(true)
+    const deleteAt = calls.indexOf("customer.deleteMany")
+    const updateAt = calls.indexOf("customer.update")
+    expect(deleteAt).toBeGreaterThan(-1)
+    expect(updateAt).toBeGreaterThan(deleteAt)
+    expect(state.customer.find((c) => c.id === "keep")!.taxNumber).toBe("1234567890")
+  })
+
+  test("doldurmada dizin ihlali (yarış) anlaşılır mesaja çevrilir ve geri alınır", async () => {
+    const { db, state } = createFakeDb(seed())
+    db.customer.update = (async () => {
+      throw {
+        code: "P2002",
+        meta: {
+          modelName: "Customer",
+          driverAdapterError: {
+            cause: {
+              originalMessage: 'duplicate key value violates unique constraint "Customer_workshopId_taxNumberDigits_key"',
+              constraint: { fields: ['"workshopId"', 'regexp_replace("taxNumber"'] },
+            },
+          },
+        },
+      }
+    }) as unknown as typeof db.customer.update
+    const before = structuredClone(state)
+    expect(await run(db, "keep", ["dup"])).toEqual({ ok: false, error: MERGE_ERRORS.changed })
+    expect(state).toEqual(before)
+  })
+})
+
 describe("getCustomerMergePreview", () => {
   test("taşınacak sayıları, dolacak ve çakışan alanları verir; hiçbir şey yazmaz", async () => {
     const { db, state, calls } = createFakeDb(seed())

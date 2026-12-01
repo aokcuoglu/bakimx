@@ -6,6 +6,7 @@ import {
   normalizeTaxNumber,
   type RawQueryDb,
 } from "@/lib/customers/duplicate-tax-number"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import type { CustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
 import { normalizePhone } from "@/lib/format"
 import { displayCustomerName } from "@/lib/search/unified-results"
@@ -175,4 +176,22 @@ export async function backfillCaptureTaxIdentity(
     },
   })
   return { customer: updated, warnings }
+}
+
+/**
+ * Ruhsat onayının transaction'ını vergi no yarışına karşı BİR kez yeniden dener
+ * (#1251). Kontrol ile yazım arasında başka bir istek aynı numarayı kaydederse
+ * DB dizini yazımı reddeder ve transaction geri alınır; ikinci denemede
+ * `resolveCaptureCustomer` numaranın sahibini bulup ona bağlanır,
+ * `backfillCaptureTaxIdentity` de numarayı atlayıp uyarı verir. `run` her
+ * denemede baştan çalışır, uyarılarını da kendisi üretmelidir. Başka hata ya da
+ * ikinci bir ihlal olduğu gibi fırlatılır.
+ */
+export async function withTaxNumberRaceRetry<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (!isTaxNumberUniqueViolation(error)) throw error
+    return run()
+  }
 }

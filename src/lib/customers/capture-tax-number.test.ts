@@ -9,6 +9,7 @@ import {
   type CaptureCustomerDb,
   taxNumberBackfillSkippedWarning,
   taxNumberOwnerReusedWarning,
+  withTaxNumberRaceRetry,
 } from "@/lib/customers/capture-tax-number"
 import type { RawQueryDb } from "@/lib/customers/duplicate-tax-number"
 
@@ -338,6 +339,55 @@ describe("backfillCaptureTaxIdentity", () => {
   })
 })
 
+const TAX_INDEX_VIOLATION = {
+  code: "P2002",
+  meta: {
+    modelName: "Customer",
+    driverAdapterError: {
+      cause: {
+        originalMessage: 'duplicate key value violates unique constraint "Customer_workshopId_taxNumberDigits_key"',
+        constraint: { fields: ['"workshopId"', 'regexp_replace("taxNumber"'] },
+      },
+    },
+  },
+}
+
+describe("withTaxNumberRaceRetry (#1251)", () => {
+  test("vergi no dizin ihlalinde iş bir kez baştan koşar", async () => {
+    let calls = 0
+    const result = await withTaxNumberRaceRetry(async () => {
+      calls += 1
+      if (calls === 1) throw TAX_INDEX_VIOLATION
+      return "ikinci deneme"
+    })
+    expect(result).toBe("ikinci deneme")
+    expect(calls).toBe(2)
+  })
+
+  test("başka hata yeniden denenmez", async () => {
+    let calls = 0
+    const phoneViolation = { code: "P2002", meta: { target: ["workshopId", "phone"] } }
+    await expect(
+      withTaxNumberRaceRetry(async () => {
+        calls += 1
+        throw phoneViolation
+      }),
+    ).rejects.toBe(phoneViolation)
+    expect(calls).toBe(1)
+  })
+
+  test("ikinci ihlal olduğu gibi fırlatılır (sonsuz döngü yok)", async () => {
+    let calls = 0
+    await expect(
+      withTaxNumberRaceRetry(async () => {
+        calls += 1
+        throw TAX_INDEX_VIOLATION
+      }),
+    ).rejects.toBe(TAX_INDEX_VIOLATION)
+    expect(calls).toBe(2)
+  })
+})
+
 describe("ruhsat onayı route'u yardımcıları transaction içinde kullanır (#1249)", () => {
   const route = readFileSync(
     join(ROOT, "src", "app", "api", "smart-capture", "confirm", "route.ts"),
@@ -360,6 +410,15 @@ describe("ruhsat onayı route'u yardımcıları transaction içinde kullanır (#
     expect(route.slice(route.indexOf("} catch (createError"))).toMatch(
       /warnings\.push\(\s*\.\.\.captureWarnings\s*\)/,
     )
+  })
+
+  test("transaction vergi no yarışına karşı yeniden denenir; ihlal plaka mesajından önce yakalanır (#1251)", () => {
+    expect(route).toMatch(/withTaxNumberRaceRetry\(\(\) => prisma\.\$transaction\(/)
+    const handler = route.slice(route.indexOf("} catch (createError"))
+    const taxAt = handler.indexOf("isTaxNumberUniqueViolation(createError)")
+    expect(taxAt).toBeGreaterThan(-1)
+    expect(handler.indexOf('"Unique constraint"')).toBeGreaterThan(taxAt)
+    expect(handler.slice(taxAt, handler.indexOf('"Unique constraint"'))).toContain("TAX_NUMBER_RACE_ERROR")
   })
 
   test("vergi no sahibi kullanıldığında denetim kaydına matchedBy yazılır", () => {

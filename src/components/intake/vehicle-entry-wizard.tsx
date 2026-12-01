@@ -106,12 +106,6 @@ function ownerFormData(o: OwnerFields, allowDuplicatePhone: boolean): FormData {
   return fd
 }
 
-// Kayıtlı plakada sahip kartı vergi numarası yazmaz ama tipi Kurumsal'a
-// çevirebilir; kayıttaki vergi numarası başka bir müşterideyse sunucu bunu
-// engeller (#1238). Atlatma yok — ilerleme yolu tarif edilir.
-const REGISTERED_OWNER_TAX_HINT =
-  "Bu kaydın vergi numarası başka bir müşteride. Bireysel bırakarak devam edebilirsiniz; vergi numarasını müşteri sayfasından düzeltin ya da kayıtları Müşteriler › Olası Mükerrerler ekranından birleştirin."
-
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 /** Müşterinin kayıtlı araçları (müşteri seçilince "Aracı seçin" listesi). */
@@ -1305,7 +1299,7 @@ export function VehicleEntryWizard({
             onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}
             onCreateAnyway={() => void submitPlateFirst({ allowDuplicatePhone: true })}
             createAnywayLabel={duplicate ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
-            hint={duplicate ? (ownerDupeKind === "taxNumber" ? REGISTERED_OWNER_TAX_HINT : EDIT_PHONE_HINT) : undefined}
+            hint={duplicate ? EDIT_PHONE_HINT : undefined}
             pending={saving}
           />
           {/* Ruhsat okuma bu ekranın asıl işi değil: başlığın yanında tek düğme.

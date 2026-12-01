@@ -53,6 +53,30 @@ Birden fazla worktree tek DB'yi paylaşıp `migrate dev` çalıştırırsa Prism
 yabancı migration'ları **drift** sayar ve reset önerir. Paralel şema işi
 yapıyorsanız o worktree'ye ayrı bir veritabanı verin.
 
+### Şemada görünmeyen ham dizinler
+
+Prisma kısmi (`WHERE …`) ve ifade (`(regexp_replace(…))`) dizinlerini şemada
+ifade edemez; bunlar migration'da ham SQL ile kurulur ve `schema.prisma`'da
+ilgili modelin üstünde `/// DİKKAT — şemada görünmeyen HAM dizin` notu taşır.
+
+| Dizin | Ne yapar | Migration |
+|---|---|---|
+| `LaborSession_one_open_per_order` | İş emri başına en fazla bir açık işçilik sayacı (#1062) | `20261128100000_labor_session_one_open_per_order` |
+| `Customer_workshopId_taxNumberDigits_key` | Atölye başına rakamlara indirgenmiş vergi no tekil, tüm müşteri tipleri; yalnız anlamlı numaralar (≥ 10 hane, tümü aynı rakam değil) (#1251) | `20261201115644_customer_tax_number_unique` |
+
+Kural: `migrate dev`'in ürettiği bir migration bu dizinlerden birini `DROP INDEX`
+ediyorsa **kabul edilmez** — o satırı sil ya da migration'ı yeniden üret. CI'daki
+drift kontrolü (`prisma migrate diff --from-config-datasource --exit-code`) bu
+dizinleri fark olarak görmez; düşürme önerisi yalnız `migrate dev` tarafında
+çıkar.
+
+Vergi no dizini mükerrer veri varken kurulamaz: migration önce yalnız grup
+sayısını raporlayıp durur (değerleri loga basmaz). Öyle olursa mükerrerler
+Müşteriler › Olası Mükerrerler (#1237) ile birleştirilir, deploy yeniden koşar.
+Geri alma: yeni bir migration ile
+`DROP INDEX "Customer_workshopId_taxNumberDigits_key";` — uygulama kontrolü
+dizin olmadan da çalışır.
+
 ---
 
 ## 3. Veri-kaybı footgun'ları
