@@ -6,15 +6,17 @@ import { BranchClosedError } from "@/lib/branches/branch-open"
 import { PermissionError } from "@/lib/rbac"
 
 /**
- * #1280 — usta ekranı action'larında kapı hatası FIRLAMAZ, `{ error, code, gate }`
- * sonucu döner (#1225 kalıbı). Kapı `@/lib/technician/feature-auth` üzerinden
- * dinamik içe aktarılır; o modül sahte `@/lib/auth` ile çözülür. Kapı yine
- * çalışır: yazma yolu hiç çalışmaz.
+ * #1280 — usta ekranı ve kasa tahsilatı action'larında kapı hatası FIRLAMAZ,
+ * `{ error, code, gate }` sonucu döner (#1225 kalıbı). Kapı
+ * `@/lib/technician/feature-auth` / `@/lib/cashbox/feature-auth` üzerinden dinamik
+ * içe aktarılır; o modüller sahte `@/lib/auth` ile çözülür. Kapı yine çalışır:
+ * yazma yolu hiç çalışmaz.
  */
 
 installGateMocks(mock)
 
 const technician = await import("@/app/(app)/technician/actions")
+const cashbox = await import("@/app/(app)/cashbox/actions")
 
 beforeEach(resetGateMocks)
 
@@ -46,6 +48,8 @@ const calls: [string, () => Promise<unknown>][] = [
   ["updatePartsRequestAction", () => technician.updatePartsRequestAction("x1", fd())],
   ["cancelPartsRequestAction", () => technician.cancelPartsRequestAction("x1", "not")],
   ["reopenPartsRequestAction", () => technician.reopenPartsRequestAction("x1")],
+  ["createCollectionAction", () => cashbox.createCollectionAction(fd())],
+  ["cancelCollectionAction", () => cashbox.cancelCollectionAction("c1", "not")],
 ]
 
 for (const [name, call] of calls) {
@@ -76,4 +80,5 @@ test("kapalı şube hatası fırlamaya devam eder (hata sınırı tam sayfa kurt
 test("tanınmayan hata fırlamaya devam eder", async () => {
   gateState.error = new Error("beklenmeyen")
   await expect(technician.completeWorkAction("x1")).rejects.toThrow("beklenmeyen")
+  await expect(cashbox.cancelCollectionAction("c1")).rejects.toThrow("beklenmeyen")
 })

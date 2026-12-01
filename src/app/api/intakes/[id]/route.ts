@@ -1,6 +1,7 @@
 import { getIntakeAction, updateIntakeDetailsAction } from "@/app/(app)/intakes/actions"
 import { NextResponse } from "next/server"
-import { apiErrorResponse } from "@/lib/api-errors"
+import { apiErrorResponse, gateActionResultResponse } from "@/lib/api-errors"
+import { isGateActionError } from "@/lib/action-gate-result"
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -29,6 +30,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       pickedUpByName: body.pickedUpByName,
       pickedUpByPhone: body.pickedUpByPhone,
     })
+    if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }

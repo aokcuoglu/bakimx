@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireAuth, requireWritableWorkshop, requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import { damageMarkSchema, damageMarkUpdateSchema, damageInspectionSchema, photoUploadMetadataSchema, intakeCreateSchema, intakeCreateInputFromFormData, intakeUpdateSchema } from "@/lib/validations/intake"
@@ -18,7 +19,9 @@ import { assertFeature } from "@/lib/plan"
 import { assertIntakePhotoQuota } from "@/lib/photos/quota"
 
 export async function createIntakeAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = intakeCreateInputFromFormData(formData)
 
@@ -159,7 +162,9 @@ export async function updateIntakeDetailsAction(
     pickedUpByPhone?: string
   },
 ) {
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = intakeUpdateSchema.safeParse(input)
   if (!parsed.success) {
@@ -287,7 +292,9 @@ export async function listDamageMarksAction(intakeFormId: string) {
 }
 
 export async function addDamageMarkAction(input: unknown) {
-  const { user } = await requireWritableFeatureWorkshop("records.create", "damageMap")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("records.create", "damageMap"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const parsed = damageMarkSchema.safeParse(input)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message || "Hasar bilgileri geçersiz" }
   try {
@@ -310,7 +317,9 @@ export async function addDamageMarkAction(input: unknown) {
 }
 
 export async function updateDamageMarkAction(input: unknown) {
-  const { user } = await requireWritableFeatureWorkshop("order.edit", "damageMap")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("order.edit", "damageMap"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const parsed = damageMarkUpdateSchema.safeParse(input)
   if (!parsed.success) return { error: "Hasar bilgileri geçersiz" }
   try {
@@ -328,7 +337,9 @@ export async function updateDamageMarkAction(input: unknown) {
 }
 
 export async function updateDamageInspectionAction(input: unknown) {
-  const { user } = await requireWritableFeatureWorkshop("order.edit", "damageMap")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("order.edit", "damageMap"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const parsed = damageInspectionSchema.safeParse(input)
   if (!parsed.success) return { error: "Kontrol bilgileri geçersiz" }
   return prisma.$transaction(async tx => {
@@ -344,7 +355,9 @@ export async function updateDamageInspectionAction(input: unknown) {
 }
 
 export async function removeDamageMarkAction(id: string) {
-  const { user } = await requireWritableFeatureWorkshop("order.edit", "damageMap")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("order.edit", "damageMap"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const found = await prisma.damageMark.findFirst({ where: { id, workshopId: user.workshopId } })
   if (!found) return { error: "Hasar kaydı bulunamadı" }
   return prisma.$transaction(async tx => {
@@ -360,7 +373,9 @@ export async function removeDamageMarkAction(id: string) {
 }
 
 export async function addPhotoAction(formData: FormData) {
-  const { user, workshop } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const rawRequestId = formData.get("requestId")
   if (rawRequestId !== null && typeof rawRequestId !== "string") return { error: "Geçersiz istek kimliği" }
@@ -499,7 +514,9 @@ export async function replacePhotoAction(_formData: FormData) {
  * kural). Public timeline'a olay YAZILMAZ: silme dahili bir düzeltmedir.
  */
 export async function removePhotoAction(photoId: string) {
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   if (!photoId) return { error: "Fotoğraf bulunamadı" }
 

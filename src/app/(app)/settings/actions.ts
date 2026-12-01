@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireAuth, requireWritableFeatureWorkshop, requireWritableWorkshop } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
@@ -58,7 +59,9 @@ export async function getWorkshopSettings() {
 }
 
 export async function updateBusinessProfileAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     name: formData.get("name") as string,
@@ -146,7 +149,9 @@ export async function updateBusinessProfileAction(formData: FormData) {
 }
 
 export async function updateBrandingAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     pdfLogoUrl: formData.get("pdfLogoUrl") as string,
@@ -187,7 +192,9 @@ export async function updateBrandingAction(formData: FormData) {
 }
 
 export async function updateCommunicationSettingsAction(formData: FormData) {
-  const { user } = await requireWritableFeatureWorkshop("settings.manage", "communications")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("settings.manage", "communications"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     smsProvider: formData.get("smsProvider") as string,
@@ -236,7 +243,9 @@ export async function updateCommunicationSettingsAction(formData: FormData) {
 }
 
 export async function updateWorkingHoursAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     weekdayStart: formData.get("weekdayStart") as string,
@@ -286,7 +295,9 @@ export async function updateWorkingHoursAction(formData: FormData) {
 }
 
 export async function updateAppointmentRulesAction(formData: FormData) {
-  const { user } = await requireWritableFeatureWorkshop("settings.manage", "appointments")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("settings.manage", "appointments"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     defaultAppointmentDuration: formData.get("defaultAppointmentDuration") as string,
@@ -321,7 +332,9 @@ export async function updateAppointmentRulesAction(formData: FormData) {
 }
 
 export async function updatePdfTemplateAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     workOrderTemplate: formData.get("workOrderTemplate") as string,
