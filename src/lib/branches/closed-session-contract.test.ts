@@ -14,10 +14,20 @@ test("(app) layout kapalı şubeyi plan kilidinden ÖNCE çözer (#1210)", () =>
   expect(src).toContain("BranchClosedNotice")
 })
 
-test("hata sınırı kapalı şubeyi digest'ten tanır ve tam yükleme ile kurtarır (#1210)", () => {
-  const src = read("src/app/(app)/error.tsx")
-  expect(src).toContain("BRANCH_CLOSED_DIGEST")
-  expect(src).toContain("window.location.replace")
+test("hata sınırları kapalı şubeyi ortak bileşenle tanır ve tam yükleme ile kurtarır (#1210)", () => {
+  for (const path of ["src/app/(app)/error.tsx", "src/app/(app)/technician/orders/[id]/error.tsx"]) {
+    expect(read(path)).toContain("isBranchClosedError(")
+  }
+  const shared = read("src/components/branches/branch-closed-boundary.tsx")
+  expect(shared).toContain("BRANCH_CLOSED_DIGEST")
+  expect(shared).toContain("window.location.replace")
+})
+
+test("yazma kapılarının ortak noktası bayat kapalı şube çerezinde fırlatır (#1210)", () => {
+  const src = read("src/lib/auth.ts")
+  const body = src.slice(src.indexOf("export async function getCurrentUserWithWorkshop"))
+  expect(body.indexOf("staleClosedSession")).toBeGreaterThan(-1)
+  expect(body.indexOf("staleClosedSession")).toBeLessThan(body.indexOf("prisma.workshop.findUnique"))
 })
 
 test("giriş formu kapalı şube bildirimini bilir (#1210)", () => {
