@@ -113,7 +113,7 @@ describe("alt sayfa odak kipi (#1099)", () => {
 
   test("alt sayfadaki parça aramasında liste yukarı dönmez", () => {
     expect(search).toContain('const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const')
-    expect(search).toContain("collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}")
+    expect(search).toContain("collisionAvoidance={inBottomSheet || stayBelow ? SHEET_COLLISION : undefined}")
     expect(read("src/components/ui/autocomplete.tsx")).toContain("collisionAvoidance={collisionAvoidance}")
   })
 
