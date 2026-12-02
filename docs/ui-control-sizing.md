@@ -276,6 +276,9 @@ istisnalar dosyadaki `ALLOWLIST`te gerekçesiyle durur.
 - Toast kapatma düğmesi (#1289): görünür 20px; telefonda ve tablette (<1024px) 44px şeffaf
   `::before` ile dokunma alanı büyür (`globals.css`, ofsetler ekran kenarı için
   asimetrik). Düğmenin kendi ölçüsü değişmez.
+- Toast + modal yerleşimi (#1318): sağdan açılan Sheet açıkken ≥1024px'te toast sol alta geçer;
+  ince işaretçide ≥720px'te toast'ın yanında görünür `Alt T` ipucu çıkar (ekran okuyucu duyurusu
+  modal oturumu başına bir kez); telefonda palet, üste taşınan toast şeridinin (72px) altından başlar.
 - Boyut sınıfları **çağrı yerinde ezilmez**. İhtiyacın olan ölçek yoksa varyant
   ekle, `className` yazma. `md` dışındaki kırılımla boyut değiştirme.
 - Form kontrolleri (`Input`, `InputGroup`, `InputGroupInput`,
