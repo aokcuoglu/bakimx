@@ -35,6 +35,7 @@ import { nanoid } from "nanoid"
 import {
   canReplaceItemIdentity,
   replacementIdentityError,
+  replacementItemPatch,
   replacementStockMoves,
   type ReplacementSource,
 } from "@/lib/orders/item-replace"
@@ -1096,25 +1097,17 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
   // üründen ön-dolar. `completedAt` bilerek dokunulmaz (tamamlanan kalem de
   // değiştirilebilir; değişiklik AuditLog'a yazılır).
   if (replacement) {
-    const { catalogFields } = replacement
-    if (catalogFields) {
-      data.name = catalogFields.name
-      data.sku = catalogFields.sku
-      data.unit = catalogFields.unit
-      data.brand = catalogFields.brand
-      data.category = catalogFields.category
-      if (parsed.data.unitPrice === undefined && catalogFields.unitPrice != null) {
-        data.unitPrice = catalogFields.unitPrice
-      }
-    }
-    data.categoryId = catalogFields ? null : parsed.data.categoryId ?? null
-    data.tecdocArticleId = catalogFields ? null : parsed.data.tecdocArticleId ?? null
-    data.partId = catalogFields ? null : replacement.partId
-    data.bakimxProductId = replacement.bakimxFields?.bakimxProductId ?? null
-    data.getirbakimProductId = replacement.getirbakimFields?.getirbakimProductId ?? null
-    data.purchasePriceKurus = catalogFields?.purchasePriceKurus ?? null
-    data.source = catalogFields ? catalogFields.source : replacement.source
-    data.totalPrice = null
+    Object.assign(
+      data,
+      replacementItemPatch({
+        source: replacement.source,
+        partId: replacement.partId,
+        catalogFields: replacement.catalogFields,
+        sentUnitPrice: parsed.data.unitPrice,
+        categoryId: parsed.data.categoryId,
+        tecdocArticleId: parsed.data.tecdocArticleId,
+      }),
+    )
   }
 
   // Miktar veya birim fiyat değiştiyse, tekliften kopyalanmış olabilecek bayat

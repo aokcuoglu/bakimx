@@ -1,3 +1,5 @@
+import type { BakimxLineItemFields } from "@/lib/parts/bakimx-item"
+import type { GetirbakimLineItemFields } from "@/lib/parts/getirbakim-item"
 import { computeStockDelta } from "@/lib/parts/stock-delta"
 
 /**
@@ -71,7 +73,9 @@ export function replacementIdentityError(source: ReplacementSource, identity: Re
           : identity.partId != null
             ? "manual"
             : null
-  if (expected ? source !== expected : source === "bakimx" || source === "getirbakim") {
+  // Bağsız kimlik yalnız serbest ("manual") olabilir: katalog rozetli ama
+  // TecDoc parçasız satır, BakımX/GetirBakım rozetli ama ürünsüz satır kadar yanıltır.
+  if (expected ? source !== expected : source !== "manual") {
     return SOURCE_MISMATCH_ERROR
   }
   return null
@@ -104,4 +108,66 @@ export function replacementStockMoves(input: {
   if (oldPartId && oldQty > 0) moves.push({ direction: "return", partId: oldPartId, amount: oldQty })
   if (newPartId && newQty > 0) moves.push({ direction: "reserve", partId: newPartId, amount: newQty })
   return moves
+}
+
+export type ReplacementCatalogFields = BakimxLineItemFields | GetirbakimLineItemFields
+
+export interface ReplacementPatch {
+  name?: string
+  sku?: string | null
+  unit?: string | null
+  brand?: string | null
+  category?: string | null
+  unitPrice?: number | null
+  categoryId: number | null
+  tecdocArticleId: number | null
+  partId: string | null
+  bakimxProductId: string | null
+  getirbakimProductId: string | null
+  purchasePriceKurus: number | null
+  source: ReplacementSource
+  totalPrice: null
+}
+
+/**
+ * Parça değişiminde kaleme yazılacak kimlik alanları — ekleme ile aynı kurallar
+ * (`addOrderItemAction`): BakımX/GetirBakım kaleminde ad/kod/marka/kategori/birim
+ * ve alış fiyatı ÜRÜNDEN gelir; stok bağı ve TecDoc düğümü boştur. Serbest/stok/
+ * katalog seçiminde metin alanları istemcinin gönderdiği haliyle ayrıca yazılır.
+ *
+ * Satış fiyatı: kullanıcının gönderdiği `unitPrice` HER ZAMAN korunur. Ürünün
+ * ön-doldurduğu fiyat (BakımX'te alış maliyeti) yalnız istemci fiyat
+ * göndermediyse yazılır — aksi hâlde kullanıcının geri yazdığı satış fiyatı
+ * sessizce maliyete inerdi (#1339 inceleme bulgusu).
+ */
+export function replacementItemPatch(input: {
+  source: ReplacementSource
+  partId: string | null
+  catalogFields: ReplacementCatalogFields | null
+  sentUnitPrice: number | undefined
+  categoryId: number | null | undefined
+  tecdocArticleId: number | null | undefined
+}): ReplacementPatch {
+  const { catalogFields } = input
+  const patch: ReplacementPatch = {
+    categoryId: catalogFields ? null : input.categoryId ?? null,
+    tecdocArticleId: catalogFields ? null : input.tecdocArticleId ?? null,
+    partId: catalogFields ? null : input.partId,
+    bakimxProductId: catalogFields?.source === "bakimx" ? catalogFields.bakimxProductId : null,
+    getirbakimProductId: catalogFields?.source === "getirbakim" ? catalogFields.getirbakimProductId : null,
+    purchasePriceKurus: catalogFields?.purchasePriceKurus ?? null,
+    source: catalogFields ? catalogFields.source : input.source,
+    totalPrice: null,
+  }
+  if (catalogFields) {
+    patch.name = catalogFields.name
+    patch.sku = catalogFields.sku
+    patch.unit = catalogFields.unit
+    patch.brand = catalogFields.brand
+    patch.category = catalogFields.category
+    if (input.sentUnitPrice === undefined && catalogFields.unitPrice != null) {
+      patch.unitPrice = catalogFields.unitPrice
+    }
+  }
+  return patch
 }

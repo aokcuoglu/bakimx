@@ -599,7 +599,7 @@ export function PartsLaborEditor({
       <Dialog open={editingRow != null} onOpenChange={(open) => { if (!open && !savingRow) setEditingRow(null) }}>
         <DialogContent
           ref={editDialogRef}
-          className="sm:max-w-lg"
+          className="sm:max-w-xl"
           onOpenAutoFocus={focusFirstEditableField}
         >
           <DialogHeader>
@@ -631,7 +631,7 @@ export function PartsLaborEditor({
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingRow(null)} disabled={savingRow}>İptal</Button>
             <Button variant="foreground" onClick={saveEditedRow} disabled={savingRow || !editingRow?.name.trim()}>
-              {savingRow ? <Loader2 className="size-4 animate-spin" /> : "Kaydet"}
+              {savingRow ? <><Loader2 className="size-4 animate-spin" />Kaydediliyor</> : "Kaydet"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -910,6 +910,10 @@ export function PartsLaborGrid({
       for (const field of ["name", "sku", "unit", "brand", "category", "categoryId", "tecdocArticleId"] as const) {
         fd.set(field, String(draft[field] ?? ""))
       }
+      // Satış fiyatı da HER ZAMAN gider (özgünle aynı olsa bile): gönderilmezse
+      // sunucu BakımX/GetirBakım ürününün ön-fiyatını (alış maliyeti) yazar ve
+      // kullanıcının geri yazdığı satış fiyatı sessizce maliyete iner.
+      if (draft.unitPrice != null) fd.set("unitPrice", String(draft.unitPrice))
       fd.set("source", draft.source ?? "manual")
       fd.set("partId", draft.__partId ?? "")
       fd.set("bakimxProductId", draft.bakimxProductId ?? "")
@@ -3066,6 +3070,8 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
     unit: `${baseId}-unit`,
     price: `${baseId}-price`,
     cost: `${baseId}-cost`,
+    attrHint: `${baseId}-attr-hint`,
+    nameHint: `${baseId}-name-hint`,
   }
   // Yalnız parça kalemi aranır; dış alım kaleminde nedeni tek satırda söylenir.
   const replace = ed.isPart
@@ -3121,7 +3127,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
       {replace?.ok ? (
         <Collapsible open={searchOpen} onOpenChange={setSearchOpen}>
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="outline" size="row" className="w-full justify-between text-foreground">
+            <Button type="button" variant="outline" size="row" className="w-full justify-between">
               <span className="flex items-center gap-2">
                 <Search className="size-4" />
                 Başka parça ara
@@ -3153,13 +3159,13 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
             placeholder="İşçilik adı"
           />
         ) : nameLocked ? (
-          <Input id={ids.name} value={row.name} readOnly title="Ad katalog kaydından gelir" />
+          <Input id={ids.name} value={row.name} readOnly aria-describedby={ids.nameHint} />
         ) : (
           <PartNameField row={row} onCell={onCell} size="default" id={ids.name} />
         )}
         {replaced && (
-          <p className="text-xs text-muted-foreground-strong">
-            Parça Kaydet ile değişir
+          <p id={ids.nameHint} className="text-xs text-muted-foreground-strong">
+            Kaydet'e basınca parça değişecek
             {pick.stockQty != null && (
               <>
                 {" · "}
@@ -3175,19 +3181,28 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
       </div>
 
       {ed.isPart && showAttributes && (
-        <div className="grid grid-cols-2 gap-2">
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={ids.brand}>Marka</Label>
-            <EditAttrField kind="brand" row={row} ed={ed} onCell={onCell} id={ids.brand} />
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={ids.brand}>Marka</Label>
+              <EditAttrField kind="brand" row={row} ed={ed} onCell={onCell} id={ids.brand} hintId={ids.attrHint} />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={ids.category}>Kategori</Label>
+              <EditAttrField kind="category" row={row} ed={ed} onCell={onCell} id={ids.category} hintId={ids.attrHint} />
+            </div>
           </div>
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={ids.category}>Kategori</Label>
-            <EditAttrField kind="category" row={row} ed={ed} onCell={onCell} id={ids.category} />
-          </div>
+          {ed.identityLocked && (row.brand || row.category) && (
+            <p id={ids.attrHint} className="text-xs text-muted-foreground">
+              Katalogdan gelen marka ve kategori değiştirilemez.
+            </p>
+          )}
         </div>
       )}
 
-      <div className={cn("grid items-start gap-2", ed.isPart ? "grid-cols-3" : "grid-cols-2")}>
+      {/* Telefonda parça satırı Miktar + Birim, altında tam genişlikte Birim fiyat
+          (390 px'te üç sütun ~100 px'e iner ve "₺12.345,00" kırpılır). */}
+      <div className={cn("grid items-start gap-2", ed.isPart ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2")}>
         <div className="min-w-0 space-y-1.5">
           {ed.isPart ? (
             <>
@@ -3209,7 +3224,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
             <UnitField row={row} editable onCell={onCell} fill size="default" id={ids.unit} />
           </div>
         )}
-        <div className="min-w-0 space-y-1.5">
+        <div className={cn("min-w-0 space-y-1.5", ed.isPart && "col-span-2 sm:col-span-1")}>
           <Label htmlFor={ids.price}>Birim fiyat</Label>
           {/* Seçim ya da dış işçilik alışı satış fiyatını değiştirince taslak tazelenir. */}
           <ModalPriceField
@@ -3327,12 +3342,13 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
  * alan olarak görünür (liste satırındaki küçük metin yerine), boşsa ya da serbest
  * kalemde öneri + serbest metin alanı (`AttrCell`).
  */
-function EditAttrField({ kind, row, ed, onCell, id }: {
-  kind: "brand" | "category"; row: Row; ed: RowEditor; onCell: OnCell; id: string
+function EditAttrField({ kind, row, ed, onCell, id, hintId }: {
+  kind: "brand" | "category"; row: Row; ed: RowEditor; onCell: OnCell; id: string; hintId: string
 }) {
   const value = kind === "brand" ? row.brand : row.category
   if (ed.identityLocked && value) {
-    return <Input id={id} value={value} readOnly title={`${value} — katalogdan geldi, değiştirilemez`} />
+    // Neden salt-okunur olduğu alanın altındaki görünür notta yazar (hintId).
+    return <Input id={id} value={value} readOnly aria-describedby={hintId} />
   }
   return <AttrCell kind={kind} row={row} ed={ed} onCell={onCell} bare size="default" id={id} />
 }

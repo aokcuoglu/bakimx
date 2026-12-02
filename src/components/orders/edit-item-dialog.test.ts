@@ -58,6 +58,11 @@ describe("Kalemi düzenle modalı (#1339)", () => {
     }
   })
 
+  test("salt-okunur alanın nedeni görünür notta yazar — title ipucu yok", () => {
+    for (const body of [FIELDS, ATTR]) expect(body).not.toContain("title=")
+    expect(FIELDS).toContain("Katalogdan gelen marka ve kategori değiştirilemez.")
+  })
+
   test("alanlar etiketlidir", () => {
     for (const label of ["Parça tanımı", "Miktar", "Birim fiyat"]) {
       expect(FIELDS).toContain(label)
@@ -70,6 +75,9 @@ describe("Kalemi düzenle modalı (#1339)", () => {
     expect(SAVE).toContain('fd.set("partId"')
     expect(SAVE).toContain('fd.set("bakimxProductId"')
     expect(SAVE).toContain('fd.set("getirbakimProductId"')
+    // Satış fiyatı değişmemiş olsa da gider: gönderilmezse sunucu BakımX/
+    // GetirBakım ürününün ön-fiyatını (alış maliyeti) yazardı.
+    expect(SAVE).toContain('if (draft.unitPrice != null) fd.set("unitPrice", String(draft.unitPrice))')
     // Kimlik değişmediyse ama seçim yapıldıysa da kaydetme atlanmamalı.
     expect(GRID).toContain("if (changed.length === 0 && !replaced) return true")
   })
