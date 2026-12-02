@@ -529,7 +529,6 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                             <Button
                               type="button"
                               variant="outline"
-                              size="compact"
                               onClick={() => handleCopy(t.token)}
                               className="flex-1"
                             >
