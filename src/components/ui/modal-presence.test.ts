@@ -53,6 +53,52 @@ describe("createModalCounter (#1208)", () => {
   })
 })
 
+describe("kenar sayaçları (#1318)", () => {
+  test("hasOpenSide yalnız o kenardan açılan Sheet'i sayar", () => {
+    const counter = createModalCounter()
+    const dialog = counter.acquire()
+    expect(counter.hasOpenSide("right")).toBe(false)
+    const sheet = counter.acquire("right")
+    expect(counter.hasOpenSide("right")).toBe(true)
+    expect(counter.hasOpenSide("bottom")).toBe(false)
+    sheet()
+    expect(counter.hasOpenSide("right")).toBe(false)
+    dialog()
+  })
+
+  test("sağ Sheet üstündeki kenarsız modal sağ kenarı bozmaz", () => {
+    const counter = createModalCounter()
+    const sheet = counter.acquire("right")
+    const alert = counter.acquire()
+    expect(counter.hasOpenSide("right")).toBe(true)
+    alert()
+    expect(counter.hasOpenSide("right")).toBe(true)
+    sheet()
+    expect(counter.hasOpenSide("right")).toBe(false)
+  })
+
+  test("abone kenar sayacı 0 ↔ 1 geçtiğinde de haber alır, aksi hâlde almaz", () => {
+    const counter = createModalCounter()
+    let calls = 0
+    counter.subscribe(() => {
+      calls += 1
+    })
+    const dialog = counter.acquire()
+    expect(calls).toBe(1)
+    const sheet = counter.acquire("right")
+    expect(calls).toBe(2)
+    const sheet2 = counter.acquire("right")
+    expect(calls).toBe(2)
+    sheet2()
+    sheet2()
+    expect(calls).toBe(2)
+    sheet()
+    expect(calls).toBe(3)
+    dialog()
+    expect(calls).toBe(4)
+  })
+})
+
 test("paylaşılan sayaç dışa açık fonksiyonlarla çalışır", () => {
   expect(isModalOpen()).toBe(false)
   const release = acquireModal()
