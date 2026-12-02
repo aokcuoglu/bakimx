@@ -18,6 +18,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **DB migrate:** `bun run db:migrate` — create migration (use `prisma migrate deploy` for production)
 - **Dev login (QA):** `GET /api/auth/dev-login?email=<seed-user>&redirect=<path>` — opens a session without typing a password (default `admin@bakimx.com`, redirect `/dashboard`). E-mail-less technicians: `?username=<name>&code=<workshop login code>&redirect=/technician` (resolved like the real login: login code + username). Only responds when `NODE_ENV=development` AND the request host is localhost; 404 everywhere else. Use it for browser QA in isolated worktrees instead of hand-rolling a temporary login route.
 - **Test:** `bun test` (unit) / `bun run test:e2e` (Playwright). Unit tests are `*.test.ts`, end-to-end tests **must** end in `*.e2e.ts` — the two runners share the `*.spec.ts` pattern and `bun test` dies on a Playwright file (`playwright.config.ts:7-10`, PR #306).
+- **E2E lokalde:** tarayıcıyı bir kez `bunx playwright install chromium` ile kur (chromium + headless shell; yoksa e2e hiç koşmaz). Spec'ler kendi izole verisini tohumlar ve açık, üretim dışı bir `DATABASE_URL` ister (ortak dev DB'ye yazma; tek kullanımlık yerel Postgres kullan). Sunucu: `bunx next dev --port 32NN`, test: `PLAYWRIGHT_PORT=32NN bunx playwright test e2e/<dosya>.e2e.ts`.
 - **Git hooks:** `postinstall` registers `core.hooksPath=.githooks`. `post-merge`/`post-checkout` re-run `prisma generate` whenever `prisma/schema.prisma` changed in the pulled/checked-out range — otherwise the generated client stays stale and Prisma throws `Unknown argument` for fields that DO exist in the schema. Restart the dev server after it fires (Turbopack does not hot-reload `node_modules`).
 
 ## Local Infrastructure
@@ -159,7 +160,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   cases go into `OPACITY_UTILITY_EXCEPTIONS` **with a reason**. Same rule as the
   `text-<token>/<opacity>` gate; both live in `src/lib/theme-tokens.test.ts`.
 - **Toast:** ephemeral success/error → `toast.success()` / `toast.error()` (sonner). Persistent alerts → `<Alert>` component
-- **Toast + modal:** Modal (Dialog/Sheet/AlertDialog) açıkken toast'lar <1024 px'te üste geçer (`<ModalPresence />` paylaşılan sarmalayıcılarda); Toaster'daki `aria-live` bölgesi Alt+T/Escape ipucunu duyurur; Alt+T toast'a `ToastFocusBridge` ile ulaşır, Escape odağı diyaloğa geri verir (#1208). Çağrı yerinde `position` / odak düzeltmesi yapma.
+- **Toast + modal:** Modal (Dialog/Sheet/AlertDialog) açıkken toast'lar <1024 px'te üste geçer (`<ModalPresence />` paylaşılan sarmalayıcılarda); Toaster'daki `aria-live` bölgesi Alt+T/Escape ipucunu duyurur; Alt+T toast'a `ToastFocusBridge` ile ulaşır, Escape odağı diyaloğa geri verir (#1208). Sağdan açılan Sheet açıkken ≥1024 px'te toast sol alta geçer; ince işaretçide ≥720 px'te toast'ın yanında görünür Alt+T ipucu (`Kbd`) çıkar ve ekran okuyucu duyurusu modal oturumu başına bir kez yapılır (#1318). Çağrı yerinde `position` / odak düzeltmesi yapma.
 - **Tooltip:** wrap with `<TooltipProvider>` (in root layout), use `<Tooltip>` for hover hints (not native `title=` attribute)
 - **Menü sayfalarının başlığı `PageFrame`'den gelir (#823).** Breadcrumb,
   başlık ve standart düğmeler `src/lib/navigation/page-headers.ts` kaydından
