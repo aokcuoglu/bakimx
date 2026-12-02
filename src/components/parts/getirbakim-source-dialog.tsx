@@ -29,6 +29,7 @@ export function GetirbakimSourceDialog({
   canStock,
   canPurchase,
   hasOrder,
+  replacing = false,
   onChoose,
   onClose,
 }: {
@@ -39,6 +40,8 @@ export function GetirbakimSourceDialog({
   canStock: boolean
   canPurchase: boolean
   hasOrder: boolean
+  /** "Kalemi düzenle"de parça değiştiriliyor (#1359): dış alım seçeneği yok. */
+  replacing?: boolean
   onChoose: (choice: GetirbakimSourceChoice, stockPart: StockPartLite | null) => void
   onClose: () => void
 }) {
@@ -85,6 +88,7 @@ export function GetirbakimSourceDialog({
     canStock,
     canPurchase,
     hasOrder,
+    replacing,
   })
 
   return (

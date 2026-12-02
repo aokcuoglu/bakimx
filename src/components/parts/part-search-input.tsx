@@ -130,7 +130,8 @@ export function PartSearchInput({
    * Stokta olmayan (`UNAVAILABLE`) GetirBakım satırları da seçilebilsin (#1149):
    * atölyenin kendi stoğunda olabilir. Varsayılan KAPALI — satırı doğrudan
    * GetirBakım kalemi olarak yazan çağıranlar (composer, parça formu) bunu
-   * vermez; kaynak sorusunu soran yalnız `PartAddForm`.
+   * vermez; kaynak sorusunu soran yalnız `PartAddForm` ve "Kalemi düzenle"
+   * araması (#1359).
    */
   askGetirbakimSource?: boolean
   /** Serbest-metin adı kalıcılaştır (yalnız katalogsuz modda blur'da; katalogda seçim kalıcılaştırır). */

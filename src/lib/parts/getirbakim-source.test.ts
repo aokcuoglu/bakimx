@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { getirbakimSourceOptions, shouldOpenSupplierPricesAfterAdd } from "./getirbakim-source"
+import { getirbakimReplacementStep, getirbakimSourceOptions, shouldOpenSupplierPricesAfterAdd } from "./getirbakim-source"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import type { StockPartLite } from "@/lib/parts/suggestions"
 
@@ -88,5 +88,49 @@ describe("shouldOpenSupplierPricesAfterAdd", () => {
     expect(shouldOpenSupplierPricesAfterAdd({ choice: "order", hasOrder: true, canProcure: false })).toBe(false)
     expect(shouldOpenSupplierPricesAfterAdd({ choice: "own_stock", hasOrder: true, canProcure: true })).toBe(false)
     expect(shouldOpenSupplierPricesAfterAdd({ choice: "other_supplier", hasOrder: true, canProcure: true })).toBe(false)
+  })
+})
+
+describe("Kalemi düzenle'de kaynak seçimi (#1359)", () => {
+  test("değiştirmede 'Başka tedarikçiden aldım' sunulmaz; sipariş başlığı eklemedekiyle aynı", () => {
+    const options = getirbakimSourceOptions({ ...base, replacing: true, product: product("IN_STOCK", 1), stockPart: card(2) })
+    expect(options.map((o) => o.choice)).toEqual(["own_stock", "order"])
+    expect(by(options).order.title).toBe("GetirBakım'dan sipariş et")
+  })
+
+  test("eklemede (varsayılan) üç seçenek de kalır", () => {
+    const options = getirbakimSourceOptions({ ...base, product: product("IN_STOCK", 1), stockPart: card(2) })
+    expect(options.map((o) => o.choice)).toEqual(["own_stock", "order", "other_supplier"])
+  })
+
+  test("kendi stoğum + stok kartı: modalın stok onayına gider", () => {
+    const part = card(3)
+    expect(getirbakimReplacementStep("own_stock", product("IN_STOCK", 1), part)).toEqual({ kind: "confirm_stock", part })
+  })
+
+  test("kendi stoğum, kart yok: yalnız metin, kimlik serbest (GetirBakım bağı ve fiyatı yok)", () => {
+    const step = getirbakimReplacementStep("own_stock", product("UNAVAILABLE"), null)
+    expect(step?.kind).toBe("fill")
+    if (step?.kind !== "fill") return
+    expect(step.choice).toBe("own_stock")
+    expect(step.fill.identity.kind).toBe("manual")
+    expect(step.fill.identity.getirbakimProductId).toBeNull()
+    expect(step.fill.identity.partId).toBeNull()
+    expect(step.fill.unitPriceKurus).toBeNull()
+    expect(step.fill.name).toBe("Fren Balatası")
+  })
+
+  test("sipariş: GetirBakım kimliği, seçim kaleme taşınır", () => {
+    const step = getirbakimReplacementStep("order", product("IN_STOCK", 1), card(2))
+    expect(step?.kind).toBe("fill")
+    if (step?.kind !== "fill") return
+    expect(step.choice).toBe("order")
+    expect(step.fill.identity.kind).toBe("getirbakim")
+    expect(step.fill.identity.getirbakimProductId).toBe("g1")
+    expect(step.fill.identity.partId).toBeNull()
+  })
+
+  test("başka tedarikçi değiştirmede desteklenmez", () => {
+    expect(getirbakimReplacementStep("other_supplier", product("IN_STOCK", 1), null)).toBeNull()
   })
 })

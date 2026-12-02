@@ -70,6 +70,24 @@ describe("Kalemi düzenle modalı (#1339)", () => {
     expect(FIELDS).toContain("htmlFor=")
   })
 
+  test("GetirBakım seçimi Parça ekle'deki kaynak sorusunu açar (#1359)", () => {
+    // Pencere çatallanmaz: Parça ekle'deki paylaşılan bileşen, dış alım yolu kapalı.
+    expect(FIELDS).toContain("<GetirbakimSourceDialog")
+    expect(FIELDS).toContain("replacing")
+    expect(FIELDS).toContain("getirbakimReplacementStep(")
+    expect(SEARCH).toContain("askGetirbakimSource")
+    // Ürün doğrudan kaleme yazılmaz; önce kaynak sorulur.
+    expect(SEARCH).not.toContain("fillFromGetirbakim(")
+    // Vazgeç taslağa dokunmaz: yalnız pencereyi kapatır.
+    expect(FIELDS).toContain("onClose={() => setSourcePick(null)}")
+  })
+
+  test("düzenlemede 'GetirBakım'dan sipariş et' Kaydet'ten sonra Tedarikçi fiyatlarını açar (#1359)", () => {
+    expect(SAVE).toContain("draft.__getirbakimChoice")
+    expect(SAVE).toContain("shouldOpenSupplierPricesAfterAdd(")
+    expect(SAVE).toContain("setSupplierFollowUp(")
+  })
+
   test("Kaydet değiştirilen parçanın kimliğini (kaynak + bağlar) yollar", () => {
     expect(SAVE).toContain('fd.set("source"')
     expect(SAVE).toContain('fd.set("partId"')
