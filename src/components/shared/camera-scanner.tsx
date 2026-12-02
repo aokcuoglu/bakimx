@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { ScanError, scanErrorPrimaryAction, type ScanImagePayload } from "@/lib/ocr/scan-client"
 import { coverRegionToSource } from "@/lib/ocr/capture-crop"
+import { userErrorMessage } from "@/lib/user-error"
 import { Camera, X, Zap, ZapOff, RefreshCw, AlertTriangle, Upload, Check, Keyboard } from "lucide-react"
 
 const CAPTURE_JPEG_QUALITY = 0.9
@@ -211,11 +212,7 @@ export function CameraScanner({
         onDetected(value)
       } catch (err) {
         if (!mountedRef.current) return
-        setErrorMsg(
-          err instanceof ScanError || err instanceof Error
-            ? err.message
-            : "Bağlantı hatası. Lütfen tekrar deneyin."
-        )
+        setErrorMsg(userErrorMessage(err, "Okuma sırasında bir sorun oluştu. Lütfen tekrar deneyin."))
         setErrorCode(err instanceof ScanError ? err.code ?? null : null)
         setStatus("error")
       }

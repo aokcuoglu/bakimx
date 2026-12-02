@@ -12,6 +12,7 @@ import { MAX_BATCH_PHOTOS } from "@/lib/photos/limits"
 import type { PhotoEditorProps } from "./photo-editor"
 import { PhotoSourceButtons } from "./photo-source-buttons"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 /** Konva is fetched only when a source is selected or a saved editor is opened. */
 export const PhotoEditor = dynamic<PhotoEditorProps>(() => import("./photo-editor"), { ssr: false, loading: () => <p>Fotoğraf editörü yükleniyor…</p> })
@@ -84,7 +85,7 @@ export function PhotoAnnotate({ intakeFormId, label = "Hasar", phase = "intake",
       if (damageMarkId) form.set("damageMarkId", damageMarkId)
       const response = await branchFetch("/api/intakes/photos", { method: "POST", body: form })
       const data = await response.json()
-      if (!response.ok || !data.id) throw new Error(data.error ?? "Fotoğraf yüklenemedi; tekrar deneyin.")
+      if (!response.ok || !data.id) throw new UserFacingError(data.error ?? "Fotoğraf yüklenemedi; tekrar deneyin.")
       uploadedId.current = data.id
     }
     const serialized = JSON.stringify(annotation)
@@ -94,7 +95,7 @@ export function PhotoAnnotate({ intakeFormId, label = "Hasar", phase = "intake",
     form.set("expectedVersion", "0"); form.set("document", JSON.stringify(annotation)); form.set("file", derivative, "hasar-isaretli.jpg")
     const response = await branchFetch("/api/intakes/photos/annotations", { method: "POST", body: form })
     const data = await response.json()
-    if (!response.ok || !data.success) throw new Error(data.error ?? "Çizimler yüklenemedi; taslak korundu. Tekrar deneyin.")
+    if (!response.ok || !data.success) throw new UserFacingError(data.error ?? "Çizimler yüklenemedi; taslak korundu. Tekrar deneyin.")
     onUploaded?.({ id: uploadedId.current!, fileUrl: `/api/photos?id=${uploadedId.current}&variant=annotated&v=${data.version}` })
     setCount(c => c + 1)
     await advance()
@@ -126,11 +127,11 @@ export function PersistedPhotoEditor({ photoId, onSaved, onDirtyChange, disabled
     try {
       const response = await branchFetch(`/api/intakes/photos/annotations?photoId=${encodeURIComponent(photoId)}`)
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error ?? "Çizimler yüklenemedi")
+      if (!response.ok) throw new UserFacingError(data.error ?? "Çizimler yüklenemedi")
       const document = photoAnnotationDocumentSchema.parse(data.document ?? { version: 1, shapes: [] })
       requestId.current = crypto.randomUUID()
       setSaved({ document, version: data.version }); setOpen(true)
-    } catch (e) { setError(e instanceof Error ? e.message : "Çizimler yüklenemedi") }
+    } catch (e) { setError(userErrorMessage(e, "Çizimler yüklenemedi")) }
     finally { setLoading(false) }
   }
   const save: PhotoEditorProps["onSave"] = async ({ annotation, derivative }) => {
@@ -141,7 +142,7 @@ export function PersistedPhotoEditor({ photoId, onSaved, onDirtyChange, disabled
     form.set("expectedVersion", String(saved?.version ?? 0)); form.set("document", JSON.stringify(annotation)); form.set("file", derivative, "hasar-isaretli.jpg")
     const response = await branchFetch("/api/intakes/photos/annotations", { method: "POST", body: form })
     const data = await response.json()
-    if (!response.ok) throw new Error(data.error ?? "Kaydedilemedi. Taslak korundu; tekrar deneyin.")
+    if (!response.ok) throw new UserFacingError(data.error ?? "Kaydedilemedi. Taslak korundu; tekrar deneyin.")
     setOpen(false); onSaved?.()
   }
   return <>

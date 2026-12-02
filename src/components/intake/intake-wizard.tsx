@@ -33,7 +33,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, PHOTO_TYPES } from "@/lib/constants"
 import type { IntakeEntitlements } from "@/lib/intake/entitlements"
 import { isTechnicianFlow } from "@/lib/sidebarless-route"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 type Customer = {
   id: string
@@ -242,10 +244,15 @@ export function IntakeWizard({
       fd.set("file", photo.file, photo.file.name || "arac-on.jpg")
       const res = await branchFetch("/api/intakes/photos", { method: "POST", body: fd })
       const data = (await res.json().catch(() => null)) as { success?: boolean; error?: string } | null
-      if (!res.ok || !data?.success) throw new Error(data?.error || "")
+      if (!res.ok || !data?.success) throw new UserFacingError(data?.error || "")
       pendingVehiclePhoto.current = null
     } catch (err) {
-      const reason = err instanceof Error && err.message ? ` (${err.message})` : ""
+      if (isBranchClosedSessionError(err)) {
+        toast.error(BRANCH_CLOSED_SESSION_MESSAGE)
+        return
+      }
+      const detail = userErrorMessage(err, "")
+      const reason = detail ? ` (${detail})` : ""
       toast.error(`Araç fotoğrafı kaydedilemedi${reason}. Fotoğraflar adımından ekleyebilirsiniz.`)
     }
   }
