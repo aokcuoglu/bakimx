@@ -2,7 +2,8 @@
  * #1210 — kapatma sonrası bayat sekme: çerez kapatılmış şubeyi gösterir, kimlik
  * ev atölyesine düşer. Yazma kapıları o ev atölyesine SESSİZCE yazmamalı.
  */
-import { expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
 
 let sessionWorkshopId = "closed-branch"
@@ -17,24 +18,29 @@ let saves = 0
 let failSave = false
 let liveSession: Record<string, unknown> = {}
 
-mock.module("@/lib/session", () => ({
-  getSession: async () => {
-    liveSession = {
-      userId: "user-1",
-      workshopId: sessionWorkshopId,
-      authenticatedAt: 123,
-      authMethod: "google_sso",
-      surface: "tenant",
-      save: async () => {
-        if (saveError) throw saveError
-        if (failSave) throw new Error("Cookies can only be modified in a Server Action or Route Handler")
-        saves++
-      },
-    }
-    return liveSession
+await installTransparentMock(
+  mock,
+  "@/lib/session",
+  {
+    getSession: async () => {
+      liveSession = {
+        userId: "user-1",
+        workshopId: sessionWorkshopId,
+        authenticatedAt: 123,
+        authMethod: "google_sso",
+        surface: "tenant",
+        save: async () => {
+          if (saveError) throw saveError
+          if (failSave) throw new Error("Cookies can only be modified in a Server Action or Route Handler")
+          saves++
+        },
+      }
+      return liveSession
+    },
+    getImpersonationOverlay: async () => null,
   },
-  getImpersonationOverlay: async () => null,
-}))
+  { beforeEach, afterAll },
+)
 mock.module("@/lib/db", () => ({
   prisma: {
     user: {
