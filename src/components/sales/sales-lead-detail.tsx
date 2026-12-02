@@ -29,6 +29,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -287,7 +288,7 @@ export function SalesLeadDetail({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-foreground sm:text-2xl">{lead.businessName}</h1>
+              <h1 className="text-page-title text-foreground">{lead.businessName}</h1>
               <Badge variant={lead.status === "lost" ? "destructive" : lead.status === "won" ? "success-tint" : "outline"}>
                 {lead.status === "won" ? "Kazanıldı" : lead.status === "lost" ? "Kaybedildi" : STATUS_OPTIONS.find(([key]) => key === lead.status)?.[1] ?? lead.status}
               </Badge>
@@ -305,7 +306,7 @@ export function SalesLeadDetail({
         <Alert variant="destructive"><AlertTitle>Kaybetme nedeni</AlertTitle><AlertDescription>{lead.lostReason}</AlertDescription></Alert>
       )}
 
-      <section className="grid gap-4 rounded-xl border bg-card p-4 md:grid-cols-2 xl:grid-cols-3">
+      <Card className="grid px-4 md:grid-cols-2 xl:grid-cols-3">
         <div><p className="text-xs text-muted-foreground">Yetkili</p><p className="mt-1 flex items-center gap-1 text-sm text-foreground"><UserRound className="size-4" />{lead.contactName}</p></div>
         <div><p className="text-xs text-muted-foreground">Telefon</p><p className="mt-1 flex items-center gap-1 text-sm text-foreground"><Phone className="size-4" />{lead.phone}</p></div>
         <div><p className="text-xs text-muted-foreground">E-posta</p><p className="mt-1 flex items-center gap-1 text-sm text-foreground"><Mail className="size-4" />{lead.email ?? "—"}</p></div>
@@ -313,10 +314,10 @@ export function SalesLeadDetail({
         <div><p className="text-xs text-muted-foreground">Aylık araç hacmi</p><p className="mt-1 text-sm text-foreground">{lead.monthlyVehicles ?? "—"}</p></div>
         <div><p className="text-xs text-muted-foreground">Sonraki aksiyon</p><p className="mt-1 flex items-center gap-1 text-sm text-foreground"><CalendarClock className="size-4" />{lead.nextActionAt ? formatDate(lead.nextActionAt) : "—"}</p></div>
         {lead.notes && <div className="md:col-span-2 xl:col-span-3"><p className="text-xs text-muted-foreground">İlk not</p><p className="mt-1 text-sm text-foreground">{lead.notes}</p></div>}
-      </section>
+      </Card>
 
       {!lead.workshopId && canManage && lead.status !== "lost" && !lead.attributionFrozenAt && (
-        <section className="rounded-xl border border-border bg-card p-4">
+        <Card className="px-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 font-semibold text-foreground"><Link2 className="size-4" /> Güvenli müşteri kaydı</h2>
@@ -364,13 +365,13 @@ export function SalesLeadDetail({
               </Button>
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {canManage && !lead.attributionFrozenAt && (
         <div className="grid gap-4 lg:grid-cols-2">
           {isAdmin && (
-            <section className="rounded-xl border bg-card p-4">
+            <Card className="px-4">
               <h2 className="font-semibold text-foreground">Danışman ataması</h2>
               <Form {...assignmentForm}>
                 <form
@@ -387,10 +388,10 @@ export function SalesLeadDetail({
                   <Button variant="foreground" type="submit" disabled={pending}>Ata / devret</Button>
                 </form>
               </Form>
-            </section>
+            </Card>
           )}
 
-          <section className="rounded-xl border bg-card p-4">
+          <Card className="px-4">
             <h2 className="font-semibold text-foreground">Huni aşaması</h2>
             <p className="text-xs text-muted-foreground">Kazanım ve kayıp görüşme sonucundan kaydedilir.</p>
             <Form {...stageForm}>
@@ -405,11 +406,11 @@ export function SalesLeadDetail({
                 <Button variant="foreground" type="submit" disabled={pending}>Güncelle</Button>
               </form>
             </Form>
-          </section>
+          </Card>
         </div>
       )}
 
-      <section className="space-y-3 rounded-xl border bg-card p-4">
+      <Card className="px-4">
         <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-foreground">Satış görevleri</h2><p className="text-sm text-muted-foreground">Arama, ziyaret, online demo ve takip ajandası.</p></div><Badge variant="secondary">{lead.tasks.length}</Badge></div>
         {lead.tasks.length === 0 ? <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">Henüz görev yok.</p> : (
           <div className="space-y-2">
@@ -444,10 +445,10 @@ export function SalesLeadDetail({
             </form>
           </Form>
         )}
-      </section>
+      </Card>
 
       {canManage && !lead.attributionFrozenAt && (
-        <section id="activity-form" className="scroll-m-24 rounded-xl border bg-card p-4">
+        <Card id="activity-form" className="scroll-m-24 px-4">
           <h2 className="font-semibold text-foreground">Görüşme sonucu ekle</h2>
           {selectedTaskId && <Alert variant="info" className="mt-3"><Clock3 /><AlertTitle>Görev tamamlanacak</AlertTitle><AlertDescription>Bu görüşme seçili görevi tamamlayacak. <Button type="button" variant="link" size="inline" onClick={() => activityForm.setValue("taskId", undefined)}>Görev bağını kaldır</Button></AlertDescription></Alert>}
           <Form {...activityForm}>
@@ -469,11 +470,11 @@ export function SalesLeadDetail({
               <div className="sm:col-span-2 lg:col-span-4"><Button variant="foreground" type="submit" disabled={pending}>Görüşmeyi kaydet</Button></div>
             </form>
           </Form>
-        </section>
+        </Card>
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className="space-y-3 rounded-xl border bg-card p-4 lg:col-span-2">
+        <Card className="px-4 lg:col-span-2">
           <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-foreground">Tüm görüşmeler</h2><p className="text-sm text-muted-foreground">Sayfa {activityPage} / {activityPages}</p></div></div>
           {lead.activities.length === 0 ? <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">Henüz görüşme yok.</p> : lead.activities.map((activity) => (
             <article key={activity.id} className="rounded-md border bg-background p-3">
@@ -491,9 +492,9 @@ export function SalesLeadDetail({
               ? <Button type="button" variant="outline" size="sm" disabled>Sonraki</Button>
               : <Button asChild variant="outline" size="sm"><Link href={`${salesLeadAdminHref(lead.id)}?page=${activityPage + 1}`}>Sonraki</Link></Button>}
           </div>
-        </section>
+        </Card>
 
-        <section className="space-y-3 rounded-xl border bg-card p-4">
+        <Card className="px-4">
           <h2 className="font-semibold text-foreground">Atama geçmişi</h2>
           {lead.assignments.length === 0 ? <p className="text-sm text-muted-foreground">Henüz atama kaydı yok.</p> : lead.assignments.map((assignment) => (
             <article key={assignment.id} className="border-b pb-3 last:border-0 last:pb-0">
@@ -501,7 +502,7 @@ export function SalesLeadDetail({
               <p className="mt-1 text-xs text-muted-foreground">{assignment.actorName} · {formatDate(assignment.createdAt)}</p>
             </article>
           ))}
-        </section>
+        </Card>
       </div>
     </div>
   )
