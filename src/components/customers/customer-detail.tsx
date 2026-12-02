@@ -2,7 +2,7 @@
 
 import { StatusPill } from "@/components/shared/status-badge"
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Mail, Phone, MapPin, AlertTriangle, Pencil, Plus, Wrench, Merge } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -235,7 +235,7 @@ export function CustomerDetail({
                 <DetailItem
                   key={v.id}
                   href={`/vehicles/${v.id}`}
-                  start={<Plate plate={v.plate} />}
+                  start={<Plate plate={v.plate} size="sm" />}
                   title={`${v.brand} ${v.model}`}
                   sub={[
                     v.modelYear ? String(v.modelYear) : null,
@@ -265,16 +265,22 @@ export function CustomerDetail({
                   <DetailItem
                     key={i.id}
                     href={`/orders/${i.order.id}`}
-                    start={<Plate plate={i.vehicle.plate} />}
+                    start={<Plate plate={i.vehicle.plate} size="sm" />}
                     title={`${i.vehicle.brand} ${i.vehicle.model}`}
-                    sub={[i.order.workOrderNo || "—", i.customerComplaint].filter(Boolean).join(" · ")}
-                    meta={[
-                      i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : null,
-                      i.order.estimatedDeliveryAt ? `Tahmini: ${formatDate(i.order.estimatedDeliveryAt)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    end={<StatusBadge status={i.order.status} />}
+                    sub={
+                      <span className="block truncate">
+                        {[i.order.workOrderNo || "—", i.customerComplaint].filter(Boolean).join(" · ")}
+                      </span>
+                    }
+                    meta={
+                      <RowMeta
+                        badge={<StatusBadge status={i.order.status} />}
+                        text={[
+                          i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : null,
+                          i.order.estimatedDeliveryAt ? `Tahmini: ${formatDate(i.order.estimatedDeliveryAt)}` : null,
+                        ]}
+                      />
+                    }
                   />
                 ) : null,
               )
@@ -302,16 +308,20 @@ export function CustomerDetail({
                 <DetailItem
                   key={r.id}
                   href={`/reminders/${r.id}`}
-                  start={<Plate plate={r.vehicle.plate} />}
+                  start={<Plate plate={r.vehicle.plate} size="sm" />}
                   title={r.title}
-                  sub={<ReminderTypeBadge type={r.type} />}
+                  sub={
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <ReminderStatusBadge status={r.status} />
+                      <ReminderTypeBadge type={r.type} />
+                    </span>
+                  }
                   meta={[
                     r.dueDate ? formatDate(r.dueDate) : null,
                     r.dueMileage ? `${r.dueMileage.toLocaleString("tr-TR")} km` : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-                  end={<ReminderStatusBadge status={r.status} />}
                 />
               ))
             )}
@@ -324,10 +334,14 @@ export function CustomerDetail({
                 return (
                   <DetailItem
                     key={i.id}
-                    start={<Plate plate={i.vehicle.plate} />}
+                    start={<Plate plate={i.vehicle.plate} size="sm" />}
                     title={i.customerComplaint || "Şikayet girilmedi"}
-                    meta={formatDate(i.createdAt)}
-                    end={<StatusPill label={intakeStatus?.label || i.status} tone={intakeStatus?.tone} />}
+                    meta={
+                      <RowMeta
+                        badge={<StatusPill label={intakeStatus?.label || i.status} tone={intakeStatus?.tone} />}
+                        text={[formatDate(i.createdAt)]}
+                      />
+                    }
                   />
                 )
               })}
@@ -454,4 +468,18 @@ function BalancePanel({ balance, totalPaid, customerId }: { balance: ReturnType<
 
 function ConsentPill({ granted }: { granted: boolean }) {
   return <DetailPill tone={granted ? "success" : "neutral"}>{granted ? "Var" : "Yok"}</DetailPill>
+}
+
+/**
+ * Liste satırının zaman satırı: durum rozeti + metin. Rozet satırın sonundayken
+ * telefonda (390 px) başlık sütunu ~80 px'e iniyor, metin sözcük ortasından kırılıyordu.
+ */
+function RowMeta({ badge, text }: { badge: ReactNode; text: Array<string | null> }) {
+  const line = text.filter(Boolean).join(" · ")
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {badge}
+      {line ? <span>{line}</span> : null}
+    </span>
+  )
 }
