@@ -47,6 +47,8 @@ const PREFIX_EXCLUDED: Record<string, string> = {
 const ALLOWLIST: Record<string, string> = {
   "components/billing/purchase-wizard.tsx":
     "çıplak fetch yalnız isPublic iken /api/checkout'a gider; oturumsuz satın alma, şube kapısı yok",
+  "components/catalog/vehicle-type-selector.tsx":
+    "yalnız admin ürün formunda (app/admin/catalog/product-form.tsx); manageCatalog kapılı /api/admin/vehicle-catalog/* branch_closed dönmez, \"/\" kurtarması admin için yanlış olurdu (#1295)",
   "components/dashboard/dashboard-product-tour.tsx":
     "yalnız kimlik kapılı rota; keepalive POST dismiss içinde beklenir, bekletilen çağrı bayrağı hiç yazmazdı",
   "lib/sales/google-maps-client.ts":
