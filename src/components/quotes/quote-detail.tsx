@@ -224,7 +224,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               <DetailEmpty>Henüz kalem eklenmemiş</DetailEmpty>
             ) : (
               <div className="overflow-x-auto px-4 py-3 sm:px-5">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[560px] text-sm">
                   <thead className="text-xs text-muted-foreground border-b border-border">
                     <tr>
                       <th className="text-left pb-2 font-semibold pr-3">Tip</th>
@@ -303,7 +303,6 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
                     <Button
                       key={s}
                       type="button"
-                      size="sm"
                       variant={s === "cancelled" ? "destructive-outline" : "foreground"}
                       className="w-full gap-2"
                       disabled={statusLoading}
@@ -319,6 +318,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
           )}
 
           {!isConvertedOrCancelled && (
+            <DetailPanel title="İşlemler" bare>
             <Button
               type="button"
               variant="outline"
@@ -329,6 +329,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               {convertLoading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
               Araç Kabulüne Çevir
             </Button>
+          </DetailPanel>
           )}
 
           <DetailPanel title="Paylaş" bare>
@@ -336,7 +337,6 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               <Button
                 type="button"
                 variant="outline"
-                size="lg"
                 disabled
                 className="w-full justify-start text-muted-foreground"
               >
@@ -346,7 +346,6 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               <Button
                 variant="whatsapp"
                 type="button"
-                size="lg"
                 className="w-full justify-start"
                 onClick={handleWhatsApp}
               >

@@ -160,13 +160,13 @@ export function AppointmentDetail({
           <DetailBlock>
             <form action={handleStatusUpdate} className="flex flex-wrap items-end gap-2">
               <div className="flex-1 min-w-40">
-                <Label htmlFor="status-select" className="mb-1 block">Durum</Label>
+                <Label htmlFor="status-select" className="mb-1 block">Yeni Durum</Label>
                 <input type="hidden" name="status" value={selectedStatus} />
                 <Select
                   value={selectedStatus}
                   onValueChange={(v) => setSelectedStatus(v)}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="status-select" className="w-full">
                     <SelectValue placeholder="Durum seçin" />
                   </SelectTrigger>
                   <SelectContent>
@@ -270,7 +270,7 @@ export function AppointmentDetail({
               )}
 
               {isConverted && appointment.convertedServiceOrder && (
-                <Button variant="outline" size="sm" className="w-full" asChild>
+                <Button variant="outline" className="w-full" asChild>
                   <Link href={`/orders/${appointment.convertedServiceOrder.id}`}>
                     <Wrench className="size-4" />
                     Araç Kabulüne Git
@@ -288,7 +288,6 @@ export function AppointmentDetail({
                   <Button
                     type="submit"
                     variant="destructive-outline"
-                    size="compact"
                     className="w-full"
                   >
                     <XCircle className="size-4" />
@@ -299,7 +298,6 @@ export function AppointmentDetail({
 
               <Button variant="whatsapp"
                 type="button"
-                size="lg"
                 className="w-full"
                 onClick={() => {
                   const text = `Merhaba ${customerDisplayName(appointment.customer)}, randevu bilgileriniz: ${appointment.appointmentNo} - ${formatDateTime(appointment.appointmentAt)}`

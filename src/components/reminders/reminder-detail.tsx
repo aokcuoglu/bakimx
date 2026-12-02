@@ -411,6 +411,7 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
             <DetailField label="Güncelleme">{formatDate(reminder.updatedAt)}</DetailField>
           </DetailPanel>
 
+          <DetailPanel title="İşlemler" bare>
           <div className="flex flex-col gap-2">
             {isActive ? (
               <Button variant="outline" className="w-full" asChild>
@@ -427,6 +428,7 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
               </Link>
             </Button>
           </div>
+          </DetailPanel>
         </aside>
       </div>
     </Collapsible>
