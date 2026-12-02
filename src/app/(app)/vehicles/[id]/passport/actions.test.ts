@@ -6,25 +6,21 @@ await installGateMocks(mock, { beforeEach, afterAll })
 
 const { createPassportTokenAction, updatePassportTokenAction } = await import("./actions")
 
-const bad: unknown[] = [
-  { expiresAt: "2026-02-31" },
-  { expiresAt: "yarın" },
-  { label: "a".repeat(101) },
-  { showPhotos: "evet" },
-  null,
+const bad: [unknown, string][] = [
+  [{ expiresAt: "2026-02-31" }, "Geçerli bir tarih giriniz"],
+  [{ expiresAt: "yarın" }, "Geçerli bir tarih giriniz"],
+  [{ label: "a".repeat(101) }, "Etiket en fazla 100 karakter olabilir"],
+  [{ showPhotos: "evet" }, "Fotoğraf seçeneği geçersiz"],
+  [null, "Geçersiz istek"],
 ]
 
-for (const input of bad) {
-  test(`createPassportTokenAction geçersiz gövde ${JSON.stringify(input)?.slice(0, 30)} → Türkçe hata`, async () => {
-    const r = await createPassportTokenAction("v1", input)
-    expect(r).toHaveProperty("error")
-    expect((r as { error: string }).error).not.toContain("Invalid")
+for (const [input, message] of bad) {
+  test(`createPassportTokenAction geçersiz gövde ${JSON.stringify(input)?.slice(0, 30)} → ${message}`, async () => {
+    expect(await createPassportTokenAction("v1", input)).toEqual({ error: message })
     expect(writes).toEqual([])
   })
-  test(`updatePassportTokenAction geçersiz gövde ${JSON.stringify(input)?.slice(0, 30)} → Türkçe hata`, async () => {
-    const r = await updatePassportTokenAction("t1", "v1", input)
-    expect(r).toHaveProperty("error")
-    expect((r as { error: string }).error).not.toContain("Invalid")
+  test(`updatePassportTokenAction geçersiz gövde ${JSON.stringify(input)?.slice(0, 30)} → ${message}`, async () => {
+    expect(await updatePassportTokenAction("t1", "v1", input)).toEqual({ error: message })
     expect(writes).toEqual([])
   })
 }

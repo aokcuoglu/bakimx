@@ -74,8 +74,8 @@ const expiryInput = z
 /** Sunucu: pasaport bağlantısı oluşturma gövdesi (istemciye güvenilmez). */
 export const passportTokenCreateSchema = z.object(
   {
-    label: labelInput.optional().transform((v) => v ?? null),
-    expiresAt: expiryInput.optional().transform((v) => v ?? null),
+    label: labelInput.nullable().optional().transform((v) => v ?? null),
+    expiresAt: expiryInput.nullable().optional().transform((v) => v ?? null),
     ...flagFields,
   },
   { error: INVALID_BODY },
@@ -92,7 +92,7 @@ export const passportTokenCreateSchema = z.object(
 /** Sunucu: pasaport bağlantısı güncelleme gövdesi; verilmeyen alan değişmez. */
 export const passportTokenUpdateSchema = z.object(
   {
-    label: labelInput.optional(),
+    label: labelInput.nullable().optional(),
     isActive: z.boolean({ error: "Durum geçersiz" }).optional(),
     expiresAt: expiryInput.nullable().optional().transform((v) => (v === undefined ? undefined : (v ?? null))),
     ...flagFields,

@@ -26,6 +26,11 @@ describe("passportTokenCreateSchema (#1388)", () => {
       "2027-01-31T20:59:59.999Z",
     )
   })
+  test("null etiket ve null expiresAt kabul edilir (süresiz, etiketsiz)", () => {
+    const r = passportTokenCreateSchema.parse({ label: null, expiresAt: null })
+    expect(r.label).toBeNull()
+    expect(r.expiresAt).toBeNull()
+  })
   test("etiket kırpılır", () => {
     expect(passportTokenCreateSchema.parse({ label: "  Sigorta " }).label).toBe("Sigorta")
   })
@@ -50,6 +55,9 @@ describe("passportTokenUpdateSchema (#1388)", () => {
     const r = passportTokenUpdateSchema.parse({ isActive: false })
     expect(r).toEqual({ isActive: false })
     expect(r.expiresAt).toBeUndefined()
+  })
+  test("label null etiketi temizler", () => {
+    expect(passportTokenUpdateSchema.parse({ label: null }).label).toBeNull()
   })
   test("expiresAt null süreyi kaldırır, gün gün sonuna çevrilir", () => {
     expect(passportTokenUpdateSchema.parse({ expiresAt: null }).expiresAt).toBeNull()
