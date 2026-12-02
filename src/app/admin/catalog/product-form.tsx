@@ -185,13 +185,11 @@ export function CatalogProductForm({
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
         <div className="sticky top-16 z-20 -mx-4 border-b bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Button asChild variant="link" size="inline" className="text-muted-foreground">
-              <Link href="/admin/catalog"><ArrowLeft className="size-4" /> Katalog</Link>
+            <Button variant="ghost" size="icon" className="text-muted-foreground" asChild>
+              <Link href="/admin/catalog" aria-label="Kataloğa dön">
+                <ArrowLeft className="size-4" />
+              </Link>
             </Button>
-            <div className="min-w-0">
-              <h1 className="text-page-title text-foreground">{isEdit ? "Ürünü Düzenle" : "Yeni Ürün"}</h1>
-              {isEdit && <p className="truncate text-xs text-muted-foreground">{product.sku}</p>}
-            </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button variant="foreground" type="submit" disabled={pending} className="min-w-32">
                 {pending ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Save className="mr-1 size-3.5" />}
@@ -202,6 +200,11 @@ export function CatalogProductForm({
               </Button>
             </div>
           </div>
+        </div>
+
+        <div className="min-w-0">
+          <h1 className="text-page-title text-foreground">{isEdit ? "Ürünü Düzenle" : "Yeni Ürün"}</h1>
+          {isEdit && <p className="truncate text-xs text-muted-foreground">{product.sku}</p>}
         </div>
 
         {error && (

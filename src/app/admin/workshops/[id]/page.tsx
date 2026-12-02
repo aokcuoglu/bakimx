@@ -250,7 +250,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
       </Button>
 
       {/* Header */}
-      <Card className="px-4">
+      <Card size="sm" className="px-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -312,6 +312,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               </div>
             ))}
         </div>
+        <div className="flex flex-wrap items-center gap-2">
         {can(ctx, "manageWorkshops") && (
           <WorkshopActions
             w={{
@@ -338,6 +339,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           />
         )}
         {can(ctx, "manageWorkshops") && <DeleteWorkshopButton workshopId={workshop.id} name={workshop.name} blockers={deleteBlockers} />}
+        </div>
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -419,8 +421,8 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
 
         <Section title="Ekip & Koltuk" className="w-full md:col-span-2">
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">Aktif koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{activeUsers} <span className="text-sm font-medium text-muted-foreground">/ {seatLimit}</span></p></div>
-            <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">Ek koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{workshop.extraSeats}</p></div>
+            <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Aktif koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{activeUsers} <span className="text-sm font-medium text-muted-foreground">/ {seatLimit}</span></p></div>
+            <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Ek koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{workshop.extraSeats}</p></div>
           </div>
           <div className="overflow-hidden rounded-md border">
             <Table>

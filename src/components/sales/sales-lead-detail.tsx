@@ -330,9 +330,9 @@ export function SalesLeadDetail({
             )}
           </div>
           {!lead.advisorId ? (
-            <Alert variant="warning" className="mt-4"><AlertTitle>Önce danışman atayın</AlertTitle><AlertDescription>Kayıt bağlantısı, doğrulanmış danışman atfını sunucuda taşıdığı için atanmamış adayda üretilemez.</AlertDescription></Alert>
+            <Alert variant="warning"><AlertTitle>Önce danışman atayın</AlertTitle><AlertDescription>Kayıt bağlantısı, doğrulanmış danışman atfını sunucuda taşıdığı için atanmamış adayda üretilemez.</AlertDescription></Alert>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="space-y-3">
               {lead.registrationLink?.state === "active" && !generatedRegistrationUrl && (
                 <p className="text-xs text-muted-foreground">Aktif bağlantının ham token’ı güvenlik gereği veritabanında tutulmaz. Yeni bağlantı üretmek mevcut bağlantıyı iptal eder.</p>
               )}
@@ -375,7 +375,7 @@ export function SalesLeadDetail({
               <h2 className="font-semibold text-foreground">Danışman ataması</h2>
               <Form {...assignmentForm}>
                 <form
-                  className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end"
+                  className="flex flex-col gap-3 sm:flex-row sm:items-end"
                   onSubmit={assignmentForm.handleSubmit((values) => startTransition(async () => {
                     const result = await assignSalesLead(lead.id, values)
                     if (!result.ok) toast.error(result.error)
@@ -392,10 +392,12 @@ export function SalesLeadDetail({
           )}
 
           <Card className="px-4">
-            <h2 className="font-semibold text-foreground">Huni aşaması</h2>
-            <p className="text-xs text-muted-foreground">Kazanım ve kayıp görüşme sonucundan kaydedilir.</p>
+            <div>
+              <h2 className="font-semibold text-foreground">Huni aşaması</h2>
+              <p className="text-xs text-muted-foreground">Kazanım ve kayıp görüşme sonucundan kaydedilir.</p>
+            </div>
             <Form {...stageForm}>
-              <form className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={stageForm.handleSubmit((values) => startTransition(async () => {
+              <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={stageForm.handleSubmit((values) => startTransition(async () => {
                 const result = await setSalesLeadStatus(lead.id, values.status)
                 if (!result.ok) toast.error(result.error)
                 else toast.success("Satış aşaması güncellendi.")
@@ -450,9 +452,9 @@ export function SalesLeadDetail({
       {canManage && !lead.attributionFrozenAt && (
         <Card id="activity-form" className="scroll-m-24 px-4">
           <h2 className="font-semibold text-foreground">Görüşme sonucu ekle</h2>
-          {selectedTaskId && <Alert variant="info" className="mt-3"><Clock3 /><AlertTitle>Görev tamamlanacak</AlertTitle><AlertDescription>Bu görüşme seçili görevi tamamlayacak. <Button type="button" variant="link" size="inline" onClick={() => activityForm.setValue("taskId", undefined)}>Görev bağını kaldır</Button></AlertDescription></Alert>}
+          {selectedTaskId && <Alert variant="info"><Clock3 /><AlertTitle>Görev tamamlanacak</AlertTitle><AlertDescription>Bu görüşme seçili görevi tamamlayacak. <Button type="button" variant="link" size="inline" onClick={() => activityForm.setValue("taskId", undefined)}>Görev bağını kaldır</Button></AlertDescription></Alert>}
           <Form {...activityForm}>
-            <form className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={activityForm.handleSubmit((values) => startTransition(async () => {
+            <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={activityForm.handleSubmit((values) => startTransition(async () => {
               const result = await addSalesActivity(lead.id, { ...values, occurredAt: toIso(values.occurredAt), nextActionAt: toIso(values.nextActionAt) })
               if (!result.ok) toast.error(result.error)
               else { toast.success("Görüşme ve bağlı görevler kaydedildi."); activityForm.reset({ type: "phone", result: undefined, summary: "", occurredAt: localDateTimeValue(), nextActionAt: "", nextTaskType: "follow_up", nextTaskDurationMinutes: 30, lostReason: "", taskId: undefined }) }
