@@ -10,12 +10,18 @@
  * Bu dosya prisma/session modüllerini izole eder; bu yüzden ayrı bir test
  * dosyasındadır (mock'lar dosya kapsamında kalsın).
  */
-import { test, expect, mock } from "bun:test"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
-mock.module("@/lib/session", () => ({
-  getSession: async () => ({ userId: "user-1" }),
-  getImpersonationOverlay: async () => null,
-}))
+await installTransparentMock(
+  mock,
+  "@/lib/session",
+  {
+    getSession: async () => ({ userId: "user-1" }),
+    getImpersonationOverlay: async () => null,
+  },
+  { beforeEach, afterAll },
+)
 
 test("DB erişilemezse hata yutulmaz, yukarı fırlar", async () => {
   mock.module("@/lib/db", () => ({
