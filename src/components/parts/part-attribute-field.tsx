@@ -43,6 +43,7 @@ export function PartAttributeField({
   hideClear,
   size = "default",
   appearance,
+  id,
 }: {
   kind: "brand" | "category"
   vehicleTypeId: number | null
@@ -61,6 +62,8 @@ export function PartAttributeField({
   size?: InputSize
   /** Görünüm (#952): satır içi hayalet / sessiz / yumuşak alan. */
   appearance?: InputGroupAppearance
+  /** `Label htmlFor` bağı — Base UI girdi kimliğini kendi üretir, açıkça verilir. */
+  id?: string
 }) {
   // Seçenekler artık her hücrede ayrı fetch edilmez: grid seviyesindeki
   // PartAttrOptionsProvider araç başına TEK sefer çeker, buradan paylaşılır.
@@ -93,6 +96,7 @@ export function PartAttributeField({
     >
       <AutocompleteInputGroup size={size} appearance={appearance}>
         <AutocompleteInput
+          id={id}
           render={
             <InputGroupInput placeholder={placeholder} disabled={disabled} title={value || undefined} />
           }

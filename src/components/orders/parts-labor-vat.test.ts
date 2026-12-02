@@ -103,10 +103,12 @@ test("BİRİM FİYAT ham `unitPrice`'tır — gösterim çevrimi yok", () => {
  */
 test("Toplam sütunu KDV DAHİL tutarı basar — net toplam değil", () => {
   expect(GRID).toContain("const grossLineTotal = lineTotal == null ? null : lineTotal + (vatKurus ?? 0)")
-  // Masaüstü satırı, mobil kart, kompakt satır (#968) ve composer önizlemesi — dördü de brüt okur.
+  // Masaüstü satırı, mobil kart, kompakt satır (#968), composer önizlemesi ve
+  // "Kalemi düzenle" modalının alanları (`EditItemFields`, #1339) — beşi de brüt
+  // okur. Beşinci tüketici yeni bir yüzey; kapı gevşetilmedi, sayım ona göre arttı.
   expect(GRID).not.toContain("lineTotal={ed.lineTotal}")
   const grossUses = GRID.match(/lineTotal=\{ed\.grossLineTotal\}/g) ?? []
-  expect(grossUses.length).toBe(4)
+  expect(grossUses.length).toBe(5)
 })
 
 test("brüt tutarın yanında KDV'nin içinde olduğu YAZAR", () => {
