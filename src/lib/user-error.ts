@@ -20,6 +20,6 @@ export class UserFacingError extends Error {
  */
 export function userErrorMessage(err: unknown, fallback: string): string {
   if (isBranchClosedSessionError(err)) return BRANCH_CLOSED_SESSION_MESSAGE
-  if (err instanceof UserFacingError && err.message) return err.message
+  if (err instanceof UserFacingError && err.message.trim()) return err.message
   return fallback
 }

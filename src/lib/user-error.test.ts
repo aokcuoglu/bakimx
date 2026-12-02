@@ -19,6 +19,7 @@ describe("userErrorMessage (#1354)", () => {
       null,
       undefined,
       new UserFacingError(""),
+      new UserFacingError("   "),
     ]
     for (const err of foreign) expect(userErrorMessage(err, FALLBACK)).toBe(FALLBACK)
   })

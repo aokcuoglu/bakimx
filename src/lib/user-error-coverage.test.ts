@@ -12,6 +12,7 @@ import { join } from "node:path"
  * ve `<id> instanceof Error && <id>.message` yasak.
  *
  * Kör noktalar:
+ * - `if (e instanceof Error) toast.error(e.message)` (koşul ile okuma ayrı ifade) görünmez.
  * - `String(err)`, `` `${err}` `` ve `err.message` okumasının `instanceof` koruması OLMADAN
  *   yapılması (ör. `(err as Error).message`) görünmez.
  * - `src/lib` ve `src/app` taranmaz; ayrılmış değişken (`const msg = err.message`) görünmez.
@@ -23,13 +24,11 @@ const SCAN_DIRS = ["components", "hooks"]
 /** Dosya (src'ye göreli) -> gerekçe (≥20 karakter). Boş kalmalı. */
 const ALLOWLIST: Record<string, string> = {}
 
-const LEAK_RE = /\b([A-Za-z_$][\w$]*)\s+instanceof\s+Error\s*(?:\?|&&)\s*\1\.message\b/
+const LEAK_RE = /\b([A-Za-z_$][\w$]*)\s+instanceof\s+(?:[A-Za-z]*)Error\s*(?:\?|&&)\s*\1\.message\b/g
 
+/** Tüm metin taranır (`\s` satır sonunu da kapsar): satıra bölünmüş üçlü ifade de yakalanır. */
 export function findLeaks(text: string): number[] {
-  return text
-    .split("\n")
-    .map((line, i) => (LEAK_RE.test(line) ? i + 1 : 0))
-    .filter(Boolean)
+  return [...text.matchAll(LEAK_RE)].map((m) => text.slice(0, m.index).split("\n").length)
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -74,5 +73,7 @@ describe("kullanıcıya yabancı e.message basma kapısı (#1354)", () => {
     expect(findLeaks('toast.error(userErrorMessage(e, "Hata"))')).toEqual([])
     expect(findLeaks('if (e instanceof Error && e.name === "AbortError") return')).toEqual([])
     expect(findLeaks('a instanceof Error ? b.message : "x"')).toEqual([])
+    expect(findLeaks('setX(\n  err instanceof Error\n    ? err.message\n    : "Hata"\n)')).toEqual([2])
+    expect(findLeaks('x = e instanceof TypeError ? e.message : "Hata"')).toEqual([1])
   })
 })
