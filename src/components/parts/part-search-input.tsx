@@ -28,6 +28,7 @@ import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bak
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
 import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -343,6 +344,7 @@ export function PartSearchInput({
     locked: getirbakimLocked,
     searching: getirbakimSearching,
     unavailable: getirbakimUnavailable,
+    sessionClosed: getirbakimSessionClosed,
   } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
@@ -672,6 +674,13 @@ export function PartSearchInput({
           </AutocompleteList>
           {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
             <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
+          {getirbakimSessionClosed && !getirbakimSearching && (
+            // mousedown input'u blur edip popup'ı kapatır ve bağlantı tıklaması kaybolurdu;
+            // varsayılanı engellemek odağı inputta tutar, tıklama tam sayfa yüklemeyi yapar.
+            <div onMouseDown={(e) => e.preventDefault()}>
+              <BranchClosedSessionNote className="border-t border-border px-3 py-2" />
+            </div>
           )}
           {renderCreateActions(query)}
         </AutocompleteContent>
