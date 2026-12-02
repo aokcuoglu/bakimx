@@ -1,23 +1,9 @@
 import type { ComponentProps } from "react"
 import { cn } from "@/lib/utils"
-import {
-  addonLineLabel,
-  isAddonOrderKey,
-  priceRenewalAddonLines,
-  type AddonOrderLine,
-} from "@/lib/billing/addon-pricing"
+import { addonLineLabel, type AddonOrderLine } from "@/lib/billing/addon-pricing"
 import { formatMinor } from "@/lib/billing/pricing"
 
 type Cycle = "monthly" | "yearly"
-
-/** Yenilemede paket siparişine eklenecek satın alınmış ek özellik kalemleri (#1049). */
-export function renewalAddonLines(
-  keys: readonly string[] | undefined,
-  cycle: Cycle,
-  paidBranchSlots = 0,
-): AddonOrderLine[] {
-  return priceRenewalAddonLines({ keys: (keys ?? []).filter(isAddonOrderKey), cycle, paidBranchSlots })
-}
 
 export function sumAddonLines(lines: readonly AddonOrderLine[]): number {
   return lines.reduce((sum, l) => sum + l.amountMinor, 0)

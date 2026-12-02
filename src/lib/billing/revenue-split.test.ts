@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test"
 import { serializeAddonCancellations, type AddonCancellationEntry } from "@/lib/billing/addon-cancellation"
 import {
-  effectivePaidAddonKeys,
+  effectiveRenewalAddonInputs,
   getAddonPriceMinor,
-  packageOrderAddonKeys,
-  priceRenewalAddonLines,
+  priceRenewalOrderAddonLines,
 } from "@/lib/billing/addon-pricing"
-import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 import { computeAddonMrrAfterCancellationsMinor, computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
 
 const line = { key: "vinLookup", name: "VIN", quantity: 1, unitAmountMinor: 39_900, amountMinor: 39_900 }
@@ -184,15 +182,18 @@ test("ek özellik MRR: limit + ek şube iptali birlikte (#1181)", () => {
 })
 
 /**
- * Yenileme siparişinin ek özellik tutarı, `src/app/(app)/billing/actions.ts`teki
- * ifadeyle birebir (bu siparişte yeni seçim ve eklenen hak yok), aylık eşdeğer.
+ * Yenileme siparişinin ek özellik tutarı, `src/app/(app)/billing/actions.ts`in
+ * çağırdığı tek üreticiyle (`priceRenewalOrderAddonLines`, #1203) ve aynı
+ * girdiyle (`effectiveRenewalAddonInputs`); bu siparişte yeni seçim ve eklenen
+ * hak yok. Aylık eşdeğer.
  */
 function renewalMonthlyMinor(w: Row): number {
   const cycle = w.billingCycle ?? "monthly"
-  const minor = priceRenewalAddonLines({
-    keys: packageOrderAddonKeys(effectivePaidAddonKeys(w), []),
+  const minor = priceRenewalOrderAddonLines({
+    renewal: effectiveRenewalAddonInputs(w),
+    selectedKeys: [],
+    addedBranchSlots: 0,
     cycle,
-    paidBranchSlots: effectivePaidBranchSlots(w) + 0,
   }).reduce((sum, l) => sum + l.amountMinor, 0)
   return cycle === "yearly" ? Math.round(minor / 12) : minor
 }
