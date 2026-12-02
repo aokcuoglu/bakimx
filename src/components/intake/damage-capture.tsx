@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { formatTrDateTime } from "@/lib/format-date"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type DamageMark = DamageRecord
 
@@ -136,7 +136,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
       setInspectionStatus("not_recorded"); setInspectedAt(null)
       setDialogOpen(false)
       toast.success("Hasar işareti kaydedildi")
-    } catch { setError("Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.") }
+    } catch (err) { setError(branchFetchErrorMessage(err, "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.")) }
   }
 
   async function remove() {
@@ -149,7 +149,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
       setMarks((current) => current.filter((mark) => mark.id !== removeId))
       toast.success("Hasar işareti kaldırıldı")
       setRemoveId(null)
-    } catch { toast.error("Bağlantı kurulamadı. Hasar kaldırılmadı.") }
+    } catch (err) { toast.error(branchFetchErrorMessage(err, "Bağlantı kurulamadı. Hasar kaldırılmadı.")) }
     finally { setRemoving(false) }
   }
 

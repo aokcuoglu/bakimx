@@ -16,7 +16,7 @@ import { usePartNumberMatch } from "@/lib/parts/use-part-number-match"
 import { purchaseMatchFields, type PurchaseMatch } from "@/lib/parts/purchase-match"
 import { formatTrDate } from "@/lib/format-date"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 export type SupplierInfo = { id: string; name: string }
 
@@ -232,8 +232,8 @@ export function PurchaseFormSheet({
       }
       close()
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setSubmitting(false)
     }

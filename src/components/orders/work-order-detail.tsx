@@ -119,7 +119,7 @@ import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
 import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
 import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 // Header aksiyon ikonları (eski orders ekranıyla aynı görünüm). Hedef duruma göre;
@@ -455,8 +455,8 @@ export function WorkOrderDetail({
       }
       setError(data.error || "Durum güncellenemedi")
       return false
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
       return false
     } finally {
       setLoading(false)
@@ -502,8 +502,8 @@ export function WorkOrderDetail({
         setEditingMeta(false)
         router.refresh()
       } else setError(data.error || "Bilgiler güncellenemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -538,8 +538,8 @@ export function WorkOrderDetail({
         toast.success(`Araç kabulüne %${bpsToPercent(STANDARD_TAX_BPS)} KDV uygulandı`)
         router.refresh()
       } else setError(data.error || "KDV oranı uygulanamadı")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -586,8 +586,8 @@ export function WorkOrderDetail({
         setEditingInfo(false)
         router.refresh()
       } else setError(data.error || "Bilgiler güncellenemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setSavingInfo(false)
     }
@@ -650,7 +650,7 @@ export function WorkOrderDetail({
       if (data.success) return { ok: true }
       return { ok: false, error: data.error || "Fotoğraf eklenemedi" }
     } catch (err) {
-      if (err instanceof Error && err.message === BRANCH_CLOSED_SESSION_MESSAGE) {
+      if (isBranchClosedSessionError(err)) {
         return { ok: false, error: BRANCH_CLOSED_SESSION_MESSAGE, branchClosed: true }
       }
       return { ok: false, error: "Bir hata oluştu" }
@@ -729,8 +729,8 @@ export function WorkOrderDetail({
         setShareToken(data.token)
         router.refresh()
       } else setError(data.error || "Link oluşturulamadı")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -745,8 +745,8 @@ export function WorkOrderDetail({
         setDeliveryOtpMode(true)
         setDeliverySentCode(data.otpCode ?? null)
       } else setError(data.error || "Kod gönderilemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -768,8 +768,8 @@ export function WorkOrderDetail({
         router.refresh()
       }
       else setError(data.error || "Doğrulama başarısız")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -1097,8 +1097,8 @@ export function WorkOrderDetail({
                       return
                     }
                     router.refresh()
-                  } catch {
-                    toast.error(GENERIC_REQUEST_ERROR)
+                  } catch (err) {
+                    toast.error(branchFetchErrorMessage(err, GENERIC_REQUEST_ERROR))
                   }
                 }}
                 className="flex-1"

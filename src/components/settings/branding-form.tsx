@@ -19,7 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { brandingFormSchema, type BrandingFormValues } from "@/lib/validations/settings"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   pdfLogoUrl: string | null
@@ -68,8 +68,8 @@ export function BrandingForm({ settings }: { settings: SettingsData }) {
       } else {
         setError(data.error || "Güncelleme başarısız")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

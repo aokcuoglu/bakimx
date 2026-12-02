@@ -1,4 +1,4 @@
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /** OCR sunucuda birkaç saniye sürebilir; istek süresiz asılı kalmasın. */
 export const SCAN_TIMEOUT_MS = 45_000
@@ -71,7 +71,7 @@ export async function postImageScan<T>(endpoint: string, payload: ScanImagePaylo
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new ScanError("Okuma zaman aşımına uğradı. Lütfen tekrar deneyin.")
     }
-    throw new ScanError("Bağlantı hatası. Lütfen tekrar deneyin.")
+    throw new ScanError(branchFetchErrorMessage(err, "Bağlantı hatası. Lütfen tekrar deneyin."))
   } finally {
     clearTimeout(timeout)
   }
