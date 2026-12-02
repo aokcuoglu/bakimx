@@ -5,8 +5,10 @@
  * (ya da kilidi bir `branchFetch` 403'ü zaten tutuyorsa ve `recover()` `false` döndüyse)
  * kullanıcı sonsuza dek dönen bir göstergede kalıyordu. Burada:
  *   1. `BRANCH_CLOSED_FALLBACK_MS` sonra `onStalled` çağrılır (elle çıkış düğmesi),
- *   2. ilk `recover()` `false` döndüyse kilit yeniden kurulduktan sonra
- *      (`BRANCH_CLOSED_REARM_MS`) tam bir kez daha denenir.
+ *   2. `BRANCH_CLOSED_REARM_MS` sonra tam bir kez daha `recover()` denenir: ilk deneme
+ *      `false` döndüyse kilit başkasındaydı, `true` döndüyse sınırın kendi gezinmesi
+ *      iptal edilmiş olabilir. Kilidin kendi yeniden kurma zamanlayıcısı aynı süreyle
+ *      daha önce kurulduğundan yeniden deneme kilidi serbest bulur. Daha fazla deneme yok.
  */
 import { BRANCH_CLOSED_REARM_MS } from "./branch-closed-fetch"
 
@@ -22,15 +24,13 @@ export function watchBranchClosedRecovery(deps: {
   const clearTimer =
     deps.clearTimer ?? ((handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>))
 
-  const started = deps.recover()
-  const handles: unknown[] = [setTimer(deps.onStalled, BRANCH_CLOSED_FALLBACK_MS)]
-  if (!started) {
-    handles.push(
-      setTimer(() => {
-        deps.recover()
-      }, BRANCH_CLOSED_REARM_MS),
-    )
-  }
+  deps.recover()
+  const handles: unknown[] = [
+    setTimer(deps.onStalled, BRANCH_CLOSED_FALLBACK_MS),
+    setTimer(() => {
+      deps.recover()
+    }, BRANCH_CLOSED_REARM_MS),
+  ]
 
   return () => {
     for (const handle of handles) clearTimer(handle)

@@ -31,7 +31,7 @@ function scheduler() {
 }
 
 describe("watchBranchClosedRecovery (#1304)", () => {
-  test("recover true: bir kez çağrılır, 4 sn sonra onStalled, yeniden deneme yok", () => {
+  test("recover true: 4 sn onStalled, 10 sn tek yeniden deneme (iptal edilen gezinme)", () => {
     const s = scheduler()
     let recovers = 0
     let stalled = 0
@@ -42,11 +42,14 @@ describe("watchBranchClosedRecovery (#1304)", () => {
       clearTimer: s.clearTimer,
     })
     expect(recovers).toBe(1)
-    expect(s.timers.map((t) => t.ms)).toEqual([BRANCH_CLOSED_FALLBACK_MS])
+    expect(s.timers.map((t) => t.ms)).toEqual([BRANCH_CLOSED_FALLBACK_MS, BRANCH_CLOSED_REARM_MS])
     s.advance(BRANCH_CLOSED_FALLBACK_MS)
     expect(stalled).toBe(1)
-    s.advance(BRANCH_CLOSED_REARM_MS)
     expect(recovers).toBe(1)
+    s.advance(BRANCH_CLOSED_REARM_MS)
+    expect(recovers).toBe(2)
+    s.advance(BRANCH_CLOSED_REARM_MS * 3)
+    expect(recovers).toBe(2)
   })
 
   test("false sonra true: 4 sn onStalled, 10 sn tek yeniden deneme, üçüncü yok", () => {
@@ -100,6 +103,24 @@ describe("watchBranchClosedRecovery (#1304)", () => {
     s.advance(BRANCH_CLOSED_REARM_MS * 2)
     expect(stalled).toBe(0)
     expect(recovers).toBe(1)
+  })
+
+  test("gerçek kilitle: sınırın kendi gezinmesi iptal edilirse yeniden kurulunca tekrar gider", () => {
+    const s = scheduler()
+    const urls: string[] = []
+    const r = createBranchClosedRecovery((u) => urls.push(u), {
+      isServer: () => false,
+      setTimer: s.setTimer,
+    })
+    watchBranchClosedRecovery({
+      recover: r.recover,
+      onStalled: () => {},
+      setTimer: s.setTimer,
+      clearTimer: s.clearTimer,
+    })
+    expect(urls).toEqual(["/"])
+    s.advance(BRANCH_CLOSED_REARM_MS)
+    expect(urls).toEqual(["/", "/"])
   })
 
   test("gerçek kilitle: kilit başkasındaysa yeniden kurulunca ikinci gezinme yapılır", () => {

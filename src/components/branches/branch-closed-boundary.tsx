@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { Button } from "@/components/ui/button"
 import { BRANCH_CLOSED_DIGEST, BRANCH_CLOSED_REDIRECT_MESSAGE } from "@/lib/branches/branch-open"
@@ -22,6 +22,7 @@ export function isBranchClosedError(error: { digest?: string }): boolean {
  */
 export function BranchClosedBoundary() {
   const [stalled, setStalled] = useState(false)
+  const exitRef = useRef<HTMLAnchorElement>(null)
 
   useEffect(
     () =>
@@ -32,6 +33,10 @@ export function BranchClosedBoundary() {
     [],
   )
 
+  useEffect(() => {
+    if (stalled) exitRef.current?.focus()
+  }, [stalled])
+
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 sm:px-6 text-center">
       <div role="status" aria-live="polite" className="space-y-1">
@@ -39,17 +44,19 @@ export function BranchClosedBoundary() {
         <p className="max-w-sm text-sm text-muted-foreground">{BRANCH_CLOSED_REDIRECT_MESSAGE}</p>
         {stalled ? (
           <p className="max-w-sm text-sm text-muted-foreground">
-            Yönlendirme tamamlanmadıysa aşağıdaki düğmeyle devam edin.
+            Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.
           </p>
         ) : null}
       </div>
       {stalled ? (
-        <Button asChild variant="outline">
+        <Button asChild variant="navy">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
-          <a href="/">Ana sayfaya git</a>
+          <a ref={exitRef} href="/">Ana sayfaya git</a>
         </Button>
       ) : (
-        <BrandSpinner size={40} label="" />
+        <div aria-hidden="true">
+          <BrandSpinner size={40} />
+        </div>
       )}
     </div>
   )
