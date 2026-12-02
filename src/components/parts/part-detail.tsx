@@ -118,7 +118,7 @@ export function PartDetail({ part }: { part: PartType }) {
             {part.category && <span>Kategori: {part.category}</span>}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setShowMovement(true)}>
             <Boxes className="size-3.5" /> Stok Hareketi
           </Button>
