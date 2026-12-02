@@ -95,7 +95,7 @@ export function PartDetail({ part }: { part: PartType }) {
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
       <div className="flex items-center text-sm text-muted-foreground">
         <Link href="/parts" className="hover:text-foreground inline-flex items-center gap-1">
           <ArrowLeft className="size-3.5" />
@@ -120,15 +120,15 @@ export function PartDetail({ part }: { part: PartType }) {
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => setShowMovement(true)}>
-            <Boxes className="size-3.5 mr-1" /> Stok Hareketi
+            <Boxes className="size-3.5" /> Stok Hareketi
           </Button>
-          <Link href={`/parts/${part.id}/edit`}>
-            <Button size="sm" variant="outline">
-              <Edit3 className="size-3.5 mr-1" /> Düzenle
-            </Button>
-          </Link>
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/parts/${part.id}/edit`}>
+              <Edit3 className="size-3.5" /> Düzenle
+            </Link>
+          </Button>
           <Button size="sm" variant="outline" onClick={handleDeactivate} disabled={toggling}>
-            {part.isActive ? <Archive className="size-3.5 mr-1" /> : <RotateCcw className="size-3.5 mr-1" />}
+            {part.isActive ? <Archive className="size-3.5" /> : <RotateCcw className="size-3.5" />}
             {part.isActive ? "Pasifleştir" : "Aktifleştir"}
           </Button>
         </div>

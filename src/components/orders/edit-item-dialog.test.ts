@@ -82,3 +82,16 @@ describe("Kalemi düzenle modalı (#1339)", () => {
     expect(GRID).toContain("if (changed.length === 0 && !replaced) return true")
   })
 })
+
+describe("#1361 — öneri listesi altbilgiyi örtmez", () => {
+  const SEARCH = sliceFrom("function EditItemSearch(", "\n/**\n * Modalda Marka")
+  test("EditItemSearch listeyi alan sarmalayıcısına bağlar", () => {
+    expect(SEARCH).toContain("collisionBoundary={boundary}")
+    expect(SEARCH).toContain("collisionPadding={EDIT_SEARCH_COLLISION_PADDING}")
+    expect(SEARCH).toContain("stayBelow")
+    expect(SEARCH).toContain("closest(`[data-slot=${EDIT_FIELDS_SLOT}]`)")
+  })
+  test("alan sarmalayıcısı aynı slot sabitini taşır", () => {
+    expect(FIELDS).toContain("data-slot={EDIT_FIELDS_SLOT}")
+  })
+})

@@ -256,18 +256,18 @@ export function VehicleDetail({
                   <p className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
                     {customerDisplayName(v.customer)}
                   </p>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-                    <span onClick={() => window.location.href = `tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary cursor-pointer">
-                      <Phone className="size-3" />
-                      {v.customer.phone}
-                    </span>
-                    {v.customer.email ? (
-                      <span className="truncate">{v.customer.email}</span>
-                    ) : null}
-                  </div>
                 </div>
                 <ChevronRight className="size-4 text-muted-foreground shrink-0 ml-auto" />
               </Link>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 pl-[3.25rem]">
+              <a href={`tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
+                <Phone className="size-3" />
+                {v.customer.phone}
+              </a>
+              {v.customer.email ? (
+                <span className="truncate">{v.customer.email}</span>
+              ) : null}
             </div>
           </SectionCard>
 
@@ -480,18 +480,18 @@ export function VehicleDetail({
           </Card>
 
           <div className="flex flex-col gap-2">
-            <Link href={`/vehicles/${v.id}/edit`}>
-              <Button variant="outline" className="w-full gap-2">
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={`/vehicles/${v.id}/edit`}>
                 <Pencil className="size-4" />
                 Aracı Düzenle
-              </Button>
-            </Link>
-            <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
-              <Button variant="outline" className="w-full gap-2">
+              </Link>
+            </Button>
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
                 <ClipboardList className="size-4" />
                 Yeni Araç Kabul
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </aside>
       </div>
