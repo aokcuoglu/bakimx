@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { cloneElement, useId, useRef, useState, type ReactElement } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { useForm } from "react-hook-form"
 import Link from "next/link"
@@ -82,6 +82,7 @@ export function PurchaseWizard({
   const tier = pkg.tier
   const [cycle, setCycle] = useState<Cycle>(initialCycle)
   const [method, setMethod] = useState<PayMethod>("card")
+  const methodLabelId = useId()
   // #1053: hiçbiri önceden seçili değil; seçilenler paket tutarına canlı eklenir.
   const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
   // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
@@ -351,14 +352,14 @@ export function PurchaseWizard({
 
                       {/* Ödeme yöntemi seçimi — kart görünümlü iki seçenek */}
                       <div>
-                        <Label className="text-xs">Ödeme yöntemi</Label>
+                        <Label id={methodLabelId} className="text-xs">Ödeme yöntemi</Label>
                         <ToggleGroup
                           type="single"
                           variant="outline"
                           size="control"
                           value={method}
                           onValueChange={(value) => { if (value) setMethod(value as PayMethod) }}
-                          aria-label="Ödeme yöntemi"
+                          aria-labelledby={methodLabelId}
                           className="mt-1.5 grid w-full gap-2 sm:grid-cols-2"
                         >
                           {(
@@ -473,11 +474,13 @@ function DonePanel({
   )
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+function Field({ label, error, children }: { label: string; error?: string; children: ReactElement<{ id?: string }> }) {
+  const generatedId = useId()
+  const fieldId = children.props.id ?? generatedId
   return (
     <div className="space-y-1">
-      {label && <Label className="text-xs">{label}</Label>}
-      {children}
+      {label && <Label htmlFor={fieldId} className="text-xs">{label}</Label>}
+      {cloneElement(children, { id: fieldId })}
       {/* Sabit yükseklikli validation slotu — mesaj gelince/gidince layout kaymaz */}
       <p className="min-h-[16px] text-xs leading-4 text-destructive-strong">{error ?? ""}</p>
     </div>
