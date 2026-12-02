@@ -146,3 +146,16 @@ test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {
   expect(src).toContain("duplicateToastIds(")
   expect(src).toContain("SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]")
 })
+
+test("parça arama kutusu TecDoc/stok/eşleşme reddini tek notta toplar (#1381)", () => {
+  const src = read("src/components/parts/part-search-input.tsx")
+  expect(src).toContain("tecdocSessionClosed || stockSessionClosed")
+  expect(src).toContain("isBranchClosedSessionError(err)) setTecdocSessionClosed(true)")
+  expect(src).toContain("isBranchClosedSessionError(err)) setStockSessionClosed(true)")
+  expect(src.split('<BranchClosedSessionNote className="mt-1.5" />')).toHaveLength(2)
+  expect(src.split("announce={false}")).toHaveLength(2)
+  const sheet = read("src/components/technician/purchase-form-sheet.tsx")
+  expect(sheet).toContain("sessionClosed={matchSessionClosed}")
+  expect(sheet).not.toContain("BranchClosedSessionNote")
+  expect(read("src/lib/parts/use-part-number-match.ts")).toContain("isBranchClosedSessionError(")
+})
