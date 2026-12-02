@@ -263,9 +263,14 @@ export async function createBillingOrder(input: {
         "billing_order_created",
         JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, addedBranchSlots: branchSelection.added, type, method: data.method })
       )
-      revalidatePath("/settings/plans")
-      revalidatePath("/settings/billing")
-      revalidatePath("/admin")
+      // Burada yol yenileme YOK (#1312): Next, action içindeki herhangi bir yol yenilemesinde
+      // çağıran rotayı (/checkout) yeniden çizer; sayfa yeni bekleyen siparişi görüp
+      // yönlendirir ya da sihirbazı söker ve DonePanel / CardPaymentPanel kaybolur.
+      // Hedef sayfalar (/settings/billing, /settings/plans, /admin) oturuma göre dinamik
+      // çizilir, önbellekte bir şey yok; ileri gezinmede taze okunur. Bilinen sınır: tarayıcıda
+      // Geri ile dönülen yumuşak gezinmeli sayfa sipariş öncesi görünümü gösterebilir
+      // (yinelenen-bekleyen koruması ikinci siparişi yine reddeder).
+      // Sözleşme: src/lib/billing/checkout-done-panel-contract.test.ts
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue // reference collision → retry

@@ -49,9 +49,67 @@ export const TOAST_TOP_WHEN_MODAL_QUERY = "(max-width: 1023px)"
 /** Modal açıkken toast varsa ekran okuyucuya duyurulan kısayol ipucu (#1289). */
 export const TOAST_HOTKEY_HINT = "Bildirime gitmek için Alt+T'ye, diyaloğa dönmek için Escape'e basın."
 
-/** İpucu yalnız hem modal hem toast varken; aksi hâlde boş (canlı bölge sessiz). */
-export function toastHotkeyHint(modalOpen: boolean, toastCount: number): string {
-  return modalOpen && toastCount > 0 ? TOAST_HOTKEY_HINT : ""
+/** Görünür ipucunun ve sağ-Sheet yerleşiminin ölçüt sorguları (#1318). */
+export const TOAST_HINT_POINTER_QUERY = "(pointer: fine)"
+/**
+ * Üst-ortadaki toast'ın yanındaki hap `50% + 178 + 8 px`'ten başlar ve ~150px
+ * genişliğindedir; 720px'in altında sağ kenardan taşar (#1318 inceleme).
+ */
+export const TOAST_HINT_MIN_WIDTH_QUERY = "(min-width: 720px)"
+
+export type ToasterPosition = "top-center" | "bottom-left" | "bottom-right"
+
+/**
+ * Toast konumu (#1208, #1289, #1318): <1024px'te modal açıkken üst; ≥1024px'te
+ * sağdan açılan Sheet açıkken sol alt (Sheet'in alt aksiyon çubuğunu örtmesin);
+ * aksi hâlde sağ alt.
+ */
+export function toastPosition(state: {
+  modalOpen: boolean
+  belowDesktop: boolean
+  rightSheetOpen: boolean
+}): ToasterPosition {
+  if (state.modalOpen && state.belowDesktop) return "top-center"
+  if (state.modalOpen && state.rightSheetOpen) return "bottom-left"
+  return "bottom-right"
+}
+
+/** Duyuru evresi: modal oturumu başına en çok bir kez `announcing` (#1318). */
+export type HintPhase = "idle" | "announcing" | "spent"
+
+export function nextHintPhase(
+  prev: HintPhase,
+  state: { modalOpen: boolean; toastCount: number; finePointer: boolean }
+): HintPhase {
+  if (!state.modalOpen) return "idle"
+  if (prev === "idle") return state.toastCount > 0 && state.finePointer ? "announcing" : "idle"
+  if (prev === "announcing" && state.toastCount === 0) return "spent"
+  return prev
+}
+
+/** Canlı bölgenin metni: yalnız `announcing` evresinde dolu. */
+export function toastHotkeyHint(phase: HintPhase): string {
+  return phase === "announcing" ? TOAST_HOTKEY_HINT : ""
+}
+
+/** Telefonda palet bu şeridin altından başlar (#1318); `global-search-box.module.css` ile aynı sayı. */
+export const TOAST_TOP_LANE_PX = 72
+
+/** sonner kenar boşluğu ve genişliği: `Toaster` aynı değerleri `--width` ve ipucu konumuna verir. */
+export const TOAST_EDGE_PX = 24
+export const TOAST_WIDTH_PX = 356
+const TOAST_HINT_GAP_PX = 8
+
+/** Görünür ipucu hapının ön toast'ın YANINDAKİ konumu. */
+export function toastHintAnchor(position: ToasterPosition): { top?: string; bottom?: string; left?: string; right?: string } {
+  const edge = `${TOAST_EDGE_PX}px`
+  if (position === "bottom-left") {
+    return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, bottom: edge }
+  }
+  if (position === "top-center") {
+    return { left: `calc(50% + ${TOAST_WIDTH_PX / 2}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
+  }
+  return { right: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, bottom: edge }
 }
 
 type HotkeyEventLike = Partial<Record<(typeof TOAST_HOTKEY)[number], unknown>> & {

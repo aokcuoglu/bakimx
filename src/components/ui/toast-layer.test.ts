@@ -11,6 +11,10 @@ import {
   TOAST_HOTKEY_HINT,
   TOAST_TOP_WHEN_MODAL_QUERY,
   toastHotkeyHint,
+  toastPosition,
+  nextHintPhase,
+  toastHintAnchor,
+  TOAST_TOP_LANE_PX,
   TOASTER_SELECTOR,
   toastFocusRestoreTarget,
   topmostOpenModal,
@@ -259,18 +263,67 @@ describe("köprü kalkarken tuzak devri (#1208)", () => {
 })
 
 describe("toast kısayol ipucu ve yerleşim sorgusu (#1289)", () => {
-  test("ipucu yalnız modal açık ve toast varken", () => {
-    expect(toastHotkeyHint(true, 1)).toBe(TOAST_HOTKEY_HINT)
-    expect(toastHotkeyHint(true, 3)).toBe(TOAST_HOTKEY_HINT)
-  })
-
-  test("modal yok ya da toast yoksa boş", () => {
-    expect(toastHotkeyHint(false, 1)).toBe("")
-    expect(toastHotkeyHint(true, 0)).toBe("")
-    expect(toastHotkeyHint(false, 0)).toBe("")
+  test("canlı bölge yalnız announcing evresinde dolu", () => {
+    expect(toastHotkeyHint("announcing")).toBe(TOAST_HOTKEY_HINT)
+    expect(toastHotkeyHint("idle")).toBe("")
+    expect(toastHotkeyHint("spent")).toBe("")
   })
 
   test("üste taşıma sorgusu alt navın lg:hidden kırılımıyla aynı", () => {
     expect(TOAST_TOP_WHEN_MODAL_QUERY).toBe("(max-width: 1023px)")
+  })
+})
+
+describe("toastPosition (#1318)", () => {
+  const cases: Array<[boolean, boolean, boolean, string]> = [
+    [false, false, false, "bottom-right"],
+    [false, true, false, "bottom-right"],
+    [false, false, true, "bottom-right"],
+    [true, true, false, "top-center"],
+    [true, true, true, "top-center"],
+    [true, false, false, "bottom-right"],
+    [true, false, true, "bottom-left"],
+  ]
+  for (const [modalOpen, belowDesktop, rightSheetOpen, expected] of cases) {
+    test(`modal=${modalOpen} küçük=${belowDesktop} sağSheet=${rightSheetOpen} → ${expected}`, () => {
+      expect(toastPosition({ modalOpen, belowDesktop, rightSheetOpen })).toBe(expected)
+    })
+  }
+})
+
+describe("nextHintPhase (#1318)", () => {
+  const on = { modalOpen: true, toastCount: 1, finePointer: true }
+
+  test("modal + toast + ince işaretçi → duyuru", () => {
+    expect(nextHintPhase("idle", on)).toBe("announcing")
+  })
+
+  test("modal oturumu başına bir kez: toast bitince harcanır, ikinci toast duyurulmaz", () => {
+    expect(nextHintPhase("announcing", on)).toBe("announcing")
+    expect(nextHintPhase("announcing", { ...on, toastCount: 0 })).toBe("spent")
+    expect(nextHintPhase("spent", on)).toBe("spent")
+  })
+
+  test("modal kapanınca sıfırlanır, yeniden açılışta tekrar duyurulur", () => {
+    expect(nextHintPhase("spent", { ...on, modalOpen: false })).toBe("idle")
+    expect(nextHintPhase("announcing", { ...on, modalOpen: false })).toBe("idle")
+    expect(nextHintPhase("idle", on)).toBe("announcing")
+  })
+
+  test("kaba işaretçide ya da toast yokken duyurulmaz", () => {
+    expect(nextHintPhase("idle", { ...on, finePointer: false })).toBe("idle")
+    expect(nextHintPhase("idle", { ...on, toastCount: 0 })).toBe("idle")
+  })
+})
+
+describe("toastHintAnchor (#1318)", () => {
+  test("ipucu ön toast'ın yanında: sağ altta solunda, sol altta sağında, üstte sağında", () => {
+    expect(toastHintAnchor("bottom-right")).toEqual({ right: "calc(24px + 356px + 8px)", bottom: "24px" })
+    expect(toastHintAnchor("bottom-left")).toEqual({ left: "calc(24px + 356px + 8px)", bottom: "24px" })
+    expect(toastHintAnchor("top-center")).toEqual({ left: "calc(50% + 178px + 8px)", top: "24px" })
+  })
+
+  test("telefon üst şeridi 72px", () => {
+    expect(TOAST_TOP_LANE_PX).toBe(72)
   })
 })
