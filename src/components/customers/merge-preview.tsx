@@ -16,8 +16,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { getCustomerMergePreviewAction, mergeCustomersAction } from "@/app/(app)/customers/actions"
-import { isBranchClosedError } from "@/components/branches/branch-closed-boundary"
+import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
+import { BRANCH_CLOSED_REDIRECT_MESSAGE } from "@/lib/branches/branch-open"
 import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
+import { mergePreviewFailureState } from "@/lib/customers/merge-preview-state"
 import { formatPhoneTR } from "@/lib/format"
 import {
   MERGE_FIELD_LABELS,
@@ -31,7 +33,6 @@ import {
  */
 
 export const MERGE_FAILED_MESSAGE = "Birleştirme tamamlanamadı. Tekrar deneyin."
-const PREVIEW_FAILED_MESSAGE = "Önizleme yüklenemedi. Tekrar deneyin."
 
 const COUNT_LABELS: Array<[keyof CustomerMergeCounts, string]> = [
   ["vehicles", "Araç"],
@@ -47,8 +48,12 @@ type PreviewState =
   | { status: "loading" }
   | { status: "ready"; preview: CustomerMergePreview }
   | { status: "error"; error: string; retry: () => void }
+  | { status: "redirecting"; stalled: boolean }
 
-type FetchedState = { status: "ready"; preview: CustomerMergePreview } | { status: "error"; error: string }
+type FetchedState =
+  | { status: "ready"; preview: CustomerMergePreview }
+  | { status: "error"; error: string }
+  | { status: "redirecting" }
 
 /**
  * Ana kayıt + kopyalar değiştikçe sunucudan salt okunur önizlemeyi çeker.
@@ -74,21 +79,20 @@ export function useCustomerMergePreview(survivorId: string | null, duplicateIds:
       })
       .catch((err: unknown) => {
         if (!active) return
-        // Bayat kapalı-şube oturumu (#1228): üretimde yalnız `digest` korunur; tam
-        // sayfa yükleme layout'un kapalı şube kurtarmasını çalıştırır.
-        if (err instanceof Error && isBranchClosedError(err as Error & { digest?: string })) {
-          recoverFromBranchClosed()
-          return
-        }
-        setResult({ requestKey, state: { status: "error", error: PREVIEW_FAILED_MESSAGE } })
+        // Bayat kapalı-şube oturumu (#1228): kurtarmayı `useStalledRecovery` başlatır (#1309).
+        setResult({ requestKey, state: mergePreviewFailureState(err) })
       })
     return () => {
       active = false
     }
   }, [requestKey])
 
+  const redirecting = result?.requestKey === requestKey && result.state.status === "redirecting"
+  const stalled = useStalledRecovery(recoverFromBranchClosed, redirecting)
+
   if (!requestKey) return { status: "idle" }
   if (!result || result.requestKey !== requestKey) return { status: "loading" }
+  if (result.state.status === "redirecting") return { status: "redirecting", stalled }
   if (result.state.status === "error") {
     return { ...result.state, retry: () => setAttempt((n) => n + 1) }
   }
@@ -102,6 +106,28 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
       <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
         <Loader2 className="size-4 animate-spin" /> Önizleme hazırlanıyor…
       </p>
+    )
+  }
+  if (state.status === "redirecting") {
+    if (!state.stalled) {
+      return (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <Loader2 className="size-4 animate-spin" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
+        </p>
+      )
+    }
+    return (
+      <Alert variant="warning">
+        <AlertTriangle />
+        <AlertDescription className="space-y-2">
+          <div>{BRANCH_CLOSED_REDIRECT_MESSAGE}</div>
+          <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
+          <Button asChild variant="outline" size="sm">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
+            <a href="/">Ana sayfaya git</a>
+          </Button>
+        </AlertDescription>
+      </Alert>
     )
   }
   if (state.status === "error") {
