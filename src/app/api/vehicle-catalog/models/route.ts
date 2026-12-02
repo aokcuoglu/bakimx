@@ -19,8 +19,8 @@ export async function GET(request: Request) {
     }
     const { brandId, q } = parsed.data
     const rows = await prisma.vehicleModel.findMany(brandModelScanArgs(brandId))
-    const { models } = searchModels(rows, q, WORKSHOP_MODEL_LIMIT)
-    return NextResponse.json({ models })
+    const { models, hasMore } = searchModels(rows, q, WORKSHOP_MODEL_LIMIT)
+    return NextResponse.json({ models, hasMore })
   } catch (error) {
     return apiErrorResponse(error)
   }

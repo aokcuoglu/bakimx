@@ -52,8 +52,8 @@ export function filterTypeOption(item: CatalogOption, query: string): boolean {
 
 export const MODEL_LOAD_ERROR_TEXT = "Modeller yüklenemedi. Tekrar deneyin."
 
-export function modelHintText(hasMore: boolean, count: number): string | null {
-  return hasMore && count > 0 ? `İlk ${MODEL_SEARCH_MAX_LIMIT} model gösteriliyor. Daraltmak için yazın.` : null
+export function modelHintText(hasMore: boolean, count: number, limit: number = MODEL_SEARCH_MAX_LIMIT): string | null {
+  return hasMore && count > 0 ? `İlk ${limit} model gösteriliyor. Daraltmak için yazın.` : null
 }
 
 /** Ekran okuyucu durum metni (canlı bölge). */

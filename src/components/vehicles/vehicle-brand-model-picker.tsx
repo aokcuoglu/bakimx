@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/combobox"
 import { trEquals, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
-import { MODEL_SEARCH_DEBOUNCE_MS } from "@/lib/catalog/model-search"
+import { MODEL_SEARCH_DEBOUNCE_MS, WORKSHOP_MODEL_LIMIT } from "@/lib/catalog/model-search"
+import { modelHintText } from "@/components/catalog/vehicle-type-selector"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type Brand = { id: number; name: string }
@@ -40,6 +41,7 @@ export function VehicleBrandModelPicker({
   const [models, setModels] = useState<Model[]>([])
   const [brandId, setBrandId] = useState<number | null>(null)
   const [loadingModels, setLoadingModels] = useState(false)
+  const [modelsHasMore, setModelsHasMore] = useState(false)
   const [modelQuery, setModelQuery] = useState("")
   const didPrefill = useRef(false)
   const q = modelQuery.trim()
@@ -59,7 +61,8 @@ export function VehicleBrandModelPicker({
   function selectBrandId(name: string) {
     const hit = brands.find((b) => trEquals(b.name, name))
     setBrandId(hit ? hit.id : null)
-    if (!hit) { setModels([]) }
+    if (!hit || hit.id !== brandId) { setModels([]); setModelsHasMore(false) }
+    if (hit && hit.id !== brandId) setModelQuery("")
     return hit?.id ?? null
   }
 
@@ -96,12 +99,13 @@ export function VehicleBrandModelPicker({
     setLoadingModels(true)
     branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}${debouncedQuery ? `&q=${encodeURIComponent(debouncedQuery)}` : ""}`)
       .then((r) => r.json())
-      .then((d) => { if (active) setModels(Array.isArray(d?.models) ? d.models : []) })
-      .catch(() => { if (active) setModels([]) })
+      .then((d) => { if (active) { setModels(Array.isArray(d?.models) ? d.models : []); setModelsHasMore(d?.hasMore === true) } })
+      .catch(() => { if (active) { setModels([]); setModelsHasMore(false) } })
       .finally(() => { if (active) setLoadingModels(false) })
     return () => { active = false }
   }, [brandId, debouncedQuery])
 
+  const modelHint = modelHintText(modelsHasMore, models.length, WORKSHOP_MODEL_LIMIT)
   const modelDisabled = disabled || brand.trim().length === 0
 
   return (
@@ -173,6 +177,7 @@ export function VehicleBrandModelPicker({
                 <ComboboxItem key={m.id} value={m}>{m.name}</ComboboxItem>
               )}
             </ComboboxList>
+            {modelHint ? <p className="px-3 py-2 text-sm text-muted-foreground">{modelHint}</p> : null}
           </ComboboxContent>
         </Combobox>
       </div>

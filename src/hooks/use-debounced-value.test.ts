@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { scheduleDebounced } from "./use-debounced-value"
+import { resolveDebounced, scheduleDebounced } from "./use-debounced-value"
 
 function fakeTimers() {
   let next = 1
@@ -51,6 +51,23 @@ describe("scheduleDebounced (#1342)", () => {
   })
 })
 
+describe("resolveDebounced (#1342)", () => {
+  test("abc -> '' -> x: sıfır gecikmede değer anında geçer ve durum eşitlenir", () => {
+    expect(resolveDebounced("abc", "abc", 250)).toEqual({ result: "abc", resync: false })
+    // temizlenince gecikme 0'a düşer: bayat "abc" dönmemeli
+    expect(resolveDebounced("", "abc", 0)).toEqual({ result: "", resync: true })
+    // durum eşitlendi, yeniden yazınca gecikmeli değer bekler
+    expect(resolveDebounced("x", "", 250)).toEqual({ result: "", resync: false })
+  })
+
+  test("gecikme 250 -> 0 -> 250", () => {
+    expect(resolveDebounced("a", "", 250)).toEqual({ result: "", resync: false })
+    expect(resolveDebounced("a", "", 0)).toEqual({ result: "a", resync: true })
+    expect(resolveDebounced("a", "a", 0)).toEqual({ result: "a", resync: false })
+    expect(resolveDebounced("ab", "a", 250)).toEqual({ result: "a", resync: false })
+  })
+})
+
 describe("kaynak sözleşmesi", () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8")
   const PICKERS = [
@@ -59,7 +76,7 @@ describe("kaynak sözleşmesi", () => {
   ]
 
   test("kanca gecikme <= 0 iken değeri eşzamanlı döndürür", () => {
-    expect(read("src/hooks/use-debounced-value.ts")).toContain("return delayMs <= 0 ? value : debounced")
+    expect(read("src/hooks/use-debounced-value.ts")).toContain("resolveDebounced(value, debounced, delayMs)")
   })
 
   test("iki seçici de ortak kancayı kullanır, elle clearTimeout yok", () => {
@@ -67,7 +84,7 @@ describe("kaynak sözleşmesi", () => {
       const src = read(p)
       expect(src).toContain("useDebouncedValue(")
       expect(src).not.toContain("clearTimeout(")
-      expect(src).toMatch(/import \{ MODEL_SEARCH_DEBOUNCE_MS \} from "@\/lib\/catalog\/model-search"/)
+      expect(src).toMatch(/import \{ MODEL_SEARCH_DEBOUNCE_MS[^}]*\} from "@\/lib\/catalog\/model-search"/)
     }
   })
 })

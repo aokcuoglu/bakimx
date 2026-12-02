@@ -24,17 +24,32 @@ export function scheduleDebounced<T>(
 }
 
 /**
+ * Render'da hangi değerin döneceğini ve durumun eşitlenmesi gerekip gerekmediğini söyler.
+ * `delayMs <= 0` iken değer eşzamanlı geçer; durum geride kaldıysa eşitlenir.
+ */
+export function resolveDebounced<T>(
+  value: T,
+  debounced: T,
+  delayMs: number,
+): { result: T; resync: boolean } {
+  if (delayMs <= 0) return { result: value, resync: !Object.is(debounced, value) }
+  return { result: debounced, resync: false }
+}
+
+/**
  * Değerin gecikmeli kopyası. `delayMs <= 0` iken değer eşzamanlı geçer: aynı
- * render'da sıfırlanan bir girdi tek ve anlık istek üretir (#1342).
+ * render'da sıfırlanan bir girdi tek ve anlık istek üretir (#1342). Değer
+ * ilkel ya da referans olarak kararlı olmalı; aksi halde `Object.is` döngüye girer.
  */
 export function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
-  if (delayMs <= 0 && !Object.is(debounced, value)) setDebounced(value)
+  const { result, resync } = resolveDebounced(value, debounced, delayMs)
+  if (resync) setDebounced(value)
 
   useEffect(() => {
     if (delayMs <= 0) return
     return scheduleDebounced(value, delayMs, setDebounced)
   }, [value, delayMs])
 
-  return delayMs <= 0 ? value : debounced
+  return result
 }

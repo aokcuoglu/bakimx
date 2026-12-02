@@ -80,11 +80,12 @@ describe("GET /api/vehicle-catalog/models (#1342)", () => {
     expect(list).toHaveLength(100)
     expect(list[0]).toBe("M000")
     expect(list[99]).toBe("M099")
+    expect((await (await get("brandId=1")).json()).hasMore).toBe(true)
   })
 
-  test("response shape is only { models } and the read is brand-scoped and capped", async () => {
+  test("response shape is { models, hasMore } and the read is brand-scoped and capped", async () => {
     const body = await (await get("brandId=5")).json()
-    expect(Object.keys(body)).toEqual(["models"])
+    expect(Object.keys(body)).toEqual(["models", "hasMore"])
     expect(findManyArgs).toHaveLength(1)
     expect(findManyArgs[0]).toMatchObject({ where: { brandId: 5 }, take: MODEL_SCAN_CAP })
   })
