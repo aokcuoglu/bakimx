@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { formatTRY } from "@/lib/format"
 import { Alert } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type ReminderResult = {
   sms?: { success: boolean; error?: string }
@@ -48,8 +48,8 @@ export function SendReminderButton({
         setResult(data.result || {})
         setShowConfirm(false)
       }
-    } catch {
-      setError("Hatırlatma gönderilemedi")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Hatırlatma gönderilemedi"))
     } finally {
       setLoading(false)
     }

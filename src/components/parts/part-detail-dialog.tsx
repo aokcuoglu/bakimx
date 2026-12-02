@@ -15,7 +15,7 @@ import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { PhotoLightbox } from "@/components/shared/photo-lightbox"
 import { CheckCircle2, HelpCircle, PackageSearch, Plus, ZoomIn } from "lucide-react"
 import type { ArticleCompatibility, ArticleCrossRef, ArticleDetailPublic } from "@/lib/tecdoc/types"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /** Modalı açan taraf bu kadarını zaten biliyor — veri gelene kadar başlık dolu görünür. */
 export type PartDetailTarget = {
@@ -102,7 +102,6 @@ export function PartDetailDialog({
     let active = true
     // Parça değişimi yükleme durumuna geçişi zorunlu kılar; eski parçanın
     // detayı bir kare bile görünmemeli.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ ...EMPTY_STATE, loading: true })
     ;(async () => {
       try {
@@ -115,12 +114,12 @@ export function PartDetailDialog({
         } else {
           setState((s) => ({ ...s, loading: false, detail: data.detail, compatibility: data.compatibility ?? null }))
         }
-      } catch {
+      } catch (err) {
         if (active) {
           setState((s) => ({
             ...s,
             loading: false,
-            error: "Parça detayı alınamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+            error: branchFetchErrorMessage(err, "Parça detayı alınamadı. Bağlantınızı kontrol edip tekrar deneyin."),
           }))
         }
       }
@@ -144,8 +143,8 @@ export function PartDetailDialog({
           ? { crossRefs: data.crossRefs ?? [] }
           : { crossRefsError: data.error || "Muadil listesi alınamadı." }),
       }))
-    } catch {
-      setState((s) => ({ ...s, crossRefsLoading: false, crossRefsError: "Muadil listesi alınamadı." }))
+    } catch (err) {
+      setState((s) => ({ ...s, crossRefsLoading: false, crossRefsError: branchFetchErrorMessage(err, "Muadil listesi alınamadı.") }))
     }
   }
 

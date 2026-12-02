@@ -24,6 +24,12 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * Sunucuda (`window` yok) `branchFetch` düz `fetch`tir: yanıtı olduğu gibi döner,
  * kilide dokunmaz (#1294).
  *
+ * Çağrı yeri kuralı (#1303): `try { …branchFetch(…) } catch { toast.error("…") }` o
+ * reddi sabit metinle yutardı ("Bir hata oluştu" ekranda, düğme sessizce açılır).
+ * Catch gövdesi metni `branchFetchErrorMessage(err, "<yedek metin>")` ile kurar; kapı:
+ * `branch-closed-catch-coverage.test.ts`. Yabancı `err.message` ("Failed to fetch")
+ * asla gösterilmez, yalnız kurtarma metni ya da yedek.
+ *
  * Test: `createBranchClosedRecovery` ile (`isServer: () => false` vererek); tekil
  * `branchFetch`e bun test içinde branch_closed yanıtı VERME.
  */
@@ -100,6 +106,16 @@ export function createBranchClosedRecovery(
   }
 
   return { recover, fetch: guardedFetch, isRecovering: () => recovering }
+}
+
+/** Hata, kurtarma kilidinin yeniden kurulmasında bekleyen çağrıya verilen ret mi? */
+export function isBranchClosedSessionError(err: unknown): boolean {
+  return err instanceof Error && err.message === BRANCH_CLOSED_SESSION_MESSAGE
+}
+
+/** Kurtarma reddiyse kurtarma metni, değilse `fallback`; yabancı `err.message` sızmaz. */
+export function branchFetchErrorMessage(err: unknown, fallback: string): string {
+  return isBranchClosedSessionError(err) ? BRANCH_CLOSED_SESSION_MESSAGE : fallback
 }
 
 const defaultRecovery = createBranchClosedRecovery((url) => {

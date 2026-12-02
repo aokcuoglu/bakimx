@@ -36,7 +36,7 @@ import {
   withCustomerOption,
   type CustomerLike,
 } from "@/lib/vehicles/customer-options"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type Customer = CustomerLike
 
@@ -181,8 +181,8 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
       } else {
         setError(data.error || (isEdit ? "Güncelleme başarısız" : "Oluşturma başarısız"))
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

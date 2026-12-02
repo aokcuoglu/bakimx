@@ -43,7 +43,7 @@ import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchas
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 const STEPS = [
   { title: "Şube bilgileri", description: "Ad, iletişim ve adres" },
@@ -305,8 +305,8 @@ export function CreateBranchWizard({
       resetAndClose()
       // Hard navigate so layout memberships + session mirror reload together.
       window.location.assign("/dashboard")
-    } catch {
-      toast.error("Şube oluşturulamadı.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Şube oluşturulamadı."))
     } finally {
       setSubmitting(false)
     }
