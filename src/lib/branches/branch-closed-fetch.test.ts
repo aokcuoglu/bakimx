@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { BRANCH_CLOSED_SESSION_MESSAGE } from "./branch-open"
 import {
   BRANCH_CLOSED_REARM_MS,
+  branchFetchErrorMessage,
   createBranchClosedRecovery,
   isBranchClosedBody,
+  isBranchClosedSessionError,
   isBranchClosedResponse,
 } from "./branch-closed-fetch"
 
@@ -165,5 +167,50 @@ describe("createBranchClosedRecovery", () => {
     expect((await r.fetch("/a")).status).toBe(403)
     expect(urls).toHaveLength(0)
     expect(r.isRecovering()).toBe(false)
+  })
+})
+
+describe("isBranchClosedSessionError / branchFetchErrorMessage (#1303)", () => {
+  test("yalnız kurtarma metniyle kurulmuş Error", () => {
+    expect(isBranchClosedSessionError(new Error(BRANCH_CLOSED_SESSION_MESSAGE))).toBe(true)
+    for (const v of [
+      new TypeError("Failed to fetch"),
+      new Error("x"),
+      BRANCH_CLOSED_SESSION_MESSAGE,
+      null,
+      undefined,
+      { message: BRANCH_CLOSED_SESSION_MESSAGE },
+    ]) {
+      expect(isBranchClosedSessionError(v)).toBe(false)
+    }
+  })
+
+  test("kurtarma metni ya da yedek; yabancı mesaj sızmaz", () => {
+    expect(branchFetchErrorMessage(new Error(BRANCH_CLOSED_SESSION_MESSAGE), "Kaydedilemedi")).toBe(
+      BRANCH_CLOSED_SESSION_MESSAGE,
+    )
+    expect(branchFetchErrorMessage(new TypeError("Failed to fetch"), "Kaydedilemedi")).toBe("Kaydedilemedi")
+    expect(branchFetchErrorMessage(undefined, "Kaydedilemedi")).toBe("Kaydedilemedi")
+  })
+
+  test("yeniden kurulumda bekleyen çağrının reddi predicate'i karşılar", async () => {
+    let rearm: (() => void) | undefined
+    const recovery = createBranchClosedRecovery(() => {}, {
+      ...browser,
+      setTimer: (fn) => {
+        rearm = fn
+        return 0
+      },
+    })
+    stubFetch(closed)
+    const first = recovery.fetch("/api/x")
+    const firstOutcome = first.catch((e: unknown) => e)
+    await settles(first)
+    const held = recovery.fetch("/api/y").catch((e: unknown) => e)
+    rearm?.()
+    for (const err of [await held, await firstOutcome]) {
+      expect(isBranchClosedSessionError(err)).toBe(true)
+      expect(branchFetchErrorMessage(err, "yedek")).toBe(BRANCH_CLOSED_SESSION_MESSAGE)
+    }
   })
 })

@@ -101,7 +101,7 @@ import { getirbakimLineItemFields } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import { createQuickPartAction } from "@/app/(app)/parts/actions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type ItemType = "part" | "labor" | "external_labor"
 const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İşçilik", external_labor: "Dış İşçilik" }
@@ -835,9 +835,10 @@ export function PartsLaborGrid({
       if (draft.type === "part") setAddError(data.error || "Kalem eklenemedi")
       onError(data.error || "Kalem eklenemedi")
       return false
-    } catch {
-      if (draft.type === "part") setAddError("Bir hata oluştu")
-      onError("Bir hata oluştu")
+    } catch (err) {
+      const message = branchFetchErrorMessage(err, "Bir hata oluştu")
+      if (draft.type === "part") setAddError(message)
+      onError(message)
       return false
     }
   }
@@ -865,7 +866,7 @@ export function PartsLaborGrid({
         const data = await res.json()
         if (!data.success) { onError(data.error || "Kalem güncellenemedi"); setRows(items.map(toRow)) }
         else { flashRow(rowId, "saved"); router.refresh() }
-      } catch { onError("Bir hata oluştu"); setRows(items.map(toRow)) }
+      } catch (err) { onError(branchFetchErrorMessage(err, "Bir hata oluştu")); setRows(items.map(toRow)) }
     }
     if (opts?.debounce) {
       const key = `${rowId}:${Object.keys(patch).sort().join(",")}`
@@ -908,9 +909,10 @@ export function PartsLaborGrid({
       flashRow(draft.id, "saved")
       router.refresh()
       return true
-    } catch {
-      onError("Kalem güncellenemedi")
-      toast.error("Kalem güncellenemedi")
+    } catch (err) {
+      const message = branchFetchErrorMessage(err, "Kalem güncellenemedi")
+      onError(message)
+      toast.error(message)
       return false
     }
   }
@@ -931,8 +933,8 @@ export function PartsLaborGrid({
       const res = await branchFetch(`/api/orders/items?id=${row.id}&orderId=${orderId}`, { method: "DELETE" })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.success) error = data?.error || "Kalem silinemedi"
-    } catch {
-      error = "Kalem silinemedi"
+    } catch (err) {
+      error = branchFetchErrorMessage(err, "Kalem silinemedi")
     }
     // Animasyon bitmeden dönen hata satırı ikinci kez oynatmasın diye geri
     // koyma, satır düştükten sonra yapılır.

@@ -11,7 +11,7 @@ import { FormSurface, type FormSurfaceKind } from "@/components/shared/form-surf
 import { parseTRYToKurus } from "@/lib/money"
 import { formatTrDate } from "@/lib/format-date"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Dış İşçilik Ekle" — teknisyenin araca dışarıda yaptırdığı işçiliği (rot
@@ -153,8 +153,8 @@ export function ExternalLaborSheet({
       close()
       toast.success(editing ? "Dış işçilik güncellendi" : "Dış işçilik eklendi")
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setSubmitting(false)
     }

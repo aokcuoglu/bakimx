@@ -24,7 +24,7 @@ import { compressImageForUpload } from "@/lib/image/compress-image"
 import { toast } from "sonner"
 import { formatTrDate } from "@/lib/format-date"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 export type PurchaseDetailItem = {
   id: string
@@ -153,8 +153,8 @@ export function PurchaseDetailDialog({
       resetEdit()
       onOpenChange(false)
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setSubmitting(false)
     }

@@ -28,7 +28,7 @@ import { normalizePlate } from "@/lib/format"
 import { findExactPlateMatch, type ExistingVehicleMatch } from "@/lib/search/exact-plate-match"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { Alert } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 export type InlineCreateResult = {
   customerId: string
@@ -297,8 +297,8 @@ export function InlineCreateModal({
       if (edit) { window.location.href = `/vehicles/${vData.id}`; return }
       onCreated({ customerId: owner.id, vehicleId: vData.id, plate: fields.plate, brand: fields.brand, model: fields.model, customerName: owner.label })
       onOpenChange(false)
-    } catch {
-      setError("Bir hata oluştu"); setLoading(false)
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu")); setLoading(false)
     }
   }
 
