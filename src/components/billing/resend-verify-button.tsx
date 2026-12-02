@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, Mail, Check } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /** Kilit ekranından doğrulama e-postasını yeniden yollar (session-scoped endpoint). */
 export function ResendVerifyButton() {
@@ -11,7 +12,7 @@ export function ResendVerifyButton() {
   async function resend() {
     setState("loading")
     try {
-      const res = await fetch("/api/auth/resend-verification", { method: "POST" })
+      const res = await branchFetch("/api/auth/resend-verification", { method: "POST" })
       setState(res.ok ? "sent" : "error")
     } catch {
       setState("error")

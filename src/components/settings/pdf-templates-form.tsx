@@ -18,6 +18,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { pdfTemplatesFormSchema, type PdfTemplatesFormValues } from "@/lib/validations/settings"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   workOrderTemplate: string | null
@@ -90,7 +91,7 @@ export function PdfTemplatesForm({ settings }: { settings: SettingsData }) {
     }
 
     try {
-      const res = await fetch("/api/settings/pdf-templates", {
+      const res = await branchFetch("/api/settings/pdf-templates", {
         method: "POST",
         body: formData,
       })

@@ -2,7 +2,11 @@ export const BRANCH_SWITCH_FALLBACK_ERROR = "Şube değiştirilemedi."
 
 export type BranchSwitchResult = { ok: true } | { ok: false; message: string }
 
-/** POST /api/branches/switch; hata iletisini rotanın JSON gövdesinden okur. */
+/**
+ * POST /api/branches/switch; hata iletisini rotanın JSON gövdesinden okur.
+ * Düz `fetch` kalır, `branchFetch`e geçirilmez: bu rota bayat kapalı-şube oturumunun
+ * kurtarma yoludur ve tam o oturumda çalışmak zorundadır (#1294).
+ */
 export async function requestBranchSwitch(
   workshopId: string,
   fetchImpl: typeof fetch = fetch,

@@ -7,6 +7,7 @@ import {
   type GetirbakimSearchInput,
 } from "./types"
 import { dropForeignFitment, sortGetirbakimByFit } from "./fitment"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/getirbakim/*` ucunun İSTEMCİ tarafı (BAK-183).
@@ -54,7 +55,7 @@ export async function fetchGetirbakimProducts(
 ): Promise<GetirbakimFetchResult> {
   if (gateLocked) return { status: "locked" }
   try {
-    const res = await fetch(getirbakimSearchUrl(query))
+    const res = await branchFetch(getirbakimSearchUrl(query))
     if (res.status === 403) {
       gateLocked = true
       return { status: "locked" }

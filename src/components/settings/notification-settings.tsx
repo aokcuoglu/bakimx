@@ -26,6 +26,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type TemplateData = {
   key: string
@@ -87,7 +88,7 @@ export function NotificationSettings({
       const formData = new FormData()
       formData.set("channel", channel)
       formData.set("recipient", recipient)
-      const res = await fetch("/api/communications/test", { method: "POST", body: formData })
+      const res = await branchFetch("/api/communications/test", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         const providerLabel = PROVIDER_LABELS[data.provider] || data.provider
@@ -110,7 +111,7 @@ export function NotificationSettings({
       const formData = new FormData()
       formData.set("templateKey", templateKey)
       formData.set("channel", channel)
-      const res = await fetch("/api/communications/templates", { method: "DELETE", body: formData })
+      const res = await branchFetch("/api/communications/templates", { method: "DELETE", body: formData })
       const data = await res.json()
       if (data.success) {
         toast.success("Şablon varsayılana sıfırlandı")
@@ -305,7 +306,7 @@ function TemplateEditForm({
       formData.set("templateKey", templateKey)
       formData.set("channel", channel)
       formData.set("content", values.content)
-      const res = await fetch("/api/communications/templates", { method: "POST", body: formData })
+      const res = await branchFetch("/api/communications/templates", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         toast.success("Şablon kaydedildi")

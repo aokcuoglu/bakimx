@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Yanlış çekilen kareyi galeriden kaldırır. Silme sunucuda SOFT'tur (kayıt ve
@@ -38,7 +39,7 @@ export function PhotoDeleteButton({
   async function confirmDelete() {
     setBusy(true)
     try {
-      const res = await fetch(`/api/intakes/photos?id=${encodeURIComponent(photoId)}`, {
+      const res = await branchFetch(`/api/intakes/photos?id=${encodeURIComponent(photoId)}`, {
         method: "DELETE",
       })
       const data = await res.json().catch(() => ({}))

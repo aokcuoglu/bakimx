@@ -28,6 +28,7 @@ import {
   SMS_PROVIDER_LABELS,
   EMAIL_PROVIDER_LABELS,
 } from "@/lib/provider-labels"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   smsProvider: string
@@ -77,7 +78,7 @@ export function CommunicationSettingsForm({ settings }: { settings: SettingsData
     }
 
     try {
-      const res = await fetch("/api/settings/communication", {
+      const res = await branchFetch("/api/settings/communication", {
         method: "POST",
         body: formData,
       })

@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { formatTrDateTime } from "@/lib/format-date"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type DamageMark = DamageRecord
 
@@ -50,7 +51,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
+    branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Hasar kayıtları yüklenemedi")
       if (!alive) return
@@ -92,10 +93,10 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
   async function updateInspection(values: { bodyType?: BodyType; inspectionStatus?: string }) {
     setMetadataBusy(true)
     try {
-      const response = await fetch("/api/intakes/damage", {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({intakeFormId,...values})})
+      const response = await branchFetch("/api/intakes/damage", {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({intakeFormId,...values})})
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Kontrol kaydı kaydedilemedi")
-      const current = await fetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`)
+      const current = await branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`)
       if (!current.ok) throw new Error("Kontrol kaydedildi; güncel bilgileri görmek için sayfayı yenileyin.")
       const saved = await current.json()
       setBodyType(saved.bodyType); setInspectionStatus(saved.inspectionStatus); setInspectedAt(saved.inspectedAt)
@@ -105,7 +106,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
     finally {setMetadataBusy(false)}
   }
   function refreshAvailablePhotos() {
-    void fetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
+    void branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
       if (!response.ok) return
       const data = await response.json()
       setPhotos(data.photos)
@@ -128,7 +129,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
   async function save(values: DamageMarkValues) {
     setError("")
     try {
-      const response = await fetch("/api/intakes/damage", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, ...(editingId ? {id:editingId} : {}) }) })
+      const response = await branchFetch("/api/intakes/damage", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, ...(editingId ? {id:editingId} : {}) }) })
       const data = await response.json() as { error?: string; mark?: DamageMark }
       if (!response.ok || !data.mark) { setError(data.error || "Hasar kaydedilemedi. Tekrar deneyin."); return }
       setMarks((current) => editingId ? current.map(mark => mark.id === editingId ? data.mark! : mark) : [...current, data.mark!])
@@ -142,7 +143,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
     if (!removeId) return
     setRemoving(true)
     try {
-      const response = await fetch(`/api/intakes/damage?id=${encodeURIComponent(removeId)}`, { method: "DELETE" })
+      const response = await branchFetch(`/api/intakes/damage?id=${encodeURIComponent(removeId)}`, { method: "DELETE" })
       const data = await response.json() as { error?: string }
       if (!response.ok) { toast.error(data.error || "Hasar kaldırılamadı. Tekrar deneyin."); return }
       setMarks((current) => current.filter((mark) => mark.id !== removeId))
