@@ -136,7 +136,7 @@ export function AppointmentDetail({
   const reminderInfo = REMINDER_STATUS[appointment.reminderStatus as keyof typeof REMINDER_STATUS]
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
       {(statusUpdateError || convertError) && (
         <Alert variant="destructive">
           <Info />
