@@ -90,7 +90,7 @@ async function readFailure(response: Response, fallback: string): Promise<never>
 }
 
 export async function readOfferResponse(response: Response): Promise<OfferResponse> {
-  if (!response.ok) return readFailure(response, "Teklifler şu anda alınamıyor.")
+  if (!response.ok) return readFailure(response, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin.")
   return readJsonObject(response, offerResponseSchema)
 }
 

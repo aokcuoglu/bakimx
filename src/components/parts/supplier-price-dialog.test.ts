@@ -72,4 +72,9 @@ describe("SupplierPriceDialog real-offer UI contract", () => {
     expect(source).not.toMatch(/discountBps\s*\/\s*10000/)
     expect(source).not.toMatch(/\*\s*\(1\s*-/)
   })
+
+  test("hata metni userErrorMessage ile okunur; ham mesaj sızmaz", () => {
+    expect(source).toContain("errorText: userErrorMessage(error,")
+    expect(source).not.toContain("branchFetchErrorMessage")
+  })
 })

@@ -17,7 +17,7 @@ import {
 } from "@/lib/parts/supplier-price-responses"
 import { transactionalAvailability } from "./supplier-offer-availability"
 import { formatTrDateTime } from "@/lib/format-date"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 import { userErrorMessage } from "@/lib/user-error"
 
 type PartInfo = { name: string; sku?: string | null; brand?: string | null }
@@ -61,7 +61,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
         setRequest({
           partNo,
           result: { status: "upstream_error", normalizedPartNo: partNo },
-          errorText: branchFetchErrorMessage(error, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."),
+          errorText: userErrorMessage(error, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."),
         })
       })
     return () => controller.abort()

@@ -11,6 +11,7 @@ import {
   type RegistrationOcrFields,
   type RuhsattanOkuResult,
 } from "@/lib/ocr/registration-form-values"
+import { readRegistrationOcrResponse } from "@/lib/ocr/registration-capture-responses"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
@@ -78,11 +79,7 @@ export function RuhsattanOku({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageDataUrl: dataUrl, mimeType: prepared.type }),
       })
-      const data = await res.json()
-      if (!res.ok) {
-        setError(data.error || "Ruhsat okunamadı")
-        return
-      }
+      const data = await readRegistrationOcrResponse(res, "Ruhsat okunamadı")
       // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
       notifyOcrFairUse(data.notice)
 
