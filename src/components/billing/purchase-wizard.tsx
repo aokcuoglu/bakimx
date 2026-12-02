@@ -4,7 +4,7 @@ import { useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { useForm } from "react-hook-form"
 import Link from "next/link"
-import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, Copy, CreditCard } from "lucide-react"
+import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, CreditCard } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -26,6 +26,7 @@ import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines } from "@/components/billing/order-summary-lines"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
@@ -448,32 +449,7 @@ function DonePanel({
             : "Havale teyidinden sonra paketiniz aktifleşecek."}
         </p>
       </div>
-      <div className="space-y-1.5 rounded-lg border bg-muted/40 p-4 text-left text-sm">
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <Landmark className="size-4 text-primary" /> Havale / EFT ile ödeme
-        </div>
-        <p className="text-muted-foreground">
-          Tutar: <span className="font-semibold text-foreground">{formatMinor(done.amountMinor)}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Alıcı: <span className="text-foreground">{havale.accountTitle}</span>
-        </p>
-        <p className="text-muted-foreground">
-          IBAN: <span className="font-mono text-foreground">{havale.iban}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Banka: <span className="text-foreground">{havale.bank}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Açıklama:{" "}
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-            {done.reference} <Copy className="size-3" />
-          </span>
-        </p>
-        <p className="pt-1 text-xs text-muted-foreground">
-          Lütfen açıklama kısmına <span className="font-semibold">{done.reference}</span> referansını yazın.
-        </p>
-      </div>
+      <HavaleDetails havale={havale} reference={done.reference} amountMinor={done.amountMinor} />
       <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
         Paket sayfasına dön
       </Link>
