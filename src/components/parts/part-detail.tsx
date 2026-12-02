@@ -97,16 +97,12 @@ export function PartDetail({ part }: { part: PartType }) {
   return (
     <div className="space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <StockStatusBadge stockQty={part.stockQty} criticalStockQty={part.criticalStockQty} isActive={part.isActive} size="md" />
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {part.sku && <span className="font-mono text-xs">Kod: {part.sku}</span>}
-            {part.oemNo && <span className="font-mono text-xs">OEM: {part.oemNo}</span>}
-            {part.brand && <span>Marka: {part.brand}</span>}
-            {part.category && <span>Kategori: {part.category}</span>}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <StockStatusBadge stockQty={part.stockQty} criticalStockQty={part.criticalStockQty} isActive={part.isActive} size="md" />
+          {part.sku && <span className="font-mono text-xs">Kod: {part.sku}</span>}
+          {part.oemNo && <span className="font-mono text-xs">OEM: {part.oemNo}</span>}
+          {part.brand && <span>Marka: {part.brand}</span>}
+          {part.category && <span>Kategori: {part.category}</span>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setShowMovement(true)}>

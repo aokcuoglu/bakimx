@@ -93,16 +93,12 @@ export function SupplierDetail({
   return (
     <div className="space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <SupplierStatusBadge isActive={supplier.isActive} size="md" />
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {supplier.categories.length > 0 && <span>Kategori: {supplier.categories.join(", ")}</span>}
-            {supplier.contactPerson && <span>Yetkili: {supplier.contactPerson}</span>}
-            {supplier.phone && <span>Telefon: {supplier.phone}</span>}
-            {supplier.city && <span>İl: {[supplier.city, supplier.district].filter(Boolean).join(" / ")}</span>}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <SupplierStatusBadge isActive={supplier.isActive} size="md" />
+          {supplier.categories.length > 0 && <span>Kategori: {supplier.categories.join(", ")}</span>}
+          {supplier.contactPerson && <span>Yetkili: {supplier.contactPerson}</span>}
+          {supplier.phone && <span>Telefon: {supplier.phone}</span>}
+          {supplier.city && <span>İl: {[supplier.city, supplier.district].filter(Boolean).join(" / ")}</span>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild>

@@ -251,7 +251,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     <div className="space-y-5 sm:space-y-6">
       {/* Vehicle Header */}
       <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
               <Car className="size-5" />

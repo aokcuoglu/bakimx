@@ -100,6 +100,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
                 <Receipt className="size-4 text-muted-foreground" />
                 Tahsilat Bilgileri
               </h3>
+              <DetailRow icon={Banknote} label="Tutar" value={formatTRY(collection.amount)} />
               <DetailRow icon={Calendar} label="Tahsilat Tarihi" value={formatDateTime(collection.paymentDate)} />
               <DetailRow icon={MethodIcon} label="Ödeme Yöntemi" value={
                 collection.method === "cash" ? "Nakit" :
