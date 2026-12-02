@@ -27,7 +27,6 @@ function readList(name: string): string[] {
 const EXCLUDED: Record<string, string> = {
   admin: "platform konsolu; her route kendi içinde requireAdminCapability ile kapılı (satış yüzeyi /admin/sales burayı kullanır)",
   auth: "giriş/kayıt/çıkış akışları oturumsuz çalışır; PUBLIC_API_PREFIX içinde",
-  checkout: "oturumsuz deneme/ödeme akışı; PUBLIC_API_PREFIX içinde",
   cron: "EventBridge çağırır, oturum yok; kendi gizli anahtarıyla doğrular; PUBLIC_API_PREFIX içinde",
   "demo-ocr": "landing sayfasındaki oturumsuz OCR demosu",
   "demo-request": "landing demo talep formu, oturumsuz; PUBLIC_API_PREFIX içinde",
