@@ -147,7 +147,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
       {error && (
         <Alert variant="destructive">
           <Info />

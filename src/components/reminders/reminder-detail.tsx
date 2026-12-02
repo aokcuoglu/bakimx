@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import {
   Pencil,
@@ -23,6 +25,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
 import { Plate } from "@/components/shared/plate"
@@ -34,6 +37,7 @@ import {
   createAppointmentFromReminderAction,
 } from "@/app/(app)/reminders/actions"
 import { newIntakeHref } from "@/lib/intake/entry-links"
+import { reminderPostponeSchema, type ReminderPostponeValues } from "@/lib/validations/reminder"
 
 type SafeReminder = {
   id: string
@@ -90,8 +94,10 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
   const [actionLoading, setActionLoading] = useState(false)
   const [actionError, setActionError] = useState("")
   const [showPostpone, setShowPostpone] = useState(false)
-  const [postponeDate, setPostponeDate] = useState("")
-  const [postponeMileage, setPostponeMileage] = useState("")
+  const postponeForm = useForm<ReminderPostponeValues>({
+    resolver: zodResolver(reminderPostponeSchema),
+    defaultValues: { dueDate: "", dueMileage: "" },
+  })
 
   const isActive = ["upcoming", "due_soon", "overdue"].includes(reminder.status)
   const isTerminal = ["completed", "cancelled"].includes(reminder.status)
@@ -147,21 +153,21 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
     }
   }
 
-  async function handlePostpone(e: React.FormEvent) {
-    e.preventDefault()
+  async function handlePostpone(values: ReminderPostponeValues) {
     setActionLoading(true)
     setActionError("")
     try {
       const form = new FormData()
       form.append("id", reminder.id)
-      form.append("dueDate", postponeDate)
-      form.append("dueMileage", postponeMileage)
+      form.append("dueDate", values.dueDate)
+      form.append("dueMileage", values.dueMileage)
       const res = await postponeReminderAction(form)
       if (res?.error) {
         setActionError(res.error)
         return
       }
       router.refresh()
+      postponeForm.reset()
       setShowPostpone(false)
     } catch {
       setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
@@ -279,27 +285,59 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
-            <form onSubmit={handlePostpone} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">Yeni Tarih</label>
-                  <Input type="date" value={postponeDate} onChange={(e) => setPostponeDate(e.target.value)} className="mt-1" />
+            <Form {...postponeForm}>
+              <form onSubmit={postponeForm.handleSubmit(handlePostpone)} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormField
+                    control={postponeForm.control}
+                    name="dueDate"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Yeni Tarih</FormLabel>
+                        <FormControl>
+                          <Input type="date" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={postponeForm.control}
+                    name="dueMileage"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Yeni KM</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="number"
+                            min="1"
+                            placeholder="Örn: 20000"
+                            {...field}
+                            onChange={(e) => {
+                              field.onChange(e)
+                              postponeForm.clearErrors("dueDate")
+                            }}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                 </div>
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">Yeni KM</label>
-                  <Input type="number" min="1" value={postponeMileage} onChange={(e) => setPostponeMileage(e.target.value)} placeholder="Örn: 20000" className="mt-1" />
+                <div className="flex items-center gap-2">
+                  <Button variant="foreground" type="submit" disabled={actionLoading} size="sm" className="gap-1.5">
+                    {actionLoading ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                    Ertele
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => {
+                    postponeForm.reset()
+                    setShowPostpone(false)
+                  }}>
+                    Vazgeç
+                  </Button>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="foreground" type="submit" disabled={actionLoading} size="sm" className="gap-1.5">
-                  {actionLoading ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                  Ertele
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowPostpone(false)}>
-                  Vazgeç
-                </Button>
-              </div>
-            </form>
+              </form>
+            </Form>
           </CardContent>
         </Card>
       </CollapsibleContent>
@@ -469,19 +507,19 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
 
           <div className="flex flex-col gap-2">
             {isActive ? (
-              <Link href={newIntakeHref({ customerId: reminder.customer.id, vehicleId: reminder.vehicle.id, back: `/reminders/${reminder.id}` })}>
-                <Button variant="outline" className="w-full gap-2">
+              <Button variant="outline" className="w-full" asChild>
+                <Link href={newIntakeHref({ customerId: reminder.customer.id, vehicleId: reminder.vehicle.id, back: `/reminders/${reminder.id}` })}>
                   <Wrench className="size-4" />
                   Araç Kabul Oluştur
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             ) : null}
-            <Link href={`/reminders/${reminder.id}/edit`}>
-              <Button variant="outline" className="w-full gap-2">
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={`/reminders/${reminder.id}/edit`}>
                 <Pencil className="size-4" />
                 Düzenle
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </aside>
       </div>
