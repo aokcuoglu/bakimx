@@ -1,9 +1,13 @@
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 import { afterEach, expect, test } from "bun:test"
 import {
   bakimxCategoriesUrl,
   bakimxSearchUrl,
+  bakimxSearchView,
   fetchBakimxCategories,
+  fetchBakimxMatches,
   fetchBakimxProducts,
+  fetchBakimxProductsByTecdocCategory,
   isBakimxGateLocked,
   resetBakimxGateCache,
 } from "./bakimx-client"
@@ -110,4 +114,34 @@ test("vehicleTypeId taşınır; araçsız çağrıda parametre hiç eklenmez (BA
   // Taksonomi arama ile AYNI aracı görmeli, yoksa dolu görünen dal boş açılır.
   expect(bakimxCategoriesUrl(42)).toBe("/api/catalog/bakimx/categories?vehicleTypeId=42")
   expect(bakimxCategoriesUrl(null)).toBe("/api/catalog/bakimx/categories")
+})
+
+test("kapalı-şube oturum reddi ayrı 'session_closed' döner, kapıyı kilitlemez (#1355)", async () => {
+  globalThis.fetch = (async () => {
+    throw new Error(BRANCH_CLOSED_SESSION_MESSAGE)
+  }) as typeof fetch
+  expect(await fetchBakimxProducts({ q: "aku" })).toEqual({ status: "session_closed" })
+  expect(await fetchBakimxCategories()).toEqual({ status: "session_closed" })
+  expect(await fetchBakimxProductsByTecdocCategory(12)).toEqual({ status: "session_closed" })
+  expect(await fetchBakimxMatches(["A-1"])).toEqual({ status: "session_closed" })
+  expect(isBakimxGateLocked()).toBe(false)
+
+  // Yapışkan değil: sonraki başarılı çağrı normal döner.
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ products: [{ id: "bx-1" }] }), { status: 200 })) as typeof fetch
+  expect((await fetchBakimxProducts({ q: "aku" })).status).toBe("ok")
+})
+
+test("eşleşme çağrısında ağ hatası 'error' kalır (#1355)", async () => {
+  globalThis.fetch = (async () => {
+    throw new TypeError("Failed to fetch")
+  }) as typeof fetch
+  expect(await fetchBakimxMatches(["A-1"])).toEqual({ status: "error" })
+})
+
+test("bakimxSearchView dört durumu görünüme çevirir (#1355)", () => {
+  expect(bakimxSearchView({ status: "ok", data: [1] })).toEqual({ products: [1], locked: false, sessionClosed: false })
+  expect(bakimxSearchView<number>({ status: "locked" })).toEqual({ products: [], locked: true, sessionClosed: false })
+  expect(bakimxSearchView<number>({ status: "error" })).toEqual({ products: [], locked: true, sessionClosed: false })
+  expect(bakimxSearchView<number>({ status: "session_closed" })).toEqual({ products: [], locked: true, sessionClosed: true })
 })
