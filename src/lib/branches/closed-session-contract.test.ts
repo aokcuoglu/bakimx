@@ -75,3 +75,65 @@ test("pasif kullanıcı: taklitte bilgi ekranı, gerçek kullanıcı session_ina
   expect(boundary).toContain("window.location.reload()")
   expect(boundary).toContain("Sayfayı yenile")
 })
+
+test("pasif kullanıcı yüzeyleri taklitten çıkışı sunar; yalnız taklitte erişilir (#1345)", () => {
+  const button = read("src/components/layout/exit-impersonation-button.tsx")
+  expect(button).toContain("stopImpersonation")
+  expect(button).toContain("Taklitten çık")
+  expect(button).toContain('from "@/app/admin/impersonation-actions"')
+  const boundary = read("src/components/layout/user-inactive-boundary.tsx")
+  expect(boundary).toContain("secondaryAction={<ExitImpersonationButton />}")
+  expect(read("src/components/layout/user-inactive-screen.tsx")).toContain("<ExitImpersonationButton />")
+  // Düğme koşulsuz çizilir; güvencesi iki yüzeyin de yalnız taklitte açılması.
+  const data = read("src/app/(app)/data.ts")
+  expect(data.match(/new UserInactiveError\(/g)).toHaveLength(1)
+  expect(data).toContain("!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()")
+  const layout = read("src/app/(app)/layout.tsx")
+  const screen = layout.indexOf("<UserInactiveScreen />")
+  const gate = layout.lastIndexOf("if (user.impersonatorAdminId) {", screen)
+  expect(gate).toBeGreaterThan(-1)
+  // Ekran doğrudan taklit dalının içinde: araya yalnız `return (<>` ve bant girer.
+  expect(layout.slice(gate + "if (user.impersonatorAdminId) {".length, screen)).toMatch(
+    /^\s*return \(\s*<>\s*<ImpersonationBanner [^\n]*\/>\s*$/,
+  )
+  expect(layout.match(/<UserInactiveScreen \/>/g)).toHaveLength(1)
+  // Ek eylem yalnız takılınca, çıkış kontrolünün yanında.
+  const recovery = read("src/components/layout/full-page-recovery.tsx")
+  expect(recovery).toContain("{secondaryAction}")
+  // Telefonda tam genişlik, sm+ içerik genişliği.
+  expect(recovery).toContain("[&>*]:w-full sm:[&>*]:w-auto")
+  expect(button).toContain('className="w-full sm:w-auto"')
+})
+
+test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (#1345)", () => {
+  const src = read("src/components/customers/merge-preview.tsx")
+  const confirm = src.slice(src.indexOf("function confirm()"), src.indexOf("const deleted ="))
+  expect(confirm).toContain("isBranchClosedDigestError(err)")
+  expect(confirm).toContain("setRedirecting(true)")
+  expect(src).toContain("<BranchClosedRedirectStatus stalled={stalled} />")
+  // Takılınca odak tek çıkış yoluna taşınır (FullPageRecovery ile aynı).
+  const status = src.slice(src.indexOf("function BranchClosedRedirectStatus("), src.indexOf("export function MergePreviewSummary("))
+  expect(status).toContain("if (stalled) linkRef.current?.focus()")
+  expect(status).toContain('<a ref={linkRef} href="/">Ana sayfaya git</a>')
+})
+
+test("kapalı-şube oturum notu bir kez duyurulur ve klavyeyle ulaşılır (#1345)", () => {
+  const note = read("src/components/branches/branch-closed-session-note.tsx")
+  expect(note).toContain('role={announce ? "alert" : undefined}')
+  expect(note).toContain('className="underline underline-offset-4"')
+  const src = read("src/components/parts/part-search-input.tsx")
+  // Popup portal'da: canlı not girdinin altında, popup'ın DIŞINDA durur.
+  const content = src.indexOf("<AutocompleteContent")
+  const live = src.indexOf('<BranchClosedSessionNote className="mt-1.5" />')
+  expect(live).toBeGreaterThan(-1)
+  expect(live).toBeLessThan(content)
+  // Popup kopyası duyurulmaz ve arama sürerken sökülmez (tuş vuruşunda yeniden bağlanmasın).
+  expect(src).toContain("<BranchClosedSessionNote announce={false}")
+  expect(src).not.toMatch(/getirbakimSessionClosed && !getirbakimSearching/)
+})
+
+test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {
+  const src = read("src/components/ui/sonner.tsx")
+  expect(src).toContain("duplicateToastIds(")
+  expect(src).toContain("SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]")
+})
