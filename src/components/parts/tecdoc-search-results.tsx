@@ -86,7 +86,8 @@ export function TecdocSearchResults({
   onShowDetail?: (a: ArticleSummary) => void
 }) {
   const [bakimxMatches, setBakimxMatches] = useState<Record<string, BakimxProductSummary>>({})
-  const [matchSessionClosed, setMatchSessionClosed] = useState(false)
+  // Hangi `articles` kümesi için reddedildiği tutulur: yeni sorgu eski bayrağı taşımaz.
+  const [matchClosedFor, setMatchClosedFor] = useState<typeof articles>(null)
   const [onlyFits, setOnlyFits] = useState(false)
   const lastArticlesRef = useRef<typeof articles>(null)
 
@@ -100,7 +101,7 @@ export function TecdocSearchResults({
     void fetchBakimxMatches(articleNumbers, vehicleTypeId).then((result) => {
       if (!active) return
       setBakimxMatches(result.status === "ok" ? result.data : {})
-      setMatchSessionClosed(result.status === "session_closed")
+      setMatchClosedFor(result.status === "session_closed" ? articles : null)
     })
 
     return () => {
@@ -144,7 +145,7 @@ export function TecdocSearchResults({
     [visibleArticles, visibleGetirbakim],
   )
   const showFitToggle = vehicleTypeId != null && (fittingGetirbakimCount > 0 || onlyFits)
-  const sessionClosed = !!getirbakimSessionClosed || !!bakimxSessionClosed || matchSessionClosed
+  const sessionClosed = !!getirbakimSessionClosed || !!bakimxSessionClosed || (matchClosedFor != null && matchClosedFor === articles)
   // "Sonuç yok" ancak BÜTÜN bölümler boşken doğrudur. TecDoc araması hiç
   // çalışmamış olabilir (araç kataloğa bağlı değil → `articles` null kalır); o
   // durumda karar yalnız katalog taraflarına bakar.
@@ -157,6 +158,8 @@ export function TecdocSearchResults({
 
   return (
     <div>
+      {sessionClosed && <BranchClosedSessionNote className="px-4 py-2" />}
+
       {showFitToggle && (
         <VehicleFitToggle
           pressed={onlyFits}
@@ -272,8 +275,6 @@ export function TecdocSearchResults({
         </section>
       )}
 
-      {sessionClosed && <BranchClosedSessionNote className="px-4 py-2" />}
-
       {getirbakimUnavailable && !sessionClosed && !getirbakimSearching && (
         <section>
           <SectionHeading>{GETIRBAKIM_SOURCE_LABEL}</SectionHeading>
@@ -301,7 +302,7 @@ export function TecdocSearchResults({
 
       {/* Kategori eşleşmesi var ama hiç parça yok: kullanıcı çıkmaz sokakta
           kalmasın diye aynı kapsam notunu daha kısa göster. */}
-      {!anyPending && categories.length > 0 && visibleBakimx.length === 0 && visibleArticles != null && visibleArticles.length === 0 && (
+      {!anyPending && !sessionClosed && categories.length > 0 && visibleBakimx.length === 0 && visibleArticles != null && visibleArticles.length === 0 && (
         <p className="px-4 py-3 text-xs text-muted-foreground">
           Bu aramayla eşleşen kayıtlı parça yok — yukarıdaki kategoriye girerek parçaları
           getirebilirsiniz.

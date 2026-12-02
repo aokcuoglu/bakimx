@@ -135,6 +135,8 @@ test("kapalı-şube oturum notu bir kez duyurulur ve klavyeyle ulaşılır (#134
   const results = read("src/components/parts/tecdoc-search-results.tsx")
   expect(results).toContain("{sessionClosed && <BranchClosedSessionNote")
   expect(read("src/components/parts/tecdoc-part-picker.tsx")).toContain("bakimxSessionClosed={bakimxSessionClosed}")
+  expect(results).toContain("!anyPending && !sessionClosed && categories.length > 0")
+  expect(read("src/components/parts/tecdoc-part-picker.tsx")).toContain("bakimxOnly && bakimxCategoriesClosed ? (")
 })
 
 test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {

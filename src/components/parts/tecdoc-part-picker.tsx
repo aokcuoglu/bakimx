@@ -160,7 +160,10 @@ export function TecdocPartPicker({
   // BakımX taksonomisi — modal açıkken bir kez okunur. Kapı kapalıysa (403) liste
   // boş gelir, dolayısıyla dal hiç kurulmaz ve hata gösterilmez.
   const bakimxEnabled = !!onSelectBakimx
-  const { categories: bakimxCategories } = useBakimxCategories(open && bakimxEnabled, vehicleTypeId)
+  const { categories: bakimxCategories, sessionClosed: bakimxCategoriesClosed } = useBakimxCategories(
+    open && bakimxEnabled,
+    vehicleTypeId,
+  )
   const bakimxBranch = useMemo(
     () => (bakimxEnabled ? buildBakimxCategoryBranch(bakimxCategories) : null),
     [bakimxEnabled, bakimxCategories],
@@ -683,9 +686,13 @@ export function TecdocPartPicker({
                 ))}
                 </div>
                 {currentNodes.length === 0 && (
-                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
-                  </p>
+                  bakimxOnly && bakimxCategoriesClosed ? (
+                    <BranchClosedSessionNote />
+                  ) : (
+                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                      {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
+                    </p>
+                  )
                 )}
               </div>
             )}
