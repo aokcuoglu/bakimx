@@ -167,6 +167,7 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
         return
       }
       router.refresh()
+      postponeForm.reset()
       setShowPostpone(false)
     } catch {
       setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
@@ -319,7 +320,10 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
                     {actionLoading ? <Loader2 className="size-3.5 animate-spin" /> : null}
                     Ertele
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setShowPostpone(false)}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => {
+                    postponeForm.reset()
+                    setShowPostpone(false)
+                  }}>
                     Vazgeç
                   </Button>
                 </div>

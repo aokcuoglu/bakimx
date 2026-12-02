@@ -63,7 +63,6 @@ export const reminderPostponeSchema = z.object({
   if (data.dueDate.trim() === "" && data.dueMileage === "") {
     const message = "Yeni tarih veya KM'den en az biri zorunludur"
     ctx.addIssue({ code: "custom", path: ["dueDate"], message })
-    ctx.addIssue({ code: "custom", path: ["dueMileage"], message })
   }
 })
 

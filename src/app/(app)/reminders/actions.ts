@@ -7,7 +7,7 @@ import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
-import { reminderCreateSchema } from "@/lib/validations/reminder"
+import { reminderCreateSchema, reminderPostponeSchema } from "@/lib/validations/reminder"
 import { getValidationError } from "@/lib/validations/shared"
 import { parseIstanbulDate } from "@/lib/istanbul-time"
 import { AuditLogAction } from "@/lib/audit"
@@ -244,7 +244,12 @@ export async function postponeReminderAction(formData: FormData) {
   const newDueMileage = formData.get("dueMileage") as string
 
   if (!id) throw new Error("Hatırlatma ID gerekli")
-  if (!newDueDate && !newDueMileage) throw new Error("Yeni tarih veya KM gerekli")
+  const parsedPostpone = reminderPostponeSchema.safeParse({
+    dueDate: (newDueDate ?? "").trim(),
+    dueMileage: (newDueMileage ?? "").trim(),
+  })
+  const postponeError = getValidationError(parsedPostpone)
+  if (postponeError) return { error: postponeError }
 
   assertWorkshopAccess(await prisma.maintenanceReminder.findFirst({
     where: { id, workshopId: user.workshopId },
