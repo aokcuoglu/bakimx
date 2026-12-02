@@ -72,8 +72,9 @@ describe("Kalemi düzenle modalı (#1339)", () => {
 
   test("GetirBakım seçimi Parça ekle'deki kaynak sorusunu açar (#1359)", () => {
     // Pencere çatallanmaz: Parça ekle'deki paylaşılan bileşen, dış alım yolu kapalı.
-    expect(FIELDS).toContain("<GetirbakimSourceDialog")
-    expect(FIELDS).toContain("replacing")
+    // Prop'un kendisi aranır (yorumlar atılarak): yorumdaki "replacing" sözcüğü testi geçirmesin.
+    const fieldsCode = FIELDS.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
+    expect(fieldsCode).toMatch(/<GetirbakimSourceDialog\b[^>]*?\sreplacing(?=[\s/>])/)
     expect(FIELDS).toContain("getirbakimReplacementStep(")
     expect(SEARCH).toContain("askGetirbakimSource")
     // Ürün doğrudan kaleme yazılmaz; önce kaynak sorulur.

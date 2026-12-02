@@ -75,7 +75,8 @@ export function getirbakimSourceOptions({
       options.push({
         choice: "own_stock",
         title: "Kendi stoğumdan",
-        note: "Stok kartı yok — stok düşülmeden eklenir",
+        // Değiştirmede kalem eklenmez, mevcut kaleme uygulanır (#1359).
+        note: replacing ? "Stok kartı yok — stok düşülmeden uygulanır" : "Stok kartı yok — stok düşülmeden eklenir",
         enabled: true,
       })
     }
@@ -83,7 +84,12 @@ export function getirbakimSourceOptions({
     const orderable = isGetirbakimSelectable(product)
     options.push({
       choice: "order",
-      title: hasOrder && canPurchase ? "GetirBakım'dan sipariş et" : "GetirBakım ürünü olarak ekle",
+      title:
+        hasOrder && canPurchase
+          ? "GetirBakım'dan sipariş et"
+          : replacing
+            ? "GetirBakım ürünü olarak kullan"
+            : "GetirBakım ürünü olarak ekle",
       note: orderable ? null : "GetirBakım'da şu anda tedarik edilemiyor",
       enabled: orderable,
     })

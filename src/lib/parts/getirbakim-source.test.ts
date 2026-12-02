@@ -98,6 +98,19 @@ describe("Kalemi düzenle'de kaynak seçimi (#1359)", () => {
     expect(by(options).order.title).toBe("GetirBakım'dan sipariş et")
   })
 
+  test("metin: değiştirmede 'kullan' / 'uygulanır', eklemede 'ekle' / 'eklenir'", () => {
+    const noProcure = { ...base, canPurchase: false, product: product("IN_STOCK", 1), stockPart: null }
+    const replace = by(getirbakimSourceOptions({ ...noProcure, replacing: true }))
+    expect(replace.order.title).toBe("GetirBakım ürünü olarak kullan")
+    expect(replace.own_stock.note).toBe("Stok kartı yok — stok düşülmeden uygulanır")
+    const add = by(getirbakimSourceOptions(noProcure))
+    expect(add.order.title).toBe("GetirBakım ürünü olarak ekle")
+    expect(add.own_stock.note).toBe("Stok kartı yok — stok düşülmeden eklenir")
+    // Teklifte (iş emri yok) de aynı ayrım.
+    const quoteReplace = by(getirbakimSourceOptions({ ...noProcure, hasOrder: false, replacing: true }))
+    expect(quoteReplace.order.title).toBe("GetirBakım ürünü olarak kullan")
+  })
+
   test("eklemede (varsayılan) üç seçenek de kalır", () => {
     const options = getirbakimSourceOptions({ ...base, product: product("IN_STOCK", 1), stockPart: card(2) })
     expect(options.map((o) => o.choice)).toEqual(["own_stock", "order", "other_supplier"])
