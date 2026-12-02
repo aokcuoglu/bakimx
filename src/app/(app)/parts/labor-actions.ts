@@ -1,5 +1,7 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -55,10 +57,10 @@ async function uniqueViolationMessage(
   e: unknown,
   ctx: { workshopId: string; code: string | null; name: string; excludeId?: string }
 ): Promise<string | null> {
-  if (typeof e !== "object" || e === null || !("code" in e) || (e as { code?: string }).code !== "P2002") {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") {
     return null
   }
-  const meta = (e as { meta?: { target?: string[] | string } }).meta
+  const meta = e.meta as { target?: string[] | string } | undefined
   const target = meta?.target
   const targetStr = Array.isArray(target) ? target.join(",") : (target ?? "")
   const targetHasCode = targetStr.includes("code")
@@ -88,7 +90,9 @@ async function uniqueViolationMessage(
 }
 
 export async function createLaborItemAction(input: unknown) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const parsed = laborItemSchema.safeParse(input)
@@ -118,7 +122,9 @@ export async function createLaborItemAction(input: unknown) {
 }
 
 export async function updateLaborItemAction(id: string, input: unknown) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const existing = await prisma.laborCatalogItem.findFirst({ where: { id, workshopId } })
@@ -151,7 +157,9 @@ export async function updateLaborItemAction(id: string, input: unknown) {
 }
 
 export async function deactivateLaborItemAction(id: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const existing = await prisma.laborCatalogItem.findFirst({ where: { id, workshopId } })
@@ -164,7 +172,9 @@ export async function deactivateLaborItemAction(id: string) {
 }
 
 export async function deleteLaborItemAction(id: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const existing = await prisma.laborCatalogItem.findFirst({ where: { id, workshopId } })
@@ -182,7 +192,9 @@ export async function deleteLaborItemAction(id: string) {
  * Atlanan (zaten var olan) kalem sayısı geri döner — sessiz atlama yoktur.
  */
 export async function importLaborPresetsAction(names: string[]) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   if (!Array.isArray(names) || names.length === 0) return { error: "Hiç kalem seçilmedi" }

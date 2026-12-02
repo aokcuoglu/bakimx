@@ -11,7 +11,17 @@ import { branchHealRedirectTarget, branchLapseRedirectTarget } from "@/lib/billi
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { getSidebarPlanStatus } from "@/lib/billing/sidebar-plan-status"
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
-import { LOGOUT_REASON_PARAM, SESSION_INVALID_REASON } from "@/lib/session-recovery"
+import {
+  LOGOUT_REASON_PARAM,
+  SESSION_BRANCH_CLOSED_REASON,
+  SESSION_INACTIVE_REASON,
+  SESSION_INVALID_REASON,
+} from "@/lib/session-recovery"
+import { getAppHomeRoute } from "@/lib/technician-route-access"
+import { planClosedSessionRecovery } from "@/lib/branches/closed-session"
+import { BranchClosedScreen, type BranchClosedTarget } from "@/components/branches/branch-closed-screen"
+import { BranchClosedNotice } from "@/components/branches/branch-closed-notice"
+import { UserInactiveScreen } from "@/components/layout/user-inactive-screen"
 import { PlanLocked } from "@/components/billing/plan-locked"
 import { ForcePasswordChange } from "@/components/auth/force-password-change"
 import { AppShellChrome } from "@/components/layout/app-shell"
@@ -36,7 +46,46 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // SONSUZ DÖNGÜ yapar: middleware çerezi görüp bizi /dashboard'a geri yollar.
   // `reason` parametresi middleware'e çerezi imha etmesini söyler.
   const user = await getCurrentUser()
-  if (!user || !user.isActive) {
+  if (user && !user.isActive) {
+    // Pasif hesabın şubesi de kapatılmışsa neden bellidir (#1210). Taklitte kurucu
+    // oturumu çıkışa gönderilmez: bant + salt-okunur bilgi.
+    const home = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { name: true, closedAt: true },
+    })
+    const inactivePlan = planClosedSessionRecovery({
+      isActive: false,
+      impersonating: Boolean(user.impersonatorAdminId),
+      effectiveWorkshopId: user.workshopId,
+      effectiveRole: user.role,
+      effectiveClosed: Boolean(home?.closedAt),
+      staleSessionClosed: false,
+      openMemberships: [],
+    })
+    if (inactivePlan.kind === "readonly") {
+      return (
+        <>
+          <ImpersonationBanner workshopName={home?.name ?? ""} />
+          <BranchClosedScreen mode="readonly" />
+        </>
+      )
+    }
+    if (inactivePlan.kind === "logout") {
+      redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+    }
+    // Şubesi açık pasif kullanıcı (#1230): taklitte yönetici oturumu çıkışa gönderilmez
+    // (bant + bilgi ekranı); gerçek kullanıcı "devre dışı" gerekçesiyle çıkarılır.
+    if (user.impersonatorAdminId) {
+      return (
+        <>
+          <ImpersonationBanner workshopName={home?.name ?? ""} />
+          <UserInactiveScreen />
+        </>
+      )
+    }
+    redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INACTIVE_REASON}`)
+  }
+  if (!user) {
     redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
   }
   // BAK-96 — ayrı bir çağrı YOK: etkin kimlik zaten overlay'den çözüldü ve orada
@@ -50,6 +99,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       id: true,
       name: true,
       city: true,
+      closedAt: true,
       planTier: true,
       subscriptionStatus: true,
       approvalStatus: true,
@@ -68,6 +118,51 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   if (workshop.kind === "internal") {
     redirect("/admin/sales")
+  }
+
+  // Kapalı şubede kalmış oturum (#1210): `getCurrentUser` kapalı şubeyi sessizce ev
+  // atölyesine düşürür, bu yüzden kapalılık burada çözülür. Yumuşak gezinmede layout
+  // yeniden render olmaz; o yol `(app)/error.tsx`'te (BRANCH_CLOSED_DIGEST) kurtarılır.
+  const membershipRows = await listUserMemberships(user.id)
+  const recovery = planClosedSessionRecovery({
+    isActive: user.isActive,
+    impersonating: impersonation,
+    effectiveWorkshopId: workshop.id,
+    effectiveRole: user.role,
+    effectiveClosed: Boolean(workshop.closedAt),
+    staleSessionClosed: Boolean(user.staleClosedSession),
+    openMemberships: membershipRows.map((row) => ({ workshopId: row.workshopId, role: row.role })),
+  })
+  if (recovery.kind === "readonly") {
+    // Taklit oturumu değiştirilmez: kurucu bandı ve salt-okunur bilgi.
+    return (
+      <>
+        <ImpersonationBanner workshopName={workshop.name} />
+        <BranchClosedScreen mode="readonly" />
+      </>
+    )
+  }
+  if (recovery.kind === "logout") {
+    redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_BRANCH_CLOSED_REASON}`)
+  }
+  if (recovery.kind === "auto" || recovery.kind === "pick") {
+    const targets: BranchClosedTarget[] = membershipRows.map((row) => ({
+      workshopId: row.workshopId,
+      name: row.workshop.name,
+      city: row.workshop.city,
+      home: getAppHomeRoute(row.role),
+    }))
+    const shown =
+      recovery.kind === "auto" ? targets.filter((t) => t.workshopId === recovery.workshopId) : targets
+    if (recovery.kind === "auto" && shown.length === 0) {
+      shown.push({
+        workshopId: workshop.id,
+        name: workshop.name,
+        city: workshop.city,
+        home: getAppHomeRoute(recovery.role),
+      })
+    }
+    return <BranchClosedScreen mode={recovery.kind} targets={shown} />
   }
 
   const plan = getPlanState(workshop)
@@ -115,7 +210,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Paket + atölye bazında açılmış ek özellikler (#827).
   const enabledFeatures = getEnabledFeatures(workshop)
 
-  const membershipRows = await listUserMemberships(user.id)
   const workspaceMemberships =
     membershipRows.length > 0
       ? membershipRows.map((row) => ({ ...row.workshop, role: row.role }))
@@ -202,7 +296,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : false
 
   return (
-    // `data-impersonating`: taklit bandı (40px, yapışkan) kabuğun yapışkan
+    // `data-impersonating`: taklit bandı (telefonda 48px, md+ 40px; yapışkan) kabuğun yapışkan
     // ofsetine girer — üst bar, çipler ve ray bandın altında kalmaz (#913).
     <div className="min-h-screen bg-background flex flex-col" data-impersonating={impersonation ? "" : undefined}>
       {/* Bu belgeyi render eden build'in imzası — açık sekme eskidiğinde
@@ -214,7 +308,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {readOnlyMessage}
         </div>
       )}
-      {/* lg+ yapışkan. Taklitte bandın (40px) altına yapışır ve onun altında
+      {/* lg+ yapışkan. Taklitte bandın (lg+ 40px) altına yapışır ve onun altında
           katmanlanır; üst bar ikisinin altında (`--app-imp-h` + `--app-banner-h`, #913). */}
       {!readOnlyLocked && plan.isTrialing && plan.trialDaysLeft != null && (
         <div className={`flex h-8 items-center justify-center bg-primary px-4 text-center text-sm font-medium leading-5 tracking-[-0.07px] text-primary-foreground lg:sticky ${impersonation ? "lg:top-10 lg:z-40" : "lg:top-0 lg:z-50"}`}>
@@ -247,6 +341,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             teamPermissions: user.teamPermissions,
           }}
         >
+          <BranchClosedNotice />
           {children}
         </AppShellChrome>
       </div>

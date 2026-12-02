@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { BellOff, BellRing, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Bildirimleri aç" kapısı — BAK-129, Faz B (Web Push).
@@ -63,7 +64,7 @@ export function TechnicianPushToggle() {
       }
 
       try {
-        const res = await fetch("/api/technician/push", { cache: "no-store" })
+        const res = await branchFetch("/api/technician/push", { cache: "no-store" })
         const data = (await res.json()) as { configured?: boolean; publicKey?: string | null }
         if (cancelled) return
         if (!res.ok || !data.configured || !data.publicKey) {
@@ -112,7 +113,7 @@ export function TechnicianPushToggle() {
         }))
 
       const json = subscription.toJSON()
-      const res = await fetch("/api/technician/push", {
+      const res = await branchFetch("/api/technician/push", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ endpoint: subscription.endpoint, keys: json.keys }),
@@ -121,8 +122,8 @@ export function TechnicianPushToggle() {
 
       setState("on")
       toast.success("Bildirimler açıldı")
-    } catch {
-      toast.error("Bildirimler açılamadı. Lütfen tekrar deneyin.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bildirimler açılamadı. Lütfen tekrar deneyin."))
     } finally {
       setBusy(false)
     }
@@ -134,7 +135,7 @@ export function TechnicianPushToggle() {
       const registration = await navigator.serviceWorker.getRegistration()
       const subscription = await registration?.pushManager.getSubscription()
       if (subscription) {
-        await fetch("/api/technician/push", {
+        await branchFetch("/api/technician/push", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: subscription.endpoint }),
@@ -143,8 +144,8 @@ export function TechnicianPushToggle() {
       }
       setState("off")
       toast.success("Bildirimler kapatıldı")
-    } catch {
-      toast.error("Bildirimler kapatılamadı. Lütfen tekrar deneyin.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bildirimler kapatılamadı. Lütfen tekrar deneyin."))
     } finally {
       setBusy(false)
     }

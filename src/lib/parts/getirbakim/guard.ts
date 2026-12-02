@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { resolveOrGateResponse } from "@/lib/api-errors"
 import { getCurrentUserWithWorkshop } from "@/lib/auth"
 import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
@@ -16,7 +17,7 @@ import { rateLimit } from "@/lib/rate-limit"
  * GetirBakım bölümünü sessizce boşaltıyordu. 120, GetirBakım'ın ürün araması
  * için istemci adresi başına verdiği sınırla aynıdır (partner anahtarı başına
  * 600/dk): tek bir atölye partner bütçesinin ancak beşte birini harcayabilir.
- * Aynı (sorgu, araç, limit) 60 sn önbellekten döner (cache.ts) ve dışarı
+ * Aynı (atölye, sorgu, araç, limit) 60 sn önbellekten döner (cache.ts) ve dışarı
  * çıkmaz; GetirBakım'ın 429'u boş liste olarak düşer ve önbelleğe YAZILMAZ.
  *
  * Kapalı kapıda 403 + `feature_locked`: istemci bunu HATA olarak değil, ürünün o
@@ -29,7 +30,9 @@ export const GETIRBAKIM_WORKSHOP_RATE_LIMIT = 120
 export async function getirbakimRouteGuard(): Promise<
   NextResponse | { workshopId: string }
 > {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const resolved = await resolveOrGateResponse(getCurrentUserWithWorkshop)
+  if (resolved instanceof NextResponse) return resolved
+  const { user, workshop } = resolved
 
   if (!hasWorkshopFeature(workshop, "getirbakimCatalog")) {
     return NextResponse.json(

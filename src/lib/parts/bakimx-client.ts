@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { BakimxCategoryNode, BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/bakimx/*` uçlarının İSTEMCİ tarafı (BAK-35).
@@ -38,7 +39,7 @@ export function resetBakimxGateCache(): void {
 async function getJson<T>(url: string, key: string): Promise<BakimxFetchResult<T>> {
   if (gateLocked) return { status: "locked" }
   try {
-    const res = await fetch(url)
+    const res = await branchFetch(url)
     if (res.status === 403) {
       gateLocked = true
       return { status: "locked" }
@@ -48,6 +49,7 @@ async function getJson<T>(url: string, key: string): Promise<BakimxFetchResult<T
     const data = body?.[key]
     return Array.isArray(data) ? { status: "ok", data: data as T } : { status: "error" }
   } catch {
+    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
     return { status: "error" }
   }
 }
@@ -103,7 +105,7 @@ export async function fetchBakimxMatches(
   if (articleNumbers.length === 0) return { status: "ok", data: {} }
 
   try {
-    const res = await fetch("/api/catalog/bakimx/match", {
+    const res = await branchFetch("/api/catalog/bakimx/match", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ articleNumbers, vehicleTypeId: vehicleTypeId ?? undefined }),
@@ -119,6 +121,7 @@ export async function fetchBakimxMatches(
       ? { status: "ok", data: data as Record<string, BakimxProductSummary> }
       : { status: "error" }
   } catch {
+    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
     return { status: "error" }
   }
 }
@@ -151,7 +154,7 @@ export async function createBakimxOrder(input: {
   note?: string
 }): Promise<{ ok: true; orderId: string } | { ok: false; error: string }> {
   try {
-    const res = await fetch("/api/catalog/bakimx/orders", {
+    const res = await branchFetch("/api/catalog/bakimx/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
@@ -163,8 +166,8 @@ export async function createBakimxOrder(input: {
       return { ok: false, error: body?.error || "Sipariş oluşturulamadı." }
     }
     return { ok: true, orderId: body.order.id }
-  } catch {
-    return { ok: false, error: "Sipariş gönderilemedi. Bağlantınızı kontrol edin." }
+  } catch (err) {
+    return { ok: false, error: branchFetchErrorMessage(err, "Sipariş gönderilemedi. Bağlantınızı kontrol edin.") }
   }
 }
 

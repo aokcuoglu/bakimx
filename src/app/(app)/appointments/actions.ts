@@ -1,5 +1,7 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
+import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
 
 import { prisma } from "@/lib/db"
@@ -24,7 +26,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createAppointmentAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, unknown> = {}
@@ -56,21 +60,30 @@ export async function createAppointmentAction(formData: FormData) {
     return { error: "Randevu tarihi geçmiş olamaz" }
   }
 
-  const appointment = await prisma.appointment.create({
-    data: {
-      workshopId,
-      customerId,
-      vehicleId: data.vehicleId || null,
-      appointmentNo: generateAppointmentNo(),
-      appointmentAt: appointmentDate,
-      estimatedDurationMinutes: data.estimatedDurationMinutes ? Number(data.estimatedDurationMinutes) : null,
-      title: data.title || null,
-      customerRequest: data.customerRequest || null,
-      internalNote: data.internalNote || null,
-      reminderStatus: reminderEnabled ? "pending" : "none",
-      status: "scheduled",
-    },
-  })
+  let appointment
+  try {
+    appointment = await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, workshopId)
+      return tx.appointment.create({
+        data: {
+          workshopId,
+          customerId,
+          vehicleId: data.vehicleId || null,
+          appointmentNo: generateAppointmentNo(),
+          appointmentAt: appointmentDate,
+          estimatedDurationMinutes: data.estimatedDurationMinutes ? Number(data.estimatedDurationMinutes) : null,
+          title: data.title || null,
+          customerRequest: data.customerRequest || null,
+          internalNote: data.internalNote || null,
+          reminderStatus: reminderEnabled ? "pending" : "none",
+          status: "scheduled",
+        },
+      })
+    })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(workshopId, user.id, "Appointment", appointment.id, "appointment_created")
 
@@ -99,7 +112,9 @@ export async function createAppointmentAction(formData: FormData) {
 }
 
 export async function updateAppointmentStatusAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const appointmentId = formData.get("appointmentId") as string
   const newStatus = formData.get("status") as string
@@ -115,10 +130,18 @@ export async function updateAppointmentStatusAction(formData: FormData) {
   if (appointment.status === "converted") return { error: "Araç kabulüne çevrilmiş randevunun durumu değiştirilemez" }
   if (appointment.status === "cancelled") return { error: "İptal edilmiş randevunun durumu değiştirilemez" }
 
-  await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { status: parsed.data.status },
-  })
+  try {
+    await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, workshopId)
+      await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: parsed.data.status },
+      })
+    })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(workshopId, user.id, "Appointment", appointmentId, `appointment_status_${parsed.data.status}`)
   revalidatePath(`/appointments/${appointmentId}`)
@@ -127,7 +150,9 @@ export async function updateAppointmentStatusAction(formData: FormData) {
 }
 
 export async function convertAppointmentToWorkOrderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const appointmentId = formData.get("appointmentId") as string
   if (!appointmentId) return { error: "Randevu ID gerekli" }
@@ -150,43 +175,50 @@ export async function convertAppointmentToWorkOrderAction(formData: FormData) {
     return { error: "Dönüştürme için müşteriye ait bir araç bulunamadı" }
   }
 
-  const order = await prisma.$transaction(async (tx) => {
-    const intake = await tx.vehicleIntakeForm.create({
-      data: {
-        workshopId,
-        customerId: appointment.customerId,
-        vehicleId: resolvedVehicleId,
-        customerComplaint: appointment.customerRequest || "Randevudan dönüştürüldü",
-        internalNote: appointment.internalNote || undefined,
-        status: "draft",
-      },
+  let order: { id: string }
+  try {
+    order = await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, workshopId)
+      const intake = await tx.vehicleIntakeForm.create({
+        data: {
+          workshopId,
+          customerId: appointment.customerId,
+          vehicleId: resolvedVehicleId,
+          customerComplaint: appointment.customerRequest || "Randevudan dönüştürüldü",
+          internalNote: appointment.internalNote || undefined,
+          status: "draft",
+        },
+      })
+
+      const workOrderNo = await generateUniqueWorkOrderNo((candidate) =>
+        tx.serviceOrder
+          .findFirst({ where: { workshopId, workOrderNo: candidate }, select: { id: true } })
+          .then((clash) => clash !== null)
+      )
+
+      const createdOrder = await tx.serviceOrder.create({
+        data: {
+          workshopId,
+          intakeFormId: intake.id,
+          workOrderNo,
+          status: "draft",
+          notes: appointment.customerRequest || "Randevudan dönüştürüldü",
+        },
+      })
+      await recordFirstWorkOrderConversion(tx, workshopId)
+
+
+      await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: "converted", convertedServiceOrderId: createdOrder.id },
+      })
+
+      return createdOrder
     })
-
-    const workOrderNo = await generateUniqueWorkOrderNo((candidate) =>
-      tx.serviceOrder
-        .findFirst({ where: { workshopId, workOrderNo: candidate }, select: { id: true } })
-        .then((clash) => clash !== null)
-    )
-
-    const createdOrder = await tx.serviceOrder.create({
-      data: {
-        workshopId,
-        intakeFormId: intake.id,
-        workOrderNo,
-        status: "draft",
-        notes: appointment.customerRequest || "Randevudan dönüştürüldü",
-      },
-    })
-    await recordFirstWorkOrderConversion(tx, workshopId)
-
-
-    await tx.appointment.update({
-      where: { id: appointmentId },
-      data: { status: "converted", convertedServiceOrderId: createdOrder.id },
-    })
-
-    return createdOrder
-  })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(workshopId, user.id, "Appointment", appointmentId, "appointment_converted_to_work_order")
   await AuditLogAction(workshopId, user.id, "ServiceOrder", order.id, "service_order_created_from_appointment")

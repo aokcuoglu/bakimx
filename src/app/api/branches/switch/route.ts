@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { requireAuth } from "@/lib/auth"
+import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { activateWorkshopForUser, findActiveMembership } from "@/lib/membership"
 import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
 import { BRANCH_LAPSED_CODE, BRANCH_LAPSED_SWITCH_MESSAGE } from "@/lib/billing/branch-lapse"
-import { establishSession } from "@/lib/session"
+import { getSession } from "@/lib/session"
+import { moveSessionToWorkshop } from "@/lib/session-workshop"
 import { switchBranchSchema } from "@/lib/validations/branch"
 
 export async function POST(request: Request) {
@@ -25,6 +28,15 @@ export async function POST(request: Request) {
 
     const { workshopId } = parsed.data
     if (workshopId === user.workshopId) {
+      // Bayat çerez (kapalı şubeyi gösteren oturum) etkin şubeyle eşitlenir (#1210).
+      // Yerinde değişir: authenticatedAt/authMethod/surface damgası korunur, yoksa
+      // yönetici oturum iptal kontrolü ve SSO yöntemi sıfırlanırdı.
+      const session = await getSession()
+      if (session.workshopId !== workshopId) {
+        session.workshopId = workshopId
+        session.role = user.role
+        await session.save()
+      }
       return NextResponse.json({ workshopId, role: user.role })
     }
 
@@ -56,12 +68,18 @@ export async function POST(request: Request) {
       )
     }
 
-    await activateWorkshopForUser({
-      userId: user.id,
-      workshopId,
-      role: membership.role,
+    // Kapalı şubeye geçiş engellenir (#1192); kapatma ile yarışta işlem içi kapı karar verir.
+    await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, workshopId)
+      await activateWorkshopForUser({
+        userId: user.id,
+        workshopId,
+        role: membership.role,
+        tx,
+      })
     })
-    await establishSession(user.id, workshopId, membership.role)
+    // Şube geçişi yeniden kimlik doğrulaması değildir: damgalar korunur (#1229).
+    await moveSessionToWorkshop(workshopId, membership.role)
 
     return NextResponse.json({
       workshopId,

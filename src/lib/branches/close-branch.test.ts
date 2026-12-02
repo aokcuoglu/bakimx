@@ -139,6 +139,16 @@ describe("planBranchCloseUsers", () => {
     expect(plan).toEqual({ repoint: [{ userId: "u1", workshopId: "acc", role: "staff" }], deactivate: [] })
   })
 
+  test("kullanıcı adıyla giren kullanıcı hesap şubesinde aktif üyeliği olsa bile pasiflenir (#1192, R4)", () => {
+    const plan = planBranchCloseUsers({
+      branchId: "br",
+      accountWorkshopId: "acc",
+      users: [{ id: "u1", username: "usta", isActive: true }],
+      otherMemberships: [{ userId: "u1", workshopId: "acc", role: "staff", createdAt: at("2026-01-01") }],
+    })
+    expect(plan).toEqual({ repoint: [], deactivate: ["u1"] })
+  })
+
   test("ana şube üyeliği yoksa en eski diğer üyeliğe taşınır", () => {
     const plan = planBranchCloseUsers({
       branchId: "br",

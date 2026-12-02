@@ -19,9 +19,9 @@ import { canCancelPendingCardOrder } from "@/lib/billing/cancellation"
 import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-orders"
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
-import { effectivePaidBranchSlots, evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
-import { effectivePaidAddonKeys, evaluatePackageAddonSelection, isAddonPeriodOpen, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
-import type { Prisma } from "@prisma/client"
+import { evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
+import { effectiveRenewalAddonInputs, evaluatePackageAddonSelection, isAddonPeriodOpen, priceRenewalOrderAddonLines } from "@/lib/billing/addon-pricing"
+import { Prisma } from "@prisma/client"
 
 /**
  * Creates a pending-payment BillingOrder for the current workshop (upgrade /
@@ -170,13 +170,13 @@ export async function createBillingOrder(input: {
   // (Dönem içi alt pakete geçiş yukarıda reddedildiği için burada downgrade kalmaz.)
   // #1053: ilk satın almada seçilen ek özellikler de aynı kurala, tam dönem fiyatına girer.
   // #1052: ücretli kısım, sipariş kilit altında açılırken yeniden doğrulanmak üzere saklanır.
-  const paidAddonKeysAtPricing = effectivePaidAddonKeys(workshop)
   // #1121: tek `multiBranch` kalemi = yenilenen ücretli hak + bu siparişte eklenen hak.
-  const paidBranchSlotsAtPricing = effectivePaidBranchSlots(workshop)
-  const addonLines = priceRenewalAddonLines({
-    keys: packageOrderAddonKeys(effectivePaidAddonKeys(workshop), selection.keys),
+  const renewalAtPricing = effectiveRenewalAddonInputs(workshop)
+  const addonLines = priceRenewalOrderAddonLines({
+    renewal: renewalAtPricing,
+    selectedKeys: selection.keys,
+    addedBranchSlots: branchSelection.added,
     cycle,
-    paidBranchSlots: paidBranchSlotsAtPricing + branchSelection.added,
   })
   const addonAmountMinor = addonLines.reduce((sum, l) => sum + l.amountMinor, 0)
   const amountMinor = packageAmountMinor + addonAmountMinor
@@ -214,10 +214,11 @@ export async function createBillingOrder(input: {
           where: { id: workshop.id },
           select: { paidAddons: true, addons: true, addonCancellations: true, extraBranchSlots: true, paidBranchSlots: true },
         })
-        if (!fresh || !sameAddonKeys(effectivePaidAddonKeys(fresh), paidAddonKeysAtPricing)) return { stale: true as const }
+        const freshRenewal = fresh ? effectiveRenewalAddonInputs(fresh) : null
+        if (!fresh || !freshRenewal || !sameAddonKeys(freshRenewal.keys, renewalAtPricing.keys)) return { stale: true as const }
         // #1121: fiyatlanan şube hakkı ve eklenecek adedin tavanı kilit altında yeniden doğrulanır.
         if (
-          effectivePaidBranchSlots(fresh) !== paidBranchSlotsAtPricing ||
+          freshRenewal.paidBranchSlots !== renewalAtPricing.paidBranchSlots ||
           branchSelection.added > maxPurchasableBranchSlots(fresh.extraBranchSlots)
         ) {
           return { stale: true as const }
@@ -262,12 +263,17 @@ export async function createBillingOrder(input: {
         "billing_order_created",
         JSON.stringify({ tier, cycle, amountMinor, catalogAmountMinor, referralDiscountBps, netAmountMinor: taxSnapshot.netAmountMinor, packageAmountMinor, addonAmountMinor, addonKeys: addonLines.map((l) => l.key), selectedAddonKeys: selection.keys, addedBranchSlots: branchSelection.added, type, method: data.method })
       )
-      revalidatePath("/settings/plans")
-      revalidatePath("/settings/billing")
-      revalidatePath("/admin")
+      // Burada yol yenileme YOK (#1312): Next, action içindeki herhangi bir yol yenilemesinde
+      // çağıran rotayı (/checkout) yeniden çizer; sayfa yeni bekleyen siparişi görüp
+      // yönlendirir ya da sihirbazı söker ve DonePanel / CardPaymentPanel kaybolur.
+      // Hedef sayfalar (/settings/billing, /settings/plans, /admin) oturuma göre dinamik
+      // çizilir, önbellekte bir şey yok; ileri gezinmede taze okunur. Bilinen sınır: tarayıcıda
+      // Geri ile dönülen yumuşak gezinmeli sayfa sipariş öncesi görünümü gösterebilir
+      // (yinelenen-bekleyen koruması ikinci siparişi yine reddeder).
+      // Sözleşme: src/lib/billing/checkout-done-panel-contract.test.ts
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
-      if ((err as { code?: string })?.code === "P2002") continue // reference collision → retry
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue // reference collision → retry
       console.error("[createBillingOrder] failed:", err)
       return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
     }

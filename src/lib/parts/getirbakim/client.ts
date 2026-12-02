@@ -7,6 +7,7 @@ import {
   type GetirbakimSearchInput,
 } from "./types"
 import { dropForeignFitment, sortGetirbakimByFit } from "./fitment"
+import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/getirbakim/*` ucunun İSTEMCİ tarafı (BAK-183).
@@ -21,6 +22,9 @@ import { dropForeignFitment, sortGetirbakimByFit } from "./fitment"
  * Ağ/sunucu hatası ya da sağlayıcıya ulaşılamaması `unavailable` olur: bölüm
  * gizlenmez, kısa bir "ulaşılamıyor" notu çıkar (#1155). HATIRLANMAZ: geçici
  * bir hatanın kaynağı oturum boyunca kapatmaması için.
+ *
+ * Kapalı-şube oturum reddi (`branchFetch` reddi, #1322) `session_closed` olur:
+ * GetirBakım'a ulaşılamadığı yalanı söylenmez, not basılmaz, yapışkan değildir.
  */
 
 export type GetirbakimFetchResult =
@@ -28,6 +32,8 @@ export type GetirbakimFetchResult =
   | { status: "locked" }
   /** Sağlayıcıya ulaşılamadı (gövde bayrağı, 403 dışı HTTP hatası, ağ hatası) — yapışkan DEĞİL (#1155). */
   | { status: "unavailable" }
+  /** Oturum reddi (kapalı şube, #1322): sağlayıcı sorunu değil, yapışkan DEĞİL; "ulaşılamıyor" notu basılmaz. */
+  | { status: "session_closed" }
 
 let gateLocked = false
 
@@ -54,7 +60,7 @@ export async function fetchGetirbakimProducts(
 ): Promise<GetirbakimFetchResult> {
   if (gateLocked) return { status: "locked" }
   try {
-    const res = await fetch(getirbakimSearchUrl(query))
+    const res = await branchFetch(getirbakimSearchUrl(query))
     if (res.status === 403) {
       gateLocked = true
       return { status: "locked" }
@@ -64,8 +70,8 @@ export async function fetchGetirbakimProducts(
     const data = body?.products
     if (!Array.isArray(data) || body.unavailable === true) return { status: "unavailable" }
     return { status: "ok", data: data as GetirbakimProduct[] }
-  } catch {
-    return { status: "unavailable" }
+  } catch (err) {
+    return isBranchClosedSessionError(err) ? { status: "session_closed" } : { status: "unavailable" }
   }
 }
 

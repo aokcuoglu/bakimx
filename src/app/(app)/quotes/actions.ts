@@ -1,5 +1,7 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
 
 import { prisma } from "@/lib/db"
@@ -24,7 +26,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createQuoteAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, unknown> = {}
@@ -137,7 +141,9 @@ export async function createQuoteAction(formData: FormData) {
 }
 
 export async function updateQuoteStatusAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const quoteId = formData.get("quoteId") as string
   const newStatus = formData.get("status") as string
@@ -189,7 +195,9 @@ export async function updateQuoteStatusAction(formData: FormData) {
 }
 
 export async function convertQuoteToWorkOrderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
   const quoteId = formData.get("quoteId") as string
   if (!quoteId) return { error: "Teklif ID gerekli" }
@@ -228,6 +236,7 @@ export async function convertQuoteToWorkOrderAction(formData: FormData) {
   }
 
   const order = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
     const intake = await tx.vehicleIntakeForm.create({
       data: {
         workshopId,

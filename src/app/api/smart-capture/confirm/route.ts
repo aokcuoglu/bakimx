@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server"
 import { revalidatePath } from "next/cache"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
-import { assertWritableOr403 } from "@/lib/plan-guard"
+import { apiErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { normalizePhone, normalizePlate } from "@/lib/format"
 import { AuditLogAction } from "@/lib/audit"
@@ -12,6 +12,14 @@ import { prefetchCommonVehicleParts } from "@/lib/tecdoc/prefetch"
 import type { RuhsatHints } from "@/lib/vin/types"
 import type { Customer, Prisma, Vehicle } from "@prisma/client"
 import { classifyCustomerTaxIdentity } from "@/lib/ocr/customer-tax-identity"
+import {
+  backfillCaptureTaxIdentity,
+  resolveCaptureCustomer,
+  withTaxNumberRaceRetry,
+  type CaptureCustomerMatch,
+} from "@/lib/customers/capture-tax-number"
+import { TAX_NUMBER_RACE_ERROR } from "@/lib/customers/duplicate-tax-number"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import { resolveWorkshopQuotaContext } from "@/lib/rapidapi-quota"
 
 function clean(value: unknown): string {
@@ -56,16 +64,15 @@ function parseModelYear(value: unknown): number | null {
 
 export async function POST(request: Request) {
   try {
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("records.create")
     if (!hasWorkshopFeature(workshop, "ocrIntake")) {
       return NextResponse.json(
         { error: featureLockedMessage("ocrIntake"), code: "feature_locked" },
         { status: 403 },
       )
     }
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
+    if (!body) return NextResponse.json({ error: "Geçersiz istek gövdesi" }, { status: 400 })
     const { ocrLogId, confirmedFields } = body
 
     if (!ocrLogId || !confirmedFields) {
@@ -154,66 +161,43 @@ export async function POST(request: Request) {
       )
     }
 
-    const seedCustomer: Customer | null =
-      existingVehicle && normalizePhone(existingVehicle.customer.phone) === phone
-        ? existingVehicle.customer
-        : null
-
     let result: {
       customer: Customer
       vehicle: Vehicle
       customerCreated: boolean
       vehicleCreated: boolean
       vehicleCustomerChanged: boolean
+      matchedBy: CaptureCustomerMatch
+      /** Transaction içinde üretilen uyarılar; yalnız commit sonrası yanıta eklenir. */
+      captureWarnings: string[]
     }
 
     try {
-      result = await prisma.$transaction(async (tx) => {
-        let customer = seedCustomer
-        let customerCreated = false
+      // Vergi no yarışında (#1251) transaction bir kez baştan koşar; uyarılar
+      // her denemede yeniden üretilir, yanıta yalnız commit edilenin uyarısı girer.
+      result = await withTaxNumberRaceRetry(() => prisma.$transaction(async (tx) => {
         let vehicleCreated = false
         let vehicleCustomerChanged = false
 
-        if (!customer) {
-          customer = await tx.customer.findFirst({
-            where: { workshopId: user.workshopId, phone },
-          })
-
-          if (!customer) {
-            customer = await tx.customer.create({
-              data: {
-                workshopId: user.workshopId,
-                type: "individual",
-                firstName: ownerName,
-                lastName: ownerSurname,
-                fullName: `${ownerName} ${ownerSurname}`.trim(),
-                phone,
-                source: "walk_in",
-                notes: "Ruhsat okuma ile oluşturuldu.",
-                identityNumber: taxIdentity.identityNumber,
-                taxNumber: taxIdentity.taxNumber,
-              },
-            })
-            customerCreated = true
-          }
-        }
-
-        if (
-          (!customer.identityNumber && taxIdentity.identityNumber) ||
-          (!customer.taxNumber && taxIdentity.taxNumber)
-        ) {
-          customer = await tx.customer.update({
-            where: { id: customer.id },
-            data: {
-              ...(!customer.identityNumber && taxIdentity.identityNumber
-                ? { identityNumber: taxIdentity.identityNumber }
-                : {}),
-              ...(!customer.taxNumber && taxIdentity.taxNumber
-                ? { taxNumber: taxIdentity.taxNumber }
-                : {}),
-            },
-          })
-        }
+        // Telefon önceliklidir; eşleşme yoksa ruhsattaki vergi numarasının
+        // sahibi kullanılır, ikinci kayıt açılmaz (#1249).
+        const resolved = await resolveCaptureCustomer(tx, {
+          workshopId: user.workshopId,
+          phone,
+          ownerName,
+          ownerSurname,
+          taxIdentity,
+          vehicleOwner: existingVehicle?.customer ?? null,
+        })
+        const { customerCreated, matchedBy } = resolved
+        const backfill = await backfillCaptureTaxIdentity(
+          tx,
+          user.workshopId,
+          resolved.customer,
+          taxIdentity,
+        )
+        const customer = backfill.customer
+        const captureWarnings = [...resolved.warnings, ...backfill.warnings]
 
         let vehicle: Vehicle
         if (existingVehicle) {
@@ -261,9 +245,21 @@ export async function POST(request: Request) {
           },
         })
 
-        return { customer, vehicle, customerCreated, vehicleCreated, vehicleCustomerChanged }
-      })
+        return {
+          customer,
+          vehicle,
+          customerCreated,
+          vehicleCreated,
+          vehicleCustomerChanged,
+          matchedBy,
+          captureWarnings,
+        }
+      }))
     } catch (createError: unknown) {
+      // Aşağıdaki genel tekillik dalından ÖNCE: o dal plaka çakışması der.
+      if (isTaxNumberUniqueViolation(createError)) {
+        return NextResponse.json({ error: TAX_NUMBER_RACE_ERROR }, { status: 409 })
+      }
       if (
         createError instanceof Error &&
         (createError.message.includes("Unique constraint") ||
@@ -281,7 +277,16 @@ export async function POST(request: Request) {
       throw createError
     }
 
-    const { customer, vehicle, customerCreated, vehicleCreated, vehicleCustomerChanged } = result
+    const {
+      customer,
+      vehicle,
+      customerCreated,
+      vehicleCreated,
+      vehicleCustomerChanged,
+      matchedBy,
+      captureWarnings,
+    } = result
+    warnings.push(...captureWarnings)
 
     if (customerCreated) {
       await AuditLogAction(user.workshopId, user.id, "Customer", customer.id, "customer_created_via_ocr")
@@ -299,7 +304,11 @@ export async function POST(request: Request) {
       "OcrLog",
       ocrLogId,
       "ocr_confirmed",
-      JSON.stringify({ vehicleId: vehicle.id, customerId: customer.id })
+      JSON.stringify({
+        vehicleId: vehicle.id,
+        customerId: customer.id,
+        ...(matchedBy === "taxNumber" ? { matchedBy: "taxNumber" } : {}),
+      })
     )
 
     // Best-effort: geçerli 17-hane VIN varsa aracı parça kataloğuna otomatik bağla,
@@ -385,8 +394,8 @@ export async function POST(request: Request) {
       ...(warnings.length > 0 ? { warnings } : {}),
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Bir hata oluştu"
-    console.error("[OCR CONFIRM ERROR]", err)
-    return NextResponse.json({ error: message }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[OCR CONFIRM ERROR]", err)
+    return response
   }
 }

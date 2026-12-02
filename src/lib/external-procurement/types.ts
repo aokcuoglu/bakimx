@@ -115,6 +115,12 @@ export interface CreateProcurementOrder {
   lines: Array<{ selectedOfferId: string; quantity: number; expectedUnitNetKurus: number }>
   shippingAddress: ProcurementShippingAddress
   note?: string
+  /**
+   * End customer the partner prices for (#1205) — sent as `X-Partner-Customer-Id`,
+   * never in the body. Always the session's active workshop id, and it must equal
+   * the id the quote was taken with, or the binding price would not match.
+   */
+  customerId: string
 }
 
 export interface ProcurementCancellationResult {
@@ -177,7 +183,8 @@ export function procurementErrorMessage(code: string, fallback = "GetirBakım is
 
 export interface ProcurementProviderClient {
   readonly provider: string
-  quoteOrder(lines: ProcurementQuoteLineRequest[]): Promise<ProcurementQuote>
+  /** `customerId`: the session's active workshop id (#1205), sent as a header. */
+  quoteOrder(lines: ProcurementQuoteLineRequest[], customerId: string): Promise<ProcurementQuote>
   createOrder(input: CreateProcurementOrder): Promise<{ order: ProcurementOrder; replayed: boolean }>
   getOrder(id: string): Promise<ProcurementOrder>
   getOrderByIdempotencyKey(key: string): Promise<ProcurementOrder | null>

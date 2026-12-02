@@ -28,6 +28,7 @@ import { normalizePlate } from "@/lib/format"
 import { findExactPlateMatch, type ExistingVehicleMatch } from "@/lib/search/exact-plate-match"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { Alert } from "@/components/ui/alert"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 export type InlineCreateResult = {
   customerId: string
@@ -175,7 +176,7 @@ export function InlineCreateModal({
     }
     let active = true
     const t = setTimeout(() => {
-      fetch(`/api/search/customer-vehicle?q=${encodeURIComponent(plate)}`)
+      branchFetch(`/api/search/customer-vehicle?q=${encodeURIComponent(plate)}`)
         .then((r) => r.json())
         .then((d: unknown) => {
           if (!active) return
@@ -289,15 +290,15 @@ export function InlineCreateModal({
       if (catalogIds.brandId) vf.set("catalogBrandId", String(catalogIds.brandId))
       if (catalogIds.modelId) vf.set("catalogModelId", String(catalogIds.modelId))
       if (catalogIds.vehicleTypeId) vf.set("catalogVehicleTypeId", String(catalogIds.vehicleTypeId))
-      const vRes = await fetch("/api/vehicles", { method: "POST", body: vf })
+      const vRes = await branchFetch("/api/vehicles", { method: "POST", body: vf })
       const vData = await vRes.json() as { success?: boolean; id?: string; error?: string }
       if (!vData?.success || !vData.id) { setError(vData?.error || "Araç oluşturulamadı"); setLoading(false); return }
       setLoading(false)
       if (edit) { window.location.href = `/vehicles/${vData.id}`; return }
       onCreated({ customerId: owner.id, vehicleId: vData.id, plate: fields.plate, brand: fields.brand, model: fields.model, customerName: owner.label })
       onOpenChange(false)
-    } catch {
-      setError("Bir hata oluştu"); setLoading(false)
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu")); setLoading(false)
     }
   }
 

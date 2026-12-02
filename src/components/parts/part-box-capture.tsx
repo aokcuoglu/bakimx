@@ -10,6 +10,7 @@ import { compressImageForUpload } from "@/lib/image/compress-image"
 import { partNameWithBrand } from "@/lib/ocr/part-box-result"
 import type { PartBoxOcrResult, PartNumberSuggestion } from "@/lib/ocr/types"
 import { LOW_CONFIDENCE_THRESHOLD } from "@/lib/ocr/types"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type BoxOcr = Pick<PartBoxOcrResult, "partName" | "brand" | "partNumbers">
 
@@ -61,7 +62,7 @@ export function PartBoxCapture({
     try {
       const fd = new FormData()
       fd.set("image", file)
-      const res = await fetch("/api/parts/ocr", { method: "POST", body: fd })
+      const res = await branchFetch("/api/parts/ocr", { method: "POST", body: fd })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         setOcrError(data?.error || "Kutu okunamadı, alanları elle girebilirsiniz.")
@@ -72,8 +73,8 @@ export function PartBoxCapture({
         brand: data.result.brand,
         partNumbers: data.result.partNumbers ?? [],
       })
-    } catch {
-      setOcrError("Kutu okunamadı, alanları elle girebilirsiniz.")
+    } catch (err) {
+      setOcrError(branchFetchErrorMessage(err, "Kutu okunamadı, alanları elle girebilirsiniz."))
     } finally {
       setOcrLoading(false)
     }

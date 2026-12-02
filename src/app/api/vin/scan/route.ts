@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
-import { getCurrentUserWithWorkshop } from "@/lib/auth"
-import { assertWritableOr403 } from "@/lib/plan-guard"
+import { apiErrorResponse } from "@/lib/api-errors"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { getOcrProvider } from "@/lib/ocr/provider"
-import { ocrProviderErrorResponse } from "@/lib/ocr/provider-error"
+import { ocrProviderErrorResponse, ocrUserErrorResponse } from "@/lib/ocr/provider-error"
 import { hashImageBuffer } from "@/lib/ocr/image-hash"
 import { normalizeRegistrationImage } from "@/lib/ocr/normalize-registration-image"
 import { parseOcrImageRequest } from "@/lib/ocr/parse-image-request"
@@ -30,9 +30,7 @@ const UNREADABLE_MESSAGE =
  */
 export async function POST(request: Request) {
   try {
-    const { user, workshop } = await getCurrentUserWithWorkshop()
-    const locked = assertWritableOr403(workshop)
-    if (locked) return locked
+    const { user, workshop } = await requireWritableWorkshop("records.create")
     if (!hasWorkshopFeature(workshop, "vinLookup")) {
       return NextResponse.json(
         { error: featureLockedMessage("vinLookup"), code: "feature_locked" },
@@ -131,10 +129,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ vin, provider: provider.name, confident: result.confident })
   } catch (err) {
+    const userError = ocrUserErrorResponse(err)
+    if (userError) return userError
     const unavailable = ocrProviderErrorResponse(err, "vin")
     if (unavailable) return unavailable
-    const message = err instanceof Error ? err.message : "Bir hata oluştu"
-    console.error("[VIN SCAN ERROR]", err)
-    return NextResponse.json({ error: message }, { status: 500 })
+    const response = apiErrorResponse(err)
+    if (response.status >= 500) console.error("[VIN SCAN ERROR]", err)
+    return response
   }
 }

@@ -1,4 +1,5 @@
 import { recordFirstWorkOrderConversion } from "@/lib/marketing-conversion-outbox"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import type { Prisma, ArrivalReason } from "@prisma/client"
 import { generateUniqueWorkOrderNo } from "@/lib/work-order-number"
 
@@ -15,6 +16,7 @@ export async function createServiceOrderForIntake(
   // dönüşümünde toplanmadığı için opsiyonel.
   arrivalReason?: ArrivalReason | null,
 ): Promise<{ id: string; workOrderNo: string }> {
+  await assertBranchOpenTx(tx, workshopId)
   const workOrderNo = await generateUniqueWorkOrderNo((candidate) =>
     tx.serviceOrder
       .findFirst({

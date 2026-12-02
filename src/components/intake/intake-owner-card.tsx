@@ -1,13 +1,12 @@
 "use client"
 
-import { useState, type Ref } from "react"
-import { AlertTriangle, Building2, Check, Loader2 } from "lucide-react"
+import { useState } from "react"
+import { Building2, Check, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatPhoneTR, toTrUpper } from "@/lib/format"
 import { IntakeCompanySheet } from "@/components/intake/intake-company-sheet"
-import type { ExistingCustomer } from "@/lib/customers/duplicate-phone"
 import type { OwnerFields } from "@/lib/intake/entry-wizard"
 
 /**
@@ -115,60 +114,5 @@ export function IntakeOwnerCard({
         onSelect={(companyName) => set({ type: "corporate", companyName })}
       />
     </section>
-  )
-}
-
-/**
- * Telefon başka müşteride kayıtlı uyarısı. Kaydet düğmesi ekranın altında
- * olduğu için kartın içinde değil, adımın EN ÜSTÜNDE gösterilir; sade tek
- * satır metin + iki küçük eylem.
- */
-export function IntakeDuplicatePhoneNotice({
-  duplicates,
-  onUseExisting,
-  onConfirm,
-  ref,
-}: {
-  /** Telefonun kayıtlı olduğu müşteriler (boşsa hiçbir şey çizilmez). */
-  duplicates: ExistingCustomer[]
-  /** Yeni müşteri yerine bulunan müşteriyi kullan (yalnız kayıtsız plakada). */
-  onUseExisting?: (customer: ExistingCustomer) => void
-  /** Aynı telefonla yine de kaydet. */
-  onConfirm: () => void
-  ref?: Ref<HTMLDivElement>
-}) {
-  if (duplicates.length === 0) return null
-  const single = duplicates.length === 1
-
-  return (
-    <div ref={ref} role="alert" className="scroll-mt-20 space-y-3 rounded-xl bg-card p-4">
-      <p className="flex items-start gap-2 text-sm text-foreground">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-strong" aria-hidden />
-        <span className="min-w-0">
-          {single
-            ? <>Bu numara <span className="font-semibold">{duplicates[0].label}</span> adına kayıtlı.</>
-            : <>Bu numara şu müşterilere kayıtlı: <span className="font-semibold">{duplicates.map((c) => c.label).join(", ")}</span>.</>}
-        </span>
-      </p>
-      {onUseExisting && !single && (
-        <div className="flex flex-wrap gap-2">
-          {duplicates.map((c) => (
-            <Button key={c.id} type="button" size="sm" variant="secondary" onClick={() => onUseExisting(c)}>
-              {c.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      <div className="flex gap-2">
-        {onUseExisting && single && (
-          <Button type="button" size="sm" variant="foreground" className="flex-1" onClick={() => onUseExisting(duplicates[0])}>
-            Bu müşteriyi kullan
-          </Button>
-        )}
-        <Button type="button" size="sm" variant="secondary" className="flex-1" onClick={onConfirm}>
-          Yine de kaydet
-        </Button>
-      </div>
-    </div>
   )
 }

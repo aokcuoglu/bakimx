@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from "@prisma/client"
+import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { ADDON_FEATURES, computeTrialEnd, normalizeAddons, TRIAL_BUSINESS_DAYS } from "../src/lib/plan"
@@ -6,13 +6,19 @@ import { diffAddons, workshopAddonsSchema, type AddonsDiff } from "../src/lib/va
 import { planAddonFanOut, resolveAddonTargets, type AddonTargetClient } from "../src/lib/admin/addon-targets"
 import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
+import { istanbulDayKey } from "../src/lib/istanbul-time"
+import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
 import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
 } from "../src/lib/billing/branch-plan-sync"
 import { clampPaidBranchSlots, currentPaidBranchSlots, MAX_EXTRA_BRANCH_SLOTS } from "../src/lib/billing/branch-slots"
-import { parseAddonCancellations, serializeAddonCancellations } from "../src/lib/billing/addon-cancellation"
+import { parseAddonCancellations } from "../src/lib/billing/addon-cancellation"
+import { addonCancellationsColumn } from "../src/lib/billing/addon-cancellations-column"
 import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
+import { clearAddonCancellationTx, type ClearAddonCancellationResult } from "../src/lib/admin/clear-addon-cancellation"
+import { ADDON_ORDER_KEYS, isAddonOrderKey, type AddonOrderKey } from "../src/lib/billing/addon-pricing"
+import { ADMIN_ADDON_CANCELLATION_STATE_LABELS } from "../src/lib/billing/admin-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
@@ -33,6 +39,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop sync-branches --all                               tüm kuruluşları salt-okunur tarar (--apply yok)
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
+ *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -139,6 +146,28 @@ export function parseSetAddonsArgs(
   return { args: { addons: normalizeAddons(parsed.data), apply }, error: null }
 }
 
+export type ClearCancellationArgs = { key: AddonOrderKey; apply: boolean }
+
+const CLEAR_CANCELLATION_USAGE =
+  "Kullanım: clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]"
+
+/** `clear-cancellation` argümanları: `<anahtar>` + `--apply` (yoksa kuru çalıştırma). */
+export function parseClearCancellationArgs(
+  key: string | undefined,
+  flags: string[]
+): { args: ClearCancellationArgs; error: null } | { args: null; error: string } {
+  if (key === undefined) return { args: null, error: CLEAR_CANCELLATION_USAGE }
+  if (!isAddonOrderKey(key)) {
+    return { args: null, error: `Geçersiz iptal anahtarı: ${key} (${ADDON_ORDER_KEYS.join(", ")})` }
+  }
+  let apply = false
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else return { args: null, error: `Bilinmeyen seçenek: ${flag}` }
+  }
+  return { args: { key, apply }, error: null }
+}
+
 /** Mevcut ve hedef listeden değişiklik planı; boş fark = yazılacak bir şey yok. */
 export function planAddonsChange(current: readonly string[], next: readonly string[]): AddonsDiff & { noop: boolean } {
   const diff = diffAddons(current, next)
@@ -170,6 +199,7 @@ async function list() {
       requestedPlanTier: true,
       extraSeats: true,
       createdAt: true,
+      closedAt: true,
       users: { select: { email: true }, take: 1, orderBy: { createdAt: "asc" } },
     },
   })
@@ -188,8 +218,9 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
+    const closed = w.closedAt ? `  [KAPALI ${istanbulDayKey(w.closedAt)}]` : ""
     console.log(
-      `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}`
+      `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )
   }
 }
@@ -282,11 +313,13 @@ async function resolveAccount(id: string) {
   const rows = self.organizationId
     ? await prisma.workshop.findMany({
         where: { organizationId: self.organizationId, kind: "customer" },
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, closedAt: true },
       })
     : []
   const accountId = rows.length > 0 ? pickAccountWorkshopId(rows) : self.id
-  return { accountId, customerCount: rows.length || 1 }
+  // #1191: kullanılan şube hakkı yalnız açık şubelerden; kapalılar ayrı sayılır.
+  const counts = rows.length > 0 ? splitBranchCounts(rows) : { open: 1, closed: 0 }
+  return { accountId, openCount: counts.open, closedCount: counts.closed }
 }
 
 async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
@@ -304,7 +337,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
-  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.customerCount - 1)})`
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; kapalı şube: ${account.closedCount})`
   if (!apply) {
     // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
     const preview = pruneBranchSlotCancellation(
@@ -332,14 +365,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
       data: {
         extraBranchSlots: n,
         paidBranchSlots: lockedPaid,
-        ...(prune.changed
-          ? {
-              addonCancellations:
-                prune.kept.length > 0
-                  ? (serializeAddonCancellations(prune.kept) as unknown as Prisma.InputJsonValue)
-                  : Prisma.DbNull,
-            }
-          : {}),
+        ...(prune.changed ? { addonCancellations: addonCancellationsColumn(prune.kept) } : {}),
       },
     })
     await tx.auditLog.create({
@@ -524,6 +550,49 @@ async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
   console.log(`✅ Ek özellikler güncellendi:\n${summarize(result.plan.entries)}`)
 }
 
+/** Kuru çalıştırmada işlemi geri almak için fırlatılır; sonuç taşınır. */
+class DryRunRollback extends Error {
+  constructor(readonly result: ClearAddonCancellationResult) {
+    super("dry-run")
+  }
+}
+
+/**
+ * Bekleyen dönem sonu iptalini kaldırır (#1194). Gövde, admin panelindeki
+ * eylemle aynı `clearAddonCancellationTx`'tir. Kuru çalıştırma da aynı yolu bir
+ * işlemde koşturup GERİ ALIR (önizleme = uygulama sonucu). Kiracıya e-posta
+ * GİTMEZ; bildirim yalnız admin panelindedir.
+ */
+async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs) {
+  const id = await resolveWorkshopId(idOrEmail)
+  if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
+  const now = new Date()
+  let result: ClearAddonCancellationResult
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      const r = await clearAddonCancellationTx(tx, { workshopId: id, key: args.key, actorUserId: null, source: "cli", now })
+      if (!args.apply && r.ok) throw new DryRunRollback(r)
+      return r
+    })
+  } catch (e) {
+    if (!(e instanceof DryRunRollback)) throw e
+    result = e.result
+  }
+  if (!result.ok) {
+    const expiredHint = result.error.includes("Bekleyen bir ödeme")
+      ? "\n   Süresi dolmuş bir ek özellik siparişi de buna neden olabilir; admin panelindeki iptal kaldırma eylemi ya da faturalama cron'u onu serbest bırakır."
+      : ""
+    return fail(result.error + expiredHint)
+  }
+  const { row, accountWorkshopId } = result
+  console.log(
+    `${args.apply ? "✅ İptal kaldırıldı" : "KURU ÇALIŞTIRMA"}: ${accountWorkshopId} · ${row.name} · ${ADMIN_ADDON_CANCELLATION_STATE_LABELS[row.state]} · kapanış ${row.effectiveAt.toISOString().slice(0, 10)}` +
+      (row.key === "multiBranch" ? ` · ${row.effectiveQuantity} hak` : "")
+  )
+  if (!args.apply) console.log("Değişiklik yapılmadı. Uygulamak için --apply ekleyin.")
+  console.log("İş yeri sahibine bildirim gönderilmedi (CLI).")
+}
+
 function fail(msg: string) {
   console.error(`❌ ${msg}`)
   process.exitCode = 1
@@ -586,6 +655,12 @@ async function main() {
       await setAddons(arg, parsed.args)
       break
     }
+    case "clear-cancellation": {
+      const parsed = parseClearCancellationArgs(tier, flags)
+      if (!arg || parsed.args === null) return fail(parsed.error ?? CLEAR_CANCELLATION_USAGE)
+      await clearCancellation(arg, parsed.args)
+      break
+    }
     default:
       console.log(
         [
@@ -603,6 +678,8 @@ async function main() {
           "  addons    [workshopId|ownerEmail]   ek özellikleri listele",
           `  set-addons <workshopId|ownerEmail> <${ADDON_FEATURES.join(",")}|none> [--apply]`,
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
+          "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
+          "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
           "",
           "Örnek: bun run workshop set-plan usta@atolye.com pro active --cycle yearly",
           "Örnek: bun run workshop set-addons usta@atolye.com vinLookup,eInvoice --apply",

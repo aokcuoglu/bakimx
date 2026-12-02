@@ -19,12 +19,14 @@ import {
   paidAddonKeysAfterFeatureChange,
   priceAddonOrder,
   priceRenewalAddonLines,
+  priceRenewalOrderAddonLines,
   getOrderAmountSplit,
   FIRST_PURCHASE_ADDON_KEYS,
   offerableFirstPurchaseAddonKeys,
   trialOpenAddonKeys,
   evaluatePackageAddonSelection,
   packageOrderAddonKeys,
+  type AddonOrderKey,
 } from "@/lib/billing/addon-pricing"
 import { effectivePaidBranchSlots } from "@/lib/billing/branch-slots"
 
@@ -434,8 +436,10 @@ describe("iptal edilen ek özellik yeniden alınabilir (#1052 × #1053)", () => 
     if (!sel.ok) throw new Error(sel.error)
     // Fiyatlamadan önce iptal uygulanmamış (ham satır) ya da uygulanmış (taze satır): ikisinde de tek kalem.
     for (const row of [expired, { ...expired, paidAddons: ["ocrIntake"], addons: [...OCR], addonCancellations: null }]) {
-      const lines = priceRenewalAddonLines({
-        keys: packageOrderAddonKeys(effectivePaidAddonKeys(row), sel.keys),
+      const lines = priceRenewalOrderAddonLines({
+        renewal: { keys: effectivePaidAddonKeys(row), paidBranchSlots: 0 },
+        selectedKeys: sel.keys,
+        addedBranchSlots: 0,
         cycle: "monthly",
       })
       expect(lines.map((l) => l.key)).toEqual(["vinLookup", "ocrIntake"])
@@ -532,5 +536,171 @@ describe("yenileme ve admin MRR'ının ortak girdileri (#1181)", () => {
     expect(currentRenewalAddonInputs(row)).toEqual({ keys: ["vinLookup", "ocrIntake", "multiBranch"], paidBranchSlots: 2 })
     expect(currentRenewalAddonInputs(row)).toEqual(effectiveRenewalAddonInputs({ ...row, addonCancellations: null }))
     expect(currentRenewalAddonInputs({ ...row, addons: ["ocrIntake"] })).toEqual({ keys: ["ocrIntake"], paidBranchSlots: 0 })
+  })
+})
+
+describe("yenileme tutarı sabitleme (#1196)", () => {
+  const future = new Date("2099-01-01T00:00:00.000Z").toISOString()
+  const cancellation = (key: string, quantity = 1) => ({
+    key,
+    quantity,
+    effectiveAt: future,
+    requestedAt: now.toISOString(),
+    requestedByUserId: null,
+  })
+  const allFeatures = [...addonFeaturesFor(["vinLookup", "ocrIntake", "multiBranch"])]
+  const rows = {
+    none: { paidAddons: [], addons: allFeatures, paidBranchSlots: 0, extraBranchSlots: 0, addonCancellations: null as unknown },
+    paid: { paidAddons: ["vinLookup", "ocrIntake"], addons: allFeatures, paidBranchSlots: 0, extraBranchSlots: 0, addonCancellations: null as unknown },
+    closed: { paidAddons: ["vinLookup", "ocrIntake"], addons: ["ocrIntake"], paidBranchSlots: 0, extraBranchSlots: 0, addonCancellations: null as unknown },
+    cancelOne: { paidAddons: ["vinLookup", "ocrIntake"], addons: allFeatures, paidBranchSlots: 0, extraBranchSlots: 0, addonCancellations: [cancellation("vinLookup")] as unknown },
+    clamp: { paidAddons: ["multiBranch"], addons: allFeatures, paidBranchSlots: 5, extraBranchSlots: 2, addonCancellations: null as unknown },
+    bigCancel: { paidAddons: ["multiBranch"], addons: allFeatures, paidBranchSlots: 2, extraBranchSlots: 2, addonCancellations: [cancellation("multiBranch", 5)] as unknown },
+    malformed: { paidAddons: ["vinLookup"], addons: allFeatures, paidBranchSlots: 1, extraBranchSlots: 1, addonCancellations: "x" as unknown },
+    bogus: { paidAddons: ["vinLookup", "bogus"], addons: allFeatures, paidBranchSlots: 0, extraBranchSlots: 0, addonCancellations: null as unknown },
+  }
+  const cases: {
+    row: keyof typeof rows
+    cycle: "monthly" | "yearly"
+    selected: AddonOrderKey[]
+    added: number
+    lines: { key: string; quantity: number; unitAmountMinor: number; amountMinor: number }[]
+    total: number
+  }[] = [
+    { row: "none", cycle: "monthly", selected: [], added: 0, lines: [], total: 0 },
+    { row: "none", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "none", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 189700 },
+    { row: "none", cycle: "yearly", selected: [], added: 0, lines: [], total: 0 },
+    { row: "none", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "none", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 1897000 },
+    { row: "paid", cycle: "monthly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 64800 },
+    { row: "paid", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 64800 },
+    { row: "paid", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 214600 },
+    { row: "paid", cycle: "yearly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 648000 },
+    { row: "paid", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 648000 },
+    { row: "paid", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 2146000 },
+    { row: "closed", cycle: "monthly", selected: [], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "closed", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "closed", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 214600 },
+    { row: "closed", cycle: "yearly", selected: [], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "closed", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "closed", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 2146000 },
+    { row: "cancelOne", cycle: "monthly", selected: [], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "cancelOne", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "cancelOne", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 214600 },
+    { row: "cancelOne", cycle: "yearly", selected: [], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "cancelOne", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "cancelOne", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 2146000 },
+    { row: "clamp", cycle: "monthly", selected: [], added: 0, lines: [{ key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 149800 },
+    { row: "clamp", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 174700 },
+    { row: "clamp", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 4, unitAmountMinor: 74900, amountMinor: 299600 }], total: 339500 },
+    { row: "clamp", cycle: "yearly", selected: [], added: 0, lines: [{ key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 1498000 },
+    { row: "clamp", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 1747000 },
+    { row: "clamp", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 4, unitAmountMinor: 749000, amountMinor: 2996000 }], total: 3395000 },
+    { row: "bigCancel", cycle: "monthly", selected: [], added: 0, lines: [], total: 0 },
+    { row: "bigCancel", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 24900 },
+    { row: "bigCancel", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 189700 },
+    { row: "bigCancel", cycle: "yearly", selected: [], added: 0, lines: [], total: 0 },
+    { row: "bigCancel", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 249000 },
+    { row: "bigCancel", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 1897000 },
+    { row: "malformed", cycle: "monthly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 1, unitAmountMinor: 74900, amountMinor: 74900 }], total: 114800 },
+    { row: "malformed", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }, { key: "multiBranch", quantity: 1, unitAmountMinor: 74900, amountMinor: 74900 }], total: 139700 },
+    { row: "malformed", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 3, unitAmountMinor: 74900, amountMinor: 224700 }], total: 264600 },
+    { row: "malformed", cycle: "yearly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 1, unitAmountMinor: 749000, amountMinor: 749000 }], total: 1148000 },
+    { row: "malformed", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }, { key: "multiBranch", quantity: 1, unitAmountMinor: 749000, amountMinor: 749000 }], total: 1397000 },
+    { row: "malformed", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 3, unitAmountMinor: 749000, amountMinor: 2247000 }], total: 2646000 },
+    { row: "bogus", cycle: "monthly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }], total: 39900 },
+    { row: "bogus", cycle: "monthly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 24900, amountMinor: 24900 }], total: 64800 },
+    { row: "bogus", cycle: "monthly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 39900, amountMinor: 39900 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 74900, amountMinor: 149800 }], total: 189700 },
+    { row: "bogus", cycle: "yearly", selected: [], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }], total: 399000 },
+    { row: "bogus", cycle: "yearly", selected: ["ocrIntake"], added: 0, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "ocrIntake", quantity: 1, unitAmountMinor: 249000, amountMinor: 249000 }], total: 648000 },
+    { row: "bogus", cycle: "yearly", selected: ["vinLookup","multiBranch"], added: 2, lines: [{ key: "vinLookup", quantity: 1, unitAmountMinor: 399000, amountMinor: 399000 }, { key: "multiBranch", quantity: 2, unitAmountMinor: 749000, amountMinor: 1498000 }], total: 1897000 },
+  ]
+
+  test("yenileme siparişinin ek özellik satırları ve toplamı birebir sabit", () => {
+    for (const c of cases) {
+      const w = rows[c.row]
+      const lines = priceRenewalAddonLines({
+        keys: packageOrderAddonKeys(effectivePaidAddonKeys(w), c.selected),
+        cycle: c.cycle,
+        paidBranchSlots: effectivePaidBranchSlots(w) + c.added,
+      })
+      const literal = lines.map(({ key, quantity, unitAmountMinor, amountMinor }) => ({ key, quantity, unitAmountMinor, amountMinor }))
+      expect({ case: c.row + "/" + c.cycle + "/" + c.selected.join("+") + "/" + c.added, lines: literal }).toEqual({
+        case: c.row + "/" + c.cycle + "/" + c.selected.join("+") + "/" + c.added,
+        lines: c.lines,
+      })
+      expect(lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(c.total)
+    }
+  })
+
+  // #1203: sunucu ve önizleme aynı tek üreticiyi çağırır; tablo yukarıdakiyle birebir aynı.
+  const caseName = (c: (typeof cases)[number]) => c.row + "/" + c.cycle + "/" + c.selected.join("+") + "/" + c.added
+  const literalLines = (lines: { key: string; quantity: number; unitAmountMinor: number; amountMinor: number }[]) =>
+    lines.map(({ key, quantity, unitAmountMinor, amountMinor }) => ({ key, quantity, unitAmountMinor, amountMinor }))
+
+  test("priceRenewalOrderAddonLines: 48 satırın tamamında aynı satırlar ve toplam (#1203)", () => {
+    expect(cases.length).toBe(48)
+    for (const c of cases) {
+      const lines = priceRenewalOrderAddonLines({
+        renewal: effectiveRenewalAddonInputs(rows[c.row]),
+        selectedKeys: c.selected,
+        addedBranchSlots: c.added,
+        cycle: c.cycle,
+      })
+      expect({ case: caseName(c), lines: literalLines(lines) }).toEqual({ case: caseName(c), lines: c.lines })
+      expect(lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(c.total)
+    }
+  })
+
+  test("sunucu ve istemci girdisi aynı kalemleri üretir: JSON sınırı ve string[] anahtarlar (#1203)", () => {
+    for (const c of cases) {
+      const renewal = effectiveRenewalAddonInputs(rows[c.row])
+      const server = priceRenewalOrderAddonLines({ renewal, selectedKeys: c.selected, addedBranchSlots: c.added, cycle: c.cycle })
+      // İstemci bileşeni girdiyi RSC sınırından JSON olarak ve `string[]` tipinde alır.
+      const wire = JSON.parse(JSON.stringify(renewal)) as { keys: string[]; paidBranchSlots: number }
+      const client = priceRenewalOrderAddonLines({
+        renewal: { keys: [...wire.keys] as string[], paidBranchSlots: wire.paidBranchSlots },
+        selectedKeys: [...c.selected] as string[],
+        addedBranchSlots: c.added,
+        cycle: c.cycle,
+      })
+      expect({ case: caseName(c), lines: client }).toEqual({ case: caseName(c), lines: server })
+    }
+  })
+
+  test("priceRenewalOrderAddonLines: birleştirme sırası, tekrar ve bilinmeyen anahtar (#1203)", () => {
+    const a = priceRenewalOrderAddonLines({
+      renewal: { keys: ["ocrIntake"], paidBranchSlots: 1 },
+      selectedKeys: ["vinLookup"],
+      addedBranchSlots: 2,
+      cycle: "monthly",
+    })
+    const b = priceRenewalOrderAddonLines({
+      renewal: { keys: ["vinLookup"], paidBranchSlots: 2 },
+      selectedKeys: ["ocrIntake"],
+      addedBranchSlots: 1,
+      cycle: "monthly",
+    })
+    expect(a).toEqual(b)
+    expect(a.map((l) => l.key)).toEqual(["vinLookup", "ocrIntake", "multiBranch"])
+    expect(a.find((l) => l.key === "multiBranch")?.quantity).toBe(3)
+
+    const dup = priceRenewalOrderAddonLines({
+      renewal: { keys: ["vinLookup"], paidBranchSlots: 0 },
+      selectedKeys: ["vinLookup", "vinLookup"],
+      addedBranchSlots: 0,
+      cycle: "yearly",
+    })
+    expect(dup).toHaveLength(1)
+    expect(dup[0]).toMatchObject({ key: "vinLookup", quantity: 1, amountMinor: 399_000 })
+
+    const unknown = priceRenewalOrderAddonLines({
+      renewal: { keys: ["bogus", "ocrIntake"], paidBranchSlots: 0 },
+      selectedKeys: ["nope"],
+      addedBranchSlots: 0,
+      cycle: "monthly",
+    })
+    expect(unknown.map((l) => l.key)).toEqual(["ocrIntake"])
   })
 })

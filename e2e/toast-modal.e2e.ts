@@ -1,0 +1,203 @@
+import { expect, test, type Page } from "@playwright/test"
+
+import { TOAST_HOTKEY_HINT } from "../src/components/ui/toast-layer"
+
+const TOASTER = "[data-sonner-toaster]"
+const HINT = '[data-slot="toast-hotkey-hint"]'
+const KBD_PILL = '[data-slot="toast-hotkey-kbd"]'
+
+type Box = { x: number; y: number; width: number; height: number }
+
+function intersects(a: Box, b: Box) {
+  return !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
+}
+
+async function box(page: Page, selector: string): Promise<Box> {
+  const found = await page.locator(selector).first().boundingBox()
+  expect(found).not.toBeNull()
+  return found!
+}
+
+test.use({ permissions: ["clipboard-read", "clipboard-write"] })
+
+async function openAccount(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 })
+  await page.goto("/api/auth/dev-login?redirect=/settings/account")
+}
+
+async function showToast(page: Page) {
+  await page.getByRole("button", { name: "Kopyala", exact: true }).click()
+  await expect(page.locator("[data-sonner-toast]").first()).toBeVisible()
+}
+
+/** Toast 4 sn yaşar; fareyi üstüne koymak sonner zamanlayıcısını duraklatır. */
+async function holdToast(page: Page) {
+  await page.locator("[data-sonner-toast]").first().hover()
+}
+
+async function openPalette(page: Page) {
+  await page.keyboard.press("Control+k")
+  const dialog = page.getByRole("dialog", { name: "Genel arama" })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+async function toastThenModal(page: Page, width: number) {
+  await openAccount(page, width)
+  await showToast(page)
+  const dialog = await openPalette(page)
+  await holdToast(page)
+  await expect(page.locator("[data-sonner-toast]").first()).toBeVisible()
+  return dialog
+}
+
+test("Alt+T toast'a götürür, Escape diyaloğa döndürür, odak diyalogdan kaçmaz", async ({ page }) => {
+  const dialog = await toastThenModal(page, 1440)
+  await page.keyboard.press("Alt+KeyT")
+  await expect.poll(() => page.evaluate((sel) => document.activeElement?.closest(sel) != null, TOASTER)).toBe(true)
+  // Odak önce toaster'a iner; ilk Tab toast'ın kendisine, ikincisi kapatma düğmesine.
+  await page.keyboard.press("Tab")
+  await expect(page.locator("[data-sonner-toast]").first()).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(page.getByRole("button", { name: "Bildirimi kapat" }).first()).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-slot="dialog-content"]') != null)).toBe(true)
+  const insideDialog = () => page.evaluate(() => document.activeElement?.closest('[data-slot="dialog-content"]') != null)
+  for (let i = 0; i < 15; i++) {
+    await page.keyboard.press("Tab")
+    expect(await insideDialog()).toBe(true)
+  }
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("Shift+Tab")
+    expect(await insideDialog()).toBe(true)
+  }
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+})
+
+test("kısayol ipucu yalnız diyalog ve toast birlikteyken doludur", async ({ page }) => {
+  const dialog = await toastThenModal(page, 1440)
+  await expect(page.locator(HINT)).toHaveText(TOAST_HOTKEY_HINT)
+  await expect(page.locator(HINT)).toHaveAttribute("aria-live", "polite")
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator(HINT)).toHaveText("")
+})
+
+for (const width of [390, 768, 1023, 1440]) {
+  test(`toast yerleşimi ${width}px`, async ({ page }) => {
+    const dialog = await toastThenModal(page, width)
+    const toaster = page.locator(TOASTER)
+    await expect(toaster).toHaveAttribute("data-y-position", width === 1440 ? "bottom" : "top")
+    if (width === 768) {
+      const action = await dialog.getByRole("button", { name: "Kayıtlarda ara", exact: true }).boundingBox()
+      const toast = await page.locator("[data-sonner-toast]").first().boundingBox()
+      expect(action).not.toBeNull()
+      expect(toast).not.toBeNull()
+      const apart =
+        toast!.y + toast!.height <= action!.y ||
+        action!.y + action!.height <= toast!.y ||
+        toast!.x + toast!.width <= action!.x ||
+        action!.x + action!.width <= toast!.x
+      expect(apart).toBe(true)
+      if (await page.evaluate(() => matchMedia("(pointer: fine)").matches)) {
+        const pill = await box(page, KBD_PILL)
+        expect(pill.x + pill.width).toBeLessThanOrEqual(width)
+        expect(intersects(pill, toast!)).toBe(false)
+      }
+    }
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await showToast(page)
+    await expect(toaster).toHaveAttribute("data-y-position", "bottom")
+  })
+}
+
+async function expectHitArea(page: Page) {
+  const close = page.getByRole("button", { name: "Bildirimi kapat" }).first()
+  await expect(close).toBeVisible()
+  // Giriş animasyonu bitene kadar toast ekran dışında kalabilir: konum oturana dek bekle.
+  const settled = () => close.evaluate((el) => {
+    const first = el.getBoundingClientRect().top
+    return new Promise<boolean>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(el.getBoundingClientRect().top === first && first >= 0))))
+  })
+  await expect.poll(settled).toBe(true)
+  const geometry = await close.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const before = getComputedStyle(el, "::before")
+    return {
+      rect: { width: rect.width, height: rect.height },
+      left: rect.left + el.clientLeft + parseFloat(before.left),
+      top: rect.top + el.clientTop + parseFloat(before.top),
+      width: parseFloat(before.width),
+      height: parseFloat(before.height),
+    }
+  })
+  expect(geometry.rect.width).toBe(20)
+  expect(geometry.rect.height).toBe(20)
+  expect(geometry.width).toBe(44)
+  expect(geometry.height).toBe(44)
+  const points = [
+    [geometry.left + 1, geometry.top + 1],
+    [geometry.left + geometry.width - 1, geometry.top + 1],
+    [geometry.left + 1, geometry.top + geometry.height - 1],
+    [geometry.left + geometry.width - 1, geometry.top + geometry.height - 1],
+  ]
+  for (const [x, y] of points) {
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(y).toBeGreaterThanOrEqual(0)
+    const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-close-button]") != null, [x, y])
+    expect(hit).toBe(true)
+  }
+}
+
+test("telefonda kapatma düğmesinin 44px dokunma alanı (diyalog açık ve kapalı)", async ({ page }) => {
+  const dialog = await toastThenModal(page, 390)
+  await expectHitArea(page)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await showToast(page)
+  await holdToast(page)
+  await expectHitArea(page)
+})
+
+test("1440px: Alt+T hapı toast'ın yanında görünür, Escape ile kaybolur, kutular çakışmaz (#1318)", async ({ page }) => {
+  const dialog = await toastThenModal(page, 1440)
+  await expect(page.locator(KBD_PILL)).toBeVisible()
+  await expect(page.locator(KBD_PILL)).toHaveAttribute("aria-hidden", "true")
+  const pill = await box(page, KBD_PILL)
+  expect(intersects(pill, await box(page, "[data-sonner-toast]"))).toBe(false)
+  expect(intersects(pill, (await dialog.boundingBox())!)).toBe(false)
+  expect(pill.x + pill.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator(KBD_PILL)).toHaveCount(0)
+})
+
+test("duyuru modal oturumu başına bir kez: toast ölünce susar, yeniden açılışta tekrar (#1318)", async ({ page }) => {
+  const dialog = await toastThenModal(page, 1440)
+  await expect(page.locator(HINT)).toHaveText(TOAST_HOTKEY_HINT)
+  // İlk toast ölünce evre harcanır (oturum sürerken metin boşalır, yeniden dolmaz).
+  await page.mouse.move(0, 0)
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 })
+  await expect(page.locator(HINT)).toHaveText("")
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await showToast(page)
+  await openPalette(page)
+  await expect(page.locator(HINT)).toHaveText(TOAST_HOTKEY_HINT)
+})
+
+for (const width of [390, 620]) {
+  test(`${width}px: toast palet arama kutusuyla çakışmaz (#1318)`, async ({ page }) => {
+    const dialog = await toastThenModal(page, width)
+    const search = dialog.getByRole("combobox").first()
+    await expect(search).toBeVisible()
+    const toast = await box(page, "[data-sonner-toast]")
+    expect(intersects(toast, (await search.boundingBox())!)).toBe(false)
+    const panel = (await dialog.boundingBox())!
+    expect(panel.y + panel.height).toBeLessThanOrEqual(900)
+    await expect(page.locator(KBD_PILL)).toHaveCount(0) // hap ≥720px'te; altında sağdan taşardı
+  })
+}

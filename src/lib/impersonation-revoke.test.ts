@@ -8,7 +8,8 @@
  *
  * Ayrı dosya: mock'lar dosya kapsamındadır (bkz. auth-session-errors.test.ts).
  */
-import { test, expect, mock } from "bun:test"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 const ADMIN = { id: "admin-1", workshopId: "ws-admin" }
 const TARGET = { id: "target-1", workshopId: "ws-tenant" }
@@ -23,10 +24,15 @@ const overlay = {
   readOnly: true,
 }
 
-mock.module("@/lib/session", () => ({
-  getSession: async () => ({ userId: ADMIN.id, workshopId: ADMIN.workshopId }),
-  getImpersonationOverlay: async () => overlay,
-}))
+await installTransparentMock(
+  mock,
+  "@/lib/session",
+  {
+    getSession: async () => ({ userId: ADMIN.id, workshopId: ADMIN.workshopId }),
+    getImpersonationOverlay: async () => overlay,
+  },
+  { beforeEach, afterAll },
+)
 
 function mockDb(impersonationRow: { endedAt: Date | null; revokedAt: Date | null } | null) {
   mock.module("@/lib/db", () => ({

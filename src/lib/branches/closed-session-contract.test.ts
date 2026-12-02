@@ -1,0 +1,77 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const root = join(import.meta.dir, "..", "..", "..")
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+
+test("(app) layout kapalı şubeyi plan kilidinden ÖNCE çözer (#1210)", () => {
+  const src = read("src/app/(app)/layout.tsx")
+  expect(src).toContain("closedAt: true")
+  const plan = src.indexOf("planClosedSessionRecovery(")
+  expect(plan).toBeGreaterThan(-1)
+  expect(plan).toBeLessThan(src.indexOf("isPlanExpiredLock(plan.lockReason)"))
+  expect(src).toContain("BranchClosedNotice")
+})
+
+test("hata sınırları kapalı şubeyi ortak bileşenle tanır ve tam yükleme ile kurtarır (#1210)", () => {
+  for (const path of ["src/app/(app)/error.tsx", "src/app/(app)/technician/orders/[id]/error.tsx"]) {
+    expect(read(path)).toContain("isBranchClosedError(")
+  }
+  const shared = read("src/components/branches/branch-closed-boundary.tsx")
+  expect(shared).toContain("BRANCH_CLOSED_DIGEST")
+  expect(shared).toContain("recoverFromBranchClosed(")
+  expect(shared).not.toContain("window.location.replace")
+  const recovery = read("src/components/layout/full-page-recovery.tsx")
+  expect(recovery).toContain("useStalledRecovery(")
+  expect(recovery).not.toMatch(/from "next\/link"/)
+  expect(recovery).toMatch(/<a ref=\{linkRef\} href=\{exitHref\}>/)
+  expect(read("src/hooks/use-stalled-recovery.ts")).toContain("watchBranchClosedRecovery(")
+  expect(shared).toContain('exitHref="/"')
+  expect(shared).toContain("Ana sayfaya git")
+  expect(shared).not.toMatch(/from "next\/link"/)
+})
+
+test("yazma kapılarının ortak noktası bayat kapalı şube çerezinde fırlatır (#1210)", () => {
+  const src = read("src/lib/auth.ts")
+  const body = src.slice(src.indexOf("export async function getCurrentUserWithWorkshop"))
+  expect(body.indexOf("staleClosedSession")).toBeGreaterThan(-1)
+  expect(body.indexOf("staleClosedSession")).toBeLessThan(body.indexOf("prisma.workshop.findUnique"))
+})
+
+test("giriş formu kapalı şube bildirimini bilir (#1210)", () => {
+  expect(read("src/components/auth/login-form.tsx")).toContain("branch_closed:")
+})
+
+test("saf kurtarma kuralı veritabanına bağlanmaz (#1210)", () => {
+  expect(read("src/lib/branches/closed-session.ts")).not.toContain("@/lib/db")
+})
+
+test("getAppData kapalı/bayat şubede yönlendirmez, BranchClosedError fırlatır (#1210)", () => {
+  const src = read("src/app/(app)/data.ts")
+  expect(src).toContain("user.staleClosedSession")
+  expect(src).toContain("if (workshop?.closedAt) throw new BranchClosedError()")
+  expect(src).not.toMatch(/closedAt\)\s*redirect\(/)
+  // Pasif hesap yine "devre dışı" yönlendirmesini alır, ama kapalı şube kontrolünden SONRA.
+  expect(src.indexOf("closedAt")).toBeLessThan(src.indexOf("!user.isActive"))
+})
+
+test("pasif kullanıcı: taklitte bilgi ekranı, gerçek kullanıcı session_inactive ile çıkar (#1230)", () => {
+  const src = read("src/app/(app)/layout.tsx")
+  const start = src.indexOf("if (user && !user.isActive)")
+  const end = src.indexOf("if (!user) {")
+  const block = src.slice(start, end)
+  expect(block).toContain("<UserInactiveScreen />")
+  expect(block.indexOf("user.impersonatorAdminId")).toBeLessThan(
+    block.indexOf("SESSION_INACTIVE_REASON"),
+  )
+  expect(block).not.toContain("SESSION_INVALID_REASON")
+  expect(src.slice(end, end + 120)).toContain("SESSION_INVALID_REASON")
+  const data = read("src/app/(app)/data.ts")
+  expect(data).toContain("!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()")
+  expect(read("src/app/(app)/error.tsx")).toContain("isUserInactiveError(")
+  const boundary = read("src/components/layout/user-inactive-boundary.tsx")
+  expect(boundary).toContain("FullPageRecovery")
+  expect(boundary).toContain("window.location.reload()")
+  expect(boundary).toContain("Sayfayı yenile")
+})

@@ -7,7 +7,7 @@ import { AddonResumeDialog } from "@/components/billing/addon-cancel-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
-import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
+import { PENDING_PAYMENT_NOTICE_ID, addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
 import { exhaustedNote, exhaustedPanelActions, type SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 
 /**
@@ -67,6 +67,13 @@ export function BranchSlotsExhaustedPanel({
         {actions.primary === "resume" && (
           <Button type="button" variant="foreground" disabled={refreshing} onClick={() => setResumeOpen(true)}>
             İptali geri al
+          </Button>
+        )}
+        {actions.primary === "pendingPayment" && (
+          <Button asChild variant="foreground">
+            <Link href={`/settings/plans#${PENDING_PAYMENT_NOTICE_ID}`} onClick={onClose}>
+              Bekleyen ödemeye git
+            </Link>
           </Button>
         )}
         {actions.primary === "packages" &&

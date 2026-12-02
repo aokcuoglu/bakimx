@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { gateCtaFor } from "@/lib/action-client-error"
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roles"
 import { normalizeUsername, suggestUsername } from "@/lib/user-identity"
 import {
@@ -54,7 +55,8 @@ export function AddLocalMemberForm({
 }) {
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
-  const [seatLimited, setSeatLimited] = useState(false)
+  const [errorCode, setErrorCode] = useState<string | undefined>()
+  const [lockReason, setLockReason] = useState<string | null | undefined>()
   const nameParts = initialFullName.trim().split(/\s+/)
   const [firstName, setFirstName] = useState(nameParts.shift() ?? "")
   const [lastName, setLastName] = useState(nameParts.join(" "))
@@ -111,7 +113,8 @@ export function AddLocalMemberForm({
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError("")
-    setSeatLimited(false)
+    setErrorCode(undefined)
+    setLockReason(undefined)
     const fd = new FormData()
     fd.set("firstName", firstName)
     fd.set("lastName", lastName)
@@ -124,10 +127,13 @@ export function AddLocalMemberForm({
         onCreated(res.credentials)
       } else {
         setError(res.error)
-        setSeatLimited(res.code === "seat_limit")
+        setErrorCode(res.code)
+        setLockReason("lockReason" in res ? res.lockReason : undefined)
       }
     })
   }
+
+  const cta = gateCtaFor(errorCode, lockReason)
 
   const canSubmit =
     !isPending &&
@@ -148,17 +154,14 @@ export function AddLocalMemberForm({
 
       {error && (
         <Alert variant="destructive">
-          <AlertDescription>
-            {error}
-            {seatLimited && (
-              <>
-                {" "}
-                <Link href="/settings/plans" className="font-semibold underline underline-offset-2">
-                  Paketleri görüntüleyin
-                </Link>
-              </>
-            )}
-          </AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
+          {cta && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="destructive-outline">
+                <Link href={cta.href}>{cta.label}</Link>
+              </Button>
+            </div>
+          )}
         </Alert>
       )}
 

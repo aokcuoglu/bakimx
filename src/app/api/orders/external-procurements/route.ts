@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     if (quote.success) {
       // Fail before showing a binding price the order could not be placed with.
       requireWorkshopShippingAddress(workshop)
-      return NextResponse.json({ quote: await provider.quoteOrder([{ selectedOfferId: quote.data.selectedOfferId, quantity: quote.data.quantity }]) })
+      return NextResponse.json({ quote: await provider.quoteOrder([{ selectedOfferId: quote.data.selectedOfferId, quantity: quote.data.quantity }], workshop.id) })
     }
     const purchase = purchaseSchema.safeParse(body)
     if (!purchase.success) return NextResponse.json({ error: "Geçersiz satın alma isteği." }, { status: 400 })

@@ -18,6 +18,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Dış Alımlar" kartı — dışarıdan alınan parçalar VE dış işçilik kalemleri.
@@ -259,7 +260,7 @@ function ExternalLaborCard({
   async function confirmDelete() {
     setBusy(true)
     try {
-      const res = await fetch(`/api/orders/items?id=${item.id}&orderId=${orderId}`, { method: "DELETE" })
+      const res = await branchFetch(`/api/orders/items?id=${item.id}&orderId=${orderId}`, { method: "DELETE" })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         toast.error(data?.error || "Silinemedi")
@@ -268,8 +269,8 @@ function ExternalLaborCard({
       setConfirmOpen(false)
       toast.success("Dış işçilik kalemi kaldırıldı")
       router.refresh()
-    } catch {
-      toast.error("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setBusy(false)
     }

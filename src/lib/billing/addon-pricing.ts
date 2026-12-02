@@ -8,15 +8,17 @@ import {
 import { hasFeature, normalizeAddons, type AddonFeature, type PlanTier } from "@/lib/plan"
 import { ADDON_CATALOG, getPlanPackage } from "@/lib/plans-catalog"
 import { parseAddonCancellations, pendingCancelledKeys, planDueCancellations, serializeAddonCancellations } from "@/lib/billing/addon-cancellation"
+import {
+  ADDON_ORDER_KEYS,
+  hasAllAddonKeyFeatures,
+  isAddonOrderKey,
+  paidAddonOrderKeys,
+  type AddonOrderKey,
+} from "@/lib/billing/addon-paid"
 import type { BillingCycle } from "@prisma/client"
 
-/** Uygulama içinden sipariş verilebilen ek özellikler (#829). */
-export const ADDON_ORDER_KEYS = ["vinLookup", "ocrIntake", "multiBranch"] as const
-export type AddonOrderKey = (typeof ADDON_ORDER_KEYS)[number]
-
-export function isAddonOrderKey(v: unknown): v is AddonOrderKey {
-  return typeof v === "string" && (ADDON_ORDER_KEYS as readonly string[]).includes(v)
-}
+// Anahtar kümesi yaprak modülde (#1204); çağrı yerleri değişmesin diye buradan da dışa verilir.
+export { ADDON_ORDER_KEYS, isAddonOrderKey, type AddonOrderKey }
 
 /**
  * Ek özellik tutarı gösterimi (satır, pencere, kilit yüzeyi): tam liralar
@@ -191,7 +193,7 @@ export function paidAddonKeysAfterFeatureChange(
   addons: readonly AddonFeature[],
 ): AddonOrderKey[] {
   const have = new Set(addons)
-  return paidAddons.filter((key) => addonFeaturesFor([key]).every((f) => have.has(f)))
+  return paidAddons.filter((key) => hasAllAddonKeyFeatures(key, have))
 }
 
 /**
@@ -204,7 +206,7 @@ export function currentPaidAddonKeys(workshop: {
   paidAddons: readonly string[]
   addons: readonly string[]
 }): AddonOrderKey[] {
-  return paidAddonKeysAfterFeatureChange(workshop.paidAddons.filter(isAddonOrderKey), normalizeAddons(workshop.addons))
+  return paidAddonOrderKeys(workshop.paidAddons, workshop.addons)
 }
 
 /**
@@ -448,6 +450,27 @@ export function packageOrderAddonKeys(
 ): AddonOrderKey[] {
   const wanted = new Set<AddonOrderKey>([...paidKeys, ...selectedKeys])
   return ADDON_ORDER_KEYS.filter((key) => wanted.has(key))
+}
+
+/**
+ * Paket siparişinin ek özellik kalemlerinin TEK üreticisi (#1203): sunucu
+ * (`createBillingOrder`) ve önizleme (satın alma sihirbazı, paket yönetimi)
+ * aynı fonksiyonu çağırır, tahsil edilen tutar ile gösterilen tutar ayrışamaz.
+ * Yenilenen ücretli anahtarlar + bu siparişte seçilenler `packageOrderAddonKeys`
+ * ile birleşir; tek `multiBranch` kalemi = yenilenen ücretli hak + eklenen hak
+ * (#1121). Bilinmeyen anahtarlar sessizce düşer.
+ */
+export function priceRenewalOrderAddonLines(i: {
+  renewal: { keys: readonly string[]; paidBranchSlots: number }
+  selectedKeys: readonly string[]
+  addedBranchSlots: number
+  cycle: BillingCycle
+}): AddonOrderLine[] {
+  return priceRenewalAddonLines({
+    keys: packageOrderAddonKeys(i.renewal.keys.filter(isAddonOrderKey), i.selectedKeys.filter(isAddonOrderKey)),
+    cycle: i.cycle,
+    paidBranchSlots: i.renewal.paidBranchSlots + i.addedBranchSlots,
+  })
 }
 
 /** Adet yalnız şube başına satılan kalemlerde birden fazla olabilir; hesap

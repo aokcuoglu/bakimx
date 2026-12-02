@@ -1,5 +1,7 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
+import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
@@ -19,7 +21,9 @@ function requireWritableWorkshop(permission: Permission) {
 }
 
 export async function createReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     customerId: formData.get("customerId") as string,
@@ -124,7 +128,9 @@ export async function createReminderAction(formData: FormData) {
 }
 
 export async function updateReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -203,7 +209,9 @@ export async function updateReminderAction(formData: FormData) {
 }
 
 export async function completeReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -227,7 +235,9 @@ export async function completeReminderAction(formData: FormData) {
 }
 
 export async function postponeReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   const newDueDate = formData.get("dueDate") as string
@@ -257,7 +267,9 @@ export async function postponeReminderAction(formData: FormData) {
 }
 
 export async function cancelReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -278,7 +290,9 @@ export async function cancelReminderAction(formData: FormData) {
 }
 
 export async function createAppointmentFromReminderAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const id = formData.get("id") as string
   if (!id) throw new Error("Hatırlatma ID gerekli")
@@ -291,22 +305,32 @@ export async function createAppointmentFromReminderAction(formData: FormData) {
     return { redirect: `/appointments/${existing.createdAppointmentId}`, error: "Bu hatırlatma için zaten randevu oluşturulmuş" }
   }
 
-  const appointment = await prisma.appointment.create({
-    data: {
-      workshopId: user.workshopId,
-      customerId: existing.customerId,
-      vehicleId: existing.vehicleId,
-      title: `Bakım: ${existing.title}`,
-      customerRequest: existing.customerNote || existing.title,
-      appointmentAt: existing.dueDate || new Date(Date.now() + 86400000 * 7),
-      status: "scheduled",
-    },
-  })
+  let appointment
+  try {
+    appointment = await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, user.workshopId)
+      const created = await tx.appointment.create({
+        data: {
+          workshopId: user.workshopId,
+          customerId: existing.customerId,
+          vehicleId: existing.vehicleId,
+          title: `Bakım: ${existing.title}`,
+          customerRequest: existing.customerNote || existing.title,
+          appointmentAt: existing.dueDate || new Date(Date.now() + 86400000 * 7),
+          status: "scheduled",
+        },
+      })
 
-  await prisma.maintenanceReminder.update({
-    where: { id },
-    data: { createdAppointmentId: appointment.id },
-  })
+      await tx.maintenanceReminder.update({
+        where: { id },
+        data: { createdAppointmentId: created.id },
+      })
+      return created
+    })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "appointment_created", JSON.stringify({ appointmentId: appointment.id }))
 

@@ -50,3 +50,32 @@ export function isDowngradeBlocked(input: {
  */
 export const DOWNGRADE_BLOCKED_MESSAGE =
   "Ödenmiş dönem sürerken paket değiştirilemez. Mevcut paketiniz dönem sonuna kadar devam eder; dönem bittiğinde Servis Paketi'ni alabilirsiniz. Ücret iadesi yapılmaz."
+
+/**
+ * Paket kartının eylemi (#1193): hesabın mevcut paketi aynıysa "owned" (devre dışı
+ * "Mevcut paket"); sunucu (`isDowngradeBlocked`) satın almayı açık dönemde
+ * reddedecekse "blocked" (devre dışı "Dönem sonunda alınabilir" + açıklama);
+ * aksi halde "purchase". Eski `lite`/`starter` ve dönemi bitmiş ya da
+ * dönemsiz `premium` satırları satın alabilir.
+ */
+export function planActionState(input: {
+  ownedTier: string | null | undefined
+  currentPeriodEnd: Date | string | null | undefined
+  packageTier: string
+  now?: Date
+}): "owned" | "blocked" | "purchase" {
+  if (input.ownedTier === input.packageTier) return "owned"
+  return isDowngradeBlocked({
+    subscriptionStatus: null,
+    planTier: input.ownedTier,
+    currentPeriodEnd: input.currentPeriodEnd,
+    targetTier: input.packageTier,
+    now: input.now,
+  })
+    ? "blocked"
+    : "purchase"
+}
+
+/** "Dönem sonunda alınabilir" düğmesinin altındaki kısa açıklama (#1193). */
+export const PLAN_BLOCKED_CAPTION =
+  "Ödenmiş dönem sürerken paket değiştirilemez; mevcut paketiniz dönem sonuna kadar devam eder, ardından Servis Paketi’ni alabilirsiniz."

@@ -1,10 +1,12 @@
 "use server"
 
+import { gateOkFalse, resolveGate, type GateOkFalse } from "@/lib/action-gate-result"
 import { z } from "zod/v4"
 import bcrypt from "bcryptjs"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
+import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
 import { prisma } from "@/lib/db"
@@ -43,14 +45,7 @@ function revalidateMembers() {
 }
 
 type Ok = { ok: true; inviteUrl?: string }
-/**
- * `code` yalnız arayüzün AYRI davranması gereken hatalar için doldurulur —
- * koltuk limiti düz bir hata satırı değil, paket yükseltme yönlendirmesi
- * göstermeli (BAK-37).
- */
-type ErrCode = "seat_limit"
-type Err = { ok: false; error: string; code?: ErrCode }
-type Result = Ok | Err
+type Result = Ok | Err | GateOkFalse
 
 /** Geçici şifre YALNIZ bu cevapta görünür; DB'de bcrypt özeti durur, log'a hiç düşmez. */
 export type IssuedCredentials = {
@@ -58,7 +53,7 @@ export type IssuedCredentials = {
   username: string
   tempPassword: string
 }
-type CredentialsResult = { ok: true; credentials: IssuedCredentials } | Err
+type CredentialsResult = { ok: true; credentials: IssuedCredentials } | Err | GateOkFalse
 
 const roleSchema = z.enum(["cirak", "usta", "manager", "owner"])
 const inviteSchema = z.object({
@@ -87,27 +82,6 @@ const localMemberSchema = z.object({
 const USERNAME_FORMAT_MESSAGE =
   "Kullanıcı adı yalnız küçük harf, rakam, nokta, tire ve alt tire içerebilir."
 const USERNAME_TAKEN_MESSAGE = "Bu kullanıcı adı iş yerinizde zaten kullanılıyor."
-
-function fail(error: string, code?: ErrCode): Err {
-  return code ? { ok: false, error, code } : { ok: false, error }
-}
-
-/**
- * Bilinen hataları (`SeatLimitError`, kapı hataları) kullanıcının okuyabileceği
- * cevaba çevirir.
- *
- * Prisma hatalarının mesajı BİLEREK dışarı verilmez: kullanıcıya "Unique
- * constraint failed on the fields: (`workshopId`, `username`)" göstermek hem
- * anlamsız hem de şema detayı sızdırır. Onlar `code` taşıdıkları için ayırt
- * edilir (davet kabul akışındaki desenin aynısı) ve sunucuya loglanır.
- */
-function toErr(e: unknown, fallback = "İşlem başarısız"): Err {
-  if (e instanceof SeatLimitError) return fail(e.message, "seat_limit")
-  const code = (e as { code?: string })?.code
-  if (e instanceof Error && !code) return fail(e.message || fallback)
-  console.error("[team-actions] beklenmeyen hata:", e)
-  return fail(fallback)
-}
 
 /** Prisma benzersizlik ihlali `User.username` üzerinde mi? */
 function isUsernameConflict(error: unknown): boolean {
@@ -144,7 +118,9 @@ async function sendInviteEmail(opts: {
 
 /** Invite a teammate by e-mail. Owner/manager only. */
 export async function inviteMemberAction(formData: FormData): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
 
@@ -257,7 +233,9 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
 
 /** Re-issue a pending invite (new token + e-mail). */
 export async function resendInviteAction(inviteId: string): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const invite = await prisma.invite.findUnique({ where: { id: inviteId } })
@@ -299,7 +277,9 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
 
 /** Revoke a pending invite (its link dies immediately). */
 export async function revokeInviteAction(inviteId: string): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const invite = await prisma.invite.findUnique({ where: { id: inviteId } })
@@ -317,7 +297,9 @@ export async function revokeInviteAction(inviteId: string): Promise<Result> {
 
 /** Change a member's role. Guards: self, rank, assign-rank, last-owner. */
 export async function updateMemberRoleAction(userId: string, role: string): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     const parsed = roleSchema.safeParse(role)
@@ -393,7 +375,9 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
 
 /** Activate / deactivate a member's seat. Guards: self, rank, last-owner. */
 export async function setMemberActiveAction(userId: string, isActive: boolean): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     if (userId === user.id) return fail("Kendinizi devre dışı bırakamazsınız.")
@@ -496,7 +480,9 @@ export async function checkUsernameAvailabilityAction(
  * bunu açıkça söyleyip yükseltmeye yönlendirir (bkz. `seatLimitMessage`).
  */
 export async function createLocalMemberAction(formData: FormData): Promise<CredentialsResult> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
 
@@ -614,7 +600,9 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
  * sahibine haber vermeden devralmanın kısa yolu olurdu.
  */
 export async function resetMemberPasswordAction(userId: string): Promise<CredentialsResult> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     if (userId === user.id) {
@@ -684,7 +672,9 @@ export async function setMemberTechnicianAction(
   userId: string,
   technicianId: string | null
 ): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
 
@@ -727,7 +717,9 @@ export async function setMemberTechnicianAction(
 }
 
 export async function assignMemberTeamAction(userId: string, teamId: string): Promise<Result> {
-  const { user } = await requireWritableWorkshop("team.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
   try {
     assertCanManageTeam(user)
     if (userId === user.id) return fail("Kendi ekibinizi buradan değiştiremezsiniz.")

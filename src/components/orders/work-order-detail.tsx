@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { GENERIC_REQUEST_ERROR, responseErrorMessage } from "@/lib/response-error-message"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -118,6 +119,8 @@ import { PhotoSourceButtons } from "@/components/intake/photo-source-buttons"
 import { orderQuickActions, type OrderQuickAction } from "@/lib/orders/quick-actions"
 import type { PartsAddType, PurchaseAddContext } from "@/components/orders/parts-labor-grid"
 import type { SupplierInfo } from "@/components/technician/purchase-form-sheet"
+import { branchFetch, branchFetchErrorMessage, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 // Header aksiyon ikonları (eski orders ekranıyla aynı görünüm). Hedef duruma göre;
 // geri dönüş geçişi ileri geçişin ikonunu almasın diye `ORDER_BACK_ACTION_ICONS`
@@ -245,6 +248,8 @@ export function WorkOrderDetail({
   canReopen = false,
   canEditInfo = false,
   canPurchase = false,
+  canSendReminder = false,
+  canToggleShare = false,
   suppliers = [],
   enabledFeatures,
   currentTier,
@@ -269,6 +274,11 @@ export function WorkOrderDetail({
   // #1070 — dış alım parça ekleme (`procurement` planda açık + `parts.purchase`).
   // Karar SUNUCUDA verilir; asıl kapı `addPurchaseItemAction`ta.
   canPurchase?: boolean
+  // Tahsilat hatırlatması (`cashbox.manage`) ve paylaşım bağlantısını açıp kapatma
+  // (`order.status`). Karar SUNUCUDA verilir (route'lar aynı izinle 403 döner);
+  // burada yalnız görünürlük.
+  canSendReminder?: boolean
+  canToggleShare?: boolean
   // Dış alım formunun tedarikçi önerileri; yalnız `canPurchase` iken yüklenir.
   suppliers?: SupplierInfo[]
   enabledFeatures: readonly GatedFeature[]
@@ -422,7 +432,7 @@ export function WorkOrderDetail({
   useEffect(() => () => { photoUrlsRef.current.forEach(URL.revokeObjectURL) }, [])
 
   // Share
-  const [shareToken, setShareToken] = useState(intake.shareLinks[0]?.token || "")
+  const [generatedShareToken, setShareToken] = useState(intake.shareLinks[0]?.token || "")
 
   // Delivery OTP
   const [deliveryOtpMode, setDeliveryOtpMode] = useState(false)
@@ -433,7 +443,7 @@ export function WorkOrderDetail({
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(`/api/orders/${order.id}/status`, {
+      const res = await branchFetch(`/api/orders/${order.id}/status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus }),
@@ -445,8 +455,8 @@ export function WorkOrderDetail({
       }
       setError(data.error || "Durum güncellenemedi")
       return false
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
       return false
     } finally {
       setLoading(false)
@@ -486,14 +496,14 @@ export function WorkOrderDetail({
       formData.set("discountAmount", String(liraToKurus(Math.max(0, Number(metaDraft.discountAmount) || 0))))
       formData.set("taxRate", String(percentToBps(Number(metaDraft.taxRate) || 0)))
       formData.set("notes", metaDraft.notes)
-      const res = await fetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
+      const res = await branchFetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         setEditingMeta(false)
         router.refresh()
       } else setError(data.error || "Bilgiler güncellenemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -521,15 +531,15 @@ export function WorkOrderDetail({
       formData.set("discountAmount", String(order.discountAmount ?? 0))
       formData.set("taxRate", String(STANDARD_TAX_BPS))
       formData.set("notes", order.notes ?? "")
-      const res = await fetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
+      const res = await branchFetch(`/api/orders/${order.id}/meta`, { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         setMetaDraft((draft) => ({ ...draft, taxRate: String(bpsToPercent(STANDARD_TAX_BPS)) }))
         toast.success(`Araç kabulüne %${bpsToPercent(STANDARD_TAX_BPS)} KDV uygulandı`)
         router.refresh()
       } else setError(data.error || "KDV oranı uygulanamadı")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -557,7 +567,7 @@ export function WorkOrderDetail({
     setSavingInfo(true)
     setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}`, {
+      const res = await branchFetch(`/api/intakes/${intake.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -576,8 +586,8 @@ export function WorkOrderDetail({
         setEditingInfo(false)
         router.refresh()
       } else setError(data.error || "Bilgiler güncellenemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setSavingInfo(false)
     }
@@ -626,7 +636,7 @@ export function WorkOrderDetail({
 
   // Tek kare gönderir. Sunucu sözleşmesi değişmedi (istek başına bir dosya);
   // toplu yükleme istemcide sıralı tekrar ile yapılır.
-  async function uploadPhoto(file: File | null): Promise<{ ok: boolean; error?: string }> {
+  async function uploadPhoto(file: File | null): Promise<{ ok: boolean; error?: string; branchClosed?: boolean }> {
     const formData = new FormData()
     formData.set("intakeFormId", intake.id)
     formData.set("type", photoType)
@@ -635,11 +645,14 @@ export function WorkOrderDetail({
     if (photoPhase) formData.set("phase", photoPhase)
     if (file) formData.set("file", file)
     try {
-      const res = await fetch("/api/intakes/photos", { method: "POST", body: formData })
+      const res = await branchFetch("/api/intakes/photos", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) return { ok: true }
       return { ok: false, error: data.error || "Fotoğraf eklenemedi" }
-    } catch {
+    } catch (err) {
+      if (isBranchClosedSessionError(err)) {
+        return { ok: false, error: BRANCH_CLOSED_SESSION_MESSAGE, branchClosed: true }
+      }
       return { ok: false, error: "Bir hata oluştu" }
     }
   }
@@ -670,14 +683,19 @@ export function WorkOrderDetail({
     const failed: PendingPhoto[] = []
     let firstError = ""
     let done = 0
-    for (const pending of pendingPhotos) {
+    for (const [index, pending] of pendingPhotos.entries()) {
       const result = await uploadPhoto(pending.file)
       if (result.ok) {
         done++
         setUploadedCount(done)
       } else {
-        failed.push(pending)
         if (!firstError) firstError = result.error ?? ""
+        // Kapalı şube (#1294): kalan kareleri yeniden POST etme; hepsi tekrar denenebilir kalsın.
+        if (result.branchClosed) {
+          failed.push(...pendingPhotos.slice(index))
+          break
+        }
+        failed.push(pending)
       }
     }
 
@@ -705,14 +723,14 @@ export function WorkOrderDetail({
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/share`, { method: "POST" })
+      const res = await branchFetch(`/api/intakes/${intake.id}/share`, { method: "POST" })
       const data = await res.json()
       if (data.success) {
         setShareToken(data.token)
         router.refresh()
       } else setError(data.error || "Link oluşturulamadı")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -721,14 +739,14 @@ export function WorkOrderDetail({
   async function handleRequestDeliveryOtp() {
     setLoading(true); setError(""); setDeliverySentCode(null); setDeliveryOtpCode("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/delivery-otp`, { method: "POST" })
+      const res = await branchFetch(`/api/intakes/${intake.id}/delivery-otp`, { method: "POST" })
       const data = await res.json() as { success?: boolean; otpCode?: string; error?: string }
       if (data.success) {
         setDeliveryOtpMode(true)
         setDeliverySentCode(data.otpCode ?? null)
       } else setError(data.error || "Kod gönderilemedi")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -737,7 +755,7 @@ export function WorkOrderDetail({
   async function handleVerifyDeliveryOtp() {
     setLoading(true); setError("")
     try {
-      const res = await fetch(`/api/intakes/${intake.id}/delivery-otp/verify`, {
+      const res = await branchFetch(`/api/intakes/${intake.id}/delivery-otp/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: deliveryOtpCode }),
@@ -750,8 +768,8 @@ export function WorkOrderDetail({
         router.refresh()
       }
       else setError(data.error || "Doğrulama başarısız")
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }
@@ -832,6 +850,15 @@ export function WorkOrderDetail({
     ? intake.approvals[0].status === "verified" ? "verified" as const : "pending" as const
     : "none" as const
 
+  // Panel en son linki isActive'den bağımsız yükler; devre dışı link aktifmiş
+  // gibi sunulmaz (aç/PDF/WhatsApp/kopyala gizlenir), yalnız yeniden etkinleştirilir.
+  const shareLink = intake.shareLinks[0]
+  // Token props'tan türetilir: başka sekmede yeni link oluşturulursa refresh sonrası
+  // eylemler eski (devre dışı) token'ı göstermez. Yerel durum yalnız yeni oluşturulan
+  // link refresh ile props'a gelene kadar köprüdür.
+  const shareToken = shareLink?.token || generatedShareToken
+  // Yeni oluşturulan link router.refresh() gelene dek props'ta yoktur → aktif say.
+  const shareActive = shareLink ? shareLink.isActive : Boolean(shareToken)
   const shareLinkFull = shareToken
     ? (typeof window !== "undefined" ? `${window.location.origin}/s/${shareToken}` : `/s/${shareToken}`)
     : null
@@ -1015,11 +1042,13 @@ export function WorkOrderDetail({
         ) : (
           <>
             <div className="flex items-center gap-2 text-xs">
-              {intake.shareLinks[0]?.isActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
-              <span className={intake.shareLinks[0]?.isActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
-                {intake.shareLinks[0]?.isActive ? "Link aktif" : "Link devre dışı"}
+              {shareActive ? <Eye className="size-3.5 text-success-strong" /> : <EyeOff className="size-3.5 text-destructive-strong" />}
+              <span className={shareActive ? "text-success-strong font-medium" : "text-destructive-strong font-medium"}>
+                {shareActive ? "Link aktif" : "Link devre dışı"}
               </span>
             </div>
+            {shareActive ? (
+              <>
             <Button variant="outline" className="w-full justify-start" asChild>
               <Link href={`/s/${shareToken}`} target="_blank" rel="noopener noreferrer">
                 <FileText className="size-4 text-muted-foreground" /> Müşteri Çıktısını Aç
@@ -1043,27 +1072,41 @@ export function WorkOrderDetail({
             >
               <Share2 className="size-4" /> WhatsApp ile Paylaş
             </Button>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Bağlantı devre dışı; müşteri çıktısı, PDF ve WhatsApp paylaşımı yeniden etkinleştirilene kadar kapalı.
+              </p>
+            )}
             <div className="flex gap-2">
+              {canToggleShare && shareLink && (
               <Button
                 type="button"
                 variant="outline"
                 size="compact"
                 onClick={async () => {
-                  const linkId = intake.shareLinks[0]?.id
-                  if (!linkId) return
+                  const linkId = shareLink.id
                   try {
-                    await fetch(`/api/intakes/${intake.id}/share-visibility`, {
+                    const res = await branchFetch(`/api/intakes/${intake.id}/share-visibility`, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ linkId, isActive: !intake.shareLinks[0].isActive }),
+                      body: JSON.stringify({ linkId, isActive: !shareLink.isActive }),
                     })
+                    if (!res.ok) {
+                      toast.error(await responseErrorMessage(res))
+                      return
+                    }
                     router.refresh()
-                  } catch {}
+                  } catch (err) {
+                    toast.error(branchFetchErrorMessage(err, GENERIC_REQUEST_ERROR))
+                  }
                 }}
                 className="flex-1"
               >
-                {intake.shareLinks[0]?.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
+                {shareLink.isActive ? <><EyeOff className="size-3.5" /> Devre Dışı</> : <><Eye className="size-3.5" /> Etkinleştir</>}
               </Button>
+              )}
+              {shareActive && (
               <Button
                 type="button"
                 variant="outline"
@@ -1073,6 +1116,7 @@ export function WorkOrderDetail({
               >
                 <LinkIcon className="size-3.5" /> Kopyala
               </Button>
+              )}
             </div>
           </>
         )}
@@ -1612,6 +1656,7 @@ export function WorkOrderDetail({
               <PaymentHistoryCard
                 orderId={order.id}
                 collectionsLocked={collectionsLocked}
+                canSendReminder={canSendReminder}
                 grandTotal={order.totals.grandTotal}
                 hasAnyPrice={order.totals.hasAnyPrice}
                 paidAmount={order.paidAmount}

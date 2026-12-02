@@ -104,26 +104,44 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
       form.append("id", reminder.id)
 
       switch (action) {
-        case "complete":
-          await completeReminderAction(form)
+        case "complete": {
+          const res = await completeReminderAction(form)
+          if (res?.error) {
+            setActionError(res.error)
+            return
+          }
           router.refresh()
           break
-        case "cancel":
-          await cancelReminderAction(form)
+        }
+        case "cancel": {
+          const res = await cancelReminderAction(form)
+          if (res?.error) {
+            setActionError(res.error)
+            return
+          }
           router.refresh()
           break
+        }
         case "create-appointment": {
           const result = await createAppointmentFromReminderAction(form)
-          if (result?.redirect) {
+          if ("gate" in result) {
+            setActionError(result.error)
+            return
+          }
+          if (result.redirect) {
             router.push(result.redirect)
+            return
+          }
+          if (result.error) {
+            setActionError(result.error)
             return
           }
           router.refresh()
           break
         }
       }
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Bir hata oluştu")
+    } catch {
+      setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
     } finally {
       setActionLoading(false)
     }
@@ -138,11 +156,15 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
       form.append("id", reminder.id)
       form.append("dueDate", postponeDate)
       form.append("dueMileage", postponeMileage)
-      await postponeReminderAction(form)
+      const res = await postponeReminderAction(form)
+      if (res?.error) {
+        setActionError(res.error)
+        return
+      }
       router.refresh()
       setShowPostpone(false)
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Bir hata oluştu")
+    } catch {
+      setActionError("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
     } finally {
       setActionLoading(false)
     }

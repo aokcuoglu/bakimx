@@ -10,7 +10,7 @@ import {
   verifyProcurementWebhook,
 } from "./webhook"
 import { applyExternalProcurementProjection, pollCompletionGuard } from "./service"
-import { contractOrder } from "./contract-v2.fixtures"
+import { contractOrder, contractOrderWithCustomerRef } from "./contract-v2.fixtures"
 import type { ProcurementOrder, ProcurementStatus } from "./types"
 
 const secret = "test-webhook-secret"
@@ -21,6 +21,17 @@ const order = { ...contractOrder, id: "remote-1" }
 const envelope = procurementWebhookSchema.parse({
   specVersion: "1.0", eventId: "evt-1", eventType: "partner.order.updated",
   occurredAt: "2026-08-21T20:01:00.000Z", partnerId: "bakimx", order,
+})
+
+describe("customerRef (contract 2.5)", () => {
+  const event = { specVersion: "1.0", eventId: "evt-ref", eventType: "partner.order.updated", occurredAt: "2026-08-21T20:01:00.000Z", partnerId: "bakimx" }
+
+  test("partner.order.updated parses with and without customerRef", () => {
+    const without = parseGetirbakimWebhook({ ...event, order })
+    expect(without?.kind === "order" && without.event.order.customerRef).toBeUndefined()
+    const withRef = parseGetirbakimWebhook({ ...event, order: { ...contractOrderWithCustomerRef, id: "remote-1" } })
+    expect(withRef?.kind === "order" && withRef.event.order.customerRef).toBe("cust-42")
+  })
 })
 
 const STATUS_STEP: Record<ProcurementStatus, number> = { REQUESTED: 1, CONFIRMED: 2, SHIPPED: 3, COMPLETED: 4, CANCELLED: 5 }

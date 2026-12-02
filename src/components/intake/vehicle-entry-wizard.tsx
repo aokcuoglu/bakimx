@@ -32,10 +32,11 @@ import { PlateScanner } from "@/components/intake/plate-scanner"
 import { RegistrationCameraScanner } from "@/components/intake/registration-camera-scanner"
 import { RuhsattanOku, type RuhsattanOkuResult } from "@/components/vehicles/ruhsattan-oku"
 import { AddonGate } from "@/components/billing/addon-gate"
-import { IntakeDuplicatePhoneNotice, IntakeOwnerCard } from "@/components/intake/intake-owner-card"
+import { IntakeOwnerCard } from "@/components/intake/intake-owner-card"
+import { DuplicateCustomerNotice, EDIT_PHONE_HINT, revealDuplicateNotice } from "@/components/customers/duplicate-customer-notice"
 import { VehiclePhotoCapture, createPendingVehiclePhoto, type PendingVehiclePhoto } from "@/components/intake/vehicle-photo-capture"
 import { updateCustomerContactAction } from "@/app/(app)/customers/actions"
-import { ALLOW_DUPLICATE_PHONE_FIELD, type ExistingCustomer } from "@/lib/customers/duplicate-phone"
+import { ALLOW_DUPLICATE_PHONE_FIELD, type DuplicateKind, type ExistingCustomer } from "@/lib/customers/duplicate-phone"
 import { dataUrlToBlob } from "@/lib/image/data-url"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { CrossWorkshopHistoryLoader } from "@/components/vehicles/cross-workshop-history"
@@ -67,11 +68,17 @@ import {
   type IdentityConflict,
   type OwnerFields,
 } from "@/lib/intake/entry-wizard"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type VehicleResult = Extract<UnifiedResult, { kind: "vehicle" }>
 type CustVehicle = { id: string; plate: string; brand: string; model: string }
 type OwnerSeed = { isCorporate: boolean; firstName: string; lastName: string; companyName: string; label: string }
-type DuplicatePhoneResponse = { error?: string; existingCustomer?: ExistingCustomer; existingCustomers?: ExistingCustomer[] }
+type DuplicatePhoneResponse = {
+  error?: string
+  duplicateKind?: DuplicateKind
+  existingCustomer?: ExistingCustomer
+  existingCustomers?: ExistingCustomer[]
+}
 
 /** Sunucunun "telefon başka müşteride kayıtlı" yanıtından eşleşme listesi. */
 function duplicatesFrom(data: DuplicatePhoneResponse): ExistingCustomer[] {
@@ -104,7 +111,7 @@ const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 /** Müşterinin kayıtlı araçları (müşteri seçilince "Aracı seçin" listesi). */
 function fetchCustomerVehicles(customerId: string): Promise<CustVehicle[]> {
-  return fetch(`/api/vehicles?customerId=${encodeURIComponent(customerId)}`)
+  return branchFetch(`/api/vehicles?customerId=${encodeURIComponent(customerId)}`)
     .then((r) => r.json())
     .then((d: unknown) => {
       const arr = Array.isArray(d) ? d : []
@@ -288,6 +295,7 @@ export function VehicleEntryWizard({
   const [ownerOriginal, setOwnerOriginal] = useState<{ vehicleId: string; customerId: string; fields: OwnerFields } | null>(null)
   const [ownerLoading, setOwnerLoading] = useState(false)
   const [ownerDupes, setOwnerDupes] = useState<ExistingCustomer[]>([])
+  const [ownerDupeKind, setOwnerDupeKind] = useState<DuplicateKind>("phone")
   const ownerPrefillFor = useRef("")
   // Müşteri açıldı ama araç kaydı düştüyse tekrar denemede ikinci müşteri açılmasın.
   // Müşteriden açılan odaklı kabulde (#832) bu müşteri "zaten var" sayılır:
@@ -397,7 +405,7 @@ export function VehicleEntryWizard({
     // modundaki çift çağrısında ilk çalıştırma işareti koyar, cleanup isteği iptal
     // eder ve ikinci çalıştırma erken dönerdi — araç hiç hidrate olmazdı.
     let active = true
-    fetch(`/api/vehicles/${vid}`)
+    branchFetch(`/api/vehicles/${vid}`)
       .then((r) => r.json())
       .then((v: unknown) => {
         if (!active || !v || typeof v !== "object" || "error" in v) return
@@ -442,7 +450,7 @@ export function VehicleEntryWizard({
     const controller = new AbortController()
     const t = setTimeout(() => {
       setSearching(true)
-      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal: controller.signal })
+      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal: controller.signal })
         .then((r) => r.json())
         .then((d) => setResults(Array.isArray(d?.results) ? d.results : []))
         .catch(() => { if (!controller.signal.aborted) setResults([]) })
@@ -476,7 +484,7 @@ export function VehicleEntryWizard({
     }
     let active = true
     const t = setTimeout(() => {
-      fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(plate)}`)
+      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(plate)}`)
         .then((r) => r.json())
         .then((d: unknown) => {
           if (!active) return
@@ -500,7 +508,7 @@ export function VehicleEntryWizard({
   const ownerDupesRef = useRef<HTMLDivElement>(null)
   const hasOwnerDupes = ownerDupes.length > 0
   useEffect(() => {
-    if (hasOwnerDupes) ownerDupesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    if (hasOwnerDupes) revealDuplicateNotice(ownerDupesRef.current)
   }, [hasOwnerDupes])
 
   // ——— Odaklı plaka akışı: plaka kayıtlıysa müşteri kartını sahiple doldur ———
@@ -523,7 +531,7 @@ export function VehicleEntryWizard({
     if (ownerPrefillFor.current === dupVehicleId) return
     let active = true
     const t = setTimeout(() => setOwnerLoading(true), 0)
-    fetch(`/api/vehicles/${dupVehicleId}`)
+    branchFetch(`/api/vehicles/${dupVehicleId}`)
       .then((r) => r.json())
       .then((v: unknown) => {
         if (!active || !v || typeof v !== "object" || "error" in v) return
@@ -750,7 +758,7 @@ export function VehicleEntryWizard({
       if (catalogIds.brandId) vf.set("catalogBrandId", String(catalogIds.brandId))
       if (catalogIds.modelId) vf.set("catalogModelId", String(catalogIds.modelId))
       if (catalogIds.vehicleTypeId) vf.set("catalogVehicleTypeId", String(catalogIds.vehicleTypeId))
-      const res = await fetch("/api/vehicles", { method: "POST", body: vf })
+      const res = await branchFetch("/api/vehicles", { method: "POST", body: vf })
       const data = (await res.json()) as { success?: boolean; id?: string; error?: string }
       if (!data?.success || !data.id) { setError(data?.error || "Araç oluşturulamadı"); return }
       // Odaklı akışta müşteriden açılan yeni araç da onay ekranına değil, plaka
@@ -769,8 +777,8 @@ export function VehicleEntryWizard({
         return
       }
       setStep("confirm")
-    } catch {
-      setError("Bir hata oluştu, lütfen tekrar deneyin.")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu, lütfen tekrar deneyin."))
     } finally {
       if (!opening) setSaving(false)
     }
@@ -823,6 +831,7 @@ export function VehicleEntryWizard({
         try {
           const res = await updateCustomerContactAction(ownerOriginal.customerId, ownerFormData(ownerForm, !!opts.allowDuplicatePhone))
           if ("error" in res && res.error) {
+            setOwnerDupeKind(("duplicateKind" in res && res.duplicateKind) || "phone")
             setOwnerDupes(duplicatesFrom(res))
             setError(res.error)
             return
@@ -845,11 +854,12 @@ export function VehicleEntryWizard({
     if (!created) {
       setSaving(true)
       try {
-        const res = await fetch("/api/customers", { method: "POST", body: ownerFormData(ownerForm, !!opts.allowDuplicatePhone) })
+        const res = await branchFetch("/api/customers", { method: "POST", body: ownerFormData(ownerForm, !!opts.allowDuplicatePhone) })
         const data = (await res.json()) as DuplicatePhoneResponse & { success?: boolean; id?: string }
         const existing = duplicatesFrom(data)
         if (existing.length) {
           // Mesaj kartın içinde gösterilir; üstte ayrı bir hata kutusu tekrar etmez.
+          setOwnerDupeKind(data.duplicateKind ?? "phone")
           setOwnerDupes(existing)
           setError("")
           return
@@ -857,8 +867,8 @@ export function VehicleEntryWizard({
         if (!data.success || !data.id) { setError(data.error || "Müşteri oluşturulamadı"); return }
         created = { id: data.id, label: ownerLabel(ownerForm), key }
         createdOwner.current = created
-      } catch {
-        setError("Bir hata oluştu, lütfen tekrar deneyin.")
+      } catch (err) {
+        setError(branchFetchErrorMessage(err, "Bir hata oluştu, lütfen tekrar deneyin."))
         return
       } finally {
         setSaving(false)
@@ -1280,11 +1290,18 @@ export function VehicleEntryWizard({
       {/* ——— Adım: araç bilgileri — odaklı plaka akışı ——— */}
       {step === "vehicle" && plateFirst && !ruhsatView && (
         <div className="space-y-5">
-          <IntakeDuplicatePhoneNotice
+          {/* Kaydet düğmesi ekranın altında: uyarı adımın EN ÜSTÜNDE. Yeni
+              plakada her eşleşme "Bu müşteriyi kullan" ile sahip yapılabilir;
+              kayıtlı plakada sahip değişmez, yalnız iletişim güncellenir (#1238). */}
+          <DuplicateCustomerNotice
             ref={ownerDupesRef}
+            kind={ownerDupeKind}
             duplicates={ownerDupes}
             onUseExisting={duplicate ? undefined : (c) => void pickExistingOwner(c)}
-            onConfirm={() => void submitPlateFirst({ allowDuplicatePhone: true })}
+            onCreateAnyway={() => void submitPlateFirst({ allowDuplicatePhone: true })}
+            createAnywayLabel={duplicate ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
+            hint={duplicate ? EDIT_PHONE_HINT : undefined}
+            pending={saving}
           />
           {/* Ruhsat okuma bu ekranın asıl işi değil: başlığın yanında tek düğme.
               Dokununca "Aracı Çek" ile aynı tam ekran kamera açılır (ruhsatı

@@ -53,6 +53,82 @@ Birden fazla worktree tek DB'yi paylaşıp `migrate dev` çalıştırırsa Prism
 yabancı migration'ları **drift** sayar ve reset önerir. Paralel şema işi
 yapıyorsanız o worktree'ye ayrı bir veritabanı verin.
 
+### Şemada görünmeyen ham dizinler
+
+Prisma kısmi (`WHERE …`) ve ifade (`(regexp_replace(…))`) dizinlerini şemada
+ifade edemez; bunlar migration'da ham SQL ile kurulur ve `schema.prisma`'da
+ilgili modelin üstünde `/// DİKKAT — şemada görünmeyen HAM dizin` notu taşır.
+
+| Dizin | Ne yapar | Migration |
+|---|---|---|
+| `LaborSession_one_open_per_order` | İş emri başına en fazla bir açık işçilik sayacı (#1062) | `20261128100000_labor_session_one_open_per_order` |
+| `Customer_workshopId_taxNumberDigits_key` | Atölye başına rakamlara indirgenmiş vergi no tekil, tüm müşteri tipleri; yalnız anlamlı numaralar (≥ 10 hane, tümü aynı rakam değil) (#1251) | `20261201115644_customer_tax_number_unique` |
+
+Kural: `migrate dev`'in ürettiği bir migration bu dizinlerden birini `DROP INDEX`
+ediyorsa **kabul edilmez** — o satırı sil ya da migration'ı yeniden üret. CI'daki
+drift kontrolü (`prisma migrate diff --from-config-datasource --exit-code`) ve
+`migrate dev --create-only` bugün (Prisma 7.8) bu dizinleri fark olarak görmez —
+#1251'de izole DB'de ikisi de boş çıktı verdi. Prisma sürümü yükseldiğinde bu
+değişebilir; o yüzden üretilen migration'ı yine oku.
+
+#### Vergi no dizini: sürüm öncesi kontrol ve kurtarma
+
+Vergi no dizini mükerrer veri varken kurulamaz: migration önce yalnız grup
+sayısını raporlayıp durur (değerleri loga basmaz).
+
+**Sürüm öncesi (salt-okunur) kontrol** — dizinle aynı koşul, tüm müşteri
+tipleri; deploy'dan önce hedef ortamda `0` dönmeli (01-12-2026: dev ve prod `0`):
+
+```sql
+SELECT count(*) FROM (
+  SELECT 1 FROM "Customer"
+  WHERE length(regexp_replace("taxNumber", '[^0-9]', '', 'g')) >= 10
+    AND regexp_replace("taxNumber", '[^0-9]', '', 'g') !~ '^([0-9])\1+$'
+  GROUP BY "workshopId", regexp_replace("taxNumber", '[^0-9]', '', 'g')
+  HAVING count(*) > 1
+) g;
+```
+
+**Mükerrer varken deploy edilirse:** `migrate deploy` **P3018** ile düşer ve
+migration `_prisma_migrations`'a başarısız olarak yazılır. Mükerrerleri silmek
+yetmez — sonraki her `migrate deploy` **P3009** ile düşer. Bu çözülene kadar o
+ortamda bundan **sonraki hiçbir migration uygulanmaz** (deploy'un migrate kapısı
+kırmızı kalır). Kurtarma sırası:
+
+1. Yukarıdaki salt-okunur sayımı o ortamda koş; kaç grup olduğunu gör.
+2. Mükerrerleri Müşteriler › Olası Mükerrerler (`/customers/duplicates`, #1237)
+   ile birleştir; sayım `0` dönene kadar tekrarla.
+3. Başarısız kaydı geri alındı olarak işaretle — o ortamın veritabanına karşı:
+   `bunx prisma migrate resolve --rolled-back 20261201115644_customer_tax_number_unique`.
+   AWS'de (RDS yalnız VPC içinden erişilir) bunu deploy'un migrate adımı gibi
+   tek seferlik bir ECS görevi olarak koş: `deploy-dev-aws.yml` /
+   `deploy-prod-aws.yml`'deki `aws ecs run-task` çağrısı, komut ezmesi
+   `cd /migrate && node node_modules/prisma/build/index.js migrate resolve --rolled-back 20261201115644_customer_tax_number_unique`.
+4. Yeniden deploy et; `migrate deploy` migration'ı baştan uygular.
+
+Geri alma: yeni bir migration ile
+`DROP INDEX "Customer_workshopId_taxNumberDigits_key";` — uygulama kontrolü
+dizin olmadan da çalışır.
+
+### Tetikleyiciyle dolan kolon: `Customer.nameKey` (#1250)
+
+Müşteri adı aramasının boşluk / Türkçe harf duyarsız anahtarı (`"ABC OTO"` →
+`abcoto`, `"IŞIK"` → `isik`). Kolonu uygulama değil `Customer_set_name_key`
+tetikleyicisi doldurur (migration `20261201115343_customer_name_key`): her
+INSERT/UPDATE'te fullName, companyName, firstName+lastName ve contactName
+katlanıp boşlukla birleştirilir, uygulamanın gönderdiği değer ezilir. Katlama
+tablosu `src/lib/customers/name-search.ts` ile birebir aynıdır; birini
+değiştiren diğerini de değiştirir (`name-search.test.ts` karşılaştırır).
+
+- `db push` tetikleyiciyi kurmaz: öyle kurulmuş bir veritabanında kolon boş
+  kalır ve katlanmış arama ("abcoto") hiçbir şey bulmaz — ham `contains` yine
+  çalışır. QA/yerel veritabanını `migrate deploy` ile kurun.
+- Katlama tablosu değişirse yeni bir migration fonksiyonu `CREATE OR REPLACE`
+  eder ve `UPDATE "Customer" SET "nameKey" = ''` ile anahtarları yeniden
+  hesaplatır.
+- Bu kolonda indeks yok (trigram/`pg_trgm` bilinçli olarak eklenmedi); arama
+  atölye indeksiyle daraltılıp tek kolonda `LIKE '%anahtar%'` yapar.
+
 ---
 
 ## 3. Veri-kaybı footgun'ları

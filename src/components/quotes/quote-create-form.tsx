@@ -45,6 +45,7 @@ import {
   quoteSchema,
   type QuoteFormValues,
 } from "@/lib/validations/quote"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 // Katalog/motor alanları TecDoc araması için gerekli (PickerVehicle ile aynı
 // şekil) — /api/customers/[id]/vehicles bunları döner.
@@ -130,7 +131,7 @@ export function QuoteCreateForm({
     setVehicleError("")
     if (!selectId) form.setValue("vehicleId", "")
     try {
-      const res = await fetch(`/api/customers/${custId}/vehicles`)
+      const res = await branchFetch(`/api/customers/${custId}/vehicles`)
       if (!res.ok) throw new Error("Araç listesi yüklenemedi")
       const data = await res.json()
       if (seq !== vehicleRequestSeq.current) return
@@ -146,10 +147,10 @@ export function QuoteCreateForm({
       } else {
         setVehicles(list)
       }
-    } catch {
+    } catch (err) {
       if (seq !== vehicleRequestSeq.current) return
       if (!selectId) setVehicles([])
-      setVehicleError("Araçlar yüklenemedi. Lütfen tekrar deneyin.")
+      setVehicleError(branchFetchErrorMessage(err, "Araçlar yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       if (seq === vehicleRequestSeq.current) setVehicleLoading(false)
     }

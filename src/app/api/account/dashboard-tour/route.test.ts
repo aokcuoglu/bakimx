@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 type Identity = {
   id: string
@@ -10,9 +11,9 @@ type Identity = {
 let identity: Identity | null
 let updated: unknown = null
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   getCurrentUser: async () => identity,
-}))
+}, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({
   prisma: {
     user: {

@@ -17,8 +17,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formatMinor } from "@/lib/billing/pricing"
-import { addonLineLabel } from "@/lib/billing/addon-pricing"
-import { renewalAddonLines, sumAddonLines } from "@/components/billing/order-summary-lines"
+import { addonLineLabel, priceRenewalOrderAddonLines } from "@/lib/billing/addon-pricing"
+import { sumAddonLines } from "@/components/billing/order-summary-lines"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import { getSeatLimit, type SalePlanTier } from "@/lib/plan"
 import { SERVICE_PACKAGE } from "@/lib/plans-catalog"
@@ -97,7 +97,12 @@ export function ManagePlanDialog({
   const pkg = SERVICE_PACKAGE
   const seatTotal = getSeatLimit(pkg.tier, extraSeats)
   const planAmount = getDiscountedPlanPriceMinor(pkg.tier, cycle, referralDiscountBps)
-  const addonLines = renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots)
+  const addonLines = priceRenewalOrderAddonLines({
+    renewal: { keys: paidAddonKeys, paidBranchSlots },
+    selectedKeys: [],
+    addedBranchSlots: 0,
+    cycle,
+  })
   const total = planAmount + sumAddonLines(addonLines)
   const periodEnd =
     currentPeriodEnd != null

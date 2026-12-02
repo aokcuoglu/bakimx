@@ -41,7 +41,9 @@ import {
 } from "@/lib/register-onboarding"
 import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchase"
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
+import { branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 const STEPS = [
   { title: "Şube bilgileri", description: "Ad, iletişim ve adres" },
@@ -97,9 +99,12 @@ const SETUP_LABELS: Record<SetupPreferenceId, string> = {
 export function CreateBranchWizard({
   open,
   onOpenChange,
+  returnFocusFallback,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Açıcı kapanışta DOM'dan kalkmışsa (mobil sheet) odağın döneceği öğe. */
+  returnFocusFallback?: () => HTMLElement | null
 }) {
   const [step, setStep] = useState(0)
   const [submitting, setSubmitting] = useState(false)
@@ -132,7 +137,7 @@ export function CreateBranchWizard({
     preflightAbort.current?.abort()
     const controller = new AbortController()
     preflightAbort.current = controller
-    fetch("/api/branches", { signal: controller.signal, cache: "no-store" })
+    branchFetch("/api/branches", { signal: controller.signal, cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<SlotPreflight>) : null))
       .then((body) => {
         if (controller.signal.aborted) return
@@ -246,7 +251,7 @@ export function CreateBranchWizard({
   async function onSubmit(values: CreateBranchInput) {
     setSubmitting(true)
     try {
-      const res = await fetch("/api/branches", {
+      const res = await branchFetch("/api/branches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
@@ -300,8 +305,8 @@ export function CreateBranchWizard({
       resetAndClose()
       // Hard navigate so layout memberships + session mirror reload together.
       window.location.assign("/dashboard")
-    } catch {
-      toast.error("Şube oluşturulamadı.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Şube oluşturulamadı."))
     } finally {
       setSubmitting(false)
     }
@@ -315,7 +320,7 @@ export function CreateBranchWizard({
         else onOpenChange(true)
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto sm:max-w-xl">
+      <DialogContent returnFocusFallback={returnFocusFallback} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto sm:max-w-xl">
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle>Yeni şube oluştur</DialogTitle>
           <DialogDescription>
@@ -323,7 +328,8 @@ export function CreateBranchWizard({
           </DialogDescription>
           {slots && (
             <p className="text-xs font-medium text-muted-foreground-strong">
-              Kullanılan {slots.used} / {slots.limit} şube hakkı
+              {branchSlotCountLabel({ used: slots.used, limit: slots.limit, pendingCancel: slots.pendingCancel?.quantity ?? 0 })}
+              {slots.pendingCancel && !slots.pendingCancel.applying && ` · ${slots.pendingCancel.quantity} hak dönem sonunda kapanacak`}
             </p>
           )}
         </DialogHeader>

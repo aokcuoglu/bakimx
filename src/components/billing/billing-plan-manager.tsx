@@ -17,10 +17,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BillingCycleToggle } from "./billing-cycle-toggle"
 import { PlanPackages, type BranchSlotsView } from "@/components/billing/plan-packages"
 import type { AddonRowViews } from "@/lib/billing/addon-row-state"
-import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
-import type { AddonLandingReason } from "@/lib/billing/addon-landing"
+import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
+import type { AddonLandingNotice } from "@/lib/billing/addon-landing"
 import { ManagePlanDialog } from "@/components/billing/manage-plan-dialog"
-import { OrderSummaryRows, renewalAddonLines, sumAddonLines } from "@/components/billing/order-summary-lines"
+import { OrderSummaryRows, sumAddonLines } from "@/components/billing/order-summary-lines"
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { AddonPurchaseDialog } from "@/components/billing/addon-purchase-dialog"
@@ -127,7 +127,7 @@ export function BillingPlanManager({
   /** `?addon=` bağlantısından gelen: satın alma penceresi açık başlar. */
   initialAddon?: AddonOrderKey
   /** `?addon=` geldi ama pencere açılmadıysa nedeni (ek özellik bölümünde uyarı). */
-  addonNotice?: { reason: AddonLandingReason; message: string }
+  addonNotice?: AddonLandingNotice
   usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
   /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
   addonCancel?: AddonCancelState
@@ -169,7 +169,12 @@ export function BillingPlanManager({
   const catalogAmount = getPlanPriceMinor(tier, cycle)
   const discountedAmount = getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)
   // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
-  const renewalLines = renewalAddonLines([...paidAddonKeys, ...(selectedAddons ?? [])], cycle, paidBranchSlots + (selectedBranchSlots ?? 0))
+  const renewalLines = priceRenewalOrderAddonLines({
+    renewal: { keys: paidAddonKeys, paidBranchSlots },
+    selectedKeys: selectedAddons ?? [],
+    addedBranchSlots: selectedBranchSlots ?? 0,
+    cycle,
+  })
   const payableAmount = discountedAmount + sumAddonLines(renewalLines)
   const excessSeats = Math.max(0, seatUsage.used - getSeatLimit(tier, extraSeats))
   const periodLabel = cycle === "yearly" ? "yıllık" : "aylık"
@@ -262,6 +267,7 @@ export function BillingPlanManager({
           <PlanPackages
             presentation="settings"
             ownedTier={ownedTier}
+            currentPeriodEnd={currentPeriodEnd}
             workshopName={workshopName}
             hasPendingOrder={hasPendingOrder}
             canPurchase={canPurchase}

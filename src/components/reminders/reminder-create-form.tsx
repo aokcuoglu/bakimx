@@ -27,6 +27,7 @@ import {
 import { Plate } from "@/components/shared/plate"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
+import { GENERIC_ACTION_ERROR, isNextRedirectError } from "@/lib/action-client-error"
 import { reminderSchema, type ReminderFormValues } from "@/lib/validations/reminder"
 
 type CustomerOption = {
@@ -112,9 +113,14 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
       const action = mode === "edit" && reminderId
         ? (await import("@/app/(app)/reminders/actions")).updateReminderAction
         : (await import("@/app/(app)/reminders/actions")).createReminderAction
-      await action(formData)
-    } catch {
-      // Hata zaten toast ile gösterilecek
+      const result = await action(formData)
+      // Kapı sonucu (`gate: true`) da `error` taşır; ikisi aynı Alert'te görünür.
+      if (result?.error) form.setError("root", { message: result.error })
+    } catch (err) {
+      // Başarılı kayıtta action redirect() eder ve istemcideki söz bununla reddedilir;
+      // gezinmeyi yönlendirici yapar (yeniden fırlatmak ikinci bir push üretir). Diğer fırlatmalar kullanıcıya sabit metinle gösterilir.
+      if (isNextRedirectError(err)) return
+      form.setError("root", { message: GENERIC_ACTION_ERROR })
     }
   }
 

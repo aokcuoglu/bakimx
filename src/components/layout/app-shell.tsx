@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { isSidebarlessRoute } from "@/lib/sidebarless-route"
 import { cn } from "@/lib/utils"
 import { BrandLogo } from "@/components/shared/brand-logo"
+import { CreateBranchWizard } from "@/components/branches/create-branch-wizard"
 import { GlobalSearch, type SearchDestination } from "@/components/layout/global-search-box"
 import {
   WorkspaceSwitcher,
@@ -42,7 +43,7 @@ import {
   Search,
   LockKeyhole,
 } from "lucide-react"
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -99,6 +100,11 @@ const MOBILE_CONTENT_HEADING_PATHS = new Set(["/orders/new"])
 
 // Menü sayfası olmadığı hâlde görünür başlığı yalnız bardaydı.
 const BAR_TITLE_ONLY_PATHS = new Set(["/cashbox/payments/new", "/customers/balances"])
+
+/** Mobilde sheet (ve içindeki açıcı) kalkınca odağın döneceği kalıcı öğe: üst bardaki menü düğmesi. */
+function headerMenuTrigger() {
+  return document.querySelector<HTMLElement>('[data-slot="sidebar-inset"] [data-sidebar="trigger"]')
+}
 
 /**
  * Kayıtlı sayfalarda başlığı `PageFrame` çizer; burası yalnız kayıtsız yollar
@@ -204,6 +210,7 @@ export function AppShellChrome({
 }) {
   const [pageHeader, setPageHeader] = useState<PageHeaderState>({ showGlobalSearch: true })
   const [searchOpen, setSearchOpen] = useState(false)
+  const [branchWizardOpen, setBranchWizardOpen] = useState(false)
   const pathname = usePathname()
   const inSettings = isSettingsPath(pathname)
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
@@ -238,6 +245,7 @@ export function AppShellChrome({
           showGlobalSearch={pageHeader.showGlobalSearch ?? true}
           topBannerVisible={topBannerVisible}
           onOpenSearch={() => setSearchOpen(true)}
+          onCreateBranch={() => setBranchWizardOpen(true)}
         />
         {/* `--app-sticky-top` (app-shell.module.css `.inset`): sayfa içi yapışkan
             öğelerin üst barın, deneme şeridinin ve taklit bandının altında durduğu
@@ -260,6 +268,13 @@ export function AppShellChrome({
           enabledFeatures={enabledFeatures}
           role={userIdentity?.role}
         />
+        {workspace?.canCreateBranch && !isTechRole ? (
+          <CreateBranchWizard
+            open={branchWizardOpen}
+            onOpenChange={setBranchWizardOpen}
+            returnFocusFallback={headerMenuTrigger}
+          />
+        ) : null}
         {showDashboardTour ? <DashboardProductTour enabled /> : null}
       </SidebarProvider>
     </SetPageHeaderContext.Provider>
@@ -395,6 +410,7 @@ function AppSidebar({
   showGlobalSearch,
   topBannerVisible,
   onOpenSearch,
+  onCreateBranch,
 }: {
   enabledFeatures?: GatedFeature[]
   userIdentity?: UserIdentity
@@ -403,11 +419,22 @@ function AppSidebar({
   showGlobalSearch: boolean
   topBannerVisible: boolean
   onOpenSearch: () => void
+  onCreateBranch: () => void
 }) {
   const pathname = usePathname()
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
   const inSettings = isSettingsPath(pathname)
   const { isMobile, state, setOpenMobile } = useSidebar()
+
+  // Güvenlik ağı: sheet içindeki herhangi bir bağlantı rota değiştirdiğinde
+  // mobil sheet açık kalmasın. Üst sağlayıcının durumu render sırasında
+  // değiştirilemez (React uyarısı) → efekt; ilk bağlanışta çalışmaz.
+  const lastPathname = useRef(pathname)
+  useEffect(() => {
+    if (lastPathname.current === pathname) return
+    lastPathname.current = pathname
+    setOpenMobile(false)
+  }, [pathname, setOpenMobile])
 
   const visibleGroups = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS).map((group) => ({
     ...group,
@@ -437,6 +464,7 @@ function AppSidebar({
                 currentWorkshopId={workspace.currentWorkshopId}
                 memberships={workspace.memberships}
                 canCreateBranch={workspace.canCreateBranch}
+                onCreateBranch={onCreateBranch}
               />
             ) : (
               <Link

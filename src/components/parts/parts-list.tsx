@@ -54,6 +54,7 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
   const router = useRouter()
   const [search, setSearch] = useState(currentFilters.q)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [deactivating, setDeactivating] = useState<string | null>(null)
 
   function applyFilter(key: string, value: string) {
     const params = new URLSearchParams()
@@ -80,9 +81,21 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
   const hasFilters = currentFilters.q || currentFilters.status !== "all" || currentFilters.category || currentFilters.brand
 
   async function handleDeactivate(id: string) {
-    const { deactivatePartAction } = await import("@/app/(app)/parts/actions")
-    await deactivatePartAction(id)
-    router.refresh()
+    if (deactivating) return
+    setDeactivating(id)
+    try {
+      const { deactivatePartAction } = await import("@/app/(app)/parts/actions")
+      const res = await deactivatePartAction(id)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      router.refresh()
+    } catch {
+      toast.error("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
+    } finally {
+      setDeactivating(null)
+    }
   }
 
   async function handleDelete(id: string) {
@@ -285,7 +298,7 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
                       {part.isActive ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button variant="ghost" size="icon" onClick={() => handleDeactivate(part.id)}>
+                            <Button variant="ghost" size="icon" onClick={() => handleDeactivate(part.id)} disabled={deactivating === part.id}>
                               <Archive className="size-3.5" />
                             </Button>
                           </TooltipTrigger>

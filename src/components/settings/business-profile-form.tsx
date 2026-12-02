@@ -24,6 +24,7 @@ import {
 } from "@/lib/validations/settings"
 import { formatPhoneTR } from "@/lib/format"
 import type { WorkshopPublicContact } from "@/lib/workshop-contact"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type WorkshopData = {
   id: string
@@ -117,7 +118,7 @@ export function BusinessProfileForm({
     setLoading(true)
 
     try {
-      const res = await fetch("/api/workshop", {
+      const res = await branchFetch("/api/workshop", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
@@ -128,8 +129,8 @@ export function BusinessProfileForm({
       } else {
         setError(data.error || "Güncelleme başarısız")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

@@ -29,7 +29,8 @@ const prisma = {
   $transaction: async (fn) => fn(prisma)
 };
 mock.module("@/lib/db", () => ({ prisma }));
-mock.module("@/lib/auth", () => ({ getCurrentUserWithWorkshop: async () => ({ user: { id: "user", workshopId: "tenant" }, workshop: {} }) }));
+let passwordChecks = 0, passwordThrows = false;
+mock.module("@/lib/auth", () => ({ getCurrentUserWithWorkshop: async () => ({ user: { id: "user", workshopId: "tenant" }, workshop: {} }), assertPasswordChanged: () => { passwordChecks++; if (passwordThrows) throw new Error("password_change_required"); } }));
 mock.module("@/lib/plan", () => ({ PlanWriteLockedError: class extends Error {
 }, getPlanState: () => ({ canWrite: true }) }));
 mock.module("@/lib/audit", () => ({ AuditLogAction: async () => {} }));
@@ -63,4 +64,21 @@ const before = sendCount;
 found = false;
 assert.ok((await request("intake")).error);
 assert.equal(sendCount, before);
+found = true;
+sendSuccess = true;
+mode = true;
+let checks = passwordChecks;
+await request("intake");
+assert.equal(passwordChecks, checks + 1, "request applies the password gate");
+checks = passwordChecks;
+await verify("intake", "invalid");
+assert.equal(passwordChecks, checks + 1, "verify applies the password gate");
+passwordThrows = true;
+const sentBefore = sendCount, approvalBefore = approval, statusBefore = status;
+await assert.rejects(() => request("intake"), /password_change_required/);
+assert.equal(sendCount, sentBefore, "no OTP sent when the password gate throws");
+assert.equal(approval, approvalBefore, "no approval created when the password gate throws");
+await assert.rejects(() => verify("intake", sentCode), /password_change_required/);
+assert.equal(status, statusBefore, "no delivery when the password gate throws");
+passwordThrows = false;
 console.log("delivery flow passed: mock, real redaction, hash, wrong code, delivery, failure, tenant");

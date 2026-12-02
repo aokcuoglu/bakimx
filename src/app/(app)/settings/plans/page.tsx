@@ -6,6 +6,7 @@ import { PendingPaymentNotice } from "@/components/billing/pending-payment-notic
 import { getAccountBillingContext } from "@/lib/billing/account-context"
 import { getHavaleInstructions } from "@/lib/billing/provider"
 import { resolveAddonRowViews } from "@/lib/billing/addon-row-state"
+import { slotCancelAfterClose } from "@/lib/billing/branch-slots"
 import { resolveAddonLanding } from "@/lib/billing/addon-landing"
 import { getReferralDiscountBps } from "@/lib/billing/referral-discount"
 import { getBranchCloseOverview } from "@/lib/branches/close-branch-db"
@@ -30,12 +31,30 @@ export default async function SettingsPlansPage({
     canPurchase,
     hasPendingOrder: !!pendingOrder,
     branchCancelPending: addonCancel.branchSlots.pending,
+    addonCancelPending: addonCancel.pending,
   })
   // #1176: şube kapatma yalnız ana şubede, sahibe ve taklit modu dışında görünür.
   const closableBranches =
     isAccountWorkshop && user.role === "owner" && !user.impersonatorAdminId
       ? await getBranchCloseOverview(workshop, user.id)
       : null
+
+  // #1193: kapatma penceresi "Çoklu şube" satırına yalnız kapatmadan SONRA ek hak iptali gerçekten
+  // mümkün olacaksa bağlanır: aynı sunucu kuralı, bir şube eksik kullanımla ve bekleyen sipariş dahil.
+  const canCancelSlotAfterClose = slotCancelAfterClose({
+      hasClosableBranches: closableBranches !== null,
+      canPurchase,
+      isAccountWorkshop,
+      subscriptionStatus: workshop.subscriptionStatus,
+      currentPeriodEnd: workshop.currentPeriodEnd,
+      now: new Date(),
+      addons: workshop.addons,
+      extraBranchSlots: workshop.extraBranchSlots,
+      paidBranchSlots: workshop.paidBranchSlots,
+      used: branchSlots.used,
+      hasPendingOrder: !!pendingOrder,
+      existing: workshop.addonCancellations,
+    })
 
   return (
     <AppShell pageTitle="Paketler" wide workshopName={workshop.name}>
@@ -84,7 +103,7 @@ export default async function SettingsPlansPage({
           branchSlots={branchSlots}
           addonCancel={addonCancel}
         />
-        {closableBranches && <BranchCloseSection branches={closableBranches} />}
+        {closableBranches && <BranchCloseSection branches={closableBranches} slotCancelAfterClose={canCancelSlotAfterClose} />}
       </div>
     </AppShell>
   )

@@ -120,6 +120,11 @@ export type BranchCloseUserPlan = {
  * taşınır (önce ana şube, yoksa en eski üyelik); yalnız bu şubeye ait olan ya da
  * kullanıcı adıyla giriş yapan kullanıcı pasiflenir. Kullanıcı adı atölye içinde
  * tekildir (`@@unique([workshopId, username])`) — taşımak çakışabilir.
+ *
+ * Kural (#1192, R4): kullanıcı adıyla giriş yapan kullanıcı HER ZAMAN pasiflenir,
+ * taşınmaz: giriş kimliği şube giriş kodu + kullanıcı adıdır ve hedef şubede
+ * `@@unique([workshopId, username])` çakışabilir; ayrıca böyle bir üyelik
+ * oluşturan akış yoktur.
  */
 export function planBranchCloseUsers(input: BranchCloseUserPlanInput): BranchCloseUserPlan {
   const plan: BranchCloseUserPlan = { repoint: [], deactivate: [] }

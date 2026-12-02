@@ -122,6 +122,7 @@ export function AdminBilling({
     addonMrrAfterCancellationsLabel: string | null
     monthLabel: string
     monthAddonLabel: string
+    pendingCancellations: { entries: number; accounts: number; due: number }
   }
   /** `confirmBilling` yetkisi. Kapı sunucudadır; bu yalnız 404 üretecek
    *  düğmeleri yetkisiz role göstermemek içindir (BAK-93). */
@@ -129,7 +130,7 @@ export function AdminBilling({
 }) {
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <Stat label="Aktif abonelik" value={String(revenue.activeCount)} />
         <Stat label="Paket MRR" value={revenue.mrrLabel} />
         <Stat
@@ -143,6 +144,11 @@ export function AdminBilling({
         />
         <Stat label="Bu ay tahsil" value={revenue.monthLabel} />
         <Stat label="Bu ay ek özellik" value={revenue.monthAddonLabel} />
+        <Stat
+          label="Bekleyen iptal"
+          value={String(revenue.pendingCancellations.entries)}
+          hint={`${revenue.pendingCancellations.accounts} hesap · ${revenue.pendingCancellations.due} vadesi geçmiş`}
+        />
       </div>
 
       {canConfirm && <StuckTransactionsSection rows={stuckTransactions} />}

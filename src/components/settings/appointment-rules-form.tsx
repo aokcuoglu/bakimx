@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { z } from "zod"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 const appointmentRulesFormSchema = z.object({
   defaultAppointmentDuration: z.coerce
@@ -94,7 +95,7 @@ export function AppointmentRulesForm({ settings }: { settings: SettingsData }) {
     formData.set("reminderTimings", values.reminders.filter(Boolean).join(","))
 
     try {
-      const res = await fetch("/api/settings/appointment-rules", {
+      const res = await branchFetch("/api/settings/appointment-rules", {
         method: "POST",
         body: formData,
       })
@@ -104,8 +105,8 @@ export function AppointmentRulesForm({ settings }: { settings: SettingsData }) {
       } else {
         setError(data.error || "Güncelleme başarısız")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

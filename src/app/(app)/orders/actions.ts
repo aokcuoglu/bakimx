@@ -1,5 +1,7 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
+import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { addTimelineEvent } from "@/lib/intake/timeline"
@@ -37,13 +39,14 @@ import type { OrderStatus, IntakeStatus } from "@prisma/client"
 import { notifyWorkOrderCompleted, notifyPaymentReminder } from "@/lib/communications/triggers"
 import { syncDeliveryToCalendar } from "@/lib/calendar/sync"
 import { z } from "zod/v4"
-import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { lockDamageIntake } from "@/lib/intake/damage"
 import { externalLaborCreatePrices, externalLaborUpdatePrices } from "@/lib/orders/external-labor-cost"
 
 export async function createServiceOrderAction(intakeFormId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const intake = await prisma.vehicleIntakeForm.findFirst({
     where: { id: intakeFormId, workshopId: user.workshopId },
@@ -97,7 +100,9 @@ const orderItemCreateSchema = serviceOrderItemSchema.extend({
 
 export async function addOrderItemAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     serviceOrderId: formData.get("serviceOrderId") as string,
@@ -207,6 +212,7 @@ export async function addOrderItemAction(formData: FormData) {
     const product = await resolveGetirbakimProduct(
       parsed.data.getirbakimProductId,
       parsed.data.sku,
+      workshop.id,
     )
     if (!product) return { error: "GetirBakım ürünü bulunamadı veya şu anda doğrulanamadı" }
     if (!isGetirbakimSelectable(product)) return { error: "Bu GetirBakım ürünü şu anda tedarik edilemiyor" }
@@ -323,7 +329,9 @@ export async function addOrderItemAction(formData: FormData) {
  */
 export async function addPurchaseItemAction(formData: FormData) {
   const { requireWritableFeatureWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableFeatureWorkshop("parts.purchase", "procurement")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("parts.purchase", "procurement"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const serviceOrderId = formData.get("serviceOrderId") as string
   const rawPurchasedAt = (formData.get("purchasedAt") as string) || ""
@@ -506,7 +514,9 @@ export async function addPurchaseItemAction(formData: FormData) {
  */
 export async function updatePurchaseItemAction(itemId: string, orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -777,7 +787,9 @@ async function deleteOrderItemRecord(
 
 export async function removeOrderItemAction(itemId: string, orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -806,7 +818,9 @@ export async function removeOrderItemAction(itemId: string, orderId: string) {
  */
 export async function removePurchaseItemAction(itemId: string, orderId: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("parts.purchase")
+  const gate = await resolveGate(() => requireWritableWorkshop("parts.purchase"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -829,7 +843,9 @@ export async function removePurchaseItemAction(itemId: string, orderId: string) 
 
 export async function updateOrderItemAction(itemId: string, orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
@@ -1076,6 +1092,7 @@ export async function updateOrderStatusAction(orderId: string, status: string) {
   const closeLabor = statusClosesLaborSessions(status)
   const workshopId = user.workshopId
   const txResult = await prisma.$transaction(async (tx) => {
+    await assertBranchOpenTx(tx, workshopId)
     const updated = await tx.serviceOrder.updateMany({
       where: { id: orderId, workshopId },
       data: { status },
@@ -1095,7 +1112,11 @@ export async function updateOrderStatusAction(orderId: string, status: string) {
       new Date(),
     )
     return { sessions: outcome.status === "closed" ? outcome.sessions : [] }
+  }).catch((err: unknown) => {
+    if (err instanceof BranchClosedError) return { branchClosed: err.message }
+    throw err
   })
+  if (txResult && "branchClosed" in txResult) return { error: txResult.branchClosed }
   if (!txResult) return { error: "Servis emri bulunamadı" }
 
   for (const c of txResult.sessions) {
@@ -1230,7 +1251,9 @@ const orderMetaSchema = z.object({
 
 export async function updateOrderMetaAction(orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user, workshop } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     technicianName: formData.get("technicianName") as string,
@@ -1303,7 +1326,9 @@ export async function updateOrderMetaAction(orderId: string, formData: FormData)
  */
 export async function updateOrderInvoiceAction(orderId: string, formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const parsed = orderInvoiceSchema.safeParse({
     invoiceNo: (formData.get("invoiceNo") as string) ?? "",
@@ -1361,7 +1386,9 @@ export async function updateOrderInvoiceAction(orderId: string, formData: FormDa
  */
 export async function updateOrderArrivalReasonAction(orderId: string, reason: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.edit")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.edit"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   // Ayrı `if` bloğu bilinçli: tek satırlık koşulda TS `reason`'ı daraltamıyor.
   let nextReason: ArrivalReasonKey | null = null
@@ -1398,33 +1425,6 @@ export async function updateOrderArrivalReasonAction(orderId: string, reason: st
   return { success: true }
 }
 
-export async function getOrdersAction() {
-  const { requireAuth } = await import("@/lib/auth")
-  const user = await requireAuth()
-  const orders = await prisma.serviceOrder.findMany({
-    where: { workshopId: user.workshopId },
-    include: {
-      intakeForm: { include: { customer: true, vehicle: true } },
-      items: true,
-    },
-    orderBy: { createdAt: "desc" },
-  })
-  return orders
-}
-
-export async function getOrderAction(orderId: string) {
-  const { requireAuth } = await import("@/lib/auth")
-  const user = await requireAuth()
-  const order = await prisma.serviceOrder.findFirst({
-    where: { id: orderId, workshopId: user.workshopId },
-    include: {
-      intakeForm: { include: { customer: true, vehicle: true, damageMarks: { where: { deletedAt: null } }, photos: { where: VISIBLE_PHOTO } } },
-      items: true,
-    },
-  })
-  return order
-}
-
 /**
  * Teslim edilmiş iş emrini yeniden açar (#183 — yalnız Yönetici).
  *
@@ -1439,7 +1439,9 @@ export async function getOrderAction(orderId: string) {
  */
 export async function reopenDeliveredOrderAction(orderId: string, reason: string) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
-  const { user } = await requireWritableWorkshop("order.reopen")
+  const gate = await resolveGate(() => requireWritableWorkshop("order.reopen"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const justification = reason.trim()
   if (justification.length < 5) {
@@ -1455,16 +1457,22 @@ export async function reopenDeliveredOrderAction(orderId: string, reason: string
     return { error: "Yalnız teslim edilmiş araç kabulü yeniden açılabilir" }
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.serviceOrder.updateMany({
-      where: { id: orderId, workshopId: user.workshopId, status: "delivered" },
-      data: { status: "ready_for_delivery" },
+  try {
+    await prisma.$transaction(async (tx) => {
+      await assertBranchOpenTx(tx, user.workshopId)
+      await tx.serviceOrder.updateMany({
+        where: { id: orderId, workshopId: user.workshopId, status: "delivered" },
+        data: { status: "ready_for_delivery" },
+      })
+      await tx.vehicleIntakeForm.updateMany({
+        where: { id: order.intakeFormId, workshopId: user.workshopId, status: "delivered" },
+        data: { status: "ready_for_delivery" },
+      })
     })
-    await tx.vehicleIntakeForm.updateMany({
-      where: { id: order.intakeFormId, workshopId: user.workshopId, status: "delivered" },
-      data: { status: "ready_for_delivery" },
-    })
-  })
+  } catch (err) {
+    if (err instanceof BranchClosedError) return { error: err.message }
+    throw err
+  }
 
   await AuditLogAction(
     user.workshopId,

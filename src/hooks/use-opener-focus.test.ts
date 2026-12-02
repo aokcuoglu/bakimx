@@ -59,15 +59,34 @@ test("menü maddesinden açılınca madde kalkar, odak menünün tetikleyicisine
   expect(item.calls).toHaveLength(0)
 })
 
+test("açan öğe ve menü tetikleyicisi kalkmışsa kalıcı yedeğe dönülür (mobil sheet)", () => {
+  const item = fakeElement(false, "menu-trigger")
+  const headerTrigger = fakeElement(true)
+  const snapshot = captureOpener(fakeDoc(item))
+  const event = fakeEvent()
+  expect(returnFocusTo(event, openerCandidates(snapshot, fakeDoc(null), () => headerTrigger))).toBe(true)
+  expect(headerTrigger.calls).toHaveLength(1)
+})
+
+test("açan öğe bağlıyken yedek kullanılmaz (masaüstü değişmez)", () => {
+  const button = fakeElement(true)
+  const headerTrigger = fakeElement(true)
+  const snapshot = captureOpener(fakeDoc(button))
+  expect(returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null), () => headerTrigger))).toBe(true)
+  expect(button.calls).toHaveLength(1)
+  expect(headerTrigger.calls).toHaveLength(0)
+})
+
 // Kaynak kapısı: üç paylaşılan içerik bileşeni de mekanizmayı bağlar; çağıranın
 // onCloseAutoFocus'ı hook içinde önce çalışır (ezilmez).
 for (const file of ["dialog", "sheet", "alert-dialog"]) {
   test(`ui/${file}.tsx odak dönüşünü bağlar ve Escape guard'ını korur`, () => {
     const source = readFileSync(`src/components/ui/${file}.tsx`, "utf8")
-    expect(source).toContain("useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus)")
+    expect(source).toContain("useOpenerFocus(onOpenAutoFocus, onCloseAutoFocus")
     expect(source).toContain("onOpenAutoFocus={openerFocus.onOpenAutoFocus}")
     expect(source).toContain("onCloseAutoFocus={openerFocus.onCloseAutoFocus}")
-    expect(source).toContain("yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)")
+    // #1208: çağıranın handler'ı toast-odak halkasından geçip guard'a ulaşır.
+    expect(source).toContain("yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))")
   })
 }
 

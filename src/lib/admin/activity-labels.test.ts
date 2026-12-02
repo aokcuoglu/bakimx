@@ -24,4 +24,5 @@ test("iletişim, hatırlatma ve takvim kayıtları kurumsal açıklamalara çevr
 
 test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", () => {
   expect(auditActionLabel("branch_closed")).toBe("Şube kapatıldı")
+  expect(auditActionLabel("branch_reopened")).toBe("Şube yeniden açıldı")
 })

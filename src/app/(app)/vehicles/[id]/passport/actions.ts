@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -21,7 +22,9 @@ export async function createPassportTokenAction(vehicleId: string, data: {
   showReminders?: boolean
   showPaymentStatus?: boolean
 }) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -63,7 +66,9 @@ export async function updatePassportTokenAction(tokenId: string, vehicleId: stri
   showReminders?: boolean
   showPaymentStatus?: boolean
 }) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.vehiclePassportToken.findFirst({
     where: { id: tokenId, workshopId: user.workshopId, vehicleId },
@@ -93,7 +98,9 @@ export async function updatePassportTokenAction(tokenId: string, vehicleId: stri
 }
 
 export async function deletePassportTokenAction(tokenId: string, vehicleId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.vehiclePassportToken.findFirst({
     where: { id: tokenId, workshopId: user.workshopId, vehicleId },

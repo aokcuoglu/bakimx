@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { PhotoLightbox, type LightboxPhoto } from "@/components/shared/photo-lightbox"
 import { PhotoDeleteButton } from "@/components/intake/photo-delete-button"
 import { resolvePhotoSrc } from "@/lib/photos/photo-src"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 export type GalleryPhoto = {
   id: string
@@ -161,7 +162,7 @@ function PhotoThumbnail({ photoId, fileUrl }: { photoId: string; fileUrl: string
     if (fileUrl.startsWith("data:")) return
 
     let cancelled = false
-    fetch(`/api/photos?id=${photoId}`)
+    branchFetch(`/api/photos?id=${photoId}`)
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load")
         return res.blob()
@@ -172,6 +173,7 @@ function PhotoThumbnail({ photoId, fileUrl }: { photoId: string; fileUrl: string
           setLoading(false)
         }
       })
+      // #1322: bilinçli sessiz; N kareden biri, sabit "Yüklenemedi" etiketi. Kapalı-şube metnini sayfa eylemleri gösterir.
       .catch(() => {
         if (!cancelled) {
           setFailed(true)

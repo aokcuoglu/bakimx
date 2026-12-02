@@ -285,13 +285,69 @@ export function branchPurchaseAvailability(i: {
   maxPurchasable: number
   /** Dönem sonunda iptal edilecek ücretli hak (`pendingBranchSlotCancellation`). */
   pendingCancel: number
+  /**
+   * Bekleyen iptalin vadesi geçti, cron henüz uygulamadı (#1193). Dönem de bitmiş
+   * olduğundan `hasPaidPeriod` yanlış olur; "paket gerekir" demek yerine iptalin
+   * uygulanmakta olduğu söylenir (yalnız ana şube dışı nedenlerin önüne geçer).
+   */
+  pendingCancelApplying: boolean
 }): BranchPurchaseAvailability {
   if (!i.isAccountWorkshop) return "notAccount"
+  if (i.pendingCancelApplying && i.pendingCancel > 0) return "cancelPending"
   if (!i.hasPaidPeriod) return "needsPackage"
   if (!i.canPurchase) return "noPermission"
   if (i.pendingCancel > 0) return "cancelPending"
   if (i.maxPurchasable <= 0) return "maxReached"
   return "available"
+}
+
+/**
+ * Şube hakkı sayımı — Paketler başlığı, sihirbaz ve 409 iletisi tek kuraldan (#1193).
+ * Payda bugün tutulan haklardır: limit (iptali bekleyenler düşülmüş) + dönem
+ * sonunda kapanacaklar; böylece "1 / 2" her yüzeyde aynıdır.
+ */
+export function branchSlotRatio(i: { used: number; limit: number; pendingCancel: number }): string {
+  return `${i.used} / ${i.limit + Math.max(0, i.pendingCancel)}`
+}
+
+export function branchSlotCountLabel(i: { used: number; limit: number; pendingCancel: number }): string {
+  return `Kullanılan: ${branchSlotRatio(i)} şube hakkı`
+}
+
+/**
+ * Şube kapatma penceresi "Çoklu şube" satırına bağlansın mı (#1193)? Yalnız bir şube
+ * kapandıktan SONRA ek hak iptali gerçekten mümkün olacaksa: aynı sunucu kuralı,
+ * kullanım bir eksik ve bekleyen sipariş dahil.
+ */
+export function slotCancelAfterClose(i: {
+  hasClosableBranches: boolean
+  canPurchase: boolean
+  isAccountWorkshop: boolean
+  subscriptionStatus: string | null
+  currentPeriodEnd: Date | null
+  now: Date
+  addons: readonly string[]
+  extraBranchSlots: number
+  paidBranchSlots: number
+  /** Kapatmadan ÖNCEki kullanım. */
+  used: number
+  hasPendingOrder: boolean
+  existing: unknown
+}): boolean {
+  if (!i.hasClosableBranches || !i.canPurchase) return false
+  return evaluateBranchSlotCancelEligibility({
+    isAccountWorkshop: i.isAccountWorkshop,
+    subscriptionStatus: i.subscriptionStatus,
+    currentPeriodEnd: i.currentPeriodEnd,
+    now: i.now,
+    quantity: 1,
+    addons: i.addons,
+    extraBranchSlots: i.extraBranchSlots,
+    paidBranchSlots: i.paidBranchSlots,
+    used: Math.max(0, i.used - 1),
+    hasPendingOrder: i.hasPendingOrder,
+    existing: i.existing,
+  }).ok
 }
 
 /** Şube sihirbazında ve 409 yanıtında gösterilen bekleyen ek şube iptali (#1175). */
@@ -408,8 +464,13 @@ export function branchRowActions(i: {
   }
 }
 
-function branchSlotsExhaustedMessage(used: number, limit: number, pendingCancel: BranchSlotCancelNotice | null): string {
-  const head = `Şube hakkınız doldu (${used}/${limit}).`
+function branchSlotsExhaustedMessage(
+  used: number,
+  limit: number,
+  pendingCancel: BranchSlotCancelNotice | null,
+  ratioPending: number,
+): string {
+  const head = `Şube hakkınız doldu (${branchSlotRatio({ used, limit, pendingCancel: ratioPending })}).`
   if (!pendingCancel) return `${head} Yeni şube için ek şube hakkı gerekir.`
   if (pendingCancel.applying) return `${head} Ek şube hakkı iptaliniz uygulanıyor; birkaç dakika sonra tekrar deneyin.`
   if (pendingCancel.resumable) {
@@ -432,8 +493,10 @@ export class BranchSlotsExhaustedError extends Error {
     readonly used: number,
     readonly limit: number,
     readonly pendingCancel: BranchSlotCancelNotice | null = null,
+    /** Payda için kapanacak hak adedi; bildirim yoksa (şube oturumu) da verilebilir (#1193). */
+    ratioPending: number = pendingCancel?.quantity ?? 0,
   ) {
-    super(branchSlotsExhaustedMessage(used, limit, pendingCancel))
+    super(branchSlotsExhaustedMessage(used, limit, pendingCancel, ratioPending))
     this.name = "BranchSlotsExhaustedError"
     this.code = pendingCancel ? "branch_slots_cancel_pending" : "branch_slots_exhausted"
     this.resumable = pendingCancel?.resumable ?? false

@@ -1,7 +1,8 @@
 "use server"
 
+import { gateOkFalse, resolveGate, type GateOkFalse } from "@/lib/action-gate-result"
 import { revalidatePath } from "next/cache"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
@@ -32,6 +33,7 @@ export type CreateAddonOrderInput = {
 export type CreateAddonOrderResult =
   | { ok: true; reference: string; amountMinor: number; method: "card" | "havale" }
   | { ok: false; error: string }
+  | GateOkFalse
 
 /**
  * Açık ücretli dönemde ek özellik siparişi (#829). Yalnız oturumdaki atölye,
@@ -40,7 +42,9 @@ export type CreateAddonOrderResult =
  * atölye ek özellik alamaz, önce paketi yenilemelidir.
  */
 export async function createAddonOrder(input: CreateAddonOrderInput): Promise<CreateAddonOrderResult> {
-  const { user, workshop: sessionWorkshop } = await requireWritableWorkshop("billing.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("billing.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user, workshop: sessionWorkshop } = gate.value
 
   const parsed = addonOrderSchema.safeParse(input)
   if (!parsed.success) {
@@ -168,7 +172,7 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
       revalidatePath("/admin")
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {
-      if ((err as { code?: string })?.code === "P2002") continue
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue
       console.error("[createAddonOrder] failed:", err)
       return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
     }
@@ -176,7 +180,7 @@ export async function createAddonOrder(input: CreateAddonOrderInput): Promise<Cr
   return { ok: false, error: "Sipariş oluşturulamadı. Lütfen tekrar deneyin." }
 }
 
-export type AddonCancelResult = { ok: true; effectiveAt: string } | { ok: false; error: string }
+export type AddonCancelResult = { ok: true; effectiveAt: string } | { ok: false; error: string } | GateOkFalse
 
 /**
  * Ek özelliği dönem sonunda iptal eder (#1052). Hemen kapanmaz ve iade yoktur:
@@ -185,7 +189,9 @@ export type AddonCancelResult = { ok: true; effectiveAt: string } | { ok: false;
  * Uygunluk satır kilidi altında taze veriyle ve bekleyen siparişe karşı denetlenir.
  */
 export async function cancelAddonAtPeriodEnd(input: { key: string }): Promise<AddonCancelResult> {
-  const { user, workshop } = await requireWritableWorkshop("billing.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("billing.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user, workshop } = gate.value
   const parsed = addonCancelSchema.safeParse(input)
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message || "Geçersiz bilgiler" }
@@ -266,7 +272,9 @@ export async function cancelAddonAtPeriodEnd(input: { key: string }): Promise<Ad
  * yalnız adedi gönderir, atölye oturumdan gelir.
  */
 export async function cancelBranchSlotsAtPeriodEnd(input: { quantity: number }): Promise<AddonCancelResult> {
-  const { user, workshop } = await requireWritableWorkshop("billing.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("billing.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user, workshop } = gate.value
   const parsed = branchSlotCancelSchema.safeParse(input)
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message || "Geçersiz bilgiler" }
@@ -369,7 +377,9 @@ export async function cancelBranchSlotsAtPeriodEnd(input: { quantity: number }):
  * uzatırdı.
  */
 export async function resumeAddon(input: { key: string }): Promise<AddonCancelResult> {
-  const { user, workshop } = await requireWritableWorkshop("billing.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("billing.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user, workshop } = gate.value
   const parsed = addonResumeSchema.safeParse(input)
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message || "Geçersiz bilgiler" }

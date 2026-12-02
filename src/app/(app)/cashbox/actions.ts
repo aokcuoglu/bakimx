@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
@@ -25,7 +26,9 @@ const collectionCreateSchema = z.object({
 
 export async function createCollectionAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/cashbox/feature-auth")
-  const { user } = await requireWritableWorkshop("cashbox.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("cashbox.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     customerId: formData.get("customerId") as string,
@@ -139,7 +142,9 @@ export async function createCollectionAction(formData: FormData) {
 
 export async function cancelCollectionAction(collectionId: string, reason?: string) {
   const { requireWritableWorkshop } = await import("@/lib/cashbox/feature-auth")
-  const { user } = await requireWritableWorkshop("cashbox.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("cashbox.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const collection = await prisma.collectionPayment.findFirst({
     where: { id: collectionId, workshopId: user.workshopId },

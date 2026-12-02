@@ -15,6 +15,7 @@ import { LOW_CONFIDENCE_THRESHOLD } from "@/lib/ocr/types"
 import { prepareRegistrationImage } from "@/lib/ocr/prepare-registration-image"
 import { formatPhoneTR } from "@/lib/format"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type Step = "upload" | "processing" | "confirm" | "saving"
 
@@ -116,7 +117,7 @@ export function SmartCaptureRegistration() {
       }
 
       try {
-        const res = await fetch("/api/smart-capture/ocr", {
+        const res = await branchFetch("/api/smart-capture/ocr", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -156,8 +157,8 @@ export function SmartCaptureRegistration() {
           registrationDate: data.result.registrationDate.value,
         })
         setStep("confirm")
-      } catch {
-        setError("Bağlantı hatası. Lütfen tekrar deneyin.")
+      } catch (err) {
+        setError(branchFetchErrorMessage(err, "Bağlantı hatası. Lütfen tekrar deneyin."))
         setStep("upload")
       }
     }
@@ -177,7 +178,7 @@ export function SmartCaptureRegistration() {
     setError("")
 
     try {
-      const res = await fetch("/api/smart-capture/confirm", {
+      const res = await branchFetch("/api/smart-capture/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -196,8 +197,8 @@ export function SmartCaptureRegistration() {
 
       setSaveResult(data)
       setStep("confirm")
-    } catch {
-      setError("Kayıt sırasında bağlantı hatası")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Kayıt sırasında bağlantı hatası"))
       setStep("confirm")
     }
   }

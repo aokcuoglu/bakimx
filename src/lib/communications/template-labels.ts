@@ -25,6 +25,7 @@ const EXACT_LABELS: Record<string, string> = {
   password_reset: "Şifre Sıfırlama",
   workshop_approved: "Hesabınız Onaylandı",
   workshop_rejected: "Başvuru Sonucu",
+  addon_cancellation_cleared: "Ek Özellik İptali Kaldırıldı",
   application_received: "Başvuru Alındı",
   new_application_admin: "Yeni İş Yeri Başvurusu",
   test: "Test Gönderimi",

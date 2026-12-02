@@ -143,6 +143,18 @@ test("düzenleme aksiyonu order.edit yetkisine bağlıdır", () => {
   expect(PAGE).toContain('canEditInfo={actorCan(user, "order.edit")}')
 })
 
+// #1222 — hatırlatma ve paylaşım aç/kapa route'ları izinle 403 döner; düğmeler
+// yetkisizden gizlenir. Karar sunucudan gelir, istemci varsayılanı kapalıdır.
+test("hatırlatma ve paylaşım aç/kapa düğmeleri izne bağlı", () => {
+  expect(SOURCE).toContain("canSendReminder = false")
+  expect(SOURCE).toContain("canToggleShare = false")
+  expect(SOURCE).toContain("{canToggleShare && shareLink && (")
+  expect(SOURCE).toContain("canSendReminder={canSendReminder}")
+  expect(PAGE).toContain('canSendReminder={actorCan(user, "cashbox.manage")}')
+  expect(PAGE).toContain('canToggleShare={actorCan(user, "order.status")}')
+  expect(PANEL).toContain("{canSendReminder && remainingAmount > 0 && hasAnyPrice && (")
+})
+
 /**
  * #881 — hızlı butonlar başlığın hemen altında durur ve asıl düğmelerle aynı
  * kapıdan geçer: tahsilat kilidi hızlı buton ile Ödeme kartındaki "Tahsilat al"
@@ -354,4 +366,17 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   expect(PANEL).toContain("rememberAddOpener?.(addMenuTriggerRef.current)")
   // Kaydırma kancası odağı yalnız istenince taşır.
   expect(SECTION_SCROLL).toContain("if (focus) target.focus({ preventScroll: true })")
+})
+
+/** #1243 — devre dışı link panelden geri açılabilmeli ve aktifmiş gibi sunulmamalı. */
+test("sipariş sayfası paylaşım linkini isActive'den bağımsız yükler", () => {
+  expect(PAGE).toMatch(/shareLinks:\s*\{\s*take:\s*1,\s*orderBy:\s*\{\s*createdAt:\s*"desc"\s*\}\s*\}/)
+  expect(PAGE).not.toMatch(/shareLinks:\s*\{\s*where:\s*\{\s*isActive:\s*true/)
+})
+
+test("paylaşım paneli: etkinleştirme sessiz çıkmaz, devre dışı link aktif sunulmaz", () => {
+  expect(SOURCE).not.toContain("if (!linkId) return")
+  expect(SOURCE).toContain("canToggleShare && shareLink && (")
+  expect(SOURCE).toContain("{shareActive ? (")
+  expect(SOURCE).toContain("{shareActive && (")
 })

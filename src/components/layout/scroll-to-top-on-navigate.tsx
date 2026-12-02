@@ -1,7 +1,86 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import { usePathname } from "next/navigation"
+import { Suspense, useEffect, useRef } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+
+import {
+  alignToHashWhenReady,
+  isHistoryTraversal,
+  popstateLocation,
+  setupFullLoadAlignment,
+  shouldAlignOnNavigation,
+  type DocumentLoadGate,
+  type NavState,
+} from "@/components/layout/hash-target-scroll"
+
+function hashTargetId(): string {
+  const { hash } = window.location
+  let id = hash.slice(1)
+  try {
+    id = decodeURIComponent(id)
+  } catch {
+    // Bozuk kaçış dizisi: ham değerle dene.
+  }
+  return id
+}
+
+/** Bu belgede tam yükleme hizalaması bir kez denenir (#1207): giriş türü belge ömrü boyunca "navigate" kalır. */
+const documentGate: DocumentLoadGate = { handled: false }
+
+/**
+ * Tam sayfa yüklemesi (#1207): doğrudan `/yol#bölüm` girişinde hedef hizalanmaz
+ * ya da içerik gelince kaybolur. Yeniden yükleme / geri-ileri kendi kaydırma
+ * geri yüklemesini yapar.
+ */
+function AlignHashOnFullLoad() {
+  const firstMount = useRef<boolean | null>(null)
+  useEffect(() => {
+    const id = hashTargetId()
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
+    return setupFullLoadAlignment({
+      cell: firstMount,
+      gate: documentGate,
+      hash: id,
+      navigationType: entry?.type,
+      scrollY: window.scrollY,
+      targetPresent: document.getElementById(id) !== null,
+      align: () => alignToHashWhenReady(id, undefined, { alignIfPresent: true }),
+    })
+  }, [])
+  return null
+}
+
+/** Yol ve sorgu değişimini tek yerde, tek popstate bayrağıyla yürütür (#892, #1195, #1207). */
+function NavigationScroll() {
+  const pathname = usePathname()
+  const search = useSearchParams().toString()
+  const previous = useRef({ pathname, search, hash: "" })
+  const historyTraversal = useRef<NavState | null>(null)
+
+  useEffect(() => {
+    const mark = () => {
+      historyTraversal.current = popstateLocation(window.location.pathname, window.location.search)
+    }
+    window.addEventListener("popstate", mark)
+    return () => window.removeEventListener("popstate", mark)
+  }, [])
+
+  useEffect(() => {
+    const prev = previous.current
+    const id = hashTargetId()
+    previous.current = { pathname, search, hash: id }
+    // Bayrak her çalışmada tüketilir: bayat kalıp sonraki gezintiyi yutmaz.
+    // Yalnız bayrağı koyan adımın vardığı konumda geçerlidir (#1261).
+    const traversal = isHistoryTraversal(historyTraversal.current, { pathname, search })
+    historyTraversal.current = null
+    const action = shouldAlignOnNavigation(prev, { pathname, search }, traversal, id, prev.hash)
+    if (action === "top") window.scrollTo({ top: 0, left: 0, behavior: "instant" })
+    else if (action === "wait-for-hash") return alignToHashWhenReady(id)
+    else if (action === "align-hash") return alignToHashWhenReady(id, undefined, { alignIfPresent: true })
+  }, [pathname, search])
+
+  return null
+}
 
 /**
  * Liste → detay geçişinde sayfayı en üste alır (#892).
@@ -17,33 +96,17 @@ import { usePathname } from "next/navigation"
  *
  * Yalnız yol (`pathname`) değişince ve geçiş geri/ileri değilse çalışır:
  * - `?tab=`/filtre gibi arama parametresi geçişleri konumu korur,
- * - URL'de `#hash` varsa hedefe Next kaydırır, dokunulmaz,
+ * - URL'de `#hash` varsa üste alınmaz; hedef henüz DOM'da değilse (loading.tsx
+ *   önce commit olur, Next kaydırmayı o an tüketir) gelince bir kez hizalanır (#1195),
  * - tarayıcı geri'de Next listenin konumunu kendisi geri yükler.
  */
 export function ScrollToTopOnNavigate() {
-  const pathname = usePathname()
-  const previous = useRef(pathname)
-  const historyTraversal = useRef(false)
-
-  useEffect(() => {
-    const mark = () => {
-      historyTraversal.current = true
-    }
-    window.addEventListener("popstate", mark)
-    return () => window.removeEventListener("popstate", mark)
-  }, [])
-
-  useEffect(() => {
-    if (previous.current === pathname) return
-    previous.current = pathname
-    if (historyTraversal.current) {
-      historyTraversal.current = false
-      return
-    }
-    // `#bölüm` bağlantısında hedefe Next kaydırır; üste almak onu bozar.
-    if (window.location.hash) return
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" })
-  }, [pathname])
-
-  return null
+  return (
+    <>
+      <AlignHashOnFullLoad />
+      <Suspense fallback={null}>
+        <NavigationScroll />
+      </Suspense>
+    </>
+  )
 }

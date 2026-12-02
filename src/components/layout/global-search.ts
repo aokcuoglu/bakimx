@@ -1,4 +1,5 @@
 import type { UnifiedResult } from "@/lib/search/unified-results"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 const ORDER_SEARCH_ENDPOINT = "/api/search/orders"
@@ -21,7 +22,7 @@ export async function fetchGlobalSearchResults(query: string): Promise<UnifiedRe
   const q = query.trim()
   if (!q) return []
   try {
-    const res = await fetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
+    const res = await branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
     if (!res.ok) return []
     const data = await res.json()
     return Array.isArray(data?.results) ? (data.results as UnifiedResult[]) : []
@@ -34,7 +35,7 @@ export async function fetchOrderSearchResults(query: string): Promise<OrderSearc
   const q = query.trim()
   if (q.length < 2) return []
   try {
-    const res = await fetch(`${ORDER_SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
+    const res = await branchFetch(`${ORDER_SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
     if (!res.ok) return []
     const data = await res.json()
     return Array.isArray(data?.results) ? (data.results as OrderSearchResult[]) : []

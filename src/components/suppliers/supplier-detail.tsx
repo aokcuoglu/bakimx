@@ -1,6 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -65,15 +67,26 @@ export function SupplierDetail({
   priceByPartId?: Record<string, { purchasePrice: number; currency: string }>
 }) {
   const router = useRouter()
+  const [toggling, setToggling] = useState(false)
 
   async function handleToggleActive() {
-    const { deactivateSupplierAction, reactivateSupplierAction } = await import("@/app/(app)/suppliers/actions")
-    if (supplier.isActive) {
-      await deactivateSupplierAction(supplier.id)
-    } else {
-      await reactivateSupplierAction(supplier.id)
+    if (toggling) return
+    setToggling(true)
+    try {
+      const { deactivateSupplierAction, reactivateSupplierAction } = await import("@/app/(app)/suppliers/actions")
+      const res = supplier.isActive
+        ? await deactivateSupplierAction(supplier.id)
+        : await reactivateSupplierAction(supplier.id)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      router.refresh()
+    } catch {
+      toast.error("İşlem tamamlanamadı. Lütfen tekrar deneyin.")
+    } finally {
+      setToggling(false)
     }
-    router.refresh()
   }
 
   return (
@@ -106,7 +119,7 @@ export function SupplierDetail({
               <Edit3 className="size-3.5 mr-1" /> Düzenle
             </Button>
           </Link>
-          <Button size="sm" variant="outline" onClick={handleToggleActive}>
+          <Button size="sm" variant="outline" onClick={handleToggleActive} disabled={toggling}>
             {supplier.isActive ? <Archive className="size-3.5 mr-1" /> : <RotateCcw className="size-3.5 mr-1" />}
             {supplier.isActive ? "Pasifleştir" : "Aktifleştir"}
           </Button>

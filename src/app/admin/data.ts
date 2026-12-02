@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db"
 import { formatMinor, getPlanPriceMinor } from "@/lib/billing/pricing"
 import { getEffectiveSeatLimit, hasLifetimeLite, type PlanTier } from "@/lib/plan"
-import type { BillingCycle } from "@prisma/client"
+import { Prisma, type BillingCycle } from "@prisma/client"
 import type { AdminWorkshopRow } from "@/app/admin/admin-workshops"
 import type { AdminDemoRequestRow, AdminSupportRequestRow } from "@/app/admin/admin-requests"
 import type { AdminOrderRow, AdminSubRow, AdminTxnRow, AdminStuckTxnRow } from "@/app/admin/admin-billing"
@@ -13,6 +13,7 @@ import {
 import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
 import { istanbulMonthStart } from "@/lib/istanbul-time"
 import { formatTrDate } from "@/lib/format-date"
+import { summarizePendingAddonCancellations, type PendingCancellationSummary } from "@/lib/admin/pending-cancellation-summary"
 import { describeBillingOrder } from "@/lib/billing/addon-pricing"
 import { computeAddonMrrAfterCancellationsMinor, computeAddonMrrMinor, splitMonthRevenue } from "@/lib/billing/revenue-split"
 
@@ -59,6 +60,7 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
         acquisitionSource: true,
         acquisitionAdvisorId: true,
         createdAt: true,
+        closedAt: true,
         // İlk kullanıcı artık e-postasız olabilir (BAK-40); sütun "iletişim
         // e-postası" gösterdiği için e-postası olan ilk üyeyi seçiyoruz.
         users: {
@@ -88,6 +90,7 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
     acquisitionSource: w.acquisitionSource,
     acquisitionAdvisorId: w.acquisitionAdvisorId,
     createdAt: w.createdAt.toISOString(),
+    closedAt: w.closedAt ? w.closedAt.toISOString() : null,
   }))
 
   return { rows, total, totalPages: Math.max(1, Math.ceil(total / WORKSHOP_PAGE_SIZE)) }
@@ -98,7 +101,9 @@ export async function getWorkshopRows(query: WorkshopListQuery): Promise<Worksho
 const PENDING_PREVIEW_TAKE = 10
 
 export interface AdminWorkshopSummary {
+  /** Açık iş yeri/şube; kapalılar `closed`ta ayrı sayılır (#1191). */
   total: number
+  closed: number
   pending: number
   planRequests: number
   /** En eski bekleyenden başlayan kısa liste; `pending` toplamı bundan büyük olabilir. */
@@ -109,7 +114,7 @@ export async function getAcquisitionSummary() {
   const groups = await prisma.workshop.groupBy({ by: ["acquisitionSource"], _count: { _all: true }, where: { kind: "customer" } })
   const rows = await Promise.all(groups.map(async (group) => {
     const [active, purchased, revenue] = await Promise.all([
-      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, subscriptionStatus: { in: ["active", "trialing"] } } }),
+      prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, closedAt: null, subscriptionStatus: { in: ["active", "trialing"] } } }),
       prisma.workshop.count({ where: { kind: "customer", acquisitionSource: group.acquisitionSource, billingOrders: { some: { status: "confirmed", type: { not: "addon" } } } } }),
       prisma.billingOrder.aggregate({ where: { status: "confirmed", workshop: { kind: "customer", acquisitionSource: group.acquisitionSource } }, _sum: { amountMinor: true } }),
     ])
@@ -120,8 +125,9 @@ export async function getAcquisitionSummary() {
 
 /** Ops ana sayfası sayaçları — tüm tabloyu çekmeden `count` ile hesaplanır. */
 export async function getWorkshopSummary(): Promise<AdminWorkshopSummary> {
-  const [total, pending, planRequests, pendingPreview] = await Promise.all([
-    prisma.workshop.count({ where: { kind: "customer" } }),
+  const [total, closed, pending, planRequests, pendingPreview] = await Promise.all([
+    prisma.workshop.count({ where: { kind: "customer", closedAt: null } }),
+    prisma.workshop.count({ where: { kind: "customer", closedAt: { not: null } } }),
     prisma.workshop.count({ where: { kind: "customer", approvalStatus: "pending" } }),
     prisma.workshop.count({ where: { kind: "customer", requestedPlanTier: { not: null } } }),
     prisma.workshop.findMany({
@@ -132,7 +138,7 @@ export async function getWorkshopSummary(): Promise<AdminWorkshopSummary> {
     }),
   ])
 
-  return { total, pending, planRequests, pendingPreview }
+  return { total, closed, pending, planRequests, pendingPreview }
 }
 
 /** Destek talebi listesinin sunucu tarafı filtresi. Boş = filtre yok. */
@@ -259,6 +265,7 @@ export interface BillingData {
     addonMrrAfterCancellationsLabel: string | null
     monthLabel: string
     monthAddonLabel: string
+    pendingCancellations: PendingCancellationSummary
   }
 }
 
@@ -341,7 +348,7 @@ export async function getBillingData(): Promise<BillingData> {
     workshop: { select: { id: true, name: true, currentPeriodEnd: true } },
     paymentTransactions: { orderBy: { createdAt: "desc" as const }, take: TXN_HISTORY_TAKE },
   }
-  const [pendingOrders, recentOrdersRaw, stuckTxns, monthOrders, activeWorkshops] = await Promise.all([
+  const [pendingOrders, recentOrdersRaw, stuckTxns, monthOrders, activeWorkshops, cancellationAccounts] = await Promise.all([
     prisma.billingOrder.findMany({
       where: { status: "pending_payment", workshop: { kind: "customer" } },
       orderBy: { createdAt: "desc" },
@@ -381,8 +388,21 @@ export async function getBillingData(): Promise<BillingData> {
         addonCancellations: true,
       },
     }),
+    // #1194: bekleyen dönem sonu iptali olan hesaplar (liste yalnız hesap atölyesinde yaşar).
+    prisma.workshop.findMany({
+      where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
+      select: {
+        addonCancellations: true,
+        paidAddons: true,
+        addons: true,
+        extraBranchSlots: true,
+        paidBranchSlots: true,
+        currentPeriodEnd: true,
+      },
+    }),
   ])
 
+  const pendingCancellations = summarizePendingAddonCancellations(cancellationAccounts, new Date())
   const orderRows: AdminOrderRow[] = pendingOrders.map(toOrderRow)
   const recentOrders: AdminOrderRow[] = recentOrdersRaw.map(toOrderRow)
 
@@ -461,6 +481,7 @@ export async function getBillingData(): Promise<BillingData> {
         addonMrrAfterCancellationsMinor < addonMrrMinor ? formatMinor(addonMrrAfterCancellationsMinor) : null,
       monthLabel: formatMinor(monthSplit.totalMinor),
       monthAddonLabel: formatMinor(monthSplit.addonMinor),
+      pendingCancellations,
     },
   }
 }

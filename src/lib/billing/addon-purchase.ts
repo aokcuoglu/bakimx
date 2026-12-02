@@ -5,6 +5,9 @@ import { ADDON_CATALOG } from "@/lib/plans-catalog"
 /** Ayarlar → Paketler sayfasındaki ek özellikler bölümünün kimliği (başlık `id`'si). */
 export const ADDON_SECTION_ID = "ayarlar-ek-ozellikler"
 
+/** Ayarlar → Paketler sayfasındaki "Bekleyen ödeme" uyarısının kimliği (#1193). */
+export const PENDING_PAYMENT_NOTICE_ID = "ayarlar-bekleyen-odeme"
+
 /** Ayarlar → Paketler sayfasındaki Servis Paketi kartının kimliği. */
 export const PLAN_SECTION_ID = "ayarlar-paket"
 
@@ -26,4 +29,14 @@ export function addonSectionHref(): string {
 /** Kilitli yüzeylerden satın alma penceresini açan bağlantı. */
 export function addonPurchaseHref(key: AddonOrderKey): string {
   return `/settings/plans?addon=${key}#${ADDON_SECTION_ID}`
+}
+
+/** Ayarlar → Paketler'deki ek özellik satırının `id`'si (#1193); bekleyen iptal notları buraya atlar. */
+export function addonRowId(key: AddonOrderKey): string {
+  return `ayarlar-ek-ozellik-${key}`
+}
+
+/** Başka sayfalardan ek özellik satırına atlayan bağlantı (#1193). */
+export function addonRowHref(key: AddonOrderKey): string {
+  return `/settings/plans#${addonRowId(key)}`
 }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import ts from "typescript"
+import { TOAST_TOP_LANE_PX, TOAST_TOP_WHEN_MODAL_QUERY } from "@/components/ui/toast-layer"
 import { PAGE_HEADERS, SUB_PAGE_HEADERS } from "./navigation/page-headers"
 import { stripComments } from "@/lib/testing/strip-comments"
 
@@ -438,8 +439,74 @@ test("Radix overlay'leri ilk Escape'i açık Base UI popup'ına bırakıyor", ()
 
   for (const file of ["dialog.tsx", "sheet.tsx", "alert-dialog.tsx"]) {
     const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
-    expect(source).toContain("onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}")
+    // Zincir (#1208): çağıran → toast odağı → Base UI popup'ı.
+    expect(source).toContain(
+      "onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))}"
+    )
   }
+})
+
+// #1195 — toast'a dokunmak Dialog/Sheet'i kapatmaz ve Radix body kilidi toaster'a sızmaz.
+test("Dialog/Sheet toast etkileşiminde açık kalıyor, toaster dokunmaya açık", () => {
+  for (const file of ["dialog.tsx", "sheet.tsx"]) {
+    const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
+    expect(source).toContain("onInteractOutside={(event) => keepOpenOnToastInteraction(event, onInteractOutside)}")
+  }
+  const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
+  const block = css.match(/\n\[data-sonner-toaster\] \{[^}]*\}/)?.[0] ?? ""
+  expect(block).toContain("pointer-events: auto")
+})
+
+// #1208 — modal açıkken toast'a klavye (Alt+T) ve 390 px'te üst yerleşim.
+test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşınıyor", () => {
+  for (const file of ["dialog.tsx", "sheet.tsx", "alert-dialog.tsx"]) {
+    const source = readFileSync(join(SRC, "components", "ui", file), "utf8")
+    // Content'in ilk çocuğu: açık modal sayacını `data-state`ten besler.
+    expect(source).toMatch(/Primitive\.Content\b[\s\S]*?>\n\s*<ModalPresence \/>\n\s*\{children\}/)
+  }
+
+  const sonner = readFileSync(join(SRC, "components", "ui", "sonner.tsx"), "utf8")
+  expect(sonner).toContain("<ToastFocusBridge />")
+  expect(sonner).toContain("const TOASTER_HOTKEY = [...TOAST_HOTKEY]")
+  expect(sonner).toContain("hotkey={TOASTER_HOTKEY}")
+  expect(sonner).toContain("position={position}")
+  expect(sonner).toContain("toastPosition(")
+  expect(sonner).toContain('data-slot="toast-hotkey-kbd"')
+  expect(sonner).toMatch(/aria-hidden="true"\s+data-slot="toast-hotkey-kbd"/)
+  // #1318: sağ Sheet kenarı Content'in data-side'ından okunur.
+  expect(readFileSync(join(SRC, "components", "ui", "sheet.tsx"), "utf8")).toContain("data-side={side}")
+  expect(readFileSync(join(SRC, "components", "ui", "modal-presence.tsx"), "utf8")).toContain('getAttribute("data-side")')
+  const palette = readFileSync(join(SRC, "components", "layout", "global-search-box.module.css"), "utf8")
+  expect(palette).toContain(`+ ${TOAST_TOP_LANE_PX}px`)
+  expect(sonner).toContain("TOAST_TOP_WHEN_MODAL_QUERY")
+  expect(sonner).toContain('data-slot="toast-hotkey-hint"')
+  expect(sonner).toContain('aria-live="polite"')
+  // Çağrı yeri konumu yine ezebilsin: `{...props}` en sonda.
+  expect(sonner).toMatch(/\{\.\.\.props\}\s*\/>/)
+
+  // #1289: telefonda kapatma düğmesinin 44px şeffaf dokunma alanı.
+  const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
+  const hit = css.match(/@media \(max-width: 1023px\) \{\s*\.cn-toast\[data-sonner-toast\] \[data-close-button\]::before \{[^}]*\}/)?.[0] ?? ""
+  // CSS kırılımı ile üste taşıma sorgusu aynı değer olmalı (tablet de dokunmatik).
+  expect(TOAST_TOP_WHEN_MODAL_QUERY).toBe("(max-width: 1023px)")
+  expect(hit).toContain(`@media ${TOAST_TOP_WHEN_MODAL_QUERY}`)
+  expect(hit).toContain("width: 44px")
+  expect(hit).toContain("height: 44px")
+
+  const bridge = readFileSync(join(SRC, "components", "ui", "toast-focus-bridge.tsx"), "utf8")
+  expect(bridge).toContain('import { FocusScope } from "radix-ui/internal"')
+
+  // Köprü, Dialog'un tuzağını Radix'in MODÜL DÜZEYİNDEKİ odak yığınıyla
+  // duraklatır: iki taraf aynı `@radix-ui/react-focus-scope` kopyasını
+  // yüklemezse duraklatma sessizce hiç olmaz. `radix-ui/internal` resmi API
+  // değil; sürüm yükseltmesinde bu kapı kırmızıya düşer.
+  const modules = join(SRC, "..", "node_modules")
+  const pkg = (path: string) => JSON.parse(readFileSync(join(modules, path, "package.json"), "utf8"))
+  const focusScope = pkg("@radix-ui/react-focus-scope").version
+  expect(pkg("radix-ui").dependencies["@radix-ui/react-focus-scope"]).toBe(focusScope)
+  expect(pkg("@radix-ui/react-dialog").dependencies["@radix-ui/react-focus-scope"]).toBe(focusScope)
+  const internal = readFileSync(join(modules, "radix-ui", "dist", "internal.d.mts"), "utf8")
+  expect(internal).toContain("export { reactFocusScope as FocusScope }")
 })
 
 /**

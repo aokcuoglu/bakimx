@@ -6,6 +6,8 @@ import { GETIRBAKIM_CACHE_TTL_MS, resetGetirbakimCache } from "./cache"
 import { getirbakimLineItemFields } from "../getirbakim-item"
 import { resetGetirbakimProvider } from "./provider"
 
+const WORKSHOP_ID = "cmworkshop0000000000000a"
+
 /**
  * #739: zaman aşımına düşen bir GetirBakım araması "ürün yok" olarak önbelleğe
  * yazılmamalı; sonraki deneme yeniden sorgulamalı. Başarılı boş sonuç ise yazılır.
@@ -59,8 +61,8 @@ test("zaman aşımı önbelleğe yazılmaz; sonraki arama ürünü getirir", asy
     return jsonResponse({ products: [product] })
   }) as typeof fetch
 
-  expect(await searchGetirbakimProducts({ q: "fren balatasi" })).toEqual([])
-  const second = await searchGetirbakimProducts({ q: "fren balatasi" })
+  expect(await searchGetirbakimProducts({ q: "fren balatasi" }, WORKSHOP_ID)).toEqual([])
+  const second = await searchGetirbakimProducts({ q: "fren balatasi" }, WORKSHOP_ID)
   expect(calls).toBe(2)
   expect(second.map((p) => p.partNo)).toEqual(["GDB1330"])
 })
@@ -73,8 +75,8 @@ test("HTTP hatası önbelleğe yazılmaz", async () => {
     return calls === 1 ? jsonResponse({}, 503) : jsonResponse({ products: [product] })
   }) as typeof fetch
 
-  expect(await searchGetirbakimProducts({ q: "balata" })).toEqual([])
-  expect((await searchGetirbakimProducts({ q: "balata" })).length).toBe(1)
+  expect(await searchGetirbakimProducts({ q: "balata" }, WORKSHOP_ID)).toEqual([])
+  expect((await searchGetirbakimProducts({ q: "balata" }, WORKSHOP_ID)).length).toBe(1)
   expect(calls).toBe(2)
 })
 
@@ -86,8 +88,8 @@ test("başarılı boş sonuç önbelleğe yazılır (tekrar dış çağrı yapı
     return jsonResponse({ products: [] })
   }) as typeof fetch
 
-  expect(await searchGetirbakimProducts({ q: "olmayan parca" })).toEqual([])
-  expect(await searchGetirbakimProducts({ q: "olmayan parca" })).toEqual([])
+  expect(await searchGetirbakimProducts({ q: "olmayan parca" }, WORKSHOP_ID)).toEqual([])
+  expect(await searchGetirbakimProducts({ q: "olmayan parca" }, WORKSHOP_ID)).toEqual([])
   expect(calls).toBe(1)
 })
 
@@ -105,18 +107,18 @@ test("GetirBakım'da değişen partner iskontosu TTL sonunda aramaya ve kalem al
   const start = new Date("2026-11-21T10:00:00Z")
   try {
     setSystemTime(start)
-    const before = await searchGetirbakimProducts({ q: "fren balatasi" })
+    const before = await searchGetirbakimProducts({ q: "fren balatasi" }, WORKSHOP_ID)
     expect(before[0].b2bPriceKurus).toBe(20000)
     expect(before[0].discountBps).toBe(0)
 
     discountBps = 1000 // panelde %10 tanımlandı
     setSystemTime(new Date(start.getTime() + GETIRBAKIM_CACHE_TTL_MS + 1))
-    const after = await searchGetirbakimProducts({ q: "fren balatasi" })
+    const after = await searchGetirbakimProducts({ q: "fren balatasi" }, WORKSHOP_ID)
     expect(after[0].b2bPriceKurus).toBe(18000)
     expect(after[0].discountBps).toBe(1000)
 
     // Kalem yazımı ürünü sağlayıcıdan yeniden çözer: alış = GetirBakım'ın iskontolu fiyatı, yerel hesap yok.
-    const resolved = await resolveGetirbakimProduct("1", "GDB1330")
+    const resolved = await resolveGetirbakimProduct("1", "GDB1330", WORKSHOP_ID)
     expect(resolved).not.toBeNull()
     expect(getirbakimLineItemFields(resolved!).purchasePriceKurus).toBe(18000)
     expect(calls).toBeGreaterThanOrEqual(2)
@@ -133,14 +135,36 @@ test("searchGetirbakimProductsOutcome: alınamayan sonuç ok:false, yazılmaz; b
     return calls === 1 ? jsonResponse({}, 401) : jsonResponse({ products: [product] })
   }) as typeof fetch
 
-  expect(await searchGetirbakimProductsOutcome({ q: "balata" })).toEqual({ products: [], ok: false })
-  const second = await searchGetirbakimProductsOutcome({ q: "balata" })
+  expect(await searchGetirbakimProductsOutcome({ q: "balata" }, WORKSHOP_ID)).toEqual({ products: [], ok: false })
+  const second = await searchGetirbakimProductsOutcome({ q: "balata" }, WORKSHOP_ID)
   expect(second.ok).toBe(true)
   expect(second.products.length).toBe(1)
   // Önbellek isabeti her zaman ok; eski imza yalnız ürünleri döner.
-  expect((await searchGetirbakimProductsOutcome({ q: "balata" })).ok).toBe(true)
-  expect((await searchGetirbakimProducts({ q: "balata" })).length).toBe(1)
+  expect((await searchGetirbakimProductsOutcome({ q: "balata" }, WORKSHOP_ID)).ok).toBe(true)
+  expect((await searchGetirbakimProducts({ q: "balata" }, WORKSHOP_ID)).length).toBe(1)
   expect(calls).toBe(2)
+})
+
+test("A atölyesinin önbellekteki fiyatı B atölyesine sunulmaz (#1205)", async () => {
+  const { searchGetirbakimProducts } = await import("./search")
+  const customers: (string | null)[] = []
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const customer = new Headers(init?.headers).get("X-Partner-Customer-Id")
+    customers.push(customer)
+    // Partner atölye başına fiyatlar: A iskontolu, B liste fiyatı.
+    const b2bPriceKurus = customer === "cmworkshopa" ? 15000 : 20000
+    return jsonResponse({ products: [{ ...product, b2bPriceKurus }] })
+  }) as typeof fetch
+
+  const forA = await searchGetirbakimProducts({ q: "fren balatasi" }, "cmworkshopa")
+  const forB = await searchGetirbakimProducts({ q: "fren balatasi" }, "cmworkshopb")
+  expect(forA[0].b2bPriceKurus).toBe(15000)
+  expect(forB[0].b2bPriceKurus).toBe(20000)
+  expect(customers).toEqual(["cmworkshopa", "cmworkshopb"])
+
+  // Her atölye kendi önbellek girdisinden okur; yeni dış çağrı yok.
+  expect((await searchGetirbakimProducts({ q: "fren balatasi" }, "cmworkshopa"))[0].b2bPriceKurus).toBe(15000)
+  expect(customers).toHaveLength(2)
 })
 
 test("eşik altı sorgu dışarı çıkmaz ve ok:true döner (#1155)", async () => {
@@ -148,5 +172,5 @@ test("eşik altı sorgu dışarı çıkmaz ve ok:true döner (#1155)", async () 
   globalThis.fetch = (async () => {
     throw new Error("çağrılmamalı")
   }) as typeof fetch
-  expect(await searchGetirbakimProductsOutcome({ q: "b" })).toEqual({ products: [], ok: true })
+  expect(await searchGetirbakimProductsOutcome({ q: "b" }, WORKSHOP_ID)).toEqual({ products: [], ok: true })
 })

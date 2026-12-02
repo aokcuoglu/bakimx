@@ -1,9 +1,8 @@
 /* eslint-disable react-hooks/incompatible-library */
 "use client"
 
-import { useActionState, useEffect, startTransition } from "react"
+import { useActionState, useEffect, useRef, startTransition } from "react"
 import { useRouter } from "next/navigation"
-import Link from "next/link"
 import { percentToBps, bpsToPercent } from "@/lib/money"
 import {
   Building2,
@@ -16,7 +15,6 @@ import {
   ShieldCheck,
   FileText,
   Loader2,
-  AlertTriangle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -33,7 +31,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { createCustomerAction, updateCustomerAction } from "@/app/(app)/customers/actions"
 import { formatDate } from "@/lib/utils-client"
 import { useForm } from "react-hook-form"
@@ -42,8 +40,10 @@ import { typedResolver } from "@/lib/validations/resolver"
 import { formatPhoneTR, toTrUpper } from "@/lib/format"
 import {
   ALLOW_DUPLICATE_PHONE_FIELD,
+  type DuplicateKind,
   type ExistingCustomer,
 } from "@/lib/customers/duplicate-phone"
+import { DuplicateCustomerNotice, EDIT_PHONE_HINT, revealDuplicateNotice } from "@/components/customers/duplicate-customer-notice"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
 
@@ -131,6 +131,7 @@ export function CustomerCreateForm({ initial, mode = "create", onCancel }: { ini
     error?: string
     success?: boolean
     id?: string
+    duplicateKind?: DuplicateKind
     existingCustomer?: ExistingCustomer
     existingCustomers?: ExistingCustomer[]
   }
@@ -149,6 +150,19 @@ export function CustomerCreateForm({ initial, mode = "create", onCancel }: { ini
     : state?.existingCustomer
       ? [state.existingCustomer]
       : []
+  const duplicateKind: DuplicateKind = state?.duplicateKind ?? "phone"
+  const noticeRef = useRef<HTMLDivElement>(null)
+
+  // Uyarı formun en üstünde, Kaydet düğmesi en altta: eşleşme gelince uyarıya
+  // kaydır. Vergi no eşleşmesi alanın altında da gösterilir; bir sonraki
+  // gönderimde zod çözücüsü hatayı temizler (#1238).
+  useEffect(() => {
+    if (!state?.existingCustomers?.length && !state?.existingCustomer) return
+    revealDuplicateNotice(noticeRef.current)
+    if (state.duplicateKind === "taxNumber") {
+      form.setError("taxNumber", { type: "server", message: "Bu vergi numarası başka bir müşteride kayıtlı" })
+    }
+  }, [state, form])
 
   useEffect(() => {
     if (state?.success) {
@@ -190,32 +204,17 @@ export function CustomerCreateForm({ initial, mode = "create", onCancel }: { ini
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
         {existingCustomers.length > 0 ? (
-          <Alert variant="warning">
-            <AlertTriangle />
-            <AlertTitle>Bu telefon başka müşteride kayıtlı</AlertTitle>
-            <AlertDescription>
-              <p>{state?.error}</p>
-              <ul className="mt-2 space-y-1">
-                {existingCustomers.map((customer) => (
-                  <li key={customer.id}>
-                    <Link href={`/customers/${customer.id}`} className="font-medium">
-                      {customer.label} kaydını aç
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="mt-3"
-                onClick={onConfirmDuplicate}
-                disabled={pending}
-              >
-                Yine de kaydet
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <DuplicateCustomerNotice
+            ref={noticeRef}
+            kind={duplicateKind}
+            duplicates={existingCustomers}
+            existingHref={(customer) => `/customers/${customer.id}`}
+            useExistingLabel={isEdit ? "Kaydı aç" : "Bu müşteriyi kullan"}
+            onCreateAnyway={duplicateKind === "phone" ? onConfirmDuplicate : undefined}
+            createAnywayLabel={isEdit ? "Yine de kaydet" : "Yine de yeni müşteri oluştur"}
+            hint={isEdit && duplicateKind === "phone" ? EDIT_PHONE_HINT : undefined}
+            pending={pending}
+          />
         ) : state?.error ? (
           <Alert variant="destructive">
             <AlertDescription>{state.error}</AlertDescription>

@@ -245,6 +245,32 @@ export function paymentReceiptEmail(p: {
   }
 }
 
+/** Destek ekibi bekleyen bir dönem sonu ek özellik iptalini kaldırdığında işyeri sahibine
+ *  giden bilgilendirme (#1194). Özellik kapanmaz; dönem sonunda yenilenir. */
+export function addonCancellationClearedEmail(p: {
+  workshopName: string
+  addonName: string
+  /** Yalnız ek şube hakkı gibi adetli kalemlerde. */
+  quantity?: number
+  effectiveAt: Date
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const addon = escapeHtml(p.addonName)
+  const label = p.quantity && p.quantity > 1 ? `${addon} (${p.quantity} adet)` : addon
+  return {
+    subject: "Ek özellik iptaliniz kaldırıldı",
+    html: renderEmailLayout({
+      heading: "Ek özellik iptaliniz kaldırıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> için ${formatTrDate(p.effectiveAt)} tarihinde sona erecek <strong>${label}</strong> iptali BakimX destek ekibi tarafından kaldırıldı.</p>` +
+        `<p style="margin:0 0 12px;">Ek özellik açık kalmaya devam eder ve paket döneminin sonunda yenilenir. Plan ve ek özelliklerinizi dilediğiniz zaman Planlar sayfasından yönetebilirsiniz.</p>`,
+      cta: { label: "Planlara Git", url: `${appUrl()}/settings/plans` },
+      footerNote: "Bu e-postayı, iş yerinizin ek özellik aboneliği değiştiği için aldınız.",
+    }),
+  }
+}
+
 export function passwordResetEmail(p: { resetUrl: string; firstName?: string }): BuiltEmail {
   const name = escapeHtml(p.firstName || "Yetkili")
   return {

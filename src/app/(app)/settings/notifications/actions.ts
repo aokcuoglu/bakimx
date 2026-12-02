@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate, type GateActionError } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -56,7 +57,9 @@ export async function getNotificationTemplates() {
 }
 
 export async function saveNotificationTemplateAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const templateKey = formData.get("templateKey") as string
   const channel = formData.get("channel") as string
   const content = formData.get("content") as string
@@ -92,7 +95,9 @@ export async function saveNotificationTemplateAction(formData: FormData) {
 }
 
 export async function resetNotificationTemplateAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const templateKey = formData.get("templateKey") as string
   const channel = formData.get("channel") as string
 
@@ -116,6 +121,7 @@ export async function resetNotificationTemplateAction(formData: FormData) {
 }
 
 export async function getCommunicationProviders() {
+  await requireAuth()
   return {
     sms: process.env.SMS_PROVIDER || "mock",
     email: process.env.EMAIL_PROVIDER || "mock",
@@ -131,8 +137,10 @@ export async function sendProviderTestAction(formData: FormData): Promise<{
   provider?: string
   providerId?: string
   error?: string
-}> {
-  const { user } = await requireWritableWorkshop("settings.manage")
+} | GateActionError> {
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const channel = formData.get("channel") as string | null

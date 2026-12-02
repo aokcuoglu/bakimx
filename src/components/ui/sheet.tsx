@@ -5,6 +5,8 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { yieldEscapeToBaseUIPopup } from "@/components/ui/base-ui-popup"
+import { ModalPresence } from "@/components/ui/modal-presence"
+import { keepOpenOnToastInteraction, yieldEscapeToToastFocus } from "@/components/ui/toast-layer"
 import { useOpenerFocus } from "@/hooks/use-opener-focus"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -54,6 +56,7 @@ function SheetContent({
   showCloseButton = true,
   overlayClassName,
   onEscapeKeyDown,
+  onInteractOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
@@ -69,7 +72,8 @@ function SheetContent({
       <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         data-slot="sheet-content"
-        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, onEscapeKeyDown)}
+        onEscapeKeyDown={(event) => yieldEscapeToBaseUIPopup(event, (e) => yieldEscapeToToastFocus(e, onEscapeKeyDown))}
+        onInteractOutside={(event) => keepOpenOnToastInteraction(event, onInteractOutside)}
         onOpenAutoFocus={openerFocus.onOpenAutoFocus}
         onCloseAutoFocus={openerFocus.onCloseAutoFocus}
         data-side={side}
@@ -79,6 +83,7 @@ function SheetContent({
         )}
         {...props}
       >
+        <ModalPresence />
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close data-slot="sheet-close" asChild>

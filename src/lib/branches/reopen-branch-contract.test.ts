@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const root = join(import.meta.dir, "..", "..", "..")
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+
+test("yeniden açma action'ı admin yetkisi + doğrulama + işlemle korunur (#1191)", () => {
+  const src = read("src/app/admin/branch-actions.ts")
+  expect(src.startsWith('"use server"')).toBe(true)
+  expect(src).toContain('requireAdminCapability("manageWorkshops")')
+  expect(src).toContain("reopenBranchSchema.safeParse(")
+  expect(src).toContain("prisma.$transaction(")
+  expect(src).toContain("reopenBranchTx(")
+  // Yetki kapısı doğrulamadan ve yazımdan önce gelir.
+  expect(src.indexOf("requireAdminCapability(")).toBeLessThan(src.indexOf("safeParse("))
+})
+
+test("reopenBranchTx kilitten SONRA yazar; denetim kaydı aynı işlemde, kayıt silinmez (#1191)", () => {
+  const full = read("src/lib/branches/reopen-branch-db.ts")
+  const src = full.slice(full.indexOf("export async function reopenBranchTx("), full.indexOf("export type BranchReopenPreview"))
+  expect(src.length).toBeGreaterThan(0)
+  const lock = src.indexOf("lockAccountThenBranchesTx(")
+  expect(lock).toBeGreaterThan(-1)
+  expect(lock).toBeLessThan(src.indexOf("readSlots("))
+  expect(lock).toBeLessThan(src.indexOf("closedAt: null"))
+  expect(src).toContain("tx.auditLog.create(")
+  expect(src).toContain('action: "branch_reopened"')
+  expect(src).not.toContain("AuditLogAction(")
+  expect(full).not.toContain('from "@/lib/audit"')
+  expect(src).not.toMatch(/\.(delete|deleteMany)\(/)
+  // Kapalı şubede yazma kilidi yeniden açmayı da engellerdi.
+  expect(src).not.toContain("assertBranchOpenTx(")
+})

@@ -26,6 +26,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type TemplateData = {
   key: string
@@ -87,7 +88,7 @@ export function NotificationSettings({
       const formData = new FormData()
       formData.set("channel", channel)
       formData.set("recipient", recipient)
-      const res = await fetch("/api/communications/test", { method: "POST", body: formData })
+      const res = await branchFetch("/api/communications/test", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         const providerLabel = PROVIDER_LABELS[data.provider] || data.provider
@@ -98,8 +99,9 @@ export function NotificationSettings({
       } else {
         setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: data.error || "Gönderilemedi" } }))
       }
-    } catch {
-      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: "Bağlantı hatası" } }))
+    } catch (err) {
+      const text = branchFetchErrorMessage(err, "Bağlantı hatası")
+      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text } }))
     }
     setTestingChannel(null)
   }
@@ -110,7 +112,7 @@ export function NotificationSettings({
       const formData = new FormData()
       formData.set("templateKey", templateKey)
       formData.set("channel", channel)
-      const res = await fetch("/api/communications/templates", { method: "DELETE", body: formData })
+      const res = await branchFetch("/api/communications/templates", { method: "DELETE", body: formData })
       const data = await res.json()
       if (data.success) {
         toast.success("Şablon varsayılana sıfırlandı")
@@ -118,8 +120,8 @@ export function NotificationSettings({
       } else {
         toast.error(data.error || "Sıfırlanamadı")
       }
-    } catch {
-      toast.error("Bağlantı hatası")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı hatası"))
     }
     setResettingKey(null)
   }
@@ -305,7 +307,7 @@ function TemplateEditForm({
       formData.set("templateKey", templateKey)
       formData.set("channel", channel)
       formData.set("content", values.content)
-      const res = await fetch("/api/communications/templates", { method: "POST", body: formData })
+      const res = await branchFetch("/api/communications/templates", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         toast.success("Şablon kaydedildi")
@@ -314,8 +316,8 @@ function TemplateEditForm({
       } else {
         setServerError(data.error || "Kaydedilemedi")
       }
-    } catch {
-      setServerError("Bağlantı hatası")
+    } catch (err) {
+      setServerError(branchFetchErrorMessage(err, "Bağlantı hatası"))
     }
   }
 

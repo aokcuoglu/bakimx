@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { collectionSchema, type CollectionFormValues } from "@/lib/validations/collection"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerOption = {
   id: string
@@ -145,7 +146,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
     formData.set("note", values.note || "")
 
     try {
-      const res = await fetch("/api/cashbox/collections", { method: "POST", body: formData })
+      const res = await branchFetch("/api/cashbox/collections", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         router.push("/cashbox/payments")
@@ -153,8 +154,8 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
       } else {
         setError(data.error || "Tahsilat kaydedilemedi")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

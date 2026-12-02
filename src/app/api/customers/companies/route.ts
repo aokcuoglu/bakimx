@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireAuth } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
 
@@ -10,7 +10,7 @@ import { apiErrorResponse } from "@/lib/api-errors"
  */
 export async function GET() {
   try {
-    const user = await requireAuth()
+    const user = await requireBranchAuth()
     const rows = await prisma.customer.findMany({
       where: { workshopId: user.workshopId, type: "corporate", companyName: { not: null } },
       select: { companyName: true },

@@ -18,6 +18,7 @@ import type { OrderStatus } from "@prisma/client"
 import { cn } from "@/lib/utils"
 import { Loader2, Pencil } from "lucide-react"
 import type { OrderDetailData } from "@/components/orders/order-management-panel"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Araç Kabul Bilgileri" — yalnız başlıkta OLMAYAN kabul bilgileri (#912):
@@ -53,7 +54,7 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
       const formData = new FormData()
       formData.set("invoiceNo", invoiceNoDraft)
       formData.set("invoiceDate", invoiceDateDraft)
-      const res = await fetch(`/api/orders/${order.id}/invoice`, { method: "POST", body: formData })
+      const res = await branchFetch(`/api/orders/${order.id}/invoice`, { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         setEditingInvoice(false)
@@ -61,8 +62,8 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
       } else {
         toast.error(data.error || "Fatura bilgisi kaydedilemedi")
       }
-    } catch {
-      toast.error("Bir hata oluştu")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setSavingInvoice(false)
     }
@@ -74,7 +75,7 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
     if (next === (order.arrivalReason ?? "")) return
     setChangingReason(true)
     try {
-      const res = await fetch(`/api/orders/${order.id}/arrival-reason`, {
+      const res = await branchFetch(`/api/orders/${order.id}/arrival-reason`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: next }),
@@ -84,8 +85,8 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
         router.refresh()
       }
       else toast.error(data.error || "Geliş nedeni güncellenemedi")
-    } catch {
-      toast.error("Bir hata oluştu")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setChangingReason(false)
     }

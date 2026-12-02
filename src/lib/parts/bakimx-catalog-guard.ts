@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
+import { resolveOrGateResponse } from "@/lib/api-errors"
 import { getCurrentUserWithWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
-import { hasWorkshopFeature, PlanFeatureLockedError } from "@/lib/plan"
+import { hasWorkshopFeature } from "@/lib/plan"
 import { rateLimit } from "@/lib/rate-limit"
 import { type Permission } from "@/lib/roles"
 
@@ -15,7 +16,9 @@ import { type Permission } from "@/lib/roles"
  * Yetki: herhangi bir atölye kullanıcısı (rol kapısı yok — okuma yolu).
  */
 export async function bakimxCatalogRouteGuard(): Promise<NextResponse | { workshopId: string }> {
-  const { user, workshop } = await getCurrentUserWithWorkshop()
+  const resolved = await resolveOrGateResponse(getCurrentUserWithWorkshop)
+  if (resolved instanceof NextResponse) return resolved
+  const { user, workshop } = resolved
 
   if (!hasWorkshopFeature(workshop, "bakimxCatalog")) {
     return NextResponse.json(
@@ -44,8 +47,8 @@ export async function bakimxCatalogRouteGuard(): Promise<NextResponse | { worksh
  * geçtiği kapının AYNISINI koyar: `requireWritableWorkshop(permission)` → plan
  * yazma kilidi + geçici şifre kapısı + rol kapısı (bkz. src/lib/auth.ts).
  * Yazma yolu bir route handler olduğu için `src/lib/rbac-coverage.test.ts` bu
- * dosyayı taramaz — kapıyı burada TEK yerde tutmak, o kapsam testinin
- * göremediği yolun da elle atlanmamasını sağlıyor.
+ * dosyayı taramaz; route'ları `src/lib/api-route-gate-coverage.test.ts` tarar
+ * ve bu kapıyı çağıran handler'ı geçerli sayar.
  *
  * Kapı hataları `throw` eder (rol/plan/şifre); route bunları 403'e çevirebilsin
  * diye burada yakalanmaz — {@link bakimxWriteGuardResponse} kullanın.
@@ -75,21 +78,6 @@ export async function bakimxCatalogWriteGuard(
   return { workshopId: user.workshopId, userId: user.id }
 }
 
-/**
- * Kapıdan fırlayan hatayı ({@link bakimxCatalogWriteGuard}) istemcinin
- * anlayacağı 403'e çevirir. Beklenmeyen hatalar da 403'e düşer: yazma ucunda
- * "emin değilsen reddet" doğru varsayılan.
- */
-export function bakimxWriteGuardResponse(error: unknown): NextResponse {
-  if (error instanceof PlanFeatureLockedError) {
-    return NextResponse.json(
-      { error: error.message, code: error.code, feature: error.feature },
-      { status: 403 },
-    )
-  }
-  const message =
-    error instanceof Error && error.message
-      ? error.message
-      : "Bu işlem için yetkiniz yok."
-  return NextResponse.json({ error: message }, { status: 403 })
-}
+// Test dosyaları `@/lib/auth`u kısmi `mock.module` ile sahteler; yanıt eşlemesi
+// auth'a bağlı olmasın diye ayrı modülde durur (bkz. src/lib/api-errors.ts notu).
+export { bakimxWriteGuardResponse } from "./bakimx-write-guard-response"

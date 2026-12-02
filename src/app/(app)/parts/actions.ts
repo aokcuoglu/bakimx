@@ -1,5 +1,6 @@
 "use server"
 
+import { resolveGate, type GateActionError } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
@@ -72,7 +73,9 @@ async function parseSupplierPrices(formData: FormData, workshopId: string): Prom
 }
 
 export async function createPartAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, string> = {}
@@ -166,8 +169,10 @@ export async function createPartAction(formData: FormData) {
  *   istekte teorik olarak yarışabilir. Tam parça formu bu kontrolü hâlâ
  *   yapmıyor — oradaki davranış bilinçli olarak değiştirilmedi.
  */
-export async function createQuickPartAction(formData: FormData): Promise<QuickPartCreateResult> {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+export async function createQuickPartAction(formData: FormData): Promise<QuickPartCreateResult | GateActionError> {
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw: Record<string, string> = {}
@@ -214,7 +219,9 @@ export async function createQuickPartAction(formData: FormData): Promise<QuickPa
 }
 
 export async function updatePartAction(partId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const part = await prisma.partStockItem.findFirst({
@@ -303,7 +310,9 @@ export async function updatePartAction(partId: string, formData: FormData) {
 }
 
 export async function deactivatePartAction(partId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const part = await prisma.partStockItem.findFirst({
@@ -323,7 +332,9 @@ export async function deactivatePartAction(partId: string) {
 }
 
 export async function reactivatePartAction(partId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const part = await prisma.partStockItem.findFirst({
@@ -343,7 +354,9 @@ export async function reactivatePartAction(partId: string) {
 }
 
 export async function deletePartAction(partId: string) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const part = await prisma.partStockItem.findFirst({
@@ -379,7 +392,9 @@ export async function deletePartAction(partId: string) {
 }
 
 export async function createStockMovementAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("catalog.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("catalog.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const workshopId = user.workshopId
 
   const raw = {

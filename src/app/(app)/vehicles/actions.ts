@@ -1,7 +1,8 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
+import { requireWritableWorkshop } from "@/lib/auth"
 import { vehicleCreateSchema, vehicleUpdateSchema } from "@/lib/validations/vehicle"
 import { revalidatePath } from "next/cache"
 import { after } from "next/server"
@@ -10,7 +11,6 @@ import { normalizePlate } from "@/lib/format"
 import { isValidVin } from "@/lib/vin/types"
 import { deriveVinConfirmed } from "@/lib/vin/confirm"
 import { prefetchCommonVehicleParts, eagerPrefetchTarget } from "@/lib/tecdoc/prefetch"
-import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 
 /**
  * The catalog id columns have no DB foreign keys (the catalog is re-importable
@@ -59,7 +59,9 @@ async function validateCatalogSelection(data: {
 }
 
 export async function createVehicleAction(formData: FormData) {
-  const { user, workshop } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const raw = {
     customerId: formData.get("customerId") as string,
@@ -160,39 +162,10 @@ export async function createVehicleAction(formData: FormData) {
   }
 }
 
-export async function getVehiclesAction() {
-  const user = await requireAuth()
-  const vehicles = await prisma.vehicle.findMany({
-    where: { workshopId: user.workshopId },
-    include: { customer: true },
-    orderBy: { createdAt: "desc" },
-  })
-  return vehicles
-}
-
-export async function getVehicleAction(vehicleId: string) {
-  const user = await requireAuth()
-  const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, workshopId: user.workshopId },
-    include: {
-      customer: true,
-      intakes: {
-        include: {
-          order: { include: { items: true } },
-          damageMarks: { where: { deletedAt: null } },
-          photos: { where: VISIBLE_PHOTO, select: { id: true, type: true, label: true, fileUrl: true, createdAt: true } },
-          approvals: { orderBy: { createdAt: "desc" }, take: 1 },
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-  })
-  if (!vehicle) return null
-  return vehicle
-}
-
 export async function updateVehicleAction(vehicleId: string, formData: FormData) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -298,7 +271,9 @@ export async function linkVehicleCatalogAction(
   vehicleId: string,
   data: { catalogBrandId?: number; catalogModelId?: number; catalogVehicleTypeId: number }
 ) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -340,7 +315,9 @@ export async function linkVehicleCatalogAction(
 }
 
 export async function confirmVehicleVinAction(vehicleId: string) {
-  const { user, workshop } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user, workshop } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -368,7 +345,9 @@ export async function confirmVehicleVinAction(vehicleId: string) {
 }
 
 export async function deleteVehicleAction(vehicleId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },
@@ -388,7 +367,9 @@ export async function deleteVehicleAction(vehicleId: string) {
 }
 
 export async function changeVehicleOwnerAction(vehicleId: string, newCustomerId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: vehicleId, workshopId: user.workshopId },

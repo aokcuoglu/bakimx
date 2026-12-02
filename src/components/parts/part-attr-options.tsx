@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react"
 import { flattenCategoryLeaves } from "@/lib/tecdoc/tree"
 import type { AttrOption } from "@/components/parts/part-attribute-commit"
 import type { CategoryLeaf, CategoryNode, PartBrandSummary } from "@/lib/tecdoc/types"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Aracın marka listesi + kategori ağacı grid genelinde AYNI olduğu için, her
@@ -42,7 +43,7 @@ export function PartAttrOptionsProvider({
     let active = true
     setState({ brand: [], category: [], brandLoaded: false, categoryLoaded: false })
 
-    fetch(`/api/tecdoc/brands?vehicleId=${vehicleTypeId}`)
+    branchFetch(`/api/tecdoc/brands?vehicleId=${vehicleTypeId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active) return
@@ -51,7 +52,7 @@ export function PartAttrOptionsProvider({
       })
       .catch(() => { if (active) setState((s) => ({ ...s, brandLoaded: true })) })
 
-    fetch(`/api/tecdoc/categories?vehicleId=${vehicleTypeId}`)
+    branchFetch(`/api/tecdoc/categories?vehicleId=${vehicleTypeId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active) return

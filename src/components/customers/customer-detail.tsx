@@ -27,6 +27,8 @@ import {
   BellRing,
   Calendar,
   Gauge,
+  Merge,
+  MoreHorizontal,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -36,6 +38,13 @@ import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/r
 import { CustomerTypeBadge, CustomerTagBadge, PriceGroupBadge } from "@/components/customers/customer-badges"
 import { CustomerCreateForm, type CustomerFormInitial } from "@/components/customers/customer-create-form"
 import { DeleteCustomerButton } from "@/components/customers/delete-customer-button"
+import { MergeCustomerDialog } from "@/components/customers/merge-customer-dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { formatTRY } from "@/lib/format"
 import { bpsToPercent } from "@/lib/money"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
@@ -107,6 +116,7 @@ export function CustomerDetail({
   reminders = [],
   collections = [],
   showEditInitially = false,
+  canMerge = false,
 }: {
   customer: CustomerDetailData
   vehicles: Vehicle[]
@@ -114,8 +124,11 @@ export function CustomerDetail({
   reminders?: ReminderRow[]
   collections?: CollectionRow[]
   showEditInitially?: boolean
+  /** `records.manage`: ⋯ menüsünde "Başka müşteriyle birleştir" (#1237). */
+  canMerge?: boolean
 }) {
   const [editing, setEditing] = useState<boolean>(!!showEditInitially)
+  const [merging, setMerging] = useState(false)
 
   const displayName = useMemo(() => {
     if (customer.type === "corporate") return customer.companyName || "Kurumsal Müşteri"
@@ -205,6 +218,21 @@ export function CustomerDetail({
               <Pencil className="size-4" />
               Düzenle
             </Button>
+            {canMerge ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="Diğer işlemler">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setMerging(true)}>
+                    <Merge />
+                    Başka müşteriyle birleştir
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
         </div>
         {customer.riskNote ? (
@@ -506,6 +534,9 @@ export function CustomerDetail({
             <AlertTitle className="text-xs uppercase tracking-wider">Tehlikeli Bölge</AlertTitle>
             <AlertDescription className="text-xs">
               Müşteriyi silmek ilişkili araç ve kabul/araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
+              {canMerge
+                ? " Aynı müşteri için ikinci bir kayıt açıldıysa silmek yerine ⋯ menüsündeki “Başka müşteriyle birleştir” seçeneğini kullanın; kayıtlar taşınır."
+                : null}
             </AlertDescription>
             <DeleteCustomerButton
               customerId={customer.id}
@@ -516,6 +547,13 @@ export function CustomerDetail({
           </Alert>
         </aside>
       </div>
+      {canMerge ? (
+        <MergeCustomerDialog
+          open={merging}
+          onOpenChange={setMerging}
+          customer={{ id: customer.id, label: displayName, phone: customer.phone || "" }}
+        />
+      ) : null}
     </div>
   )
 }

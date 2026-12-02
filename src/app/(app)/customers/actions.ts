@@ -1,9 +1,10 @@
 "use server"
 
-import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
+import { buildCustomerName, fallbackFirstName, normalizeLastName } from "@/lib/customers/display-name"
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableWorkshop } from "@/lib/auth"
-import { customerContactUpdateSchema, customerCreateSchema } from "@/lib/validations/customer"
+import { requireBranchAuth, requireWritableWorkshop } from "@/lib/auth"
+import { customerContactUpdateSchema, customerCreateSchema, customerMergeSchema } from "@/lib/validations/customer"
 import { revalidatePath } from "next/cache"
 import { AuditLogAction } from "@/lib/audit"
 import { normalizePhone } from "@/lib/format"
@@ -11,7 +12,16 @@ import {
   isDuplicatePhoneConfirmed,
   resolveDuplicatePhone,
 } from "@/lib/customers/duplicate-phone"
+import {
+  duplicateTaxNumberBlock,
+  findCustomersByTaxNumber,
+  shouldCheckTaxNumber,
+  taxNumberViolationBlock,
+} from "@/lib/customers/duplicate-tax-number"
+import { isTaxNumberUniqueViolation } from "@/lib/customers/tax-number-index"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
+import { getCustomerMergePreview, mergeCustomers } from "@/lib/customers/merge"
+import { actorCan } from "@/lib/roles"
 import type { CustomerTag, CustomerType, CustomerPriceGroup, CustomerSource, Prisma } from "@prisma/client"
 
 function parseKvkkDate(value: string | null | undefined): Date | null {
@@ -19,21 +29,6 @@ function parseKvkkDate(value: string | null | undefined): Date | null {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return null
   return d
-}
-
-function buildCustomerName(data: {
-  type: CustomerType
-  firstName?: string | null
-  lastName?: string | null
-  fullName?: string | null
-  companyName?: string | null
-}) {
-  if (data.type === "corporate") return (data.companyName || "").trim()
-  const full = (data.fullName || "").trim()
-  if (full) return full
-  const first = (data.firstName || "").trim()
-  const last = (data.lastName || "").trim()
-  return [first, last].filter(Boolean).join(" ")
 }
 
 /**
@@ -62,7 +57,9 @@ async function findCustomersByPhone(
 }
 
 export async function createCustomerAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.create")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.create"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const type = (formData.get("type") as string) || "individual"
   const raw = {
@@ -100,19 +97,28 @@ export async function createCustomerAction(formData: FormData) {
 
   const data = parsed.data
 
+  // Vergi no eşleşmesi kesin engeldir (onay alanı yok, müşteri tipinden
+  // bağımsız); telefon eşleşmesi uyarıdır. Önce kesin olan bakılır (#1238).
+  const taxDigits = shouldCheckTaxNumber({ taxNumber: data.taxNumber })
+  if (taxDigits) {
+    const taxOwners = await findCustomersByTaxNumber(prisma, user.workshopId, taxDigits)
+    if (taxOwners.length > 0) return { ...duplicateTaxNumberBlock(taxOwners) }
+  }
+
   const phoneOwners = await findCustomersByPhone(user.workshopId, data.phone)
   const duplicate = resolveDuplicatePhone(phoneOwners, isDuplicatePhoneConfirmed(formData))
   if (!duplicate.ok) {
     return {
       error: duplicate.error,
+      duplicateKind: duplicate.duplicateKind,
       existingCustomer: duplicate.existingCustomer,
       existingCustomers: duplicate.existingCustomers,
     }
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
@@ -155,6 +161,10 @@ export async function createCustomerAction(formData: FormData) {
       },
     })
   } catch (err) {
+    // Kontrolden sonra başka bir istek aynı vergi numarasını kaydetti (#1251).
+    if (isTaxNumberUniqueViolation(err)) {
+      return { ...(await taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber)) }
+    }
     if (isUniqueConstraintError(err, "phone")) {
       return { error: "Bu telefon numarası henüz ikinci müşteriye açılamadı. Sayfayı yenileyip tekrar deneyin." }
     }
@@ -169,7 +179,9 @@ export async function createCustomerAction(formData: FormData) {
 }
 
 export async function updateCustomerAction(customerId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
@@ -214,19 +226,31 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
 
   const data = parsed.data
 
+  // Başka bir müşterinin vergi numarasına geçilemez (#1238). Numara
+  // değişmediyse kontrol atlanır; tip değişikliği kuralı etkilemez (#1251).
+  const taxDigits = shouldCheckTaxNumber({
+    taxNumber: data.taxNumber,
+    previousTaxNumber: existing.taxNumber,
+  })
+  if (taxDigits) {
+    const taxOwners = await findCustomersByTaxNumber(prisma, user.workshopId, taxDigits, customerId)
+    if (taxOwners.length > 0) return { ...duplicateTaxNumberBlock(taxOwners) }
+  }
+
   const phoneOwners = await findCustomersByPhone(user.workshopId, data.phone, customerId)
   const duplicate = resolveDuplicatePhone(phoneOwners, isDuplicatePhoneConfirmed(formData))
   if (!duplicate.ok) {
     return {
       error: duplicate.error,
+      duplicateKind: duplicate.duplicateKind,
       existingCustomer: duplicate.existingCustomer,
       existingCustomers: duplicate.existingCustomers,
     }
   }
 
   const customerType: CustomerType = data.type === "corporate" ? "corporate" : "individual"
-  const firstName = customerType === "individual" ? (data.firstName || data.fullName || "").trim() || null : (data.contactName || "").trim() || null
-  const lastName = customerType === "individual" ? (data.lastName || "").trim() || null : null
+  const firstName = customerType === "individual" ? fallbackFirstName(data) : (data.contactName || "").trim() || null
+  const lastName = customerType === "individual" ? normalizeLastName(data.lastName) : null
   const fullName = buildCustomerName({
     type: customerType,
     firstName: data.firstName,
@@ -268,6 +292,10 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
       },
     })
   } catch (err) {
+    // Kontrolden sonra başka bir istek aynı vergi numarasını kaydetti (#1251).
+    if (isTaxNumberUniqueViolation(err)) {
+      return { ...(await taxNumberViolationBlock(prisma, user.workshopId, data.taxNumber, customerId)) }
+    }
     if (isUniqueConstraintError(err, "phone")) {
       return { error: "Bu telefon numarası henüz ikinci müşteriye açılamadı. Sayfayı yenileyip tekrar deneyin." }
     }
@@ -289,7 +317,9 @@ export async function updateCustomerAction(customerId: string, formData: FormDat
  * (`ALLOW_DUPLICATE_PHONE_FIELD`) kaydedilir.
  */
 export async function updateCustomerContactAction(customerId: string, formData: FormData) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
@@ -321,11 +351,15 @@ export async function updateCustomerContactAction(customerId: string, formData: 
   if (customerType === "individual" && !data.firstName) return { error: "Ad zorunludur" }
   if (customerType === "corporate" && !data.companyName) return { error: "Firma adı zorunludur" }
 
+  // Kart vergi numarası yazmaz; vergi no kuralı tipten bağımsız olduğundan
+  // (#1251) tip değişikliği için ayrıca kontrol gerekmez.
+
   const phoneOwners = await findCustomersByPhone(user.workshopId, data.phone, customerId)
   const duplicate = resolveDuplicatePhone(phoneOwners, isDuplicatePhoneConfirmed(formData))
   if (!duplicate.ok) {
     return {
       error: duplicate.error,
+      duplicateKind: duplicate.duplicateKind,
       existingCustomer: duplicate.existingCustomer,
       existingCustomers: duplicate.existingCustomers,
     }
@@ -380,7 +414,9 @@ export async function updateCustomerContactAction(customerId: string, formData: 
 }
 
 export async function deleteCustomerAction(customerId: string) {
-  const { user } = await requireWritableWorkshop("records.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
   const existing = await prisma.customer.findFirst({
     where: { id: customerId, workshopId: user.workshopId },
     include: {
@@ -420,94 +456,47 @@ export async function deleteCustomerAction(customerId: string) {
   return { success: true }
 }
 
-export async function getCustomersAction() {
-  const user = await requireAuth()
-  const customers = await prisma.customer.findMany({
-    where: { workshopId: user.workshopId },
-    orderBy: { createdAt: "desc" },
-  })
-  return customers
+/**
+ * Birleştirme önizlemesi (#1237): salt okunur — hangi kayıt kalır, kaç satır
+ * taşınır, hangi alanlar dolar/çakışır. `workshopId` oturumdan gelir.
+ */
+export async function getCustomerMergePreviewAction(survivorId: string, duplicateIds: string[]) {
+  const user = await requireBranchAuth()
+  // Birleştirmeyle ve Olası Mükerrerler sayfasıyla aynı yetki.
+  if (!actorCan(user, "records.manage")) return { error: "Bu işlem için yetkiniz yok" }
+  const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }
+  }
+  const result = await getCustomerMergePreview(prisma, { workshopId: user.workshopId, ...parsed.data })
+  if (!result.ok) return { error: result.error }
+  return { success: true as const, preview: result.preview }
 }
 
-export async function searchCustomersAction(query: string) {
-  const user = await requireAuth()
-  const customers = await prisma.customer.findMany({
-    where: {
-      workshopId: user.workshopId,
-      OR: [
-        { firstName: { contains: query, mode: "insensitive" } },
-        { lastName: { contains: query, mode: "insensitive" } },
-        { fullName: { contains: query, mode: "insensitive" } },
-        { companyName: { contains: query, mode: "insensitive" } },
-        { contactName: { contains: query, mode: "insensitive" } },
-        { phone: { contains: query } },
-        { phone2: { contains: query } },
-        { email: { contains: query, mode: "insensitive" } },
-        { vehicles: { some: { plate: { contains: query, mode: "insensitive" } } } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
+/**
+ * Mükerrer müşterileri ana kayda birleştirir (#1237): ilişkiler taşınır, boş
+ * alanlar doldurulur, kopyalar silinir, ana kayda `customer_merged` yazılır —
+ * tek transaction (`@/lib/customers/merge`).
+ */
+export async function mergeCustomersAction(survivorId: string, duplicateIds: string[]) {
+  const gate = await resolveGate(() => requireWritableWorkshop("records.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
+  const parsed = customerMergeSchema.safeParse({ survivorId, duplicateIds })
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || "Geçersiz seçim" }
+  }
+  const result = await mergeCustomers(prisma, {
+    workshopId: user.workshopId,
+    actorUserId: user.id,
+    ...parsed.data,
   })
-  return customers
-}
+  if (!result.ok) return { error: result.error }
 
-export type CustomerListFilter = {
-  q?: string
-  type?: "individual" | "corporate" | ""
-  tag?: string
-  source?: string
-}
-
-export async function listCustomersForWorkshop(
-  filter: CustomerListFilter
-) {
-  const { workshopId } = await requireAuth()
-  const where: Prisma.CustomerWhereInput = { workshopId }
-  if (filter.q && filter.q.trim()) {
-    const q = filter.q.trim()
-    where.OR = [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { fullName: { contains: q, mode: "insensitive" } },
-      { companyName: { contains: q, mode: "insensitive" } },
-      { contactName: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q } },
-      { phone2: { contains: q } },
-      { email: { contains: q, mode: "insensitive" } },
-      { vehicles: { some: { plate: { contains: q, mode: "insensitive" } } } },
-    ]
-  }
-  if (filter.type === "individual" || filter.type === "corporate") {
-    where.type = filter.type
-  }
-  if (filter.tag) {
-    where.tag = filter.tag as CustomerTag
-  }
-  if (filter.source) {
-    where.source = filter.source as CustomerSource
-  }
-
-  return prisma.customer.findMany({
-    where,
-    include: {
-      _count: { select: { vehicles: true, intakes: true } },
-      vehicles: { select: { id: true, plate: true } },
-      intakes: {
-        select: {
-          id: true,
-          order: {
-            select: {
-              id: true,
-              workOrderNo: true,
-              status: true,
-              paymentStatus: true,
-              items: { select: ORDER_TOTALS_ITEM_SELECT },
-            },
-          },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  })
+  revalidatePath("/customers")
+  revalidatePath(`/customers/${parsed.data.survivorId}`)
+  revalidatePath("/customers/balances")
+  revalidatePath("/customers/duplicates")
+  revalidatePath("/vehicles")
+  return { success: true as const, id: parsed.data.survivorId, moved: result.moved }
 }

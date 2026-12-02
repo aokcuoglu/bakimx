@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { PlanWriteLockedError } from "@/lib/plan"
 
 let identity: { role: string; workshopId: string; isActive: boolean; impersonatorAdminId?: string } | null
@@ -7,15 +8,14 @@ let updateCount = 1
 let written: unknown = null
 let permission: string | null = null
 
-mock.module("@/lib/auth", () => ({
+await installTransparentMock(mock, "@/lib/auth", {
   getCurrentUser: async () => identity,
-  PasswordChangeRequiredError: class PasswordChangeRequiredError extends Error {},
   requireWritableWorkshop: async (requested: string) => {
     permission = requested
     if (gateError) throw gateError
     return { user: identity }
   },
-}))
+}, { beforeEach, afterAll })
 mock.module("@/lib/db", () => ({
   prisma: { workshop: { updateMany: async (args: unknown) => { written = args; return { count: updateCount } } } },
 }))
@@ -56,7 +56,9 @@ describe("post-registration onboarding", () => {
     expect((await POST(request())).status).toBe(403)
     delete identity!.impersonatorAdminId
     gateError = new PlanWriteLockedError("Plan kilitli", "pending")
-    expect((await POST(request())).status).toBe(403)
+    const locked = await POST(request())
+    expect(locked.status).toBe(403)
+    expect((await locked.json()).code).toBe("plan_locked")
     expect(written).toBeNull()
   })
 

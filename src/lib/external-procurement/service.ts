@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { assertBranchOpenTx } from "@/lib/branches/branch-open"
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { requireWritableWorkshop } from "@/lib/auth"
@@ -171,6 +172,9 @@ export async function startExternalProcurement(client: ProcurementProviderClient
   let local = existing
   if (!local) try {
     local = await prisma.$transaction(async (tx) => {
+      // Yeni talep kapalı şubeye açılmaz (#1192). Projeksiyon/webhook/süpürme
+      // bilerek açık kalır: kapanmadan önce başlamış siparişler güncellenmeye devam eder.
+      await assertBranchOpenTx(tx, input.workshopId)
       const item = await tx.serviceOrderItem.findFirst({
         where: {
           id: input.serviceOrderItemId, workshopId: input.workshopId,
@@ -221,6 +225,9 @@ export async function startExternalProcurement(client: ProcurementProviderClient
     idempotencyKey: input.idempotencyKey, confirmationToken: input.confirmationToken,
     lines: [{ selectedOfferId: input.externalOfferId, quantity: input.quantity, expectedUnitNetKurus: input.expectedUnitNetKurus }],
     shippingAddress: input.shippingAddress, note: input.note,
+    // Same per-workshop price as the quote (#1205); not part of requestHash —
+    // the workshop is already in the attempt's unique key.
+    customerId: input.workshopId,
   }
   try {
     let result

@@ -203,7 +203,8 @@
    - üst bar <lg 58px, lg+ 48px; lg+ sidebar açıkken bar gizli (0) — sidebarsız
      teknisyen rotalarında bar gizlenmez;
    - deneme şeridi (32px) yalnız lg+ yapışkan, altında sayfayla kayar;
-   - yönetici taklit bandı (40px, sabit yükseklik) her genişlikte yapışkan;
+   - yönetici taklit bandı (sabit yükseklik: telefonda 48px — içindeki 44px
+     "Çık" düğmesi sığsın, md+ 40px) her genişlikte yapışkan;
      layout kökündeki `data-impersonating` ile açılır (#913). */
 .inset {
   --app-bar-h: 58px;
@@ -213,7 +214,13 @@
 }
 
 :global([data-impersonating]) .inset {
-  --app-imp-h: 40px;
+  --app-imp-h: 48px;
+}
+
+@media (min-width: 48rem) {
+  :global([data-impersonating]) .inset {
+    --app-imp-h: 40px;
+  }
 }
 
 /* Üst bar şeritlerin altında yapışır: deneme şeridi (yalnız lg+) + taklit bandı. */

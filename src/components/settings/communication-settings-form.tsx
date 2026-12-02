@@ -28,6 +28,7 @@ import {
   SMS_PROVIDER_LABELS,
   EMAIL_PROVIDER_LABELS,
 } from "@/lib/provider-labels"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   smsProvider: string
@@ -77,7 +78,7 @@ export function CommunicationSettingsForm({ settings }: { settings: SettingsData
     }
 
     try {
-      const res = await fetch("/api/settings/communication", {
+      const res = await branchFetch("/api/settings/communication", {
         method: "POST",
         body: formData,
       })
@@ -87,8 +88,8 @@ export function CommunicationSettingsForm({ settings }: { settings: SettingsData
       } else {
         setError(data.error || "Güncelleme başarısız")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

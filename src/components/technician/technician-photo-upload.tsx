@@ -20,6 +20,7 @@ import {
 } from "@/lib/technician/photo-upload"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Teknisyen ekranında fotoğraf ekleme — iş emri ekranındaki akışın mobil
@@ -113,7 +114,7 @@ export function TechnicianPhotoUpload({
     setError(null)
     setSubmitting(true)
     try {
-      const res = await fetch("/api/intakes/photos", {
+      const res = await branchFetch("/api/intakes/photos", {
         method: "POST",
         body: buildPhotoFormData({ intakeFormId, type, phase, note, file }),
       })
@@ -127,8 +128,8 @@ export function TechnicianPhotoUpload({
       setOpen(false)
       toast.success(`${label} fotoğrafı eklendi`)
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setSubmitting(false)
     }

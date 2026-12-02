@@ -2,9 +2,29 @@ import { cache } from "react"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
+import {
+  assertBranchOpen,
+  BRANCH_CLOSED_SESSION_MESSAGE,
+  BranchClosedError,
+} from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
+import {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+  assertPasswordChanged,
+} from "@/lib/auth-errors"
+
+export {
+  AccountDeactivatedError,
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  UnauthenticatedError,
+  assertPasswordChanged,
+}
 
 export interface AuthUser {
   id: string
@@ -36,6 +56,13 @@ export interface AuthUser {
   impersonatorAdminId?: string
   /** True when the impersonation context forbids tenant-data writes. */
   impersonationReadOnly?: boolean
+  /**
+   * Oturum çerezi kapatılmış bir şubeyi gösteriyor ve kimlik ev atölyesine düştü
+   * (#1210). Yazma kapıları bu durumda sessizce BAŞKA şubeye yazmaz.
+   */
+  staleClosedSession?: boolean
+  /** Ev atölyesi (`User.workshopId`) kapatılmış (#1210); pasif hesapta doğru hatayı seçmek için. */
+  homeWorkshopClosed?: boolean
 }
 
 const USER_SELECT = {
@@ -50,23 +77,28 @@ const USER_SELECT = {
   mustChangePassword: true,
   dashboardTourCompletedAt: true,
   technicianId: true,
-  workshop: { select: { kind: true } },
+  workshop: { select: { kind: true, closedAt: true } },
   team: { select: { workshopId: true, permissions: true } },
 } as const
 
 function toAuthUser(
   row: {
-    workshop: { kind: WorkshopKind }
+    workshop: { kind: WorkshopKind; closedAt: Date | null }
     team: { workshopId: string; permissions: string[] } | null
     [key: string]: unknown
   },
   workshopKind: WorkshopKind,
   effectiveWorkshopId: string,
 ): AuthUser {
-  const { workshop: _workshop, team, ...identity } = row
+  const { workshop: homeWorkshop, team, ...identity } = row
   const teamPermissions =
     team && team.workshopId === effectiveWorkshopId ? parsePermissions(team.permissions) : null
-  return { ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions">), workshopKind, teamPermissions }
+  return {
+    ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions" | "homeWorkshopClosed">),
+    workshopKind,
+    teamPermissions,
+    homeWorkshopClosed: homeWorkshop.closedAt !== null,
+  }
 }
 
 /**
@@ -85,6 +117,40 @@ async function readSessionState() {
     return { session, overlay }
   } catch {
     return null
+  }
+}
+
+/**
+ * Bayat şube çerezini ev atölyesine yerinde eşitler; kimlik damgaları korunur.
+ *
+ * Sınırlar (kabul edilmiş):
+ * - Çerez yalnız Route Handler / Server Action'da yazılabilir. Server Component'te
+ *   `cookies().set` fırlatır; orada eşitleme atlanır ve çerez ilk Route Handler ya
+ *   da Server Action'da düzelir. O zamana dek her istek tek üyelik sorgusu yineler.
+ * - Yarış: `save()` oturumu istek başında okunduğu hâliyle baştan mühürler; eşzamanlı
+ *   bir çıkış ya da şube geçişi bir istek boyunca ezilebilir. Bu yalnız çerez bayatken
+ *   olur ve çözümleme zaten ev atölyesine düştüğü için yetki genişlemez.
+ * - Hata güvenlidir: salt-okunur çerez hatası yutulur, başkası loglanır ama
+ *   fırlatılmaz — kimlik çözümlemesi çoktan ev atölyesine düşmüştür.
+ */
+async function healStaleSessionCookie(
+  session: { workshopId?: string; role?: string; save: () => Promise<void> },
+  homeWorkshopId: string,
+  homeRole: string,
+) {
+  try {
+    session.workshopId = homeWorkshopId
+    session.role = homeRole
+    await session.save()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (
+      error instanceof Error &&
+      (error.name === "ReadonlyRequestCookiesError" || message.startsWith("Cookies can only be modified"))
+    ) {
+      return
+    }
+    console.error("[auth] bayat şube çerezi eşitlenemedi", error)
   }
 }
 
@@ -139,20 +205,18 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
   // Membership is required; stale session workshopIds fall back to the mirrored home.
   // Ekip, kullanıcının ev atölyesine bağlıdır; başka şubede statik üyelik rolü geçerli kalır.
   if (sessionWorkshopId && sessionWorkshopId !== user.workshopId) {
+    // Tek sorgu: (userId, workshopId) benzersizdir. Üyelik yoksa ya da pasifse
+    // ayrıca "kapalı şube mi?" sorusu sorulmaz (#1229).
     const membership = await prisma.workshopMembership.findFirst({
-      where: {
-        userId: user.id,
-        workshopId: sessionWorkshopId,
-        isActive: true,
-        // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
-        workshop: { kind: "customer", closedAt: null },
-      },
+      where: { userId: user.id, workshopId: sessionWorkshopId },
       select: {
         role: true,
-        workshop: { select: { kind: true } },
+        isActive: true,
+        workshop: { select: { kind: true, closedAt: true } },
       },
     })
-    if (membership) {
+    // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
+    if (membership?.isActive && membership.workshop.kind === "customer" && !membership.workshop.closedAt) {
       const base = toAuthUser(user, membership.workshop.kind, user.workshopId)
       return {
         ...base,
@@ -162,6 +226,13 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         teamPermissions: null,
       }
     }
+    // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Kullanıcı yine
+    // ev atölyesine düşer ama işaretlenir; çerez bilerek düzeltilmez (layout karar verir).
+    if (membership?.workshop.closedAt) {
+      return { ...toAuthUser(user, user.workshop.kind, user.workshopId), staleClosedSession: true }
+    }
+    // Kapanış dışı bayat çerez (üyelik kaldırıldı/pasif): ev atölyesine bir kez eşitle (#1229).
+    await healStaleSessionCookie(session, user.workshopId, user.role)
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)
@@ -171,12 +242,15 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 export async function requireIdentity(): Promise<AuthUser> {
   const user = await getCurrentUser()
   if (!user) {
-    throw new Error("Unauthorized")
+    throw new UnauthenticatedError()
   }
   // A seat deactivated mid-session must lose access immediately (not just at the
   // next login). Gating here covers every server action / page using requireAuth.
   if (!user.isActive) {
-    throw new Error("Hesabınız devre dışı bırakılmıştır.")
+    // #1210: kapatma kullanıcıyı pasifler; neden şube kapanışıysa hata sınırı
+    // `BRANCH_CLOSED` digest'iyle layout'un çıkış/geçiş kararına yollar.
+    if (user.homeWorkshopClosed) throw new BranchClosedError()
+    throw new AccountDeactivatedError()
   }
   return user
 }
@@ -190,11 +264,16 @@ export async function requireAuth(): Promise<AuthUser> {
   return user
 }
 
-export class InternalWorkshopAccessError extends Error {
-  constructor() {
-    super("İç operasyon hesabı iş yeri uygulamasına erişemez.")
-    this.name = "InternalWorkshopAccessError"
-  }
+/**
+ * Şubeye özel veri okuyan/yazan her yol için: bayat kapalı-şube oturumunda
+ * fırlatır (#1228). `requireAuth()` bu durumda ev atölyesine düşüp sessizce
+ * başka şubenin verisini döndürürdü; hata sınırı `BRANCH_CLOSED` digest'iyle
+ * layout'un çıkış/geçiş kararına yollar.
+ */
+export async function requireBranchAuth(): Promise<AuthUser> {
+  const user = await requireAuth()
+  if (user.staleClosedSession) throw new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE)
+  return user
 }
 
 /**
@@ -204,6 +283,10 @@ export class InternalWorkshopAccessError extends Error {
  */
 export async function getCurrentUserWithWorkshop() {
   const user = await requireAuth()
+  // #1210: kapatma sonrası bayat sekme, çözümleme ev atölyesine düştüğü için
+  // sessizce başka şubeye yazardı. Tüm yazma kapıları ve okuma sayfaları buradan
+  // geçer; layout `getCurrentUser`i kullanır ve toparlamayı kendisi yapar.
+  if (user.staleClosedSession) throw new BranchClosedError(BRANCH_CLOSED_SESSION_MESSAGE)
   const workshop = await prisma.workshop.findUnique({
     where: { id: user.workshopId },
   })
@@ -211,7 +294,7 @@ export async function getCurrentUserWithWorkshop() {
     throw new Error("Workshop not found — hesabınızla ilişkili bir iş yeri bulunamadı")
   }
   // #1176: kapatma üyelikleri pasifler; bu, kapatma anında açık kalmış oturuma karşı ikinci savunma hattı.
-  if (workshop.closedAt) throw new Error("Bu şube kapatılmış.")
+  assertBranchOpen(workshop)
   return { user, workshop }
 }
 
@@ -221,7 +304,8 @@ export async function getCurrentUserWithWorkshop() {
  * read-only (plan-expired) state. Use this as the first line of any server
  * action that MUTATES tenant data, so an expired workshop can still read/list
  * everything but cannot write. Read-only actions should keep using
- * `requireAuth()` / `getCurrentUserWithWorkshop()`. Billing/purchase and auth
+ * `requireBranchAuth()` / `getCurrentUserWithWorkshop()` (bare `requireAuth()`
+ * does not reject a stale closed-branch session, #1228). Billing/purchase and auth
  * actions must stay exempt so a locked workshop can recover by paying.
  */
 /**
@@ -258,33 +342,6 @@ export async function requireWritableFeatureWorkshop(
   const result = await requireWritableWorkshop(permission)
   assertFeature(result.workshop, feature)
   return result
-}
-
-/**
- * Geçici şifre kapısının SUNUCU tarafı (BAK-37).
- *
- * `(app)/layout.tsx` tam ekran şifre değiştirme ekranını gösterir, ama o yalnız
- * UX katmanıdır: geçici şifreyle açılmış bir oturum çerezini alıp server
- * action'lara doğrudan istek atmak HTML'i hiç görmez. Plan kilidinde
- * (`assertWriteAccess`) öğrenilen ders burada da geçerli — kapı yazma yolunun
- * kendisinde durmalı.
- *
- * Kendi şifresini değiştirme action'ı bu kapıdan BİLEREK geçmez
- * (`(app)/account/actions.ts`): geçmesi gerekseydi kullanıcı kilidi hiç açamazdı.
- */
-export function assertPasswordChanged(user: AuthUser): void {
-  // Kurucu impersonation'ı muaf: kilitli hesabı incelerken kurucunun elini
-  // bağlamaz, zaten kendi salt-okunur bayrağıyla sınırlı.
-  if (user.mustChangePassword && !user.impersonatorAdminId) {
-    throw new PasswordChangeRequiredError()
-  }
-}
-
-export class PasswordChangeRequiredError extends Error {
-  constructor() {
-    super("Devam etmeden önce geçici şifrenizi değiştirmeniz gerekiyor.")
-    this.name = "PasswordChangeRequiredError"
-  }
 }
 
 /**

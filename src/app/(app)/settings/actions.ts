@@ -1,7 +1,9 @@
 "use server"
 
+import { resolveGate } from "@/lib/action-gate-result"
 import { prisma } from "@/lib/db"
-import { requireAuth, requireWritableFeatureWorkshop, requireWritableWorkshop } from "@/lib/auth"
+import { requireWritableFeatureWorkshop, requireWritableWorkshop } from "@/lib/auth"
+import { requireBranchAuth } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import {
   businessProfileSchema,
@@ -29,7 +31,7 @@ async function auditLog(workshopId: string, actorUserId: string | null, action: 
 }
 
 export async function getWorkshopSettings() {
-  const user = await requireAuth()
+  const user = await requireBranchAuth()
 
   const [workshop, storedSettings] = await Promise.all([
     prisma.workshop.findUnique({ where: { id: user.workshopId } }),
@@ -45,7 +47,7 @@ export async function getWorkshopSettings() {
   }
 
   // Normalize legacy provider values (iletimerkezi/sendgrid/custom) to "mock"
-  // before they reach any consumer (page serializer, API route, form). This
+  // before they reach any consumer (page serializer, form). This
   // prevents form-lock when a workshop previously selected a now-removed
   // provider and never migrated.
   settings = {
@@ -58,7 +60,9 @@ export async function getWorkshopSettings() {
 }
 
 export async function updateBusinessProfileAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     name: formData.get("name") as string,
@@ -146,7 +150,9 @@ export async function updateBusinessProfileAction(formData: FormData) {
 }
 
 export async function updateBrandingAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     pdfLogoUrl: formData.get("pdfLogoUrl") as string,
@@ -187,7 +193,9 @@ export async function updateBrandingAction(formData: FormData) {
 }
 
 export async function updateCommunicationSettingsAction(formData: FormData) {
-  const { user } = await requireWritableFeatureWorkshop("settings.manage", "communications")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("settings.manage", "communications"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     smsProvider: formData.get("smsProvider") as string,
@@ -236,7 +244,9 @@ export async function updateCommunicationSettingsAction(formData: FormData) {
 }
 
 export async function updateWorkingHoursAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     weekdayStart: formData.get("weekdayStart") as string,
@@ -286,7 +296,9 @@ export async function updateWorkingHoursAction(formData: FormData) {
 }
 
 export async function updateAppointmentRulesAction(formData: FormData) {
-  const { user } = await requireWritableFeatureWorkshop("settings.manage", "appointments")
+  const gate = await resolveGate(() => requireWritableFeatureWorkshop("settings.manage", "appointments"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     defaultAppointmentDuration: formData.get("defaultAppointmentDuration") as string,
@@ -321,7 +333,9 @@ export async function updateAppointmentRulesAction(formData: FormData) {
 }
 
 export async function updatePdfTemplateAction(formData: FormData) {
-  const { user } = await requireWritableWorkshop("settings.manage")
+  const gate = await resolveGate(() => requireWritableWorkshop("settings.manage"))
+  if (!gate.ok) return gate.result
+  const { user } = gate.value
 
   const raw = {
     workOrderTemplate: formData.get("workOrderTemplate") as string,
