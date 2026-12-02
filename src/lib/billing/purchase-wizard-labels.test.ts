@@ -34,6 +34,13 @@ function expectControlsLabelled(html: string, expected: string[]) {
     return id ? labels.get(id) : undefined
   })
   expect(bound.every(Boolean)).toBe(true)
+  // Görünür etiket erişilebilir ada girmeli (WCAG 2.5.3): aria-label varsa etiketi içermeli.
+  controls.forEach((c, i) => {
+    const aria = attr(c, "aria-label")
+    if (aria && bound[i]) {
+      expect(aria.toLocaleLowerCase("tr")).toContain(bound[i]!.toLocaleLowerCase("tr"))
+    }
+  })
   expect(bound).toEqual(expected)
 }
 
@@ -57,7 +64,7 @@ describe("satın alma sihirbazı etiket bağı (#1317)", () => {
     expectControlsLabelled(html, ["Kart üzerindeki isim", "Kart numarası", "CVV", "Ay", "Yıl"])
   })
 
-  test("kart formu (attio): isim alanı etikete bağlı", () => {
+  test("kart formu (attio): başlık alan grubunun adı", () => {
     const html = renderToStaticMarkup(
       createElement(CardFormFields, {
         action: "/x",
@@ -67,8 +74,8 @@ describe("satın alma sihirbazı etiket bağı (#1317)", () => {
         presentation: "attio",
       }),
     )
-    const label = html.match(/<label[^>]*\sfor="([^"]+)"[^>]*>Ödeme bilgileri \(zorunlu\)<\/label>/)
-    expect(label).toBeTruthy()
-    expect(html).toContain(`id="${label![1]}"`)
+    const captionId = html.match(/<label[^>]*\sid="([^"]+)"[^>]*>Ödeme bilgileri \(zorunlu\)<\/label>/)?.[1]
+    expect(captionId).toBeTruthy()
+    expect(html).toMatch(new RegExp(`role="group"[^>]*aria-labelledby="${captionId}"|aria-labelledby="${captionId}"[^>]*role="group"`))
   })
 })

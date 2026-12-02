@@ -64,7 +64,7 @@ export function CardFormFields({
   const [errors, setErrors] = useState<Errors>({})
   const [submitting, setSubmitting] = useState(false)
   const cardErrorId = useId()
-  const holderInputId = useId()
+  const captionId = useId()
   const nameId = useId()
   const numberId = useId()
   const monthId = useId()
@@ -126,10 +126,9 @@ export function CardFormFields({
               <span className="flex size-7 items-center justify-center rounded-md border bg-muted/30"><CreditCard className="size-4" aria-hidden="true" /></span>
               <h3>Ödeme bilgileri</h3>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor={holderInputId} className="text-xs text-muted-foreground">Ödeme bilgileri (zorunlu)</Label>
+            <div role="group" aria-labelledby={captionId} className="space-y-2">
+              <Label id={captionId} className="text-xs text-muted-foreground">Ödeme bilgileri (zorunlu)</Label>
               <Input
-                id={holderInputId}
                 aria-label="Kart üzerindeki isim"
                 autoComplete="cc-name"
                 value={holderName}

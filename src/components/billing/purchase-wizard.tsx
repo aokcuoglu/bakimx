@@ -475,11 +475,12 @@ function DonePanel({
 }
 
 function Field({ label, error, children }: { label: string; error?: string; children: ReactElement<{ id?: string }> }) {
-  const id = useId()
+  const generatedId = useId()
+  const fieldId = children.props.id ?? generatedId
   return (
     <div className="space-y-1">
-      {label && <Label htmlFor={id} className="text-xs">{label}</Label>}
-      {cloneElement(children, { id })}
+      {label && <Label htmlFor={fieldId} className="text-xs">{label}</Label>}
+      {cloneElement(children, { id: fieldId })}
       {/* Sabit yükseklikli validation slotu — mesaj gelince/gidince layout kaymaz */}
       <p className="min-h-[16px] text-xs leading-4 text-destructive-strong">{error ?? ""}</p>
     </div>
