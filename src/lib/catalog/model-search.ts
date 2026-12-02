@@ -1,17 +1,23 @@
 import { partSearchIncludes } from "@/lib/tr-search"
 
-export function buildModelQuery(params: { brandId: number; q?: string; limit?: number }) {
-  const q = (params.q ?? "").trim()
-  const take = Math.min(Math.max(params.limit ?? 100, 1), 200)
-  const where: { brandId: number; name?: { contains: string; mode: "insensitive" } } = {
-    brandId: params.brandId,
-  }
-  if (q) where.name = { contains: q, mode: "insensitive" }
-  return { where, select: { id: true as const, name: true as const }, take, orderBy: { name: "asc" as const } }
-}
-
 /** Markanın model satırlarını tek okumada çekerken üst sınır (#1308). */
 export const MODEL_SCAN_CAP = 2000
+
+/** Atölye model aramasında tek yanıtta dönen en çok model (#1342). */
+export const WORKSHOP_MODEL_LIMIT = 100
+
+/** Model aramasında yazmayı bıraktıktan sonra beklenen süre (#1308). */
+export const MODEL_SEARCH_DEBOUNCE_MS = 250
+
+/** Markanın model satırlarını tek okumada çeken Prisma argümanları (atölye + admin rotaları). */
+export function brandModelScanArgs(brandId: number) {
+  return {
+    where: { brandId },
+    select: { id: true as const, name: true as const },
+    orderBy: { name: "asc" as const },
+    take: MODEL_SCAN_CAP,
+  }
+}
 
 /**
  * Bellekte Türkçe/aksan duyarsız model araması (#1308). SQL ILIKE ş/ç/é'yi

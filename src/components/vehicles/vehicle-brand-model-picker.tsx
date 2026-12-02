@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/combobox"
 import { trEquals, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { MODEL_SEARCH_DEBOUNCE_MS } from "@/lib/catalog/model-search"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type Brand = { id: number; name: string }
 type Model = { id: number; name: string }
@@ -40,6 +42,8 @@ export function VehicleBrandModelPicker({
   const [loadingModels, setLoadingModels] = useState(false)
   const [modelQuery, setModelQuery] = useState("")
   const didPrefill = useRef(false)
+  const q = modelQuery.trim()
+  const debouncedQuery = useDebouncedValue(q, q ? MODEL_SEARCH_DEBOUNCE_MS : 0)
 
   // Load brands once.
   useEffect(() => {
@@ -90,16 +94,13 @@ export function VehicleBrandModelPicker({
     let active = true
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingModels(true)
-    const q = modelQuery.trim()
-    const t = setTimeout(() => {
-      branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}${q ? `&q=${encodeURIComponent(q)}` : ""}`)
-        .then((r) => r.json())
-        .then((d) => { if (active) setModels(Array.isArray(d?.models) ? d.models : []) })
-        .catch(() => { if (active) setModels([]) })
-        .finally(() => { if (active) setLoadingModels(false) })
-    }, q ? 250 : 0)
-    return () => { active = false; clearTimeout(t) }
-  }, [brandId, modelQuery])
+    branchFetch(`/api/vehicle-catalog/models?brandId=${brandId}${debouncedQuery ? `&q=${encodeURIComponent(debouncedQuery)}` : ""}`)
+      .then((r) => r.json())
+      .then((d) => { if (active) setModels(Array.isArray(d?.models) ? d.models : []) })
+      .catch(() => { if (active) setModels([]) })
+      .finally(() => { if (active) setLoadingModels(false) })
+    return () => { active = false }
+  }, [brandId, debouncedQuery])
 
   const modelDisabled = disabled || brand.trim().length === 0
 

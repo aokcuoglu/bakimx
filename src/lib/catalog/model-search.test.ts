@@ -1,24 +1,17 @@
 import { test, expect } from "bun:test"
-import { buildModelQuery, searchModels } from "./model-search"
+import { brandModelScanArgs, MODEL_SCAN_CAP, searchModels, WORKSHOP_MODEL_LIMIT } from "./model-search"
 
-test("base query filters by brandId, caps at 100, orders by name", () => {
-  expect(buildModelQuery({ brandId: 2 })).toEqual({
+test("brandModelScanArgs reads one brand ordered by name under the scan cap", () => {
+  expect(brandModelScanArgs(2)).toEqual({
     where: { brandId: 2 },
     select: { id: true, name: true },
-    take: 100,
     orderBy: { name: "asc" },
+    take: MODEL_SCAN_CAP,
   })
 })
 
-test("adds case-insensitive name contains when q present", () => {
-  const q = buildModelQuery({ brandId: 2, q: "corsa" })
-  expect(q.where).toEqual({ brandId: 2, name: { contains: "corsa", mode: "insensitive" } })
-})
-
-test("ignores blank q and clamps limit to 200", () => {
-  const q = buildModelQuery({ brandId: 2, q: "   ", limit: 9999 })
-  expect(q.where).toEqual({ brandId: 2 })
-  expect(q.take).toBe(200)
+test("workshop limit stays 100 (#1342)", () => {
+  expect(WORKSHOP_MODEL_LIMIT).toBe(100)
 })
 
 const sample = [

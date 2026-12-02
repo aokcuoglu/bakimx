@@ -192,9 +192,10 @@ describe("sunucu taraflı model araması (#1308)", () => {
     expect(filterCatalogOption({ id: 2, name: "CITROËN" }, "citroen")).toBe(true)
   })
 
-  test("kaynak: filter={null}, clearTimeout ve route sunucuda arar", () => {
+  test("kaynak: filter={null}, ortak debounce kancası ve route sunucuda arar", () => {
     expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filter}")
-    expect(readFileSync(SELECTOR, "utf8")).toContain("clearTimeout(")
+    expect(readFileSync(SELECTOR, "utf8")).toContain("useDebouncedValue(")
+    expect(readFileSync("src/hooks/use-debounced-value.ts", "utf8")).toContain("clearTimeout(")
     const route = readFileSync(ADMIN_ROUTES[1], "utf8")
     expect(route).toContain("parseAdminModelSearchQuery")
     expect(route).toContain("searchModels(")
