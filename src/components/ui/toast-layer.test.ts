@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   createScopeHandoff,
+  duplicateToastIds,
   isToastFocused,
   keepOpenOnToastInteraction,
   matchesToastHotkey,
@@ -325,5 +326,42 @@ describe("toastHintAnchor (#1318)", () => {
 
   test("telefon üst şeridi 72px", () => {
     expect(TOAST_TOP_LANE_PX).toBe(72)
+  })
+})
+
+describe("duplicateToastIds (#1345)", () => {
+  const SINGLE = "Çalıştığınız şube kapatıldı. Devam etmek için sayfayı yenileyin."
+
+  test("sonner listesi yeniden eskiye: en eski (sondaki) kalır, diğerleri döner", () => {
+    const toasts = [
+      { id: 3, title: SINGLE },
+      { id: 2, title: "Kaydedildi" },
+      { id: 1, title: SINGLE },
+      { id: 0, title: SINGLE },
+    ]
+    expect(duplicateToastIds(toasts, [SINGLE])).toEqual([1, 3])
+  })
+
+  test("tekil olmayan başlıklar tekrar etse de dokunulmaz", () => {
+    const toasts = [
+      { id: "b", title: "Kaydedildi" },
+      { id: "a", title: "Kaydedildi" },
+    ]
+    expect(duplicateToastIds(toasts, [SINGLE])).toEqual([])
+  })
+
+  test("tek toast ya da boş liste: hiçbir şey kapatılmaz", () => {
+    expect(duplicateToastIds([{ id: 1, title: SINGLE }], [SINGLE])).toEqual([])
+    expect(duplicateToastIds([], [SINGLE])).toEqual([])
+  })
+
+  test("her tekil başlık için ayrı ayrı biri kalır", () => {
+    const toasts = [
+      { id: 4, title: "B" },
+      { id: 3, title: "A" },
+      { id: 2, title: "B" },
+      { id: 1, title: "A" },
+    ]
+    expect(duplicateToastIds(toasts, ["A", "B"]).sort()).toEqual([3, 4])
   })
 })

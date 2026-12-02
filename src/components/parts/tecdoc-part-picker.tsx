@@ -182,6 +182,7 @@ export function TecdocPartPicker({
     searching: getirbakimSearching,
     unavailable: getirbakimUnavailable,
     locked: getirbakimLocked,
+    sessionClosed: getirbakimSessionClosed,
   } = useGetirbakimSearch({
     enabled: open && globalSearch,
     q: trimmedQuery,
@@ -624,6 +625,7 @@ export function TecdocPartPicker({
                 getirbakimProducts={getirbakimResults}
                 getirbakimSearching={getirbakimSearching}
                 getirbakimUnavailable={getirbakimUnavailable && !getirbakimLocked}
+                getirbakimSessionClosed={getirbakimSessionClosed}
                 onGetirbakimSelect={onSelectGetirbakim ? selectGetirbakim : undefined}
                 vehicleTypeId={vehicleTypeId}
                 brandFilter={searchBrand}

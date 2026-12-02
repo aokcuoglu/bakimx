@@ -9,6 +9,7 @@ import { VehicleFitToggle } from "./vehicle-fit-toggle"
 import { TecdocArticleRow, TECDOC_SOURCE_LABEL } from "./tecdoc-article-row"
 import { BakimxProductRow } from "./bakimx-product-row"
 import { GetirbakimUnavailableNote } from "./getirbakim-unavailable-note"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 import { GetirbakimProductRow } from "./getirbakim-product-row"
 import type { ArticleSearchResult } from "@/lib/tecdoc/catalog"
 import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
@@ -46,6 +47,7 @@ export function TecdocSearchResults({
   getirbakimProducts,
   getirbakimSearching,
   getirbakimUnavailable,
+  getirbakimSessionClosed,
   onGetirbakimSelect,
   vehicleTypeId,
   brandFilter,
@@ -69,6 +71,8 @@ export function TecdocSearchResults({
   getirbakimSearching?: boolean
   /** GetirBakım'a ulaşılamadı (kapı kapalı DEĞİL) — grup yerinde kısa not çıkar (#1155). */
   getirbakimUnavailable?: boolean
+  /** Kapalı-şube oturum reddi — grup yerinde kurtarma notu çıkar (#1345). */
+  getirbakimSessionClosed?: boolean
   onGetirbakimSelect?: (p: GetirbakimProduct) => void
   /** Rozet eşleşmesi araca bağlı ürünleri de kapsasın diye (BAK-46). */
   vehicleTypeId?: number | null
@@ -262,10 +266,14 @@ export function TecdocSearchResults({
         </section>
       )}
 
-      {getirbakimUnavailable && !getirbakimSearching && (
+      {(getirbakimUnavailable || getirbakimSessionClosed) && !getirbakimSearching && (
         <section>
           <SectionHeading>{GETIRBAKIM_SOURCE_LABEL}</SectionHeading>
-          <GetirbakimUnavailableNote className="px-4" />
+          {getirbakimSessionClosed ? (
+            <BranchClosedSessionNote className="px-4 py-2" />
+          ) : (
+            <GetirbakimUnavailableNote className="px-4" />
+          )}
         </section>
       )}
 

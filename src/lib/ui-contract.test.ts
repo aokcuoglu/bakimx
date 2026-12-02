@@ -553,6 +553,19 @@ test("Button basılma efekti konum translate'ini ezmiyor", () => {
 })
 
 /**
+ * Alert içi bağlantı stili düz `<a>` içindir (#1345): `[&_a]:underline` çerçeveli
+ * `<Button asChild><a>`'yı da yakalıyor, birleştirme önizlemesindeki "Ana sayfaya git"
+ * düğmesinin metni altı çizili görünüyordu. Seçici `data-slot="button"`ı dışlar
+ * (Button bunu `Slot` ile çocuğa basar).
+ */
+test("Alert bağlantı stili Button-bağlantıyı dışlar (#1345)", () => {
+  const source = readFileSync(join(SRC, "components", "ui", "alert.tsx"), "utf8")
+  expect(source).not.toMatch(/\[&_a\]:/)
+  expect(source).toContain("[&_a:not([data-slot=button])]:underline")
+  expect(readFileSync(join(SRC, "components", "ui", "button.tsx"), "utf8")).toContain('data-slot="button"')
+})
+
+/**
  * Kayıtlı sayfa başlığını, breadcrumb'ını ve geri bağlantısını `PageFrame`'e
  * bırakır. Alt sayfaların detay bileşenleri de içerikte ikinci bir yol satırı
  * (`ArrowLeft` geri bağlantısı, `<span>/</span>` ayıracı) çizmez (#855).
