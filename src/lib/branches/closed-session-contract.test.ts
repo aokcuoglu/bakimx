@@ -22,6 +22,10 @@ test("hata sınırları kapalı şubeyi ortak bileşenle tanır ve tam yükleme 
   expect(shared).toContain("BRANCH_CLOSED_DIGEST")
   expect(shared).toContain("recoverFromBranchClosed(")
   expect(shared).not.toContain("window.location.replace")
+  expect(shared).toContain("watchBranchClosedRecovery(")
+  expect(shared).toContain('href="/"')
+  expect(shared).toContain("Ana sayfaya git")
+  expect(shared).not.toMatch(/from "next\/link"/)
 })
 
 test("yazma kapılarının ortak noktası bayat kapalı şube çerezinde fırlatır (#1210)", () => {
