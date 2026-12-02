@@ -2,6 +2,7 @@
 
 import { useCallback, useRef } from "react"
 import { returnFocusTo } from "@/hooks/use-return-focus"
+import { OPEN_MODAL_CONTENT_SELECTOR } from "@/components/ui/toast-layer"
 
 type OpenerDocument = {
   activeElement: unknown
@@ -18,26 +19,25 @@ type OpenerElement = {
 export type OpenerSnapshot = {
   element: OpenerElement | null
   menuTriggerId: string | null
-  /** Pencerenin altındaki (üst) açık modal içeriği; açan öğe kaybolduysa son yedek (#1330). */
-  parentModal: OpenerElement | null
+  /** Pencerenin altındaki açık modal içerikleri, en yakın olan önce; açan öğe kaybolduysa son yedek (#1330). */
+  parentModals: readonly OpenerElement[]
 }
 
-const EMPTY: OpenerSnapshot = { element: null, menuTriggerId: null, parentModal: null }
-
-const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+const EMPTY: OpenerSnapshot = { element: null, menuTriggerId: null, parentModals: [] }
 
 type ModalScope = { querySelectorAll: (selector: string) => ArrayLike<unknown> }
 
 /**
- * `modal`ın hemen altındaki açık modal içeriği (Sheet/Dialog). Portal içerikleri
- * açılış sırasıyla `body`ye eklenir, yani listede bir önceki öğe üst penceredir.
- * Üst pencere yoksa `null`: Radix'in kendi dönüşü sürer.
+ * `modal`ın altındaki açık modal içerikleri, en yakın olan önce. Yalnız paylaşılan
+ * modal içerikleri sayılır (`toast-layer`daki tanım): `role="dialog"` Popover'da da
+ * var. Portal içerikleri açılış sırasıyla `body`ye eklenir, yani listede öncekiler
+ * alt katmanlardır. Hiçbiri yoksa boş: Radix'in kendi dönüşü sürer.
  */
-export function findParentModal(scope: ModalScope, modal: unknown): OpenerElement | null {
-  const open = Array.from(scope.querySelectorAll(OPEN_MODAL_SELECTOR))
+export function findParentModals(scope: ModalScope, modal: unknown): OpenerElement[] {
+  const open = Array.from(scope.querySelectorAll(OPEN_MODAL_CONTENT_SELECTOR))
   const index = open.indexOf(modal)
-  const parent = index > 0 ? open[index - 1] : null
-  return isOpenerElement(parent) ? parent : null
+  if (index <= 0) return []
+  return open.slice(0, index).reverse().filter(isOpenerElement)
 }
 
 function isOpenerElement(value: unknown): value is OpenerElement {
@@ -50,11 +50,11 @@ function isOpenerElement(value: unknown): value is OpenerElement {
  * menü maddesiyse menü seçimle birlikte DOM'dan kalkar; menünün tetikleyicisinin
  * kimliği (`role="menu"` → `aria-labelledby`) yedek olarak saklanır.
  */
-export function captureOpener(doc: OpenerDocument, parentModal: OpenerElement | null = null): OpenerSnapshot {
+export function captureOpener(doc: OpenerDocument, parentModals: readonly OpenerElement[] = []): OpenerSnapshot {
   const active = doc.activeElement
-  if (!isOpenerElement(active) || active === doc.body) return { ...EMPTY, parentModal }
+  if (!isOpenerElement(active) || active === doc.body) return { ...EMPTY, parentModals }
   const menuTriggerId = active.closest?.('[role="menu"]')?.getAttribute("aria-labelledby") ?? null
-  return { element: active, menuTriggerId, parentModal }
+  return { element: active, menuTriggerId, parentModals }
 }
 
 /** Kapanışta odağın döneceği adaylar: önce açan öğe, o kalktıysa menünün tetikleyicisi, sonra çağıranın kalıcı yedeği (mobil sheet'in içindeki açıcı sheet ile birlikte kalkar), en sonda üst modalın içeriği (#1330: gönderimle devre dışı kalan düğme açılışta odağı BODY'ye bırakır). */
@@ -69,7 +69,7 @@ export function openerCandidates(
     snapshot.element,
     isOpenerElement(trigger) ? trigger : null,
     isOpenerElement(stable) ? stable : null,
-    snapshot.parentModal,
+    ...snapshot.parentModals,
   ]
 }
 
@@ -94,7 +94,7 @@ export function useOpenerFocus(
 
   const handleOpenAutoFocus = useCallback(
     (event: Event) => {
-      snapshot.current = captureOpener(document, findParentModal(document, event.target))
+      snapshot.current = captureOpener(document, findParentModals(document, event.target))
       onOpenAutoFocus?.(event)
     },
     [onOpenAutoFocus],

@@ -185,8 +185,9 @@ test("iç içe Sheet → AlertDialog: Escape yalnız en üsttekini kapatır", as
   await expectToastRoundTrip(page, confirm, '[data-slot="alert-dialog-content"]')
 
   // Escape yalnız AlertDialog'u kapatır; Sheet ve form değerleri açık kalır.
-  // Tetikleyicisiz AlertDialog kapanınca odak BODY'ye düşmez (#1330): açan "Ekle"
-  // düğmesine, o yoksa Sheet'in içine döner.
+  // Tetikleyicisiz AlertDialog kapanınca odak BODY'ye düşmez (#1330). Bu akışta
+  // "Ekle" gönderim sürerken devre dışı kalır, açılışta odak onda değildir; odak
+  // Sheet'in içerik kabına (Sheet içi) döner, "Ekle"ye değil.
   await page.keyboard.press("Escape")
   await expect(confirm).toHaveCount(0)
   await expect(composer).toBeVisible()
