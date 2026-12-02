@@ -100,7 +100,8 @@ export function NotificationSettings({
         setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: data.error || "Gönderilemedi" } }))
       }
     } catch (err) {
-      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: branchFetchErrorMessage(err, "Bağlantı hatası") } }))
+      const text = branchFetchErrorMessage(err, "Bağlantı hatası")
+      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text } }))
     }
     setTestingChannel(null)
   }

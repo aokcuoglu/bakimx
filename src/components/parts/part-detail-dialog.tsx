@@ -102,6 +102,7 @@ export function PartDetailDialog({
     let active = true
     // Parça değişimi yükleme durumuna geçişi zorunlu kılar; eski parçanın
     // detayı bir kare bile görünmemeli.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ ...EMPTY_STATE, loading: true })
     ;(async () => {
       try {
@@ -115,11 +116,12 @@ export function PartDetailDialog({
           setState((s) => ({ ...s, loading: false, detail: data.detail, compatibility: data.compatibility ?? null }))
         }
       } catch (err) {
+        const message = branchFetchErrorMessage(err, "Parça detayı alınamadı. Bağlantınızı kontrol edip tekrar deneyin.")
         if (active) {
           setState((s) => ({
             ...s,
             loading: false,
-            error: branchFetchErrorMessage(err, "Parça detayı alınamadı. Bağlantınızı kontrol edip tekrar deneyin."),
+            error: message,
           }))
         }
       }
@@ -144,7 +146,8 @@ export function PartDetailDialog({
           : { crossRefsError: data.error || "Muadil listesi alınamadı." }),
       }))
     } catch (err) {
-      setState((s) => ({ ...s, crossRefsLoading: false, crossRefsError: branchFetchErrorMessage(err, "Muadil listesi alınamadı.") }))
+      const message = branchFetchErrorMessage(err, "Muadil listesi alınamadı.")
+      setState((s) => ({ ...s, crossRefsLoading: false, crossRefsError: message }))
     }
   }
 

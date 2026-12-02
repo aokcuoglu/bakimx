@@ -8,7 +8,7 @@ import { join } from "node:path"
  * catch { toast.error("sabit metin") }` bu reddi yutar; kullanıcı kurtarma
  * metnini hiç görmez. Catch gövdesi metni `branchFetchErrorMessage(err, "yedek")`
  * ile kurmalı, `isBranchClosedSessionError(err)` ile ayırmalı ya da yakalanan
- * hatayı kullanmalı (`e.message`).
+ * hatanın `.message`ini kullanmalı (`e.message`); bağlamayı yalnız `console.error`a vermek yetmez.
  *
  * Kural: taranan dosyada `branchFetch(` içeren bir try'ın catch'i, yorumsuz
  * gövdesinde dize/şablon sabiti taşıyor ve yukarıdakilerin hiçbirini yapmıyorsa
@@ -18,7 +18,6 @@ import { join } from "node:path"
  * - Dize/regex/şablon içindeki süslü parantez kaba eşleşmeyi şaşırtabilir.
  * - `.catch(() => …)` zincirleri ve `branchFetch`i saran yardımcılar görünmez (#1322).
  * - Sabit metin bir const/değişkense (`GENERIC_REQUEST_ERROR`) sabit sayılmaz.
- * - Bağlama yalnız `console.error` için kullanılırsa geçer.
  * - Mesajın gerçekten ekrana basıldığını kanıtlamaz.
  */
 const SRC = join(import.meta.dir, "..", "..")
@@ -31,19 +30,31 @@ const PREFIX_EXCLUDED: Record<string, string> = {
 }
 
 /** Dosya (src'ye göreli) -> gerekçe (≥20 karakter). */
-const ALLOWLIST: Record<string, string> = {
-  "lib/parts/bakimx-client.ts":
-    "arama/eşleştirme catch'leri { status: \"error\" } durum nesnesi döner, metin çağıranın bileşeninde çizilir; sarmalayıcı yardımcı takibi #1322",
-  "lib/parts/getirbakim/client.ts":
-    "catch { status: \"unavailable\" } durum nesnesi döner, metin çağıranda çizilir; sarmalayıcı yardımcı takibi #1322",
-  "components/billing/resend-verify-button.tsx":
-    "catch yalnız setState(\"error\") durum değeri yazar; sabit metin render'da, kilit ekranı kapalı şube oturumu değil; takip #1322",
-  "components/technician/technician-push-toggle.tsx":
-    "algılama catch'i sessizce setState(\"not-configured\") yazar (metin yok); metin gösteren catch'ler göç etti",
+const ALLOWLIST: Record<string, { reason: string; count: number }> = {
+  "lib/parts/bakimx-client.ts": {
+    reason:
+      "arama/eşleştirme catch'leri { status: \"error\" } durum nesnesi döner, metin çağıranın bileşeninde çizilir; sarmalayıcı yardımcı takibi #1322",
+    count: 2,
+  },
+  "lib/parts/getirbakim/client.ts": {
+    reason:
+      "catch { status: \"unavailable\" } durum nesnesi döner, metin çağıranda çizilir; sarmalayıcı yardımcı takibi #1322",
+    count: 1,
+  },
+  "components/billing/resend-verify-button.tsx": {
+    reason:
+      "catch yalnız setState(\"error\") durum değeri yazar; sabit metin render'da, kilit ekranı kapalı şube oturumu değil; takip #1322",
+    count: 1,
+  },
+  "components/technician/technician-push-toggle.tsx": {
+    reason:
+      "algılama catch'i sessizce setState(\"not-configured\") yazar (metin yok); metin gösteren catch'ler göç etti",
+    count: 1,
+  },
 }
 
 /** Henüz göç etmemiş dosya -> gerekçe. Boş kalmalı. */
-const PENDING_MIGRATION: Record<string, string> = {}
+const PENDING_MIGRATION: Record<string, { reason: string; count: number }> = {}
 
 function isServerRoute(rel: string): boolean {
   return rel.startsWith("app/api/") || /(^|\/)route\.tsx?$/.test(rel)
@@ -66,7 +77,7 @@ function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1")
 }
 
-const CATCH_RE = /\}\s*catch\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*\)\s*)?\{/g
+const CATCH_RE = /\}\s*catch\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?::\s*\w+\s*)?\)\s*)?\{/g
 const LITERAL_RE = /"(?:[^"\\\n]|\\.)+"|'(?:[^'\\\n]|\\.)+'|`[^`]+`/
 
 function matchBackward(text: string, closeIdx: number): number {
@@ -102,7 +113,7 @@ export function findCatchOffenders(text: string): number[] {
     if (!LITERAL_RE.test(body)) continue
     if (body.includes("branchFetchErrorMessage(") || body.includes("isBranchClosedSessionError(")) continue
     const binding = m[1]
-    if (binding && new RegExp(`(?<![\\w$.])${binding.replace(/\$/g, "\\$")}(?![\\w$])`).test(body)) continue
+    if (binding && new RegExp(`(?<![\\w$.])${binding.replace(/\$/g, "\\$")}\\.message(?![\\w$])`).test(body)) continue
     lines.push(text.slice(0, closeBraceIdx).split("\n").length)
   }
   return lines
@@ -125,14 +136,14 @@ describe("branch-closed catch kapısı (#1303)", () => {
     expect(offenders).toEqual([])
   })
 
-  test("allowlist ve bekleyen göç gerekçeli ve bayat değil", () => {
+  test("allowlist ve bekleyen göç gerekçeli, bayat değil, ihlal sayısı sabit", () => {
     for (const map of [ALLOWLIST, PENDING_MIGRATION]) {
-      for (const [rel, reason] of Object.entries(map)) {
+      for (const [rel, { reason, count }] of Object.entries(map)) {
         expect(reason.length).toBeGreaterThanOrEqual(20)
         expect(existsSync(join(SRC, rel))).toBe(true)
         const f = files.find((x) => x.rel === rel)
         expect(f).toBeDefined()
-        expect(findCatchOffenders(f!.text).length).toBeGreaterThan(0)
+        expect(findCatchOffenders(f!.text).length).toBe(count)
       }
     }
   })
@@ -161,6 +172,8 @@ describe("branch-closed catch kapısı (#1303)", () => {
       findCatchOffenders(wrap('catch (err) {\n if (isBranchClosedSessionError(err)) return\n toast.error("Hata")\n }')),
     ).toEqual([])
     expect(findCatchOffenders(wrap("catch (e) {\n toast.error(e instanceof Error ? e.message : \"Hata\")\n }"))).toEqual([])
+    expect(findCatchOffenders(wrap('catch (err) {\n console.error(err)\n toast.error("Hata")\n }'))).toEqual([4])
+    expect(findCatchOffenders(wrap('catch (e: unknown) {\n toast.error("Hata")\n }'))).toEqual([4])
     expect(findCatchOffenders(wrap("catch {\n setOptions([])\n }"))).toEqual([])
     expect(findCatchOffenders(wrap('catch {\n // toast.error("Hata")\n }'))).toEqual([])
     expect(findCatchOffenders('try {\n await other("/x")\n} catch {\n toast.error("Hata")\n}')).toEqual([])
