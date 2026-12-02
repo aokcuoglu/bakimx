@@ -27,7 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { MergeConfirmDialog, MergePreviewSummary, useCustomerMergePreview } from "@/components/customers/merge-preview"
 import { formatPhoneTR } from "@/lib/format"
 import type { UnifiedResult } from "@/lib/search/unified-results"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 type Party = { id: string; label: string; phone: string }
@@ -208,21 +208,21 @@ function CustomerPicker({
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<CustomerHit[]>([])
   const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
 
   useEffect(() => {
     if (query.trim().length < 1) {
       const t = setTimeout(() => {
         setResults([])
         setLoading(false)
-        setFailed(false)
+        setSearchError(null)
       }, 0)
       return () => clearTimeout(t)
     }
     let active = true
     const t = setTimeout(() => {
       setLoading(true)
-      setFailed(false)
+      setSearchError(null)
       branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
         .then((r) => {
           if (!r.ok) throw new Error(`search ${r.status}`)
@@ -233,10 +233,10 @@ function CustomerPicker({
           const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
           setResults(list.filter((x): x is CustomerHit => x.kind === "customer" && x.customerId !== excludeId))
         })
-        .catch(() => {
+        .catch((err) => {
           if (!active) return
           setResults([])
-          setFailed(true)
+          setSearchError(branchFetchErrorMessage(err, "Arama yapılamadı. Tekrar deneyin."))
         })
         .finally(() => {
           if (active) setLoading(false)
@@ -265,8 +265,8 @@ function CustomerPicker({
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Aranıyor…
             </span>
-          ) : failed ? (
-            <span className="text-sm text-destructive-strong">Arama yapılamadı. Tekrar deneyin.</span>
+          ) : searchError ? (
+            <span className="text-sm text-destructive-strong">{searchError}</span>
           ) : query.trim().length >= 1 ? (
             <span className="text-sm text-muted-foreground">Eşleşen müşteri yok</span>
           ) : (
