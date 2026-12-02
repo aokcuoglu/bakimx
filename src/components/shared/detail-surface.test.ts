@@ -32,7 +32,10 @@ describe("bileşenler", () => {
     const html = renderToStaticMarkup(
       createElement(DetailPanel, { title: "Araçlar", count: 3, aside: createElement("span", { id: "aside" }) }, "içerik"),
     )
-    expect(html).toContain('aria-label="Araçlar"')
+    const labelledBy = html.match(/^<section aria-labelledby="([^"]+)"/)
+    expect(labelledBy).not.toBeNull()
+    expect(html).toContain(`<h3 id="${labelledBy![1]}"`)
+    expect(html).not.toContain("aria-label=")
     expect(html).toMatch(/<h3[^>]*>Araçlar<span[^>]*>3<\/span><\/h3>/)
     expect(html).toContain('<span id="aside"></span>')
     expect(html).toMatch(/<div[^>]*>içerik<\/div><\/section>$/)

@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react"
+import { useId, type ComponentType, type ReactNode } from "react"
 import Link from "next/link"
 import { ChevronRight } from "lucide-react"
 import surface from "@/components/dashboard/surface.module.css"
@@ -35,10 +35,12 @@ export function DetailPanel({
   /** true → içerik kendi kartlarını çizer. */
   bare?: boolean
 }) {
+  // Bölgenin adı başlığın kendisi (`aria-labelledby`): ad iki kez yazılmaz, sayı da okunur.
+  const titleId = useId()
   return (
-    <section aria-label={title} className={cn(surface.panel, styles.panel, className)}>
+    <section aria-labelledby={titleId} className={cn(surface.panel, styles.panel, className)}>
       <div className={surface.panelHead}>
-        <h3 className={surface.panelTitle}>
+        <h3 id={titleId} className={surface.panelTitle}>
           {title}
           {typeof count === "number" ? <span className={surface.panelMeta}>{count}</span> : null}
         </h3>

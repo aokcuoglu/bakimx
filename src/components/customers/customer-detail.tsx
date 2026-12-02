@@ -403,7 +403,7 @@ export function CustomerDetail({
           <Alert variant="destructive" role="group" className="space-y-2 p-3">
             <AlertTitle>Tehlikeli Bölge</AlertTitle>
             <AlertDescription className="text-xs">
-              Müşteriyi silmek ilişkili araç ve kabul/araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
+              Müşteriyi silmek ilişkili araç ve araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
               {canMerge
                 ? " Aynı müşteri için ikinci bir kayıt açıldıysa silmek yerine ⋯ menüsündeki “Başka müşteriyle birleştir” seçeneğini kullanın; kayıtlar taşınır."
                 : null}

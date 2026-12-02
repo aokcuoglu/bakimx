@@ -64,6 +64,8 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
       }))._sum.amount || 0
     : 0
 
+  const remaining = orderTotals ? Math.max(0, orderTotals.grandTotal - collection.amount - paidByOtherCollections) : 0
+
   return (
     <AppShell workshopName={workshop?.name} recordTitle={`Tahsilat ${formatTRY(collection.amount)}`} showGlobalSearch={false}>
       <div className="space-y-5 sm:space-y-6 max-w-3xl">
@@ -82,7 +84,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 sm:gap-6">
+        <div className="grid grid-cols-1 gap-7 lg:grid-cols-2 lg:gap-6">
           <div className="flex min-w-0 flex-col gap-7">
             <DetailPanel title="Tahsilat Bilgileri">
               <DetailField label="Tutar">{formatTRY(collection.amount)}</DetailField>
@@ -123,15 +125,13 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
                 <span className="text-primary">{formatTRY(collection.amount)}</span>
               </DetailField>
               <DetailField label="Diğer Tahsilatlar">
-                <span className="text-success-strong">{formatTRY(paidByOtherCollections)}</span>
+                <span className={paidByOtherCollections > 0 ? "text-success-strong" : undefined}>{formatTRY(paidByOtherCollections)}</span>
               </DetailField>
               <DetailField label="Toplam Tahsil Edilen">
                 <span className="font-bold text-success-strong">{formatTRY(collection.amount + paidByOtherCollections)}</span>
               </DetailField>
               <DetailField label="Kalan Bakiye">
-                <span className="font-bold text-destructive-strong">
-                  {formatTRY(Math.max(0, orderTotals.grandTotal - collection.amount - paidByOtherCollections))}
-                </span>
+                <span className={remaining > 0 ? "font-bold text-destructive-strong" : "font-bold"}>{formatTRY(remaining)}</span>
               </DetailField>
             </DetailPanel>
           )}
