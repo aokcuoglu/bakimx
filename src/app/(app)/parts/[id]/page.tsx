@@ -52,7 +52,7 @@ export default async function PartDetailPage(props: { params: Promise<{ id: stri
   }
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle={part.name}>
+    <AppShell workshopName={workshop?.name} recordTitle={part.name}>
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       <PartDetail part={serialized as any} />
     </AppShell>

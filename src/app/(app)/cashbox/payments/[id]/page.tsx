@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/utils-client"
 import { PaymentMethodBadge, CollectionStatusBadge, PaymentBadge } from "@/components/shared/status-badge"
 import { CancelCollectionButton } from "@/components/cashbox/collection-cancel-button"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
-import { ArrowLeft, Receipt, Calendar, User, FileText, Hash, MessageSquare, CreditCard, Banknote, Info, AlertTriangle } from "lucide-react"
+import { Receipt, Calendar, User, FileText, Hash, MessageSquare, CreditCard, Banknote, Info, AlertTriangle } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 const methodIcons: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -73,34 +73,23 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
   const MethodIcon = methodIcons[collection.method] || Receipt
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Tahsilat Detayı" showGlobalSearch={false}>
+    <AppShell workshopName={workshop?.name} recordTitle={`Tahsilat ${formatTRY(collection.amount)}`} showGlobalSearch={false}>
       <div className="space-y-5 sm:space-y-6 max-w-3xl">
-        <div className="flex items-center text-sm text-muted-foreground">
-          <Link href="/cashbox/payments" className="hover:text-foreground inline-flex items-center gap-1">
-            <ArrowLeft className="size-3.5" />
-            Tahsilatlar
-          </Link>
-          <span className="mx-2">/</span>
-          <span className="text-foreground font-medium">Tahsilat Detayı</span>
-        </div>
+        {collection.status === "cancelled" && collection.cancellationReason && (
+          <Alert variant="destructive" role="status">
+            <AlertTriangle />
+            <AlertTitle>İptal Bilgisi</AlertTitle>
+            <AlertDescription>{collection.cancellationReason}</AlertDescription>
+          </Alert>
+        )}
 
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-page-title text-foreground">{formatTRY(collection.amount)}</h2>
-            <div className="flex items-center gap-2 mt-1">
-              <PaymentMethodBadge method={collection.method} size="md" />
-              <CollectionStatusBadge status={collection.status} size="md" />
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <PaymentMethodBadge method={collection.method} size="md" />
+            <CollectionStatusBadge status={collection.status} size="md" />
           </div>
           {collection.status === "completed" && (
             <CancelCollectionButton collectionId={collection.id} />
-          )}
-          {collection.status === "cancelled" && collection.cancellationReason && (
-            <Alert variant="destructive" role="status">
-              <AlertTriangle />
-              <AlertTitle>İptal Bilgisi</AlertTitle>
-              <AlertDescription>{collection.cancellationReason}</AlertDescription>
-            </Alert>
           )}
         </div>
 

@@ -38,7 +38,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
   }
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle={supplier.name}>
+    <AppShell workshopName={workshop?.name} recordTitle={supplier.name}>
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       <SupplierDetail supplier={serialized as any} criticalParts={criticalParts} priceByPartId={priceByPartId} />
     </AppShell>
