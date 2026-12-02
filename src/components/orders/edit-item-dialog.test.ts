@@ -100,4 +100,39 @@ describe("Kalemi düzenle modalı (#1339)", () => {
     // Kimlik değişmediyse ama seçim yapıldıysa da kaydetme atlanmamalı.
     expect(GRID).toContain("if (changed.length === 0 && !replaced) return true")
   })
+
+  test("Tedarikçi fiyatları yalnız başarılı kayıttan SONRA ve yalnız alım yetkisiyle açılır (#1359)", () => {
+    const failure = SAVE.indexOf("if (!data.success)")
+    const followUp = SAVE.indexOf("setSupplierFollowUp(")
+    const success = SAVE.indexOf("flashRow(draft.id")
+    expect(failure).toBeGreaterThan(-1)
+    // Sunucu reddi `return false` ile çıkar; takip penceresi ondan sonra, başarı yolunda.
+    expect(SAVE.slice(failure, followUp)).toContain("return false")
+    expect(followUp).toBeGreaterThan(success)
+    // Kapı: eklemedeki aynı kural + alım yetkisi (`purchase`) — yetkisiz kullanıcıda açılmaz.
+    expect(SAVE).toContain("canProcure: purchase != null")
+    expect(SAVE).toContain("hasOrder: true")
+    // Seçim yalnız kimlik değişince taşınır; kayıttan sonra taslaktan temizlenir.
+    expect(SAVE).toContain("replaced ? draft.__getirbakimChoice : undefined")
+    expect(SAVE).toContain("__getirbakimChoice: undefined")
+    // Pencereye gelen yetki bayrağı da aynı kaynaktan (`purchase`) türer.
+    expect(GRID).toContain("canProcure={purchase != null && orderId != null}")
+  })
+
+  test("stok / BakımX / katalog seçimi kaynak sorusu OLMADAN doğrudan değiştirir (#1359)", () => {
+    // Yalnız GetirBakım ürünü `setSourcePick`i çağırır; diğerleri eski yolda.
+    expect(SEARCH).toContain("onSelectArticle={(article) => onPick(fillFromCatalogArticle(article))}")
+    expect(SEARCH).toContain("onSelectStockPart={onStockPick}")
+    expect(SEARCH).toContain("onSelectBakimxProduct={(product) => onPick(fillFromBakimx(product))}")
+    expect(SEARCH).toContain("onSelectGetirbakimProduct={onGetirbakimPick}")
+    expect(SEARCH).not.toContain("setSourcePick")
+    expect(FIELDS.split("setSourcePick({").length - 1).toBe(1)
+    expect(FIELDS).toContain("setStockConfirm") // stok yolu kendi (#157) onayında kalır
+  })
+
+  test("Parça ekle'deki kaynak penceresi `replacing` almaz: üç seçenek, 'ekle' metni (#1359)", () => {
+    const addForm = readFileSync(join(import.meta.dir, "../parts/part-add-form.tsx"), "utf8")
+    const dialog = addForm.slice(addForm.indexOf("<GetirbakimSourceDialog"))
+    expect(dialog.slice(0, dialog.indexOf("/>"))).not.toContain("replacing")
+  })
 })
