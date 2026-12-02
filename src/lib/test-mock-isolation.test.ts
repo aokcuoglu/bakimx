@@ -173,3 +173,35 @@ test("dosyaya özel her muafiyet hâlâ o dosyadaki bir mock.module çağrısın
     expect(specifiers, `${key} artık sahtelenmiyor — muafiyeti kaldır`).toContain(specifier)
   }
 })
+
+/**
+ * #1296 — aynı belirteç hem şeffaf kurulup hem ham `mock.module` ile sahtelenemez: ham
+ * sahte süreç geneli kalıcıdır, şeffaf yardımcı da "gerçek"i ilk kurulduğunda yakalar;
+ * karışırsa yakalanan o ham sahtedir ve gerçek modülü test eden dosyalar düşer.
+ *
+ * Kör noktalar: yalnız ilk iki argümanı düz `mock` ve sabit dize olan
+ * `installTransparentMock(mock, "<belirteç>"` çağrısı görünür (satır kırılabilir);
+ * belirteci değişkenle veren ya da `mock`u başka adla geçen çağrı kaçar. Yalnız test
+ * dosyaları taranır, `src/lib/testing` yardımcıları değil.
+ */
+const TRANSPARENT_INSTALL = /installTransparentMock\(\s*mock\s*,\s*["']([^"']+)["']/g
+
+test("şeffaf kurulan bir belirteç hiçbir test dosyasında ham mock.module ile sahtelenmiyor", () => {
+  const tests = [...testFiles(join(ROOT_DIR, "src")), ...testFiles(join(ROOT_DIR, "scripts"))]
+  const transparent = new Set<string>()
+  for (const file of tests) {
+    for (const match of readFileSync(file, "utf8").matchAll(TRANSPARENT_INSTALL)) transparent.add(match[1])
+  }
+
+  const violations: string[] = []
+  for (const file of tests) {
+    for (const match of readFileSync(file, "utf8").matchAll(MOCK_MODULE)) {
+      const specifier = match[1]
+      if (!transparent.has(specifier)) continue
+      if (ALLOWLIST.has(specifier) || ALLOWLIST.has(`${relative(ROOT_DIR, file)}::${specifier}`)) continue
+      violations.push(`${relative(ROOT_DIR, file)} → mock.module("${specifier}") ama aynı belirteç başka bir testte şeffaf kurulu`)
+    }
+  }
+
+  expect(violations).toEqual([])
+})
