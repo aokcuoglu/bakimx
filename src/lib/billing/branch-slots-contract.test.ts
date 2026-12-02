@@ -72,7 +72,6 @@ test("şube satırı yalnız bilinen yerlerde oluşturulur (#1050)", () => {
     "prisma/seed.ts",
     "src/app/api/auth/register/route.ts",
     "src/app/api/branches/route.ts",
-    "src/app/api/checkout/route.ts",
   ])
 })
 

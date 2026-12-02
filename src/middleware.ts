@@ -30,7 +30,7 @@ const LANDING_ORIGIN = "https://bakimx.com"
 // host; anything else falls through to Next's not-found page with HTTP 404.
 
 // API auth (host-agnostic — same container serves both hosts).
-const PUBLIC_API_PREFIX = ["/api/auth", "/api/checkout", "/api/demo-request", "/api/support-request", "/api/cron"]
+const PUBLIC_API_PREFIX = ["/api/auth", "/api/demo-request", "/api/support-request", "/api/cron"]
 // Her `src/app/api/*` üst dizini ya burada ya da `src/middleware-api-prefixes.test.ts`
 // içindeki EXCLUDED haritasında (gerekçesiyle) olmak zorunda (#1240).
 const PROTECTED_API_PREFIX = [
