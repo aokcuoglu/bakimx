@@ -44,8 +44,6 @@ const DETAIL_FILES = [
 
 /** Taşınmayı bekleyen dosya → issue numarası. */
 const PENDING: Partial<Record<(typeof DETAIL_FILES)[number], number>> = {
-  "components/vehicles/vehicle-detail.tsx": 1394,
-  "components/vehicles/vehicle-passport.tsx": 1394,
   "components/quotes/quote-detail.tsx": 1395,
   "components/appointments/appointment-detail.tsx": 1395,
   "components/reminders/reminder-detail.tsx": 1395,
