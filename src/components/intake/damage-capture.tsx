@@ -53,10 +53,10 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
     let alive = true
     branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Hasar kayıtları yüklenemedi")
       if (!alive) return
+      if (!response.ok) { setError(data.error || "Hasar kayıtları yüklenemedi. Tekrar deneyin."); return }
       setMarks(data.marks); setPhotos(data.photos); setBodyType(data.bodyType); setInspectionStatus(data.inspectionStatus); setInspectedAt(data.inspectedAt); setLoaded(true)
-    }).catch(e => { if (alive) setError(e.message) })
+    }).catch(err => { if (alive) setError(branchFetchErrorMessage(err, "Hasar kayıtları yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.")) })
     return () => { alive = false }
   }, [intakeFormId, reloadKey])
   useEffect(() => {
@@ -110,7 +110,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
       if (!response.ok) return
       const data = await response.json()
       setPhotos(data.photos)
-    }).catch(() => { /* Existing photo choices and draft remain available offline. */ })
+    }).catch(() => { /* #1322: bilinçli sessiz; mevcut fotoğraf seçenekleri ve taslak kullanılabilir kalır, kaydetme yolu kapalı-şube metnini gösterir. */ })
   }
   function editMark(mark: DamageMark) {
     refreshAvailablePhotos()
