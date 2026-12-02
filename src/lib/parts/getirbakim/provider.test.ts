@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { getGetirbakimProvider, parseGetirbakimProviderName, resetGetirbakimProvider } from "./provider"
 
+const WORKSHOP_ID = "cmworkshop0000000000000a"
+
 /**
  * Sağlayıcı seçimi (BAK-183). En kritik iddia sonuncusu: GERÇEK ANAHTAR YOKKEN
  * hiçbir dış çağrı yapılmaz.
@@ -104,7 +106,7 @@ describe("mock sağlayıcı", () => {
     }) as typeof fetch
 
     try {
-      const products = await getGetirbakimProvider().search({ q: "balata" })
+      const products = await getGetirbakimProvider().search({ q: "balata" }, WORKSHOP_ID)
       expect(called).toBe(0)
       expect(products.length).toBeGreaterThan(0)
     } finally {
@@ -114,28 +116,28 @@ describe("mock sağlayıcı", () => {
 
   test("serbest metin ad, kod ve marka üzerinde eşleşir", async () => {
     const provider = getGetirbakimProvider()
-    expect((await provider.search({ q: "balata" })).length).toBeGreaterThan(0)
-    expect((await provider.search({ q: "TRW" })).length).toBeGreaterThan(0)
-    expect((await provider.search({ q: "GDB1330" })).length).toBeGreaterThan(0)
-    expect(await provider.search({ q: "bulunmayan-parça-xyz" })).toEqual([])
+    expect((await provider.search({ q: "balata" }, WORKSHOP_ID)).length).toBeGreaterThan(0)
+    expect((await provider.search({ q: "TRW" }, WORKSHOP_ID)).length).toBeGreaterThan(0)
+    expect((await provider.search({ q: "GDB1330" }, WORKSHOP_ID)).length).toBeGreaterThan(0)
+    expect(await provider.search({ q: "bulunmayan-parça-xyz" }, WORKSHOP_ID)).toEqual([])
   })
 
   test("OEM sorgusu ayraçtan bağımsız tam eşleşir", async () => {
     const provider = getGetirbakimProvider()
-    const direct = await provider.search({ oem: "77362261" })
+    const direct = await provider.search({ oem: "77362261" }, WORKSHOP_ID)
     expect(direct).toHaveLength(1)
     expect(direct[0]?.partNo).toBe("GDB1330")
     // Noktalama farkı eşleşmeyi bozmamalı.
-    expect(await provider.search({ oem: "77-362 261" })).toHaveLength(1)
-    expect(await provider.search({ oem: "yok-böyle-kod" })).toEqual([])
+    expect(await provider.search({ oem: "77-362 261" }, WORKSHOP_ID)).toHaveLength(1)
+    expect(await provider.search({ oem: "yok-böyle-kod" }, WORKSHOP_ID)).toEqual([])
   })
 
   test("terimsiz sorgu boş döner", async () => {
-    expect(await getGetirbakimProvider().search({})).toEqual([])
-    expect(await getGetirbakimProvider().search({ q: "  " })).toEqual([])
+    expect(await getGetirbakimProvider().search({}, WORKSHOP_ID)).toEqual([])
+    expect(await getGetirbakimProvider().search({ q: "  " }, WORKSHOP_ID)).toEqual([])
   })
 
   test("limit sunucuda kırpılır", async () => {
-    expect(await getGetirbakimProvider().search({ q: "a", limit: 1 })).toHaveLength(1)
+    expect(await getGetirbakimProvider().search({ q: "a", limit: 1 }, WORKSHOP_ID)).toHaveLength(1)
   })
 })

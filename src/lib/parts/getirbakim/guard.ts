@@ -17,7 +17,7 @@ import { rateLimit } from "@/lib/rate-limit"
  * GetirBakım bölümünü sessizce boşaltıyordu. 120, GetirBakım'ın ürün araması
  * için istemci adresi başına verdiği sınırla aynıdır (partner anahtarı başına
  * 600/dk): tek bir atölye partner bütçesinin ancak beşte birini harcayabilir.
- * Aynı (sorgu, araç, limit) 60 sn önbellekten döner (cache.ts) ve dışarı
+ * Aynı (atölye, sorgu, araç, limit) 60 sn önbellekten döner (cache.ts) ve dışarı
  * çıkmaz; GetirBakım'ın 429'u boş liste olarak düşer ve önbelleğe YAZILMAZ.
  *
  * Kapalı kapıda 403 + `feature_locked`: istemci bunu HATA olarak değil, ürünün o

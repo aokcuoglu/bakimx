@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
 import { getMockGetirbakimProvider, mockGetirbakimFitLevel } from "./mock-getirbakim-provider"
 
+const WORKSHOP_ID = "cmworkshop0000000000000a"
+
 /** Demo veriyle uyum rozetleri yerelde ve testte görünsün (#755). */
 
 test("araç verilince her seviyeden bir ürün döner ve uyanlar önce gelir", async () => {
   // "a" üç demo ürününün hepsini bulur.
-  const all = await getMockGetirbakimProvider().search({ q: "a", vehicleTypeId: 16573 })
+  const all = await getMockGetirbakimProvider().search({ q: "a", vehicleTypeId: 16573 }, WORKSHOP_ID)
   expect(all).toHaveLength(3)
   const levels = all.map((p) => p.fitmentLevel)
   expect(new Set(levels)).toEqual(new Set(["guaranteed", "likely", "unknown"]))
@@ -26,6 +28,6 @@ test("seviye deterministiktir ve araca göre değişir", async () => {
 })
 
 test("araç verilmezse uyum iddiası yok", async () => {
-  const products = await getMockGetirbakimProvider().search({ q: "a" })
+  const products = await getMockGetirbakimProvider().search({ q: "a" }, WORKSHOP_ID)
   expect(products.every((p) => p.fitmentLevel === "unknown" && p.exactFitment.status === "NOT_REQUESTED")).toBe(true)
 })

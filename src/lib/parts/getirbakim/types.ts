@@ -116,6 +116,11 @@ export interface GetirbakimSearchOutcome {
 
 export type GetirbakimProviderName = "mock" | "http"
 
+/**
+ * `workshopId` (#1205): fiyatın hesaplanacağı atölye — oturumun AKTİF atölyesi,
+ * yalnız sunucu kapısından gelir. `GetirbakimSearchInput`a BİLEREK konmadı: o
+ * tip istemci modülüyle paylaşılır, kimlik istek verisinden ifade edilemesin.
+ */
 export interface GetirbakimProvider {
   readonly name: GetirbakimProviderName
   /**
@@ -123,15 +128,15 @@ export interface GetirbakimProvider {
    * BakımX'in çalışması için zorunlu değil, ek bir kaynak. Dış servis düştüğünde
    * atölyenin parça arama akışı da düşmemeli — bkz. http sağlayıcısındaki düşüş.
    */
-  search(input: GetirbakimSearchInput): Promise<GetirbakimProduct[]>
+  search(input: GetirbakimSearchInput, workshopId: string): Promise<GetirbakimProduct[]>
   /**
    * `search` ile aynı sorgu, ama sonucun ALINIP ALINAMADIĞINI da söyler (#739). Fırlatmaz.
    * `ok: false` (zaman aşımı, ağ/HTTP hatası, geçersiz yanıt) "ürün yok" anlamına gelmez;
    * önbelleğe yazılmamalı.
    */
-  searchOutcome(input: GetirbakimSearchInput): Promise<GetirbakimSearchOutcome>
+  searchOutcome(input: GetirbakimSearchInput, workshopId: string): Promise<GetirbakimSearchOutcome>
   /** Exact parça numarası sorgusu. Upstream hatasında fırlatır; route bunu ayırır. */
-  findOffersByPartNo(partNo: string): Promise<GetirbakimExactOfferResult>
+  findOffersByPartNo(partNo: string, workshopId: string): Promise<GetirbakimExactOfferResult>
 }
 
 /** Sunucuda kırpılan sonuç sayısı — istemci daha büyüğünü isteyemez. */

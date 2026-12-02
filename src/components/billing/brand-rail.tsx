@@ -2,14 +2,13 @@ import Link from "next/link"
 import { Check } from "lucide-react"
 import { BrandLogo } from "@/components/shared/brand-logo"
 import { getPlanPackage } from "@/lib/plans-catalog"
-import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
+import { formatMinor } from "@/lib/billing/pricing"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { PlanTier } from "@/lib/plan"
 import { OrderSummaryLines, sumAddonLines } from "@/components/billing/order-summary-lines"
 import type { AddonOrderLine } from "@/lib/billing/addon-pricing"
 
 type Cycle = "monthly" | "yearly"
-type Mode = "public" | "inapp"
 
 /**
  * Sihirbazın koyu lacivert marka raylı sol paneli (mobilde formun üstünde kompakt
@@ -17,26 +16,24 @@ type Mode = "public" | "inapp"
  * `value-panel.tsx`'in (açık tema) yerini alır.
  */
 export function BrandRail({
-  mode,
   tier,
   cycle,
   step,
   referralDiscountBps = 0,
   addonLines = [],
 }: {
-  mode: Mode
   tier: PlanTier
   cycle: Cycle
   step: number
   referralDiscountBps?: number
-  /** Sipariş özetindeki ek özellik kalemleri (yalnız uygulama içi, #1049); sihirbaz
+  /** Sipariş özetindeki ek özellik kalemleri (#1049); sihirbaz
    *  `priceRenewalOrderAddonLines` ile bir kez üretir (#1203). */
   addonLines?: readonly AddonOrderLine[]
 }) {
   const pkg = getPlanPackage(tier)
   // pkg her zaman katalogda var (kapalı PlanTier union); yine de fiyat aramasını
   // koruyalım ki gelecekte katalogsuz bir tier eklenirse render çökmesin.
-  const packageMinor = pkg ? mode === "inapp" ? getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps) : getPlanPriceMinor(tier, cycle) : 0
+  const packageMinor = pkg ? getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps) : 0
   const amount = formatMinor(packageMinor + sumAddonLines(addonLines))
   const isSummary = step === 2
 
@@ -48,7 +45,7 @@ export function BrandRail({
 
       <div className="relative flex h-full flex-col p-5 md:p-8">
         <Link
-          href={mode === "public" ? "/" : "/dashboard"}
+          href="/dashboard"
           aria-label="BakimX ana sayfa"
           className="inline-flex w-fit rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-navy"
         >
@@ -57,21 +54,10 @@ export function BrandRail({
 
         {/* başlık — yalnız md+ */}
         <div className="mt-8 hidden md:block">
-          {mode === "public" ? (
-            <>
-              <h2 className="text-xl font-bold leading-snug">Birkaç adımda BakimX&apos;e geçin</h2>
-              <p className="mt-1.5 text-sm text-navy-foreground/60">
-                Oto servisiniz için dijital araç kabul ve müşteri onay platformu.
-              </p>
-            </>
-          ) : (
-            <>
-              <h2 className="text-xl font-bold leading-snug">{pkg?.name ?? "Paket"} ile devam edin</h2>
-              <p className="mt-1.5 text-sm text-navy-foreground/60">
-                Servis yönetimi için gereken her şey tek pakette.
-              </p>
-            </>
-          )}
+          <h2 className="text-xl font-bold leading-snug">{pkg?.name ?? "Paket"} ile devam edin</h2>
+          <p className="mt-1.5 text-sm text-navy-foreground/60">
+            Servis yönetimi için gereken her şey tek pakette.
+          </p>
         </div>
 
         {/* seçili paket / sipariş özeti kartı — her zaman görünür */}
@@ -86,7 +72,7 @@ export function BrandRail({
               </div>
               <OrderSummaryLines addonLines={addonLines} cycle={cycle} tone="onNavy" className="mt-3" />
               <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3">
-                <span className="text-sm text-navy-foreground/60">{mode === "inapp" ? "Kredi öncesi tutar · KDV dahil" : "Toplam · KDV dahil"}</span>
+                <span className="text-sm text-navy-foreground/60">Kredi öncesi tutar · KDV dahil</span>
                 <span className="text-2xl font-extrabold">{amount}</span>
               </div>
             </>
@@ -126,16 +112,6 @@ export function BrandRail({
             <span>🔒 Verilerin güvende</span>
             <span>🇹🇷 Türkiye&apos;deki servisler için</span>
           </div>
-          {mode === "public" && (
-            <div className="mt-4 flex gap-4 border-t border-navy-foreground/10 pt-4 text-[11px] text-navy-foreground/70">
-              <Link href="/privacy" target="_blank" className="transition-colors hover:underline">
-                Gizlilik Politikası
-              </Link>
-              <Link href="/terms" target="_blank" className="transition-colors hover:underline">
-                Kullanım Koşulları
-              </Link>
-            </div>
-          )}
         </div>
       </div>
     </aside>

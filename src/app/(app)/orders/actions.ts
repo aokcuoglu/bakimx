@@ -212,6 +212,7 @@ export async function addOrderItemAction(formData: FormData) {
     const product = await resolveGetirbakimProduct(
       parsed.data.getirbakimProductId,
       parsed.data.sku,
+      workshop.id,
     )
     if (!product) return { error: "GetirBakım ürünü bulunamadı veya şu anda doğrulanamadı" }
     if (!isGetirbakimSelectable(product)) return { error: "Bu GetirBakım ürünü şu anda tedarik edilemiyor" }

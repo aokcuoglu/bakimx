@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import ts from "typescript"
+import { TOAST_TOP_WHEN_MODAL_QUERY } from "@/components/ui/toast-layer"
 import { PAGE_HEADERS, SUB_PAGE_HEADERS } from "./navigation/page-headers"
 import { stripComments } from "@/lib/testing/strip-comments"
 
@@ -468,9 +469,21 @@ test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşın�
   expect(sonner).toContain("<ToastFocusBridge />")
   expect(sonner).toContain("const TOASTER_HOTKEY = [...TOAST_HOTKEY]")
   expect(sonner).toContain("hotkey={TOASTER_HOTKEY}")
-  expect(sonner).toContain('modalOpen && narrow ? "top-center" : "bottom-right"')
+  expect(sonner).toContain('modalOpen && belowDesktop ? "top-center" : "bottom-right"')
+  expect(sonner).toContain("TOAST_TOP_WHEN_MODAL_QUERY")
+  expect(sonner).toContain('data-slot="toast-hotkey-hint"')
+  expect(sonner).toContain('aria-live="polite"')
   // Çağrı yeri konumu yine ezebilsin: `{...props}` en sonda.
   expect(sonner).toMatch(/\{\.\.\.props\}\s*\/>/)
+
+  // #1289: telefonda kapatma düğmesinin 44px şeffaf dokunma alanı.
+  const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
+  const hit = css.match(/@media \(max-width: 1023px\) \{\s*\.cn-toast\[data-sonner-toast\] \[data-close-button\]::before \{[^}]*\}/)?.[0] ?? ""
+  // CSS kırılımı ile üste taşıma sorgusu aynı değer olmalı (tablet de dokunmatik).
+  expect(TOAST_TOP_WHEN_MODAL_QUERY).toBe("(max-width: 1023px)")
+  expect(hit).toContain(`@media ${TOAST_TOP_WHEN_MODAL_QUERY}`)
+  expect(hit).toContain("width: 44px")
+  expect(hit).toContain("height: 44px")
 
   const bridge = readFileSync(join(SRC, "components", "ui", "toast-focus-bridge.tsx"), "utf8")
   expect(bridge).toContain('import { FocusScope } from "radix-ui/internal"')

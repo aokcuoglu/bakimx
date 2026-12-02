@@ -13,7 +13,7 @@ describe("marketing conversion instrumentation", () => {
       ["components/sections/HeroLeadForm.tsx", "if (!response.ok)", "demo_submitted"],
       ["components/site-assistant/views/demo-form-view.tsx", "if (res.ok)", "demo_submitted"],
       ["components/marketing/landing/callback-dialog.tsx", "if (!response.ok)", "demo_submitted"],
-      ["components/billing/purchase-wizard.tsx", "if (data.success)", "purchase_submitted"],
+      ["components/billing/purchase-wizard.tsx", "if (res.ok)", "purchase_submitted"],
     ] as const) {
       const text = source(file)
       expect(text.indexOf(success)).toBeGreaterThan(-1)

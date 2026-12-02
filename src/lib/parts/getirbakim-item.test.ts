@@ -100,6 +100,8 @@ test("addOrderItemAction GetirBakım kaleminde partId bağlamaz ve fiyatı sağl
   const body = source.slice(start).split("\nexport ")[0]
 
   expect(body).toContain("resolveGetirbakimProduct(")
+  // #1205: ürün, oturumun atölyesinin fiyatıyla çözülür — istemciden gelen kimlikle değil.
+  expect(body).toMatch(/resolveGetirbakimProduct\([^)]*workshop\.id,?\s*\)/)
   expect(body).toContain("getirbakimLineItemFields(product)")
   expect(body).toContain('hasWorkshopFeature(workshop, "getirbakimCatalog")')
   expect(body).toContain("partId: bakimxFields || getirbakimFields ? null : partId")
