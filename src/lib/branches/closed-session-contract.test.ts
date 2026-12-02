@@ -129,7 +129,16 @@ test("kapalı-şube oturum notu bir kez duyurulur ve klavyeyle ulaşılır (#134
   expect(live).toBeLessThan(content)
   // Popup kopyası duyurulmaz ve arama sürerken sökülmez (tuş vuruşunda yeniden bağlanmasın).
   expect(src).toContain("<BranchClosedSessionNote announce={false}")
-  expect(src).not.toMatch(/getirbakimSessionClosed && !getirbakimSearching/)
+  expect(src).not.toMatch(/SessionClosed && !\w*[sS]earching/)
+  // Tek not: GetirBakım ya da BakımX reddi aynı bayrağa birleşir (#1355).
+  expect(src).toContain("getirbakimSessionClosed || bakimxSessionClosed")
+  // Kapalı oturumda "Eşleşen parça yok" satırı notla yarışmaz (#1355 QA).
+  expect(src).toMatch(/\{!catalogSessionClosed && \(\s*<AutocompleteEmpty/)
+  const results = read("src/components/parts/tecdoc-search-results.tsx")
+  expect(results).toContain("{sessionClosed && <BranchClosedSessionNote")
+  expect(read("src/components/parts/tecdoc-part-picker.tsx")).toContain("bakimxSessionClosed={bakimxSessionClosed}")
+  expect(results).toContain("!anyPending && !sessionClosed && categories.length > 0")
+  expect(read("src/components/parts/tecdoc-part-picker.tsx")).toContain("bakimxOnly && bakimxCategoriesClosed ? (")
 })
 
 test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {

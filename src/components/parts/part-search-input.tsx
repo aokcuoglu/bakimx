@@ -342,7 +342,7 @@ export function PartSearchInput({
   // olduğu için araç kataloğa bağlı olmasa da aranır. Kapı kapalıysa hook boş
   // liste döner ve satırlar hiç render edilmez — hata gösterilmez (bkz.
   // bakimx-client.ts).
-  const { products: bakimxResults } = useBakimxProductSearch({
+  const { products: bakimxResults, sessionClosed: bakimxSessionClosed } = useBakimxProductSearch({
     enabled: !!onSelectBakimxProduct,
     q: query,
     limit: BAKIMX_SUGGESTION_LIMIT,
@@ -363,6 +363,7 @@ export function PartSearchInput({
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
     vehicleTypeId,
   })
+  const catalogSessionClosed = getirbakimSessionClosed || bakimxSessionClosed
 
   // "Yalnız bu araca uyanlar" (#755): istemci tarafı süzgeç, yeni sorgu atmaz.
   // Varsayılan kapalı — her parça aranabilir kalır. Araç kataloğa bağlı
@@ -521,7 +522,7 @@ export function PartSearchInput({
       {/* Kapalı-şube oturum reddi (#1345): girdinin altında, `sessionClosed` sürdükçe
           bağlı kalır — tuş vuruşunda yeniden duyurulmaz; popup portal'da olduğundan
           bağlantıya girdiden Tab ile ulaşılır. */}
-      {getirbakimSessionClosed && <BranchClosedSessionNote className="mt-1.5" />}
+      {catalogSessionClosed && <BranchClosedSessionNote className="mt-1.5" />}
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
@@ -543,21 +544,24 @@ export function PartSearchInput({
               className="px-2 py-1.5"
             />
           )}
-          <AutocompleteEmpty className="flex-col gap-1.5">
-            <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
-            {onSearchClick && !searchDisabled && (
-              <InputGroupButton
-                size="sm"
-                variant="outline"
-                // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onSearchClick}
-              >
-                <Search />
-                Katalogdan getir
-              </InputGroupButton>
-            )}
-          </AutocompleteEmpty>
+          {/* Kapalı oturumda "sonuç yok" yanıltır: aşağıdaki şube notu tek açıklamadır (#1355). */}
+          {!catalogSessionClosed && (
+            <AutocompleteEmpty className="flex-col gap-1.5">
+              <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
+              {onSearchClick && !searchDisabled && (
+                <InputGroupButton
+                  size="sm"
+                  variant="outline"
+                  // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onSearchClick}
+                >
+                  <Search />
+                  Katalogdan getir
+                </InputGroupButton>
+              )}
+            </AutocompleteEmpty>
+          )}
           <AutocompleteList className={inBottomSheet ? "min-h-0 flex-1" : undefined}>
             {(s: PartSuggestion) => (s.kind === "getirbakim" ? (
               <AutocompleteItem
@@ -693,7 +697,7 @@ export function PartSearchInput({
           {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
             <GetirbakimUnavailableNote className="border-t border-border" />
           )}
-          {getirbakimSessionClosed && (
+          {catalogSessionClosed && (
             // Görsel kopya (popup girdinin altındaki notu örter); duyuru ve klavye yolu
             // girdinin altındaki nottadır. mousedown input'u blur edip popup'ı kapatır ve
             // bağlantı tıklaması kaybolurdu; varsayılanı engellemek odağı inputta tutar.

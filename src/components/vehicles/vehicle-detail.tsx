@@ -25,7 +25,7 @@ import {
   PackageCheck,
   ScrollText,
 } from "lucide-react"
-import { VehicleIdentity } from "@/components/vehicles/vehicle-identity"
+import { DetailHeader, type DetailHeaderAction } from "@/components/shared/detail-header"
 import { StatusBadge, PaymentBadge } from "@/components/shared/status-badge"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -41,7 +41,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog"
-import { formatTRY } from "@/lib/format"
+import { formatMileage, formatTRY } from "@/lib/format"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import {
   DAMAGE_TYPES,
@@ -165,6 +165,19 @@ export function VehicleDetail({
     router.refresh()
   }
 
+  // Tek birincil eylem + ⋯ (#1365).
+  const headerActions: DetailHeaderAction[] = [
+    {
+      key: "new-intake",
+      label: "Yeni Araç Kabul",
+      tone: "primary",
+      icon: Wrench,
+      href: newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` }),
+    },
+    { key: "edit", label: "Düzenle", tone: "secondary", icon: Pencil, href: `/vehicles/${v.id}/edit` },
+    { key: "passport", label: "Pasaport", tone: "secondary", icon: ScrollText, href: `/vehicles/${v.id}/passport` },
+  ]
+
   const workOrders = v.intakes.filter((i): i is OwnWorkOrderIntake => i.order !== null)
 
   const allDamageMarks = v.intakes.flatMap((i) =>
@@ -176,31 +189,20 @@ export function VehicleDetail({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <VehicleIdentity plate={v.plate} brand={v.brand} model={v.model} />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="foreground" asChild>
-              <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })} aria-label="Yeni araç kabulü oluştur">
-                <Wrench className="size-4" />
-                <span className="hidden sm:inline">Yeni Araç Kabul</span>
-              </Link>
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href={`/vehicles/${v.id}/edit`} aria-label="Aracı düzenle">
-                <Pencil className="size-4" />
-                <span className="hidden sm:inline">Düzenle</span>
-              </Link>
-            </Button>
-            <Button variant="navy" asChild>
-              <Link href={`/vehicles/${v.id}/passport`} aria-label="Araç pasaportunu aç">
-                <ScrollText className="size-4" />
-                <span className="hidden sm:inline">Pasaport</span>
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </header>
+      <DetailHeader
+        surface="card"
+        plate={v.plate}
+        title={`${v.brand} ${v.model}`}
+        titleAs="h2"
+        subline={[
+          v.modelYear ? String(v.modelYear) : null,
+          v.mileage ? formatMileage(v.mileage) : null,
+          customerDisplayName(v.customer),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        actions={headerActions}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-5">
@@ -254,18 +256,18 @@ export function VehicleDetail({
                   <p className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
                     {customerDisplayName(v.customer)}
                   </p>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-                    <span onClick={() => window.location.href = `tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary cursor-pointer">
-                      <Phone className="size-3" />
-                      {v.customer.phone}
-                    </span>
-                    {v.customer.email ? (
-                      <span className="truncate">{v.customer.email}</span>
-                    ) : null}
-                  </div>
                 </div>
                 <ChevronRight className="size-4 text-muted-foreground shrink-0 ml-auto" />
               </Link>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 pl-[3.25rem]">
+              <a href={`tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
+                <Phone className="size-3" />
+                {v.customer.phone}
+              </a>
+              {v.customer.email ? (
+                <span className="truncate">{v.customer.email}</span>
+              ) : null}
             </div>
           </SectionCard>
 
@@ -478,18 +480,18 @@ export function VehicleDetail({
           </Card>
 
           <div className="flex flex-col gap-2">
-            <Link href={`/vehicles/${v.id}/edit`}>
-              <Button variant="outline" className="w-full gap-2">
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={`/vehicles/${v.id}/edit`}>
                 <Pencil className="size-4" />
                 Aracı Düzenle
-              </Button>
-            </Link>
-            <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
-              <Button variant="outline" className="w-full gap-2">
+              </Link>
+            </Button>
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
                 <ClipboardList className="size-4" />
                 Yeni Araç Kabul
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </aside>
       </div>

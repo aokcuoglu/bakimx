@@ -36,6 +36,8 @@ import { CATEGORY_MATCH_LIMIT, searchCategoryTree } from "@/lib/tecdoc/tree"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 
 /** Vehicle fields the picker needs: the catalog link + VIN/hints to build it. */
 export type PickerVehicle = {
@@ -161,14 +163,17 @@ export function TecdocPartPicker({
   // BakımX taksonomisi — modal açıkken bir kez okunur. Kapı kapalıysa (403) liste
   // boş gelir, dolayısıyla dal hiç kurulmaz ve hata gösterilmez.
   const bakimxEnabled = !!onSelectBakimx
-  const { categories: bakimxCategories } = useBakimxCategories(open && bakimxEnabled, vehicleTypeId)
+  const { categories: bakimxCategories, sessionClosed: bakimxCategoriesClosed } = useBakimxCategories(
+    open && bakimxEnabled,
+    vehicleTypeId,
+  )
   const bakimxBranch = useMemo(
     () => (bakimxEnabled ? buildBakimxCategoryBranch(bakimxCategories) : null),
     [bakimxEnabled, bakimxCategories],
   )
   // Global aramanın BakımX ayağı. TecDoc aramasından bağımsız: araç kataloğa
   // bağlı olmasa da çalışır.
-  const { products: bakimxSearchResults, searching: bakimxSearching } = useBakimxProductSearch({
+  const { products: bakimxSearchResults, searching: bakimxSearching, sessionClosed: bakimxSessionClosed } = useBakimxProductSearch({
     enabled: open && bakimxEnabled && globalSearch,
     q: trimmedQuery,
     limit: SEARCH_LIMIT,
@@ -357,7 +362,7 @@ export function TecdocPartPicker({
       // Kapı arada kapandıysa ya da uç okunamadıysa yaprağı açma — kullanıcı
       // kategori listesinde kalır (TecDoc dalları çalışmaya devam eder).
       setStack((s) => s.slice(0, -1))
-      setError("BakımX ürünleri yüklenemedi.")
+      setError(result.status === "session_closed" ? BRANCH_CLOSED_SESSION_MESSAGE : "BakımX ürünleri yüklenemedi.")
     }
     setLoading(false)
   }
@@ -597,20 +602,22 @@ export function TecdocPartPicker({
 
             {!loading && error && !globalSearch && (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground space-y-2">
-                <p>{error}</p>
+                {error === BRANCH_CLOSED_SESSION_MESSAGE ? <BranchClosedSessionNote /> : <p>{error}</p>}
                 {/* Hata HER durumda temizlenir: araç kataloğa bağlı değilken
                     loadCategories erken dönüyor ve buton "takılı" kalıyordu. */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setError("")
-                    if (!bakimxOnly && !inCategory && stack.length === 0) void loadCategories()
-                  }}
-                >
-                  Tekrar dene
-                </Button>
+                {error !== BRANCH_CLOSED_SESSION_MESSAGE && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setError("")
+                      if (!bakimxOnly && !inCategory && stack.length === 0) void loadCategories()
+                    }}
+                  >
+                    Tekrar dene
+                  </Button>
+                )}
               </div>
             )}
 
@@ -628,6 +635,7 @@ export function TecdocPartPicker({
                 getirbakimSearching={getirbakimSearching}
                 getirbakimUnavailable={getirbakimUnavailable && !getirbakimLocked}
                 getirbakimSessionClosed={getirbakimSessionClosed}
+                bakimxSessionClosed={bakimxSessionClosed}
                 onGetirbakimSelect={onSelectGetirbakim ? selectGetirbakim : undefined}
                 vehicleTypeId={vehicleTypeId}
                 brandFilter={searchBrand}
@@ -680,9 +688,13 @@ export function TecdocPartPicker({
                 ))}
                 </div>
                 {currentNodes.length === 0 && (
-                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
-                  </p>
+                  bakimxOnly && bakimxCategoriesClosed ? (
+                    <BranchClosedSessionNote className="px-4 py-6 text-center" />
+                  ) : (
+                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                      {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
+                    </p>
+                  )
                 )}
               </div>
             )}
