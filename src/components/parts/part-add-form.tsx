@@ -323,7 +323,7 @@ export function PartAddForm({
     return () => controller.abort()
     // Tetikleyici yalnız marka/kod/araç; yardımcılar her render yeniden kurulur.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentKey, debouncedKey, tecdocTypeId])
+  }, [currentKey, debouncedKey, lookupEligible, tecdocTypeId])
 
   const brandNames = useMemo(() => brands.map((b) => b.name), [brands])
   const imageUrl = fill?.imageUrl && !brokenImages.has(fill.imageUrl) ? fill.imageUrl : null

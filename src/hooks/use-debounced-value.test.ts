@@ -89,19 +89,21 @@ describe("kaynak sözleşmesi", () => {
   })
 
   test("kalan satır içi debounce'lar ortak kancaya geçti (#1362)", () => {
-    const MIGRATED: { path: string; constant: string; fetches: boolean }[] = [
-      { path: "src/components/settings/add-local-member-form.tsx", constant: "AVAILABILITY_DEBOUNCE_MS = 400", fetches: false },
-      { path: "src/components/parts/part-add-form.tsx", constant: "CODE_LOOKUP_DEBOUNCE_MS = 300", fetches: true },
-      { path: "src/components/parts/tecdoc-part-picker.tsx", constant: "SEARCH_DEBOUNCE_MS = 300", fetches: true },
-      { path: "src/components/intake/inline-create-modal.tsx", constant: "EXISTING_PLATE_DEBOUNCE_MS = 400", fetches: true },
+    const MIGRATED: { path: string; constant: string; fetches: boolean; guard: string }[] = [
+      { path: "src/components/settings/add-local-member-form.tsx", constant: "AVAILABILITY_DEBOUNCE_MS = 400", fetches: false, guard: "debouncedUsername !== normalized" },
+      { path: "src/components/parts/part-add-form.tsx", constant: "CODE_LOOKUP_DEBOUNCE_MS = 300", fetches: true, guard: "debouncedKey !== currentKey" },
+      { path: "src/components/parts/tecdoc-part-picker.tsx", constant: "SEARCH_DEBOUNCE_MS = 300", fetches: true, guard: "debouncedQuery !== trimmedQuery" },
+      { path: "src/components/intake/inline-create-modal.tsx", constant: "EXISTING_PLATE_DEBOUNCE_MS = 400", fetches: true, guard: "debouncedPlate !== lookupPlate" },
     ]
-    for (const { path, constant, fetches } of MIGRATED) {
+    for (const { path, constant, fetches, guard } of MIGRATED) {
       const src = read(path)
       expect(src).toContain("useDebouncedValue(")
       expect(src).not.toContain("clearTimeout(")
       expect(src).toContain(constant)
+      expect(src).toContain(guard)
       if (fetches) expect(src).toContain("signal: controller.signal")
     }
     expect(read("src/components/settings/add-local-member-form.tsx")).toContain("cancelled")
+    expect(read("src/components/parts/part-add-form.tsx")).toContain("[currentKey, debouncedKey, lookupEligible, tecdocTypeId]")
   })
 })
