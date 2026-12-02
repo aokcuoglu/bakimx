@@ -41,10 +41,13 @@ export function MergeCustomerDialog({
   open,
   onOpenChange,
   customer,
+  onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   customer: Party
+  /** Tetikleyicisiz pencere: kapanınca odak açan öğeye (başlıktaki ⋯) döner (#1365). */
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const router = useRouter()
   const [target, setTarget] = useState<Party | null>(null)
@@ -78,7 +81,7 @@ export function MergeCustomerDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Başka müşteriyle birleştir</DialogTitle>
           <DialogDescription>
