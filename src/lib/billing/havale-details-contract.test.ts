@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { getHavaleInstructions, isHavaleConfigured } from "./provider"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { HavaleDetails, groupIban } from "@/components/billing/havale-details"
+import { getHavaleInstructions, isHavaleConfigured, type HavaleInfo } from "./provider"
 
 // #1326: kilitli /checkout bekleyen havale kartı DonePanel ile aynı kutuyu ve kaynağı kullanır.
 const root = join(import.meta.dir, "..", "..", "..")
@@ -29,18 +32,41 @@ test("yapılandırılmış havale bilgisi env'den gelir", () => {
   expect(isHavaleConfigured(getHavaleInstructions())).toBe(true)
 })
 
-test("ortak HavaleDetails IBAN, banka, alıcı, açıklama talimatı ve kopyalamayı çizer", () => {
-  const src = read("src/components/billing/havale-details.tsx")
-  for (const needle of ["havale.iban", "havale.bank", "havale.accountTitle", "referansını yazın", "navigator.clipboard", "toast.success", "destek ekibimizle"]) {
-    expect(src).toContain(needle)
-  }
-  expect(src).toContain("isHavaleConfigured(havale)")
+const render = (havale: HavaleInfo) =>
+  renderToStaticMarkup(createElement(HavaleDetails, { havale, reference: "BX-ABC12", amountMinor: 149900 }))
+
+test("yapılandırılmış: IBAN (4'lü gruplu), banka, alıcı, referans ve iki kopyalama düğmesi; destek satırı yok", () => {
+  const html = render({ iban: "TR120006100000001234567890", bank: "QA Bankası", accountTitle: "BakımX QA" })
+  expect(html).toContain("TR12 0006 1000 0000 1234 5678 90")
+  expect(html).toContain("QA Bankası")
+  expect(html).toContain("BakımX QA")
+  expect(html).toContain("BX-ABC12")
+  expect(html).toContain('aria-label="IBAN&#x27;ı kopyala"')
+  expect(html).toContain('aria-label="Açıklamayı kopyala"')
+  expect(html).not.toContain("destek ekibimizle")
+})
+
+test("yapılandırılmamış: IBAN kopyalama yok, destek satırı var; tutar ve referans görünür", () => {
+  const html = render({ iban: "—", bank: "—", accountTitle: "BakımX" })
+  expect(html).not.toContain("IBAN&#x27;ı kopyala")
+  expect(html).toContain("destek ekibimizle iletişime geçin")
+  expect(html).toContain('href="/contact-us"')
+  expect(html).toContain("BX-ABC12")
+  expect(html).toContain('aria-label="Açıklamayı kopyala"')
+  expect(html).not.toContain("Banka:")
+})
+
+test("groupIban boşlukları normalleştirip 4'lü gruplar", () => {
+  expect(groupIban("TR12 0006 1000 0000 1234 5678 90")).toBe("TR12 0006 1000 0000 1234 5678 90")
+  expect(groupIban("TR120006100000001234567890")).toBe("TR12 0006 1000 0000 1234 5678 90")
 })
 
 test("DonePanel ve kilitli havale kartı aynı bileşeni kullanır; kart varyantı değişmez", () => {
   expect(read("src/components/billing/purchase-wizard.tsx")).toContain("<HavaleDetails")
   const page = read("src/app/checkout/page.tsx")
-  expect(page).toContain("<HavaleDetails havale={HAVALE}")
+  const locked = page.slice(page.indexOf("if (pendingOrder && planLocked)"))
+  const block = locked.slice(locked.indexOf("{!isCard && ("), locked.indexOf("{isCard && ("))
+  expect(block).toContain("<HavaleDetails havale={HAVALE}")
   expect(page).toContain("Ödemeye devam et")
   expect(page).toContain("Başlattığınız kart ödemesi henüz tamamlanmadı")
 })
