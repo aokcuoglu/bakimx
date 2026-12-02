@@ -8,18 +8,25 @@ import { join } from "node:path"
  * Bilinçli sunucu mesajı `UserFacingError` fırlatılarak opt-in olur ve catch'te
  * `userErrorMessage(err, "Türkçe yedek")` (`@/lib/user-error`) ile okunur.
  *
- * Kural: `src/components` ve `src/hooks` altında `<id> instanceof Error ? <id>.message`
+ * Sunucu tarafı (`"use server"` action'ları) aynı sızıntıyı yapar: catch'te dönen
+ * `error.message` Prisma/S3/kütüphane metnini istemciye taşır. Orada da aynı kural.
+ *
+ * Kural: `src/components`, `src/hooks` ve `src/app/**` altındaki `*actions.ts` dosyalarında `<id> instanceof Error ? <id>.message`
  * ve `<id> instanceof Error && <id>.message` yasak.
  *
  * Kör noktalar:
  * - `if (e instanceof Error) toast.error(e.message)` (koşul ile okuma ayrı ifade) görünmez.
  * - `String(err)`, `` `${err}` `` ve `err.message` okumasının `instanceof` koruması OLMADAN
  *   yapılması (ör. `(err as Error).message`) görünmez.
- * - `src/lib` ve `src/app` taranmaz; ayrılmış değişken (`const msg = err.message`) görünmez.
+ * - `src/lib`, `route.ts` ve adı `actions.ts` ile bitmeyen `src/app` dosyaları taranmaz; ayrılmış değişken (`const msg = err.message`) görünmez.
+ * - `console.*(` çağrısının içindeki eşleşme günlük satırıdır, sızıntı sayılmaz (yalnız
+ *   aynı satırda `console.` varsa; çok satırlı console çağrısı yanlış pozitif verir).
  * - Yorumdaki örnek de eşleşir (yanlış pozitif): yorumda bu biçimi yazma.
  */
 const SRC = join(import.meta.dir, "..")
 const SCAN_DIRS = ["components", "hooks"]
+/** `src/app` altında yalnız `*actions.ts` ("use server" action'ları). */
+const ACTION_FILE_RE = /actions\.ts$/
 
 /** Dosya (src'ye göreli) -> gerekçe (≥20 karakter). Boş kalmalı. */
 const ALLOWLIST: Record<string, string> = {}
@@ -28,7 +35,10 @@ const LEAK_RE = /\b([A-Za-z_$][\w$]*)\s+instanceof\s+(?:[A-Za-z]*)Error\s*(?:\?|
 
 /** Tüm metin taranır (`\s` satır sonunu da kapsar): satıra bölünmüş üçlü ifade de yakalanır. */
 export function findLeaks(text: string): number[] {
-  return [...text.matchAll(LEAK_RE)].map((m) => text.slice(0, m.index).split("\n").length)
+  const lines = text.split("\n")
+  return [...text.matchAll(LEAK_RE)]
+    .map((m) => text.slice(0, m.index).split("\n").length)
+    .filter((line) => !/\bconsole\.\w+\(/.test(lines[line - 1]))
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -41,7 +51,11 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const files = SCAN_DIRS.flatMap((d) => walk(join(SRC, d))).map((f) => ({
+const scanned = [
+  ...SCAN_DIRS.flatMap((d) => walk(join(SRC, d))),
+  ...walk(join(SRC, "app")).filter((f) => ACTION_FILE_RE.test(f)),
+]
+const files = scanned.map((f) => ({
   rel: f.slice(SRC.length + 1),
   text: readFileSync(f, "utf8"),
 }))
@@ -49,6 +63,8 @@ const files = SCAN_DIRS.flatMap((d) => walk(join(SRC, d))).map((f) => ({
 describe("kullanıcıya yabancı e.message basma kapısı (#1354)", () => {
   test("sağlık: yeterince dosya taranıyor", () => {
     expect(files.length).toBeGreaterThan(200)
+    expect(files.filter((f) => f.rel.startsWith("app/")).length).toBeGreaterThan(20)
+    expect(files.some((f) => f.rel === "app/(app)/orders/actions.ts")).toBe(true)
   })
 
   test("instanceof Error ? e.message deseni yok", () => {
@@ -74,6 +90,10 @@ describe("kullanıcıya yabancı e.message basma kapısı (#1354)", () => {
     expect(findLeaks('if (e instanceof Error && e.name === "AbortError") return')).toEqual([])
     expect(findLeaks('a instanceof Error ? b.message : "x"')).toEqual([])
     expect(findLeaks('setX(\n  err instanceof Error\n    ? err.message\n    : "Hata"\n)')).toEqual([2])
+    // günlük satırı sızıntı değil; dönen değer sızıntı
+    expect(findLeaks('console.error("[x]", err instanceof Error ? err.message : err)')).toEqual([])
+    expect(findLeaks('return { error: err instanceof Error ? err.message : "Hata" }')).toEqual([1])
+    expect(findLeaks('console.error("x")\nreturn { error: e instanceof Error ? e.message : "H" }')).toEqual([2])
     expect(findLeaks('x = e instanceof TypeError ? e.message : "Hata"')).toEqual([1])
   })
 })
