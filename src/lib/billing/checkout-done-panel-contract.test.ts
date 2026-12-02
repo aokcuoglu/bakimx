@@ -78,3 +78,11 @@ test("kilitli planda marka logosu ve kart formu (app) bağlantısı vermez (#132
   expect(card).not.toMatch(/href=\s*["'{`]\/?(dashboard|settings)/)
   expect(card).not.toMatch(/router\.(push|replace)\(\s*["'`]\/(dashboard|settings)/)
 })
+
+test("havale sonrası panel 'Siparişiniz alındı' der, 'Hesabınız hazır' demez (#1307)", () => {
+  const src = stripComments(read("src/components/billing/purchase-wizard.tsx"))
+  const done = src.slice(src.indexOf("function DonePanel("), src.indexOf("function Field("))
+  expect(done).toContain("Siparişiniz alındı")
+  expect(done).toContain("referans koduyla yapın")
+  expect(done).not.toContain("Hesabınız hazır")
+})

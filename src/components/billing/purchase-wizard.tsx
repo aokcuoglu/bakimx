@@ -447,11 +447,11 @@ function DonePanel({
         <CheckCircle2 className="size-7 text-primary" />
       </div>
       <div>
-        <h2 className="text-lg font-bold text-foreground">Hesabınız hazır</h2>
+        <h2 className="text-lg font-bold text-foreground">Siparişiniz alındı</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {withAddons
-            ? "Havale teyidinden sonra paketiniz ve ek özellikleriniz aktifleşecek."
-            : "Havale teyidinden sonra paketiniz aktifleşecek."}
+            ? "Havaleyi aşağıdaki referans koduyla yapın; ödemeniz onaylanınca paketiniz ve ek özellikleriniz aktifleşecek."
+            : "Havaleyi aşağıdaki referans koduyla yapın; ödemeniz onaylanınca paketiniz aktifleşecek."}
         </p>
       </div>
       <HavaleDetails havale={havale} reference={done.reference} amountMinor={done.amountMinor} />
