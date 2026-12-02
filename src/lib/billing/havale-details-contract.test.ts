@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -69,4 +69,25 @@ test("DonePanel ve kilitli havale kartı aynı bileşeni kullanır; kart varyant
   expect(block).toContain("<HavaleDetails havale={HAVALE}")
   expect(page).toContain("Ödemeye devam et")
   expect(page).toContain("Başlattığınız kart ödemesi henüz tamamlanmadı")
+})
+
+// #1351: paket yönetimi ve ek özellik diyaloğu da HavaleDetails'i kullanır; eski havale-instructions yok.
+test("paket yönetimi ve ek özellik diyaloğu HavaleDetails kullanır, havale-instructions kaldırıldı", () => {
+  for (const path of [
+    "src/components/billing/billing-plan-manager.tsx",
+    "src/components/billing/addon-purchase-dialog.tsx",
+  ]) {
+    const src = read(path)
+    expect(src).toContain("<HavaleDetails havale={havale}")
+    expect(src).not.toContain("HavaleInstructions")
+    expect(src).not.toContain("havale-instructions")
+  }
+  expect(existsSync(join(root, "src/components/billing/havale-instructions.tsx"))).toBe(false)
+})
+
+test("yapılandırılmamış havale: destek uyarısı var, '—' satırı yok", () => {
+  const html = render({ iban: "—", bank: "—", accountTitle: "—" })
+  expect(html).toContain("destek ekibimizle iletişime geçin")
+  expect(html).not.toContain(">—<")
+  expect(html).not.toContain("—</span>")
 })
