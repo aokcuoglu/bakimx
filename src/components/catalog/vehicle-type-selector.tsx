@@ -13,8 +13,8 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { toast } from "sonner"
-import { partSearchIncludes } from "@/lib/tr-search"
-import { MODEL_SEARCH_MAX_QUERY } from "@/lib/validations/vehicle-catalog"
+import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
+import { MODEL_SEARCH_MAX_LIMIT, MODEL_SEARCH_MAX_QUERY } from "@/lib/validations/vehicle-catalog"
 
 type CatalogOption = { id: number; name: string }
 
@@ -41,9 +41,33 @@ export function shouldResetDependents(current: CatalogOption | null, next: Catal
 /** Model araması yazmayı bırakınca bu kadar bekler (#1308). */
 export const MODEL_SEARCH_DEBOUNCE_MS = 250
 
-/** Türkçe I ve aksan tuzağına dayanıklı ad süzgeci; sunucu model aramasıyla aynı kural (#1124, #1308). */
+/** Marka süzgeci: Türkçe I ve aksan duyarsız, ayraç yok sayar; sunucu model aramasıyla aynı kural (#1124, #1308). */
 export function filterCatalogOption(item: CatalogOption, query: string): boolean {
   return partSearchIncludes(item.name, query)
+}
+
+/** Tip süzgeci: ayraç yok sayılmaz — "1.6" `1.2 TCe (DZ16…)` ile eşleşmemeli. */
+export function filterTypeOption(item: CatalogOption, query: string): boolean {
+  return trIncludes(item.name, query)
+}
+
+export const MODEL_LOAD_ERROR_TEXT = "Modeller yüklenemedi. Tekrar deneyin."
+
+export function modelHintText(hasMore: boolean, count: number): string | null {
+  return hasMore && count > 0 ? `İlk ${MODEL_SEARCH_MAX_LIMIT} model gösteriliyor. Daraltmak için yazın.` : null
+}
+
+/** Ekran okuyucu durum metni (canlı bölge). */
+export function modelStatusText(
+  state: "idle" | "loading" | "searching" | "ready",
+  error: boolean,
+  count: number,
+  hint: string | null,
+): string {
+  if (error) return MODEL_LOAD_ERROR_TEXT
+  if (state === "searching" || state === "loading") return "Aranıyor…"
+  if (state === "ready") return [`${count} model bulundu`, hint].filter(Boolean).join(". ")
+  return ""
 }
 
 export function modelsUrl(brandId: number, query: string): string {
@@ -95,6 +119,8 @@ function CatalogCombobox({
   searching,
   onSearchChange,
   footer,
+  filter = filterCatalogOption,
+  statusText,
   ...inputProps
 }: {
   items: CatalogOption[]
@@ -110,6 +136,9 @@ function CatalogCombobox({
   /** Verilirse liste sunucuda süzülür: yazılan metin buraya gider. */
   onSearchChange?: (query: string) => void
   footer?: React.ReactNode
+  filter?: (item: CatalogOption, query: string) => boolean
+  /** Görünmez canlı bölgede duyurulur. */
+  statusText?: string
   id?: string
   ref?: React.Ref<HTMLInputElement>
   "aria-invalid"?: boolean
@@ -123,7 +152,7 @@ function CatalogCombobox({
       itemToStringLabel={(o: CatalogOption) => o.name}
       isItemEqualToValue={(a: CatalogOption, b: CatalogOption) => a.id === b.id}
       // Sunucu araması: Base UI süzülmüş listeyi önbelleğe alıp geç gelen öğeleri göstermez, filter={null} şart.
-      filter={onSearchChange ? null : filterCatalogOption}
+      filter={onSearchChange ? null : filter}
       onInputValueChange={
         onSearchChange
           ? (value, details) => onSearchChange(modelQueryForInputChange(value, details.reason))
@@ -139,6 +168,11 @@ function CatalogCombobox({
         aria-busy={loading || searching || undefined}
         {...inputProps}
       />
+      {statusText !== undefined && (
+        <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusText}
+        </span>
+      )}
       <ComboboxContent>
         <ComboboxEmpty>{emptyText}</ComboboxEmpty>
         <ComboboxList>
@@ -148,7 +182,7 @@ function CatalogCombobox({
             </ComboboxItem>
           )}
         </ComboboxList>
-        {footer}
+        {footer && items.length > 0 ? footer : null}
       </ComboboxContent>
     </Combobox>
   )
@@ -178,6 +212,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const [typeNames, setTypeNames] = useState<Record<number, string>>({})
   const [modelQuery, setModelQuery] = useState("")
   const [modelsSettled, setModelsSettled] = useState<{ brandId: number; q: string } | null>(null)
+  const [modelsError, setModelsError] = useState(false)
   const [modelsHasMore, setModelsHasMore] = useState(false)
   const [loadingTypes, setLoadingTypes] = useState(false)
 
@@ -206,11 +241,16 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
       )
       if (signal.aborted) return
       setModels(data.models || [])
+      setModelsError(false)
       setModelsHasMore(data.hasMore === true)
       setModelsSettled({ brandId, q: query.trim() })
     } catch (error) {
       if (signal.aborted) return
-      reportLoadError("Model yükleme hatası:", error)
+      // Hata modelsError ile boş durumda gösterilir; toast ikinci bir bildirim olurdu.
+      console.error("Model yükleme hatası:", error)
+      setModels([])
+      setModelsHasMore(false)
+      setModelsError(true)
       // Hata sonrası alan sonsuza dek kilitli kalmasın.
       setModelsSettled({ brandId, q: query.trim() })
     }
@@ -290,6 +330,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     setTypes([])
     setModelQuery("")
     setModelsSettled(null)
+    setModelsError(false)
     setModelsHasMore(false)
   }
 
@@ -320,6 +361,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
 
   const modelState = modelLoadState(brandId ?? null, modelQuery, modelsSettled)
   const loadingModels = modelState === "loading"
+  const modelHint = modelHintText(modelsHasMore, models.length)
 
   return (
     <div className="space-y-3">
@@ -340,18 +382,21 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           value={selectedModel}
           onValueChange={handleModelChange}
           placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
-          emptyText={modelState === "searching" ? "Aranıyor…" : "Model bulunamadı"}
+          emptyText={
+            modelState === "searching" || modelState === "loading"
+              ? "Aranıyor…"
+              : modelsError
+                ? MODEL_LOAD_ERROR_TEXT
+                : "Model bulunamadı"
+          }
+          statusText={modelStatusText(modelState, modelsError, models.length, modelHint)}
           ariaLabel="Model"
           disabled={!selectedBrand || loadingModels}
           loading={loadingModels}
           searching={modelState === "searching"}
           onSearchChange={setModelQuery}
           footer={
-            modelsHasMore ? (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                İlk 200 model gösteriliyor. Daraltmak için yazın.
-              </p>
-            ) : null
+            modelHint ? <p className="px-3 py-2 text-sm text-muted-foreground">{modelHint}</p> : null
           }
         />
         <CatalogCombobox
@@ -360,6 +405,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           onValueChange={handleTypeChange}
           placeholder={typePlaceholder(selectedModel != null, loadingTypes)}
           emptyText="Araç tipi bulunamadı"
+          filter={filterTypeOption}
           ariaLabel="Araç tipi"
           disabled={!selectedModel || loadingTypes}
           loading={loadingTypes}

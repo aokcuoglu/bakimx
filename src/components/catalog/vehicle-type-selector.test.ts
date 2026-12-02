@@ -4,6 +4,10 @@ import { join } from "node:path"
 import {
   shouldResetDependents,
   filterCatalogOption,
+  filterTypeOption,
+  modelStatusText,
+  modelHintText,
+  MODEL_LOAD_ERROR_TEXT,
   modelPlaceholder,
   typePlaceholder,
   modelsUrl,
@@ -189,11 +193,28 @@ describe("sunucu taraflı model araması (#1308)", () => {
   })
 
   test("kaynak: filter={null}, clearTimeout ve route sunucuda arar", () => {
-    expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filterCatalogOption}")
+    expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filter}")
     expect(readFileSync(SELECTOR, "utf8")).toContain("clearTimeout(")
     const route = readFileSync(ADMIN_ROUTES[1], "utf8")
     expect(route).toContain("parseAdminModelSearchQuery")
     expect(route).toContain("searchModels(")
     expect(route).not.toContain("limit: 200")
+  })
+})
+
+describe("#1308 inceleme düzeltmeleri", () => {
+  test("tip süzgeci ayraçları yok saymaz", () => {
+    expect(filterTypeOption({ id: 1, name: "1.2 TCe (DZ16, DZ28)" }, "1.6")).toBe(false)
+    expect(filterTypeOption({ id: 2, name: "1.6 16V" }, "1.6")).toBe(true)
+  })
+
+  test("durum metni ve ipucu", () => {
+    expect(modelStatusText("searching", false, 0, null)).toBe("Aranıyor…")
+    expect(modelStatusText("ready", false, 3, null)).toBe("3 model bulundu")
+    expect(modelStatusText("ready", false, 200, "İpucu")).toBe("200 model bulundu. İpucu")
+    expect(modelStatusText("ready", true, 0, null)).toBe(MODEL_LOAD_ERROR_TEXT)
+    expect(modelHintText(true, 0)).toBeNull()
+    expect(modelHintText(false, 5)).toBeNull()
+    expect(modelHintText(true, 5)).toContain("İlk 200 model")
   })
 })
