@@ -88,7 +88,13 @@ export function PartSearchInput({
   onSelectGetirbakimProduct,
   askGetirbakimSource = false,
   collisionBoundary,
+  collisionPadding,
+  stayBelow,
 }: {
+  /** Boundary verildiğinde yatay iç boşluk (varsayılan 5px listeyi girdiden dar yapar). */
+  collisionPadding?: { top?: number; right?: number; bottom?: number; left?: number }
+  /** Liste girdinin altında kalır (üste çevrilmez); yalnız `collisionBoundary` ile anlamlı. */
+  stayBelow?: boolean
   /**
    * Önerilen listenin sığması gereken alan (varsayılan: görünüm penceresi).
    * Diyalogda gövde öğesi verilirse liste altbilgi düğmelerinin üstünde kalır.
@@ -514,8 +520,9 @@ export function PartSearchInput({
         supplierId != null ||
         categoryId != null) && (
         <AutocompleteContent
-          collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}
+          collisionAvoidance={inBottomSheet || stayBelow ? SHEET_COLLISION : undefined}
           collisionBoundary={collisionBoundary ?? undefined}
+          collisionPadding={collisionPadding}
           // Alt sayfada yer dar: liste esner, "Oluştur" eylemleri altta kırpılmadan kalır.
           className={inBottomSheet ? "flex flex-col" : undefined}
         >

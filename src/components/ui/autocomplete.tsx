@@ -70,9 +70,10 @@ function AutocompleteContent({
   align = "start",
   collisionAvoidance,
   collisionBoundary,
+  collisionPadding,
   ...props
 }: AutocompletePrimitive.Popup.Props &
-  Pick<AutocompletePrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "collisionAvoidance" | "collisionBoundary">) {
+  Pick<AutocompletePrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "collisionAvoidance" | "collisionBoundary" | "collisionPadding">) {
   return (
     <AutocompletePrimitive.Portal>
       <AutocompletePrimitive.Positioner
@@ -81,6 +82,7 @@ function AutocompleteContent({
         align={align}
         collisionAvoidance={collisionAvoidance}
         collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
         // Radix modals disable pointer events on body. A portalled popup must
         // restore them and sit above the modal, just like ComboboxContent.
         className="pointer-events-auto isolate z-[60]"
