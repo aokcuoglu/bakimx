@@ -45,3 +45,36 @@ test("kart siparişi iptali /settings/billing'i yenilemeye devam eder (#1312)", 
   const body = functionBody(read(ACTIONS), "cancelPendingBillingOrder")
   expect(body).toContain('revalidatePath("/settings/billing")')
 })
+
+test("kilitli planda DonePanel (app) grubuna bağlantı vermez, /checkout'ta kalır (#1325)", () => {
+  const page = read("src/app/checkout/page.tsx")
+  expect(page).toContain("planLocked={planLocked}")
+  const src = stripComments(read("src/components/billing/purchase-wizard.tsx"))
+  const done = src.slice(src.indexOf("function DonePanel("), src.indexOf("function Field("))
+  const locked = done.indexOf("planLocked ? (")
+  const unlocked = done.indexOf('href="/settings/billing"')
+  expect(locked).toBeGreaterThan(-1)
+  // /settings/billing bağlantısı yalnız kilitsiz dalda (ternary'nin ikinci kolu).
+  expect(unlocked).toBeGreaterThan(done.indexOf(") : (", locked))
+  expect(done.slice(locked, unlocked)).toContain("window.location.reload()")
+  expect(done.slice(locked, done.indexOf(") : (", locked))).not.toContain("/settings/billing")
+})
+
+test("CardPaymentPanel (app) grubuna bağlantı içermez (#1325)", () => {
+  const src = read("src/components/billing/card-payment-panel.tsx")
+  expect(src).not.toContain("/settings/")
+  expect(src).not.toContain("next/link")
+})
+
+test("kilitli planda marka logosu ve kart formu (app) bağlantısı vermez (#1325)", () => {
+  const rail = stripComments(read("src/components/billing/brand-rail.tsx"))
+  expect(rail).toMatch(/planLocked\s*\?\s*\(/)
+  const lockedBranch = rail.slice(rail.search(/planLocked\s*\?\s*\(/), rail.search(/\)\s*:\s*\(/))
+  expect(lockedBranch).not.toMatch(/href=|<Link/)
+  // /dashboard bağlantısı yalnız kilitsiz kolda.
+  expect(rail.search(/href="\/dashboard"/)).toBeGreaterThan(rail.search(/\)\s*:\s*\(/))
+  expect(stripComments(read("src/components/billing/purchase-wizard.tsx"))).toMatch(/<BrandRail[^>]*planLocked=\{planLocked\}/)
+  const card = stripComments(read("src/components/billing/card-form-fields.tsx"))
+  expect(card).not.toMatch(/href=\s*["'{`]\/?(dashboard|settings)/)
+  expect(card).not.toMatch(/router\.(push|replace)\(\s*["'`]\/(dashboard|settings)/)
+})

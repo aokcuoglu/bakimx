@@ -222,6 +222,7 @@ export default async function CheckoutPage({
         offerableAddonKeys={offerableAddonKeys}
         trialOpenAddonKeys={trialAddonKeys}
         maxBranchSlots={maxFirstPurchaseBranchSlots}
+        planLocked={planLocked}
       />
     </main>
   )
