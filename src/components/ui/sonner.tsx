@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import { Toaster as Sonner, useSonner, type ToasterProps } from "sonner"
+import { Toaster as Sonner, toast, useSonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon, XIcon } from "lucide-react"
 
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
@@ -14,6 +14,7 @@ import {
   TOAST_HOTKEY,
   TOAST_TOP_WHEN_MODAL_QUERY,
   TOAST_WIDTH_PX,
+  duplicateToastIds,
   nextHintPhase,
   toastHintAnchor,
   toastHotkeyHint,
@@ -21,9 +22,16 @@ import {
   type HintPhase,
 } from "@/components/ui/toast-layer"
 import { useMediaQuery } from "@/hooks/use-media-query"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 /** Modül düzeyinde: sonner kısayol dinleyicisini `hotkey` kimliği değiştikçe yeniden kurar. */
 const TOASTER_HOTKEY = [...TOAST_HOTKEY]
+
+/**
+ * Aynı anda yalnız bir tanesi görünen toast başlıkları (#1345): kapalı-şube kurtarma
+ * kilidi yeniden kurulunca bekletilen her çağrı aynı metinle reddedilir.
+ */
+const SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]
 
 /**
  * Telefonda üst yerleşim payı (#1208). sonner `mobileOffset`i yalnız <600 px'te
@@ -42,6 +50,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const wideEnough = useMediaQuery(TOAST_HINT_MIN_WIDTH_QUERY)
   const { toasts } = useSonner()
   const position = toastPosition({ modalOpen, belowDesktop, rightSheetOpen })
+
+  // Toast patlaması yok (#1345): tekil başlıklı toast'ın yalnız ilki kalır.
+  React.useEffect(() => {
+    for (const id of duplicateToastIds(toasts, SINGLETON_TOAST_TITLES)) toast.dismiss(id)
+  }, [toasts])
 
   // Duyuru modal oturumu başına bir kez (#1318): evre render sırasında türetilir.
   const [phase, setPhase] = React.useState<HintPhase>("idle")
