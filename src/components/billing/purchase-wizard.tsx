@@ -29,10 +29,10 @@ import { createBillingOrder } from "@/app/(app)/billing/actions"
 import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
-import { OrderSummaryLines, renewalAddonLines } from "@/components/billing/order-summary-lines"
+import { OrderSummaryLines } from "@/components/billing/order-summary-lines"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
-import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
+import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { trackMarketingEvent } from "@/lib/marketing-analytics"
 import { ACQUISITION_SOURCE_OPTIONS } from "@/lib/acquisition-sources"
@@ -104,9 +104,15 @@ export function PurchaseWizard({
   const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
   // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
   const [selectedBranchSlots, setSelectedBranchSlots] = useState(0)
-  const orderAddonKeys = [...paidAddonKeys, ...selectedAddons]
-  const orderBranchSlots = paidBranchSlots + selectedBranchSlots
-  const hasAddonLines = !isPublic && renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots).length > 0
+  const orderAddonLines = isPublic
+    ? []
+    : priceRenewalOrderAddonLines({
+        renewal: { keys: paidAddonKeys, paidBranchSlots },
+        selectedKeys: selectedAddons,
+        addedBranchSlots: selectedBranchSlots,
+        cycle,
+      })
+  const hasAddonLines = orderAddonLines.length > 0
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [done, setDone] = useState<{
@@ -217,7 +223,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} paidAddonKeys={orderAddonKeys} paidBranchSlots={orderBranchSlots} />
+      <BrandRail mode={mode} tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -328,7 +334,7 @@ export function PurchaseWizard({
                       )}
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
+                          addonLines={orderAddonLines}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
@@ -518,7 +524,7 @@ export function PurchaseWizard({
                       <h2 className="text-lg font-bold text-foreground">Özet</h2>
                       {!isPublic && (
                         <OrderSummaryLines
-                          addonLines={renewalAddonLines(orderAddonKeys, cycle, orderBranchSlots)}
+                          addonLines={orderAddonLines}
                           cycle={cycle}
                           packageLabel={pkg.name}
                           packageAmountMinor={getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps)}
