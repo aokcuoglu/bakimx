@@ -3051,6 +3051,10 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, v
  * alım kaleminde arama kapalıdır — alış faturası/tedarikçisi o parçaya aittir.
  * Teknisyenin tamamladığı kalem de değiştirilebilir; `completedAt` korunur.
  */
+const EDIT_FIELDS_SLOT = "edit-item-fields"
+// Varsayılan 5px yatay boşluk listeyi girdiden dar yapar (#888 tam genişlik).
+const EDIT_SEARCH_COLLISION_PADDING = { top: 5, bottom: 5, left: 0, right: 0 }
+
 function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDetail }: {
   row: Row
   vehicle?: PickerVehicle
@@ -3116,7 +3120,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
   }
 
   return (
-    <div className="space-y-3" data-slot="edit-item-fields">
+    <div className="space-y-3" data-slot={EDIT_FIELDS_SLOT}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         <TypeChip type={type} />
         <SourceBadge source={row.source} />
@@ -3311,13 +3315,23 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
   // Parça kataloğu kapalıysa TecDoc kimliği uçlara verilmez (#853).
   const tecdocTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
   const { refreshSignal, handleResultsCount } = useVehiclePartsPrefetch(tecdocTypeId != null, vehicle?.id)
+  // Liste alan sarmalayıcısının (EditItemFields) içinde kalsın: altbilgideki
+  // İptal/Kaydet'i örtmesin, girdiyle aynı genişlikte dursun (#1361).
+  const [boundary, setBoundary] = useState<Element | null>(null)
+  const anchorRef = useCallback((el: HTMLDivElement | null) => {
+    setBoundary(el?.closest(`[data-slot=${EDIT_FIELDS_SLOT}]`) ?? null)
+  }, [])
   return (
+    <div ref={anchorRef}>
     <PartSearchInput
       value={text}
       sku={null}
       vehicleTypeId={tecdocTypeId}
       placeholder="Parça no, adı, marka veya OEM ara…"
       plain
+      collisionBoundary={boundary}
+      collisionPadding={EDIT_SEARCH_COLLISION_PADDING}
+      stayBelow
       onNameChange={setText}
       onSelectArticle={(article) => onPick(fillFromCatalogArticle(article))}
       onSelectStockPart={onStockPick}
@@ -3334,6 +3348,7 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
       refreshSignal={refreshSignal}
       onResultsCount={handleResultsCount}
     />
+    </div>
   )
 }
 
