@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { captureOpener, openerCandidates } from "@/hooks/use-opener-focus"
+import { captureOpener, findParentModal, openerCandidates } from "@/hooks/use-opener-focus"
 import { returnFocusTo } from "@/hooks/use-return-focus"
 
 function fakeEvent() {
@@ -102,4 +102,26 @@ test("kapalıyken kurulan sarmalayıcı açılışta yakalar, kapanışta döner
   const event = fakeEvent()
   expect(returnFocusTo(event, openerCandidates(atOpen, fakeDoc(null)), { preventScroll: true })).toBe(true)
   expect(button.calls).toHaveLength(1)
+})
+
+// #1330: açılışta odak BODY'deyse (gönderimle devre dışı kalan düğme) sondaki yedek üst modaldır.
+test("açan öğe yoksa odak üstteki açık modalın içeriğine döner", () => {
+  const sheet = fakeElement(true)
+  const alert = fakeElement(true)
+  const scope = { querySelectorAll: () => [sheet, alert] }
+  expect(findParentModal(scope, alert)).toBe(sheet)
+  const snapshot = captureOpener(fakeDoc(null), findParentModal(scope, alert))
+  expect(returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null)))).toBe(true)
+  expect(sheet.calls).toHaveLength(1)
+})
+
+test("üst modal yoksa ya da açan öğe sağlamsa yedek devreye girmez", () => {
+  const alert = fakeElement(true)
+  expect(findParentModal({ querySelectorAll: () => [alert] }, alert)).toBeNull()
+  const sheet = fakeElement(true)
+  const button = fakeElement(true)
+  const snapshot = captureOpener(fakeDoc(button), sheet)
+  returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null)))
+  expect(button.calls).toHaveLength(1)
+  expect(sheet.calls).toHaveLength(0)
 })

@@ -185,13 +185,13 @@ test("iç içe Sheet → AlertDialog: Escape yalnız en üsttekini kapatır", as
   await expectToastRoundTrip(page, confirm, '[data-slot="alert-dialog-content"]')
 
   // Escape yalnız AlertDialog'u kapatır; Sheet ve form değerleri açık kalır.
-  // Not: tetikleyicisiz AlertDialog kapanınca odak şu an BODY'ye düşüyor
-  // (gözlenen davranış, bu spec onu sabitlemez); Sheet'e odağı elle veririz.
+  // Tetikleyicisiz AlertDialog kapanınca odak BODY'ye düşmez (#1330): açan "Ekle"
+  // düğmesine, o yoksa Sheet'in içine döner.
   await page.keyboard.press("Escape")
   await expect(confirm).toHaveCount(0)
   await expect(composer).toBeVisible()
   await expect(composer.getByRole("textbox", { name: "Açıklama" })).toHaveValue("QA Toast Filtre")
-  await composer.getByRole("textbox", { name: "Açıklama" }).focus()
+  await expect.poll(() => focusIn(page, '[data-slot="sheet-content"]')).toBe(true)
 
   // Sheet'te de toast gidiş-dönüşü çalışır; sonraki Escape Sheet'i kapatır.
   await expectToastRoundTrip(page, composer, '[data-slot="sheet-content"]')
