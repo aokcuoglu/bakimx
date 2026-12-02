@@ -245,12 +245,12 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/workshops" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> İş yerleri
-      </Link>
+      <Button asChild variant="link" size="inline" className="text-muted-foreground">
+        <Link href="/admin/workshops"><ArrowLeft className="size-4" /> İş yerleri</Link>
+      </Button>
 
       {/* Header */}
-      <div className="rounded-lg border bg-card p-4 space-y-4">
+      <Card size="sm" className="px-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -312,6 +312,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               </div>
             ))}
         </div>
+        <div className="flex flex-wrap items-center gap-2">
         {can(ctx, "manageWorkshops") && (
           <WorkshopActions
             w={{
@@ -338,7 +339,8 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
           />
         )}
         {can(ctx, "manageWorkshops") && <DeleteWorkshopButton workshopId={workshop.id} name={workshop.name} blockers={deleteBlockers} />}
-      </div>
+        </div>
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Section title="Abonelik & Fatura">
@@ -419,10 +421,10 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
 
         <Section title="Ekip & Koltuk" className="w-full md:col-span-2">
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">Aktif koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{activeUsers} <span className="text-sm font-medium text-muted-foreground">/ {seatLimit}</span></p></div>
-            <div className="rounded-lg bg-muted p-3"><p className="text-xs text-muted-foreground">Ek koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{workshop.extraSeats}</p></div>
+            <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Aktif koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{activeUsers} <span className="text-sm font-medium text-muted-foreground">/ {seatLimit}</span></p></div>
+            <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">Ek koltuk</p><p className="mt-1 text-xl font-semibold tabular-nums">{workshop.extraSeats}</p></div>
           </div>
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-hidden rounded-md border">
             <Table>
               <TableHeader><TableRow><TableHead>Kullanıcı</TableHead><TableHead>Rol</TableHead><TableHead>Durum</TableHead><TableHead className="text-right">İşlem</TableHead></TableRow></TableHeader>
               <TableBody>{workshop.users.map((u) => (
@@ -527,11 +529,11 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             hasFilters={orderFiltersActive}
           />
           {orders.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
               {orderFiltersActive ? "Filtrelere uyan sipariş bulunamadı." : "Sipariş yok."}
             </p>
           ) : (
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-hidden rounded-md border">
               <Table>
                 <TableHeader>
                   <TableRow>
