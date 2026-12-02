@@ -4,7 +4,6 @@ import { StatusPill } from "@/components/shared/status-badge"
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import {
-  Building2,
   Car as CarIcon,
   ClipboardList,
   Mail,
@@ -28,9 +27,7 @@ import {
   Calendar,
   Gauge,
   Merge,
-  MoreHorizontal,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { Plate } from "@/components/shared/plate"
@@ -39,12 +36,7 @@ import { CustomerTypeBadge, CustomerTagBadge, PriceGroupBadge } from "@/componen
 import { CustomerCreateForm, type CustomerFormInitial } from "@/components/customers/customer-create-form"
 import { DeleteCustomerButton } from "@/components/customers/delete-customer-button"
 import { MergeCustomerDialog } from "@/components/customers/merge-customer-dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DetailHeader, DetailHeaderLink, type DetailHeaderAction } from "@/components/shared/detail-header"
 import { formatTRY } from "@/lib/format"
 import { bpsToPercent } from "@/lib/money"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
@@ -156,6 +148,27 @@ export function CustomerDetail({
     return collections.reduce((sum, c) => sum + c.amount, 0)
   }, [collections])
 
+  // Tek birincil eylem + ⋯ (#1365). Yetkiyle gizlenen eylem diziye hiç girmez.
+  const headerActions: DetailHeaderAction[] = [
+    {
+      key: "new-intake",
+      label: "Yeni Araç Kabul",
+      tone: "primary",
+      icon: Wrench,
+      href: newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` }),
+    },
+    { key: "edit", label: "Düzenle", tone: "secondary", icon: Pencil, onClick: () => setEditing(true) },
+  ]
+  if (canMerge) {
+    headerActions.push({
+      key: "merge",
+      label: "Başka müşteriyle birleştir",
+      tone: "secondary",
+      icon: Merge,
+      onClick: () => setMerging(true),
+    })
+  }
+
   const orderIntakes = intakes.filter((i) => i.order)
   const otherIntakes = intakes.filter((i) => !i.order)
 
@@ -170,79 +183,44 @@ export function CustomerDetail({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="size-12 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-lg font-semibold shrink-0">
-              {customer.type === "corporate" ? <Building2 className="size-5" /> : initials(displayName)}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <CustomerTypeBadge type={customer.type || "individual"} />
-                {customer.tag ? <CustomerTagBadge tag={customer.tag} /> : null}
-              </div>
-              <div className="mt-1 flex items-center gap-3 text-xs sm:text-sm text-muted-foreground flex-wrap">
-                <a href={`tel:${customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
-                  <Phone className="size-3.5" />
-                  {customer.phone}
-                </a>
-                {customer.email ? (
-                  <a href={`mailto:${customer.email}`} className="inline-flex items-center gap-1 hover:text-primary truncate">
-                    <Mail className="size-3.5" />
-                    {customer.email}
-                  </a>
-                ) : null}
-                {customer.city ? (
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="size-3.5" />
-                    {customer.city}
-                    {customer.district ? ` / ${customer.district}` : ""}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          </div>
+      <DetailHeader
+        surface="card"
+        leading={
           <div className="flex flex-wrap items-center gap-2">
-             <Button variant="outline" size="sm" asChild>
-               <Link href={newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` })}>
-                 <Wrench className="size-4" />
-                 Yeni Araç Kabul
-               </Link>
-             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setEditing(true)}
-            >
-              <Pencil className="size-4" />
-              Düzenle
-            </Button>
-            {canMerge ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="icon-sm" aria-label="Diğer işlemler">
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setMerging(true)}>
-                    <Merge />
-                    Başka müşteriyle birleştir
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
+            <CustomerTypeBadge type={customer.type || "individual"} />
+            {customer.tag ? <CustomerTagBadge tag={customer.tag} /> : null}
           </div>
-        </div>
-        {customer.riskNote ? (
-          <Alert variant="destructive" className="mt-3" role="status">
-            <AlertTriangle />
-            <AlertTitle>Risk / Uyarı Notu</AlertTitle>
-            <AlertDescription>{customer.riskNote}</AlertDescription>
-          </Alert>
-        ) : null}
-      </header>
+        }
+        meta={
+          <>
+            <DetailHeaderLink href={`tel:${customer.phone}`} icon={Phone}>
+              {customer.phone}
+            </DetailHeaderLink>
+            {customer.email ? (
+              <DetailHeaderLink href={`mailto:${customer.email}`} icon={Mail}>
+                {customer.email}
+              </DetailHeaderLink>
+            ) : null}
+            {customer.city ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <MapPin className="size-4 shrink-0" />
+                <span className="min-w-0 break-words">
+                  {customer.city}
+                  {customer.district ? ` / ${customer.district}` : ""}
+                </span>
+              </span>
+            ) : null}
+          </>
+        }
+        actions={headerActions}
+      />
+      {customer.riskNote ? (
+        <Alert variant="destructive" role="status">
+          <AlertTriangle />
+          <AlertTitle>Risk / Uyarı Notu</AlertTitle>
+          <AlertDescription>{customer.riskNote}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-5">
@@ -674,16 +652,5 @@ function ConsentRow({ icon, label, granted }: { icon: React.ReactNode; label: st
         )}
       </span>
     </li>
-  )
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() || "")
-      .join("") || "?"
   )
 }

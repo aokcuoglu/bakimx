@@ -1,0 +1,36 @@
+/* Paylaşılan detay sayfası başlığı (#1365) — kimlik + durum + tek birincil + ⋯.
+   Kurallar iş emri detayından (order-detail.module.css, #913) birebir taşındı;
+   iş emri görünümü değişmesin diye ölçüler aynı kalır. */
+.header { display:grid; gap:12px; grid-template-areas:"crumb" "title" "sub" "actions"; min-width:0; }
+/* Boş grid satırı da aralık alır: breadcrumb / alt satır yoksa satır hiç tanımlanmaz. */
+.noCrumb { grid-template-areas:"title" "sub" "actions"; }
+.noSub { grid-template-areas:"crumb" "title" "actions"; }
+.noCrumb.noSub { grid-template-areas:"title" "actions"; }
+/* Kayıtlı alt sayfalarda (PageFrame başlığı çizer) çerçevesiz beyaz kart yüzeyi. */
+.card { padding:16px 18px; border-radius:var(--radius-panel); background:var(--card); }
+.crumb { grid-area:crumb; display:flex; align-items:center; gap:6px; min-width:0; font-size:15px; line-height:20px; color:var(--muted-foreground); }
+.hit { position:relative; }
+.hit::before { content:""; position:absolute; inset:-12px -6px; }
+@media (min-width:768px) { .hit::before { display:none; } }
+.crumbLink { color:var(--primary-strong); border-radius:4px; outline:none; white-space:nowrap; }
+.crumbLink:hover { text-decoration:underline; }
+.crumbLink:focus-visible { box-shadow:0 0 0 2px var(--ring); }
+.crumbCurrent { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--foreground); font-weight:500; }
+.titleRow { grid-area:title; display:flex; flex-direction:column; align-items:flex-start; gap:10px; min-width:0; }
+.title { min-width:0; font-size:30px; font-weight:700; line-height:1.08; letter-spacing:-0.035em; color:var(--foreground); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+/* `bun test` CSS modülünde `styles.sub` String.prototype.sub döner — ad `subline`. */
+.subline { grid-area:sub; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; min-width:0; font-size:17px; line-height:1.35; color:var(--muted-foreground); }
+.subText { min-width:0; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.actions { grid-area:actions; display:flex; align-items:center; gap:8px; min-width:0; }
+@media (min-width:640px) {
+  .header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"crumb crumb" "title actions" "sub sub"; align-items:center; column-gap:16px; }
+  .noCrumb { grid-template-areas:"title actions" "sub sub"; }
+  .noSub { grid-template-areas:"crumb crumb" "title actions"; }
+  .noCrumb.noSub { grid-template-areas:"title actions"; }
+  .titleRow { flex-direction:row; align-items:center; gap:14px; }
+  .title { font-size:36px; }
+  .subText { display:block; -webkit-line-clamp:unset; text-overflow:ellipsis; white-space:nowrap; }
+}
+/* `titleAs="h2"`: sayfanın h1'i PageFrame'de; içerik başlığı bölüm başlığı ölçeğinde
+   (customer-detail.module.css `.editTitle` ile aynı), 640'ta büyümez. */
+.title.titleCompact { font-size:22px; line-height:26px; letter-spacing:-0.025em; }

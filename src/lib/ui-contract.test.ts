@@ -62,7 +62,7 @@ test("Button çağrıları eylem rengini açıkça seçiyor ve mavi default'u be
         // These primary Attio actions intentionally use the app's blue primary variant.
         const attioPrimary = [
           "components/settings/referral-share.tsx",
-          "components/orders/detail-header.tsx",
+          "components/shared/detail-header.tsx",
           // e-santral kalıbı Dashboard prototipi (docs/design-pattern-esantral.md):
           // birincil eylem mavi hap. Kalıp onaylanınca kural DESIGN.md ile birlikte güncellenecek.
           "app/(app)/dashboard/page.tsx",

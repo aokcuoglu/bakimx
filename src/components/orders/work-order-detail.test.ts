@@ -345,7 +345,7 @@ test("hızlı işlem ve Şikayet pencereleri kapanınca odak açan düğmeye dö
   expect(SOURCE).toContain("rememberFocus(opener ?? editInfoButtonRef, editInfoButtonRef)")
   // Başlık: birincil düğme ya da ⋯ (menü öğesi menüyle birlikte kalkar) hatırlanır.
   expect(SOURCE).toContain("rememberOpener={rememberFocus}")
-  const HEADER = readFileSync(join(import.meta.dir, "detail-header.tsx"), "utf8")
+  const HEADER = readFileSync(join(import.meta.dir, "..", "shared", "detail-header.tsx"), "utf8")
   expect(HEADER).toContain("rememberOpener?.(overflowTriggerRef.current)\n                          a.onClick()")
   expect(HEADER).toContain("rememberOpener?.(event.currentTarget)\n                primary.onClick()")
   expect(HEADER).toContain("ref={overflowTriggerRef}")
