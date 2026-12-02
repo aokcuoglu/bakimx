@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { captureOpener, openerCandidates } from "@/hooks/use-opener-focus"
+import { captureOpener, findParentModals, openerCandidates } from "@/hooks/use-opener-focus"
 import { returnFocusTo } from "@/hooks/use-return-focus"
 
 function fakeEvent() {
@@ -102,4 +102,78 @@ test("kapalıyken kurulan sarmalayıcı açılışta yakalar, kapanışta döner
   const event = fakeEvent()
   expect(returnFocusTo(event, openerCandidates(atOpen, fakeDoc(null)), { preventScroll: true })).toBe(true)
   expect(button.calls).toHaveLength(1)
+})
+
+// #1330: açılışta odak BODY'deyse (gönderimle devre dışı kalan düğme) sondaki yedek üst modaldır.
+test("açan öğe yoksa odak üstteki açık modalın içeriğine döner", () => {
+  const sheet = fakeElement(true)
+  const alert = fakeElement(true)
+  const scope = { querySelectorAll: () => [sheet, alert] }
+  expect(findParentModals(scope, alert)).toEqual([sheet])
+  const snapshot = captureOpener(fakeDoc(null), findParentModals(scope, alert))
+  expect(returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null)))).toBe(true)
+  expect(sheet.calls).toHaveLength(1)
+})
+
+test("üst modal yoksa ya da açan öğe sağlamsa yedek devreye girmez", () => {
+  const alert = fakeElement(true)
+  expect(findParentModals({ querySelectorAll: () => [alert] }, alert)).toEqual([])
+  const sheet = fakeElement(true)
+  const button = fakeElement(true)
+  const snapshot = captureOpener(fakeDoc(button), [sheet])
+  returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null)))
+  expect(button.calls).toHaveLength(1)
+  expect(sheet.calls).toHaveLength(0)
+})
+
+test("tüm alt modallar en yakın önce kaydedilir; Sheet kalktıysa Dialog'a dönülür", () => {
+  const dialog = fakeElement(true)
+  const sheet = fakeElement(false)
+  const alert = fakeElement(true)
+  const parents = findParentModals({ querySelectorAll: () => [dialog, sheet, alert] }, alert)
+  expect(parents).toEqual([sheet, dialog])
+  const event = fakeEvent()
+  expect(returnFocusTo(event, openerCandidates(captureOpener(fakeDoc(null), parents), fakeDoc(null)))).toBe(true)
+  expect(dialog.calls).toHaveLength(1)
+})
+
+test("üst modal kapanışta DOM'dan kalktıysa dönüş yok, Radix varsayılanı durmaz", () => {
+  const sheet = fakeElement(false)
+  const event = fakeEvent()
+  expect(returnFocusTo(event, openerCandidates(captureOpener(fakeDoc(null), [sheet]), fakeDoc(null)))).toBe(false)
+  expect(event.defaultPrevented).toBe(false)
+})
+
+test("çağıranın kalıcı yedeği üst modalın önüne geçer", () => {
+  const sheet = fakeElement(true)
+  const stable = fakeElement(true)
+  const snapshot = captureOpener(fakeDoc(null), [sheet])
+  expect(returnFocusTo(fakeEvent(), openerCandidates(snapshot, fakeDoc(null), () => stable))).toBe(true)
+  expect(stable.calls).toHaveLength(1)
+  expect(sheet.calls).toHaveLength(0)
+})
+
+test("devre dışı açan öğe atlanır, odak üst modala düşer", () => {
+  const button = { ...fakeElement(true), disabled: true }
+  const sheet = fakeElement(true)
+  const event = fakeEvent()
+  const snapshot = captureOpener(fakeDoc(button), [sheet])
+  expect(returnFocusTo(event, openerCandidates(snapshot, fakeDoc(null)))).toBe(true)
+  expect(button.calls).toHaveLength(0)
+  expect(sheet.calls).toHaveLength(1)
+})
+
+test("Popover benzeri role=dialog düğümü modal içerik sayılmaz", () => {
+  const popover = fakeElement(true)
+  const alert = fakeElement(true)
+  const selectors: string[] = []
+  const scope = {
+    querySelectorAll: (selector: string) => {
+      selectors.push(selector)
+      return selector.includes("role=") ? [popover, alert] : [alert]
+    },
+  }
+  expect(findParentModals(scope, alert)).toEqual([])
+  expect(selectors[0]).toContain('data-slot="sheet-content"')
+  expect(selectors[0]).not.toContain("role=")
 })

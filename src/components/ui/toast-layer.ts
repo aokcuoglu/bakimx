@@ -158,7 +158,7 @@ export function yieldEscapeToToastFocus<E extends EscapeLike>(
 export const MODAL_CONTENT_SELECTOR =
   '[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="alert-dialog-content"]'
 
-const OPEN_MODAL_CONTENT_SELECTOR = MODAL_CONTENT_SELECTOR.split(",")
+export const OPEN_MODAL_CONTENT_SELECTOR = MODAL_CONTENT_SELECTOR.split(",")
   .map((selector) => `${selector}[data-state="open"]`)
   .join(",")
 
