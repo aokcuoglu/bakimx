@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 import { BranchSlotsExhaustedPanel } from "@/components/branches/branch-slots-exhausted-panel"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import {
@@ -43,7 +44,7 @@ import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchas
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
 
 const STEPS = [
   { title: "Şube bilgileri", description: "Ad, iletişim ve adres" },
@@ -115,6 +116,9 @@ export function CreateBranchWizard({
   // Reddedilen yerinde geri almanın iletisi; panel sökülse de (yenileme başarısız)
   // korunur ki aynı düğme yeniden sunulmasın (#1180).
   const [resumeError, setResumeError] = useState<string | null>(null)
+  // Ön kontrol kurtarma reddiyle bittiyse (bayat kapalı-şube oturumu) sihirbaz yine
+  // açık kapı yönünde çalışır ama kullanıcı nedenini görür (#1345).
+  const [sessionClosed, setSessionClosed] = useState(false)
   const preflightAbort = useRef<AbortController | null>(null)
   // Yenileme bitince çalışacak iş (409 yolu) ve odağın nereye gideceği.
   const afterRefresh = useRef<((next: SlotPreflight | null) => void) | null>(null)
@@ -142,11 +146,13 @@ export function CreateBranchWizard({
       .then((body) => {
         if (controller.signal.aborted) return
         setSlots(body)
+        setSessionClosed(false)
         setPreflightDone(true)
         runAfterRefresh(body)
       })
-      .catch(() => {
+      .catch((err) => {
         if (controller.signal.aborted) return
+        setSessionClosed(isBranchClosedSessionError(err))
         setSlots(null)
         setPreflightDone(true)
         runAfterRefresh(null)
@@ -231,6 +237,7 @@ export function CreateBranchWizard({
     focusAfterRefresh.current = null
     setRefreshing(false)
     setResumeError(null)
+    setSessionClosed(false)
     setStep(0)
     setSlots(null)
     setPreflightDone(false)
@@ -333,6 +340,8 @@ export function CreateBranchWizard({
             </p>
           )}
         </DialogHeader>
+
+        {sessionClosed && <BranchClosedSessionNote className="pt-4" />}
 
         {!preflightDone ? (
           <div className="flex justify-center py-10">

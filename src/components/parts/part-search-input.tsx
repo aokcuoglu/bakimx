@@ -28,6 +28,7 @@ import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bak
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
 import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -344,6 +345,7 @@ export function PartSearchInput({
     locked: getirbakimLocked,
     searching: getirbakimSearching,
     unavailable: getirbakimUnavailable,
+    sessionClosed: getirbakimSessionClosed,
   } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
@@ -505,6 +507,10 @@ export function PartSearchInput({
         {trailing}
       </AutocompleteInputGroup>
       )}
+      {/* Kapalı-şube oturum reddi (#1345): girdinin altında, `sessionClosed` sürdükçe
+          bağlı kalır — tuş vuruşunda yeniden duyurulmaz; popup portal'da olduğundan
+          bağlantıya girdiden Tab ile ulaşılır. */}
+      {getirbakimSessionClosed && <BranchClosedSessionNote className="mt-1.5" />}
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
@@ -673,6 +679,14 @@ export function PartSearchInput({
           </AutocompleteList>
           {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
             <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
+          {getirbakimSessionClosed && (
+            // Görsel kopya (popup girdinin altındaki notu örter); duyuru ve klavye yolu
+            // girdinin altındaki nottadır. mousedown input'u blur edip popup'ı kapatır ve
+            // bağlantı tıklaması kaybolurdu; varsayılanı engellemek odağı inputta tutar.
+            <div onMouseDown={(e) => e.preventDefault()}>
+              <BranchClosedSessionNote announce={false} className="border-t border-border px-3 py-2" />
+            </div>
           )}
           {renderCreateActions(query)}
         </AutocompleteContent>

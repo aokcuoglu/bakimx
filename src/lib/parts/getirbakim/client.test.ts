@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 import {
   fetchGetirbakimProducts,
+  getirbakimSearchView,
   isGetirbakimGateLocked,
   resetGetirbakimGateCache,
 } from "./client"
+import type { GetirbakimProduct } from "./types"
 
 const realFetch = globalThis.fetch
 
@@ -56,4 +58,33 @@ test("kurtarma reddi session_closed olur: unavailable değil, kapıyı kilitleme
   }) as typeof fetch
   expect(await fetchGetirbakimProducts({ q: "balata" })).toEqual({ status: "session_closed" })
   expect(isGetirbakimGateLocked()).toBe(false)
+})
+
+test("getirbakimSearchView: dört durumun yüzey eşlemesi (#1345)", () => {
+  const product = { id: "p1" } as unknown as GetirbakimProduct
+  expect(getirbakimSearchView({ status: "ok", data: [product] })).toEqual({
+    products: [product],
+    locked: false,
+    unavailable: false,
+    sessionClosed: false,
+  })
+  expect(getirbakimSearchView({ status: "locked" })).toEqual({
+    products: [],
+    locked: true,
+    unavailable: false,
+    sessionClosed: false,
+  })
+  expect(getirbakimSearchView({ status: "unavailable" })).toEqual({
+    products: [],
+    locked: false,
+    unavailable: true,
+    sessionClosed: false,
+  })
+  // Oturum reddi "ulaşılamıyor" DEĞİL: kurtarma notu basılır.
+  expect(getirbakimSearchView({ status: "session_closed" })).toEqual({
+    products: [],
+    locked: false,
+    unavailable: false,
+    sessionClosed: true,
+  })
 })

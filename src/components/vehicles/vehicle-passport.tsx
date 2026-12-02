@@ -48,7 +48,8 @@ import { VehiclePhotoGrid } from "@/components/vehicles/vehicle-photo-history"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { toast } from "sonner"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type PassportData = {
   vehicle: {
@@ -194,9 +195,10 @@ export function VehiclePassport({ data }: { data: PassportData }) {
           ...newVisibility,
         }),
       })
-      if (res.ok) {
-        window.location.reload()
-      }
+      if (res.ok) window.location.reload()
+      else toast.error("Paylaşım bağlantısı oluşturulamadı.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Paylaşım bağlantısı oluşturulamadı."))
     } finally {
       setCreating(false)
     }
@@ -207,12 +209,15 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     try {
       const token = tokens.find((t) => t.id === tokenId)
       if (!token) return
-      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
+      const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !currentlyActive }),
       })
-      window.location.reload()
+      if (res.ok) window.location.reload()
+      else toast.error("Bağlantı durumu güncellenemedi.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı durumu güncellenemedi."))
     } finally {
       setToggling(null)
     }
@@ -222,11 +227,14 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     if (!deleteToken) return
     setDeleting(true)
     try {
-      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
+      const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
         method: "DELETE",
       })
-      window.location.reload()
-    } catch {
+      if (res.ok) window.location.reload()
+      else toast.error("Bağlantı silinemedi.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı silinemedi."))
+    } finally {
       setDeleting(false)
     }
   }

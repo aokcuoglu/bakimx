@@ -11,7 +11,7 @@ import {
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import type { StockPartLite } from "@/lib/parts/suggestions"
 import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
-import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 
 /**
  * Bir GetirBakım ürünü seçilince açılan "Parça nereden gelecek?" penceresi (#1149).
@@ -127,11 +127,7 @@ export function GetirbakimSourceDialog({
             </span>
           </Button>
         ))}
-        {lookupSessionClosed && (
-          <p role="alert" className="text-sm text-destructive-strong">
-            {BRANCH_CLOSED_SESSION_MESSAGE}
-          </p>
-        )}
+        {lookupSessionClosed && <BranchClosedSessionNote />}
         {lookupFailed && !lookupSessionClosed && (
           <Button
             type="button"
