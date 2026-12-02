@@ -21,8 +21,9 @@ mock.module("@/lib/db", () => ({
   },
 }))
 // Şeffaf olmalı (#1288): ham `mock.module` sahte session'ı gerçek `@/lib/auth`a sızdırıp
-// sonra koşan auth testlerini düşürür; `@/lib/session`ın kendi testi olmadığından
-// test-mock-isolation bunu YAKALAMAZ.
+// sonra koşan auth testlerini düşürür. `@/lib/session`ın kendi testi olmadığından
+// test-mock-isolation'ın ana kuralı bunu görmez; şeffaf kurulan belirteci başka bir
+// dosyada ham sahtelemeyi ise ayrı kural yakalar (#1296).
 await installTransparentMock(mock, "@/lib/session", { establishSession, getSession }, { beforeEach, afterAll })
 const getBranchLapse = mock(() => Promise.resolve({ lapsedUnderActiveAccount: false, accountWorkshopId: null as string | null }))
 const healBranchLapse = mock(() => Promise.resolve(false))
