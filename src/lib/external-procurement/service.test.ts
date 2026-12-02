@@ -19,6 +19,7 @@ const root = join(import.meta.dir, "../../..")
 const schema = readFileSync(join(root, "prisma/schema.prisma"), "utf8")
 const migration = readFileSync(join(root, "prisma/migrations/20260821233000_add_external_procurement/migration.sql"), "utf8")
 const service = readFileSync(join(import.meta.dir, "service.ts"), "utf8")
+const procurementRoute = readFileSync(join(root, "src/app/api/orders/external-procurements/route.ts"), "utf8")
 
 const input = {
   workshopId: "ws-a", serviceOrderId: "order-a", serviceOrderItemId: "item-a",
@@ -104,6 +105,13 @@ describe("external procurement guardrails", () => {
     expect(service).toContain("serviceOrder: { workshopId: input.workshopId }")
     expect(service).toContain("item.partId !== null")
     expect(service).not.toMatch(/stockMovement|partStockItem\.(update|create)/)
+  })
+
+  test("quote and order are priced for the session workshop, outside the request hash (#1205)", () => {
+    expect(service).toContain("customerId: input.workshopId")
+    expect(procurementRoute).toMatch(/quoteOrder\(\[[^\]]*\], workshop\.id\)/)
+    const hashSource = service.slice(service.indexOf("export function procurementRequestHash"))
+    expect(hashSource.slice(0, hashSource.indexOf("\n}\n"))).not.toContain("customerId")
   })
 
   test("all projection paths share an atomic monotonic projector", () => {

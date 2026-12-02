@@ -30,7 +30,7 @@ export class MockProcurementClient implements ProcurementProviderClient {
   readonly orders = new Map<string, ProcurementOrder>()
   readonly idempotency = new Map<string, string>()
 
-  async quoteOrder(lines: ProcurementQuoteLineRequest[]) {
+  async quoteOrder(lines: ProcurementQuoteLineRequest[], _customerId: string) {
     const priced = lines.map((line) => pricedLine(line.selectedOfferId, line.quantity, MOCK_UNIT_NET_KURUS, MOCK_VAT_RATE_BPS))
     return {
       contractVersion: "2.0" as const, lines: priced, totals: quoteTotals(priced), currency: "TRY",

@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       oem: params.get("oem"),
       limit: Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : null,
       vehicleTypeId,
-    })
+    }, guard.workshopId)
     // `unavailable`: sağlayıcıya ulaşılamadı (#1155) — yüzey "ulaşılamıyor"
     // notu gösterir. Hata ayrıntısı/anahtar yanıta GİRMEZ.
     return NextResponse.json(ok ? { products } : { products, unavailable: true })
