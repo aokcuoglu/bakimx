@@ -12,9 +12,13 @@
  * olay yayılmaya devam ettiği için Base UI kendi popup'ını yine kapatır.
  */
 
-/** Base UI popup'ları portal'a çıkar ve yalnız AÇIKKEN DOM'da bulunur. */
+/**
+ * Base UI popup'ları portal'a çıkar ve yalnız AÇIKKEN DOM'da bulunur — kapanış
+ * animasyonu boyunca (`data-closed`) hâlâ DOM'dadır, ama artık Escape'i işleyemez:
+ * kapanan listeyi sayarsak seçimin hemen ardından basılan Escape yutulur (#1359).
+ */
 export const BASE_UI_POPUP_SELECTOR =
-  '[data-slot="combobox-content"],[data-slot="autocomplete-content"]'
+  '[data-slot="combobox-content"]:not([data-closed]),[data-slot="autocomplete-content"]:not([data-closed])'
 
 /** Ekranda açık bir Base UI popup'ı var mı? */
 export function isBaseUIPopupOpen(): boolean {

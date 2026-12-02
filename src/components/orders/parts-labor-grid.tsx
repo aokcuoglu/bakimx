@@ -47,7 +47,6 @@ import { PartAddForm, type PartAddLineOptions, type PartPurchaseContext } from "
 import {
   fillFromBakimx,
   fillFromCatalogArticle,
-  fillFromGetirbakim,
   fillFromStock,
   type PartFill,
   type PartLineDraft,
@@ -99,7 +98,12 @@ import { TecdocPartPicker, type PickerVehicle } from "@/components/parts/tecdoc-
 import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import { PartAttrOptionsProvider } from "@/components/parts/part-attr-options"
 import { SupplierPriceDialog } from "@/components/parts/supplier-price-dialog"
-import { shouldOpenSupplierPricesAfterAdd } from "@/lib/parts/getirbakim-source"
+import {
+  getirbakimReplacementStep,
+  shouldOpenSupplierPricesAfterAdd,
+  type GetirbakimSourceChoice,
+} from "@/lib/parts/getirbakim-source"
+import { GetirbakimSourceDialog } from "@/components/parts/getirbakim-source-dialog"
 import { ManualPartDialog, type ManualPartDraft } from "@/components/parts/manual-part-dialog"
 import { OrderItemUnitCombobox } from "@/components/orders/order-item-unit-combobox"
 import { PartDetailDialog, type PartDetailTarget } from "@/components/parts/part-detail-dialog"
@@ -122,7 +126,9 @@ const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İ
 // bu alan DAİMA boştur (bkz. lib/parts/bakimx-item.ts).
 // __replaced: "Kalemi düzenle" modalında arama önerisiyle parçanın kimliği
 // değiştirildi (#1339) — Kaydet kimliği (kaynak + bağlar + metin) birlikte yollar.
-type Row = OrderItem & { __draft?: boolean; __saving?: boolean; tempId?: string; brandSupplierId?: number | null; __partId?: string | null; __replaced?: boolean }
+// __getirbakimChoice: değişim GetirBakım ürününden "Parça nereden gelecek?" ile
+// seçildiyse seçilen yol (#1359); "order" Kaydet'ten sonra Tedarikçi fiyatlarını açar.
+type Row = OrderItem & { __draft?: boolean; __saving?: boolean; tempId?: string; brandSupplierId?: number | null; __partId?: string | null; __replaced?: boolean; __getirbakimChoice?: GetirbakimSourceChoice }
 
 // Satır-yerel arama filtresi (persist EDİLMEZ). Combobox seçimi buraya yazar;
 // parça seçilince senkronlanır; satır temizlenince sıfırlanır.
@@ -625,6 +631,8 @@ export function PartsLaborEditor({
                 showAttributes={showAttributes}
                 onCell={editCell}
                 onShowDetail={setDetail}
+                hasOrder={orderId != null}
+                canProcure={purchase != null && orderId != null}
               />
             </VatContext.Provider>
           )}
@@ -930,10 +938,16 @@ export function PartsLaborGrid({
       }
       if (draft.includeVat && original.includeVat === false && (taxRateBps ?? 0) <= 0) onApplyStandardTax?.()
       const saved: Row = replaced
-        ? { ...draft, __replaced: undefined, hasStockLink: draft.__partId != null }
+        ? { ...draft, __replaced: undefined, __getirbakimChoice: undefined, hasStockLink: draft.__partId != null }
         : draft
       setRows((prev) => prev.map((row) => row.id === draft.id ? saved : row))
       flashRow(draft.id, "saved")
+      // #1359 — düzenlemede "GetirBakım'dan sipariş et": eklemedeki kuralla aynı,
+      // değişen kalemin "Tedarikçi fiyatları" penceresi açılır (sipariş orada onaylanır).
+      const choice = replaced ? draft.__getirbakimChoice : undefined
+      if (choice && shouldOpenSupplierPricesAfterAdd({ choice, hasOrder: true, canProcure: purchase != null })) {
+        setSupplierFollowUp({ id: draft.id, name: draft.name, sku: draft.sku, brand: draft.brand ?? null, quantity: draft.quantity })
+      }
       router.refresh()
       return true
     } catch (err) {
@@ -3055,12 +3069,15 @@ const EDIT_FIELDS_SLOT = "edit-item-fields"
 // Varsayılan 5px yatay boşluk listeyi girdiden dar yapar (#888 tam genişlik).
 const EDIT_SEARCH_COLLISION_PADDING = { top: 5, bottom: 5, left: 0, right: 0 }
 
-function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDetail }: {
+function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDetail, hasOrder, canProcure }: {
   row: Row
   vehicle?: PickerVehicle
   showAttributes?: boolean
   onCell: OnCell
   onShowDetail: OnShowDetail
+  /** "Parça nereden gelecek?" (#1359): Parça ekle formuna verilenle aynı bağlam. */
+  hasOrder: boolean
+  canProcure: boolean
 }) {
   const ed = useRowEditor(row, vehicle, false, onCell)
   const { perLine: vatPerLine } = useVat()
@@ -3086,12 +3103,14 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
   const [pick, setPick] = useState<{ count: number; stockQty: number | null }>({ count: 0, stockQty: null })
   // #157 — araca bağlı olmayan kendi stok kartı seçilmeden önce onay.
   const [stockConfirm, setStockConfirm] = useState<StockPartLite | null>(null)
+  // #1359 — GetirBakım ürünü seçilince Parça ekle'deki kaynak sorusu; vazgeçilirse taslak aynen kalır.
+  const [sourcePick, setSourcePick] = useState<{ product: GetirbakimProduct; stockPart: StockPartLite | null } | null>(null)
   const replaced = row.__replaced === true
   // BakımX/GetirBakım kaleminde ad/kod/marka sunucuda ürün kaydından yazılır.
   const nameLocked = replaced && (row.source === "bakimx" || row.source === "getirbakim")
   const stockShort = pick.stockQty != null && pick.stockQty < row.quantity
 
-  function applyPick(fill: PartFill) {
+  function applyPick(fill: PartFill, getirbakimChoice?: GetirbakimSourceChoice) {
     const { identity } = fill
     const source: ReplacementSource = identity.kind === "stock" ? "manual" : identity.kind
     // Stok bağlı ya da bölünemez birimde miktar tam sayı olmalı (sunucu kuralı).
@@ -3114,6 +3133,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
       hasStockLink: identity.partId != null,
       source,
       __replaced: true,
+      __getirbakimChoice: getirbakimChoice,
     })
     setPick((prev) => ({ count: prev.count + 1, stockQty: fill.stockQty }))
     setSearchOpen(false)
@@ -3145,6 +3165,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
               vehicle={vehicle}
               onPick={applyPick}
               onStockPick={setStockConfirm}
+              onGetirbakimPick={(product, stockPart) => setSourcePick({ product, stockPart })}
               onShowDetail={onShowDetail}
             />
           </CollapsibleContent>
@@ -3295,6 +3316,27 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* #1359 — Parça ekle'deki "Parça nereden gelecek?" penceresinin AYNISI. Dış
+          alım seçeneği yok (`replacing`): mevcut kalem dış alıma çevrilemez (#1339). */}
+      {sourcePick && (
+        <GetirbakimSourceDialog
+          surface="dialog"
+          product={sourcePick.product}
+          stockPart={sourcePick.stockPart}
+          canStock
+          canPurchase={canProcure}
+          hasOrder={hasOrder}
+          replacing
+          onClose={() => setSourcePick(null)}
+          onChoose={(choice, stockPart) => {
+            const step = getirbakimReplacementStep(choice, sourcePick.product, stockPart)
+            setSourcePick(null)
+            if (step?.kind === "confirm_stock") setStockConfirm(step.part)
+            else if (step?.kind === "fill") applyPick(step.fill, step.choice)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -3302,13 +3344,14 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
 /**
  * "Başka parça ara" girdisi — Collapsible açıkken bağlanır: araç parça önbelleği
  * dolumu (`useVehiclePartsPrefetch`) modal her açıldığında değil, yalnız arama
- * açılınca tetiklenir. GetirBakım ürünü doğrudan GetirBakım kalemi olur (kaynak
- * sorusu yalnız Parça ekle formunda).
+ * açılınca tetiklenir. GetirBakım ürünü Parça ekle'deki gibi önce "Parça nereden
+ * gelecek?" sorusunu açar (#1359).
  */
-function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
+function EditItemSearch({ vehicle, onPick, onStockPick, onGetirbakimPick, onShowDetail }: {
   vehicle?: PickerVehicle
   onPick: (fill: PartFill) => void
   onStockPick: (part: StockPartLite) => void
+  onGetirbakimPick: (product: GetirbakimProduct, stockPart: StockPartLite | null) => void
   onShowDetail: OnShowDetail
 }) {
   const [text, setText] = useState("")
@@ -3336,7 +3379,8 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
       onSelectArticle={(article) => onPick(fillFromCatalogArticle(article))}
       onSelectStockPart={onStockPick}
       onSelectBakimxProduct={(product) => onPick(fillFromBakimx(product))}
-      onSelectGetirbakimProduct={(product) => onPick(fillFromGetirbakim(product))}
+      askGetirbakimSource
+      onSelectGetirbakimProduct={onGetirbakimPick}
       onShowDetail={(article) =>
         onShowDetail({
           target: toDetailTarget(article, vehicle),
