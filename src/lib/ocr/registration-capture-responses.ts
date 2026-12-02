@@ -1,8 +1,14 @@
 import { z } from "zod"
 import { readJsonOrThrow } from "@/lib/http/json-response"
 
+export const REGISTRATION_READ_FAILED_MESSAGE = "Ruhsat okunamadı. Fotoğrafı daha net çekip tekrar deneyin."
+export const REGISTRATION_READ_NETWORK_MESSAGE = "Ruhsat okunamadı. Bağlantınızı kontrol edip tekrar deneyin."
+export const REGISTRATION_IMAGE_READ_MESSAGE = "Görsel okunamadı. Başka bir fotoğraf seçip tekrar deneyin."
+
+// Every field is optional: a successful (already billed) read must not become an
+// "invalid response" because one field is missing, and old cache-hit rows may lack some.
 const ocrFieldSchema = z.object({
-  value: z.string(),
+  value: z.string().nullish(),
   confidence: z.number().nullish().transform((confidence) => confidence ?? undefined),
 })
 
@@ -12,17 +18,17 @@ const ocrFieldSchema = z.object({
  */
 export const registrationOcrResponseSchema = z.object({
   result: z.looseObject({
-    plate: ocrFieldSchema,
-    vin: ocrFieldSchema,
-    ownerName: ocrFieldSchema,
-    ownerSurname: ocrFieldSchema,
-    brand: ocrFieldSchema,
-    model: ocrFieldSchema,
-    vehicleType: ocrFieldSchema,
-    modelYear: ocrFieldSchema,
-    engineNo: ocrFieldSchema,
-    registrationDate: ocrFieldSchema,
-    identityOrTaxNumber: ocrFieldSchema.optional(),
+    plate: ocrFieldSchema.nullish(),
+    vin: ocrFieldSchema.nullish(),
+    ownerName: ocrFieldSchema.nullish(),
+    ownerSurname: ocrFieldSchema.nullish(),
+    brand: ocrFieldSchema.nullish(),
+    model: ocrFieldSchema.nullish(),
+    vehicleType: ocrFieldSchema.nullish(),
+    modelYear: ocrFieldSchema.nullish(),
+    engineNo: ocrFieldSchema.nullish(),
+    registrationDate: ocrFieldSchema.nullish(),
+    identityOrTaxNumber: ocrFieldSchema.nullish(),
   }),
   ocrLogId: z.string().min(1),
   provider: z.string().optional(),
@@ -48,7 +54,7 @@ export type RegistrationConfirmResponse = z.infer<typeof registrationConfirmResp
 
 export function readRegistrationOcrResponse(
   response: Response,
-  fallback = "Ruhsat okuma başarısız oldu",
+  fallback = REGISTRATION_READ_FAILED_MESSAGE,
 ): Promise<RegistrationOcrResponse> {
   return readJsonOrThrow(response, registrationOcrResponseSchema, fallback)
 }

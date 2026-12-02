@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readRegistrationConfirmResponse, readRegistrationOcrResponse } from "./registration-capture-responses"
+import { readRegistrationConfirmResponse, readRegistrationOcrResponse, REGISTRATION_READ_FAILED_MESSAGE } from "./registration-capture-responses"
 
 const INVALID = "Sunucudan geçersiz yanıt alındı"
 const f = (value: string, confidence?: number) => ({ value, confidence })
@@ -25,7 +25,7 @@ describe("readRegistrationOcrResponse", () => {
   })
 
   test("error without text uses the fallback", async () => {
-    await expect(readRegistrationOcrResponse(Response.json({}, { status: 500 }), "Ruhsat okunamadı")).rejects.toThrow("Ruhsat okunamadı")
+    await expect(readRegistrationOcrResponse(Response.json({}, { status: 500 }))).rejects.toThrow(REGISTRATION_READ_FAILED_MESSAGE)
   })
 
   test.each([html, notJson])("malformed responses give the invalid-response text", async (make) => {
@@ -45,9 +45,18 @@ describe("readRegistrationOcrResponse", () => {
     expect((await readRegistrationOcrResponse(Response.json(body))).result.plate.confidence).toBeUndefined()
   })
 
-  test("missing required field is rejected", async () => {
-    const { plate: _plate, ...rest } = ocrBody.result
-    await expect(readRegistrationOcrResponse(Response.json({ ...ocrBody, result: rest }))).rejects.toThrow(INVALID)
+  test("missing or null fields are accepted (billed read must not turn invalid)", async () => {
+    const { plate: _plate, vin: _vin, ...rest } = ocrBody.result
+    const data = await readRegistrationOcrResponse(Response.json({ ...ocrBody, result: { ...rest, brand: null, model: { value: null } } }))
+    expect(data.result.plate).toBeUndefined()
+    expect(data.ocrLogId).toBe("log1")
+  })
+
+  test("wrong field type or missing ocrLogId is rejected", async () => {
+    const bad = { ...ocrBody, result: { ...ocrBody.result, plate: { value: 5 } } }
+    await expect(readRegistrationOcrResponse(Response.json(bad))).rejects.toThrow(INVALID)
+    const { ocrLogId: _id, ...noId } = ocrBody
+    await expect(readRegistrationOcrResponse(Response.json(noId))).rejects.toThrow(INVALID)
   })
 })
 

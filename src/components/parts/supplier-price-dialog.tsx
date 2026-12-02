@@ -12,7 +12,7 @@ import { formatTRY } from "@/lib/format"
 import type { GetirbakimExactProduct, GetirbakimOffer } from "@/lib/parts/getirbakim/types"
 import { formatDiscountPercent, GETIRBAKIM_SOURCE_LABEL } from "@/lib/parts/getirbakim/labels"
 import {
-  isQuoteExpired, readOfferResponse, readPurchaseResponse, readQuoteResponse, RELEASED_PURCHASE_CODES, SupplierResponseError,
+  isQuoteExpired, readOfferResponse, readPurchaseResponse, readQuoteResponse, RELEASED_PURCHASE_CODES, SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE, SupplierResponseError,
   type OfferResponse, type Quote,
 } from "@/lib/parts/supplier-price-responses"
 import { transactionalAvailability } from "./supplier-offer-availability"
@@ -61,7 +61,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
         setRequest({
           partNo,
           result: { status: "upstream_error", normalizedPartNo: partNo },
-          errorText: userErrorMessage(error, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."),
+          errorText: userErrorMessage(error, SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE),
         })
       })
     return () => controller.abort()
@@ -158,7 +158,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
           {!loading && result?.status === "no_match" ? <StateMessage>Bu parça numarasıyla eşleşen GetirBakım ürünü bulunamadı.</StateMessage> : null}
           {!loading && result?.status === "not_configured" ? <StateMessage>GetirBakım katalog bağlantısı bu ortamda etkin değil. Tedarikçi teklifleri sorgulanamadı.</StateMessage> : null}
           {!loading && result?.status === "no_offers" ? <StateMessage>Ürün eşleşti ancak aktif tedarikçi teklifi bulunmuyor.</StateMessage> : null}
-          {!loading && result?.status === "upstream_error" ? <StateMessage error>{request?.errorText ?? "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."}</StateMessage> : null}
+          {!loading && result?.status === "upstream_error" ? <StateMessage error>{request?.errorText ?? SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE}</StateMessage> : null}
           {products.map((product) => (
             <section key={product.sourceProductId} className="space-y-2" aria-label={`${product.brandName || "Markasız"} teklifleri`}>
               <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">

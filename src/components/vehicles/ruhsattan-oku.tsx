@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import { notifyOcrFairUse } from "@/lib/ocr/notify-fair-use"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Camera, Loader2, ScanLine, Upload } from "lucide-react"
 import { RegistrationScanner } from "@/components/intake/registration-scanner"
@@ -11,7 +12,12 @@ import {
   type RegistrationOcrFields,
   type RuhsattanOkuResult,
 } from "@/lib/ocr/registration-form-values"
-import { readRegistrationOcrResponse } from "@/lib/ocr/registration-capture-responses"
+import {
+  readRegistrationOcrResponse,
+  REGISTRATION_IMAGE_READ_MESSAGE,
+  REGISTRATION_READ_FAILED_MESSAGE,
+  REGISTRATION_READ_NETWORK_MESSAGE,
+} from "@/lib/ocr/registration-capture-responses"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
@@ -70,7 +76,7 @@ export function RuhsattanOku({
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(reader.result as string)
-        reader.onerror = () => reject(new UserFacingError("Görsel okunamadı"))
+        reader.onerror = () => reject(new UserFacingError(REGISTRATION_IMAGE_READ_MESSAGE))
         reader.readAsDataURL(prepared)
       })
 
@@ -79,13 +85,13 @@ export function RuhsattanOku({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageDataUrl: dataUrl, mimeType: prepared.type }),
       })
-      const data = await readRegistrationOcrResponse(res, "Ruhsat okunamadı")
+      const data = await readRegistrationOcrResponse(res)
       // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
       notifyOcrFairUse(data.notice)
 
       onResult(parseRegistrationOcr(data.result as RegistrationOcrFields))
     } catch (err) {
-      setError(userErrorMessage(err, "Ruhsat okuma sırasında hata oluştu"))
+      setError(userErrorMessage(err, REGISTRATION_READ_NETWORK_MESSAGE))
     } finally {
       setBusy(false)
     }
@@ -152,7 +158,11 @@ export function RuhsattanOku({
           </div>
         )}
         {fileInput}
-        {error && <p className="mt-3 text-sm text-destructive-strong">{error}</p>}
+        {error && (
+          <Alert variant="destructive" className="mt-3">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
       </div>
     )
   }
@@ -190,7 +200,11 @@ export function RuhsattanOku({
       )}
 
       {/* Hata metni (ör. aylık hak doldu, #1051) okunması gereken bir yönerge: text-sm. */}
-      {error && <p className="text-sm text-destructive-strong">{error}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
     </div>
   )
 }
