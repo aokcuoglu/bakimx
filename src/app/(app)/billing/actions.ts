@@ -267,7 +267,9 @@ export async function createBillingOrder(input: {
       // çağıran rotayı (/checkout) yeniden çizer; sayfa yeni bekleyen siparişi görüp
       // yönlendirir ya da sihirbazı söker ve DonePanel / CardPaymentPanel kaybolur.
       // Hedef sayfalar (/settings/billing, /settings/plans, /admin) oturuma göre dinamik
-      // çizilir, önbellekte bir şey yok; sonraki gezinmede zaten taze okunur.
+      // çizilir, önbellekte bir şey yok; ileri gezinmede taze okunur. Bilinen sınır: tarayıcıda
+      // Geri ile dönülen yumuşak gezinmeli sayfa sipariş öncesi görünümü gösterebilir
+      // (yinelenen-bekleyen koruması ikinci siparişi yine reddeder).
       // Sözleşme: src/lib/billing/checkout-done-panel-contract.test.ts
       return { ok: true, reference, amountMinor, method: data.method }
     } catch (err) {

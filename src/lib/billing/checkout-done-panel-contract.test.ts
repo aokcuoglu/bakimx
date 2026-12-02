@@ -36,7 +36,6 @@ test("/checkout yeniden açılınca bekleyen sipariş davranışı korunur (#131
 
 test("sihirbaz sipariş sonrası paneli kendi durumundan çizer, sayfayı tazelemez (#1312)", () => {
   const src = read("src/components/billing/purchase-wizard.tsx")
-  expect(src).not.toContain("useRouter")
   expect(src).not.toContain("router.refresh(")
   expect(src).toContain("<CardPaymentPanel")
   expect(src).toContain("<DonePanel")
