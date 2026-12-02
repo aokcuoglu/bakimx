@@ -3165,7 +3165,7 @@ function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDet
         )}
         {replaced && (
           <p id={ids.nameHint} className="text-xs text-muted-foreground-strong">
-            Kaydet'e basınca parça değişecek
+            {"Kaydet'e basınca parça değişecek"}
             {pick.stockQty != null && (
               <>
                 {" · "}
