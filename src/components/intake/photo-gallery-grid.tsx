@@ -173,6 +173,7 @@ function PhotoThumbnail({ photoId, fileUrl }: { photoId: string; fileUrl: string
           setLoading(false)
         }
       })
+      // #1322: bilinçli sessiz; N kareden biri, sabit "Yüklenemedi" etiketi. Kapalı-şube metnini sayfa eylemleri gösterir.
       .catch(() => {
         if (!cancelled) {
           setFailed(true)

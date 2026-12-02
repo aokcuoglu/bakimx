@@ -10,7 +10,8 @@ import {
 } from "@/lib/parts/getirbakim-source"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import type { StockPartLite } from "@/lib/parts/suggestions"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 /**
  * Bir GetirBakım ürünü seçilince açılan "Parça nereden gelecek?" penceresi (#1149).
@@ -45,7 +46,7 @@ export function GetirbakimSourceDialog({
   const code = (product.manufacturerPartNumber?.value || product.partNo).trim()
   const canLookup = canStock && !stockPart && brand !== "" && code.length >= 3
   // Arama sonucu hangi ürüne ait olduğunu taşır; bitmemişse "bekliyor" sayılır.
-  const [lookup, setLookup] = useState<{ productId: string; part: StockPartLite | null; failed: boolean } | null>(null)
+  const [lookup, setLookup] = useState<{ productId: string; part: StockPartLite | null; failed: boolean; sessionClosed: boolean } | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -60,11 +61,14 @@ export function GetirbakimSourceDialog({
       .then((data: { result?: PartCodeLookupResult | null }) => {
         if (controller.signal.aborted) return
         const part = data.result?.source === "stock" ? data.result.part : null
-        setLookup({ productId: product.id, part, failed: false })
+        setLookup({ productId: product.id, part, failed: false, sessionClosed: false })
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         // Hata "kart yok" demek değildir: seçenek kapanır, yeniden denenebilir.
-        if (!controller.signal.aborted) setLookup({ productId: product.id, part: null, failed: true })
+        // Oturum reddi (#1322) yeniden denemeyle düzelmez: kurtarma metni gösterilir.
+        if (!controller.signal.aborted) {
+          setLookup({ productId: product.id, part: null, failed: true, sessionClosed: isBranchClosedSessionError(err) })
+        }
       })
     return () => controller.abort()
   }, [canLookup, brand, code, product.id, attempt])
@@ -72,6 +76,7 @@ export function GetirbakimSourceDialog({
   const lookupDone = lookup?.productId === product.id
   const foundPart = stockPart ?? (lookupDone ? lookup.part : null)
   const lookupFailed = canLookup && lookupDone && lookup.failed
+  const lookupSessionClosed = lookupFailed && lookup.sessionClosed
   const options = getirbakimSourceOptions({
     product,
     stockPart: foundPart,
@@ -118,7 +123,12 @@ export function GetirbakimSourceDialog({
             </span>
           </Button>
         ))}
-        {lookupFailed && (
+        {lookupSessionClosed && (
+          <p role="alert" className="text-sm text-destructive-strong">
+            {BRANCH_CLOSED_SESSION_MESSAGE}
+          </p>
+        )}
+        {lookupFailed && !lookupSessionClosed && (
           <Button
             type="button"
             variant="link"
