@@ -36,6 +36,7 @@ import { CATEGORY_MATCH_LIMIT, searchCategoryTree } from "@/lib/tecdoc/tree"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 
@@ -64,6 +65,7 @@ export type TecdocPartSelection = {
 const MAX_VISIBLE_ARTICLES = 100
 /** Global aramada istenen parça sayısı (server 50'ye kırpar). */
 const SEARCH_LIMIT = 50
+const SEARCH_DEBOUNCE_MS = 300
 /** Global arama için gereken en az karakter (server tarafıyla aynı eşik). */
 const MIN_SEARCH_LEN = 2
 
@@ -157,6 +159,7 @@ export function TecdocPartPicker({
   const inCategory = articles != null || bakimxLeafProducts != null
   const trimmedQuery = query.trim()
   const globalSearch = !inCategory && trimmedQuery.length >= MIN_SEARCH_LEN
+  const debouncedQuery = useDebouncedValue(trimmedQuery, globalSearch ? SEARCH_DEBOUNCE_MS : 0)
 
   // BakımX taksonomisi — modal açıkken bir kez okunur. Kapı kapalıysa (403) liste
   // boş gelir, dolayısıyla dal hiç kurulmaz ve hata gösterilmez.
@@ -278,36 +281,35 @@ export function TecdocPartPicker({
       setSearching(false)
       return
     }
-    let active = true
-    const t = setTimeout(async () => {
-      // Spinner debounce'tan SONRA açılır: her tuş vuruşunda yanıp sönmesin ve
-      // effect gövdesinde senkron setState olmasın.
-      setSearching(true)
+    // Yazarken önceki cleanup isteği zaten iptal etti; yalnız değerler eşitken ara.
+    if (debouncedQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    setSearching(true)
+    void (async () => {
       try {
         const qs = new URLSearchParams({
           vehicleId: String(tecdocTypeId),
           q: trimmedQuery,
           limit: String(SEARCH_LIMIT),
         })
-        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
+        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`, {
+          signal: controller.signal,
+        })
         const data = await res.json()
-        if (!active) return
+        if (controller.signal.aborted) return
         const list: ArticleSearchResult[] = res.ok && Array.isArray(data.articles) ? data.articles : []
         setSearchResults(list)
         // Ön-seçili marka bu sonuç kümesinde yoksa çipi bırak — aksi halde liste
         // sebepsiz boş görünürdü.
         setSearchBrand((b) => (b && !list.some((a) => a.supplierName === b) ? "" : b))
       } catch {
-        if (active) setSearchResults([]) // arama hatası sessiz — modal kullanılabilir kalır
+        if (!controller.signal.aborted) setSearchResults([]) // arama hatası sessiz — modal kullanılabilir kalır
       } finally {
-        if (active) setSearching(false)
+        if (!controller.signal.aborted) setSearching(false)
       }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(t)
-    }
-  }, [open, tecdocTypeId, globalSearch, trimmedQuery])
+    })()
+    return () => controller.abort()
+  }, [open, tecdocTypeId, globalSearch, trimmedQuery, debouncedQuery])
 
   // NOT: Kategori eşleşmeleri client'taki ağaçtan gelir. Ağaç, "kategoriye atla"
   // açılışında atlandığı için null olabilir; tembel yüklemesi goBack/clearScope/
