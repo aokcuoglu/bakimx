@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -90,6 +90,34 @@ export function modelLoadState(
   return settled.q === query.trim() ? "ready" : "searching"
 }
 
+/** Model yanıtı: ok değil, JSON değil ya da beklenen şekilde değilse hata sayılır (boş liste sanılmaz). */
+export async function parseModelsResponse(res: Response): Promise<{ models: CatalogOption[]; hasMore: boolean }> {
+  if (!res.ok) throw new Error(`Araç kataloğu isteği başarısız (${res.status})`)
+  const data = (await res.json()) as { models?: unknown; hasMore?: unknown } | null
+  if (!Array.isArray(data?.models)) throw new Error("Araç kataloğu model yanıtı geçersiz")
+  return { models: data.models as CatalogOption[], hasMore: data.hasMore === true }
+}
+
+/** Satır kaldırılınca odak: aynı sıradaki (bir sonraki) satır, yoksa öncekine, o da yoksa null. */
+export function nextFocusAfterRemove(ids: number[], removedId: number): number | null {
+  const index = ids.indexOf(removedId)
+  if (index === -1) return null
+  const rest = ids.filter((id) => id !== removedId)
+  return rest[index] ?? rest[index - 1] ?? null
+}
+
+/** Satır etiketi: ad, yoksa yükleme sürerken "Yükleniyor…", bittiyse kimlikli yedek. */
+export function typeRowLabel(
+  id: number,
+  names: Record<number, string>,
+  types: CatalogOption[],
+  settled: boolean,
+): string {
+  const name = names[id] ?? types.find((t) => t.id === id)?.name
+  if (name) return name
+  return settled ? `Araç tipi #${id}` : "Yükleniyor…"
+}
+
 export function modelPlaceholder(hasBrand: boolean, loading: boolean): string {
   if (!hasBrand) return "Önce marka seçin"
   if (loading) return "Modeller yükleniyor…"
@@ -116,6 +144,7 @@ function CatalogCombobox({
   footer,
   filter = filterCatalogOption,
   statusText,
+  clearOnSelect,
   ...inputProps
 }: {
   items: CatalogOption[]
@@ -134,11 +163,14 @@ function CatalogCombobox({
   filter?: (item: CatalogOption, query: string) => boolean
   /** Görünmez canlı bölgede duyurulur. */
   statusText?: string
+  /** Seçim anında giriş kutusu boşalır; seçilen etiket bir an bile görünmez (tip alanı). */
+  clearOnSelect?: boolean
   id?: string
   ref?: React.Ref<HTMLInputElement>
   "aria-invalid"?: boolean
   "aria-describedby"?: string
 }) {
+  const [text, setText] = useState("")
   return (
     <Combobox
       items={items}
@@ -148,10 +180,13 @@ function CatalogCombobox({
       isItemEqualToValue={(a: CatalogOption, b: CatalogOption) => a.id === b.id}
       // Sunucu araması: Base UI süzülmüş listeyi önbelleğe alıp geç gelen öğeleri göstermez, filter={null} şart.
       filter={onSearchChange ? null : filter}
+      {...(clearOnSelect ? { inputValue: text } : {})}
       onInputValueChange={
         onSearchChange
           ? (value, details) => onSearchChange(modelQueryForInputChange(value, details.reason))
-          : undefined
+          : clearOnSelect
+            ? (value, details) => setText(modelQueryForInputChange(value, details.reason))
+            : undefined
       }
       disabled={disabled}
     >
@@ -210,6 +245,10 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const [modelsError, setModelsError] = useState(false)
   const [modelsHasMore, setModelsHasMore] = useState(false)
   const [loadingTypes, setLoadingTypes] = useState(false)
+  const [namesSettled, setNamesSettled] = useState(selectedIds.length === 0)
+  const groupRef = useRef<HTMLDivElement>(null)
+  const rowButtons = useRef(new Map<number, HTMLButtonElement>())
+  const pendingFocus = useRef<{ id: number | null; keyboard: boolean } | null>(null)
 
   // Declare fetch functions before useEffect to avoid "accessed before declaration" errors.
   // Admin route'ları (#1295): marka/model/tip küresel referans verisidir; atölye
@@ -230,14 +269,12 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
 
   const fetchModels = async (brandId: number, query: string, signal: AbortSignal) => {
     try {
-      const data = await loadCatalog<{ models?: CatalogOption[]; hasMore?: boolean }>(
-        modelsUrl(brandId, query),
-        signal,
-      )
+      const res = await fetch(modelsUrl(brandId, query), { signal })
+      const data = await parseModelsResponse(res)
       if (signal.aborted) return
-      setModels(data.models || [])
+      setModels(data.models)
       setModelsError(false)
-      setModelsHasMore(data.hasMore === true)
+      setModelsHasMore(data.hasMore)
       setModelsSettled({ brandId, q: query.trim() })
     } catch (error) {
       if (signal.aborted) return
@@ -277,8 +314,10 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
       )
       if (signal.aborted) return
       setTypeNames(data.names || {})
+      setNamesSettled(true)
     } catch (error) {
       if (signal.aborted) return
+      setNamesSettled(true)
       reportLoadError("Araç tipi adları yükleme hatası:", error)
     }
   }
@@ -345,12 +384,26 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     setSelectedType(null)
   }
 
-  const removeType = (typeId: number) => {
+  const removeType = (typeId: number, keyboard: boolean) => {
+    pendingFocus.current = { id: nextFocusAfterRemove(selectedIds, typeId), keyboard }
     onChange(selectedIds.filter((selectedId) => selectedId !== typeId))
     const newNames = { ...typeNames }
     delete newNames[typeId]
     setTypeNames(newNames)
   }
+
+  // Kaldırılan satırın düğmesi DOM'dan gider; odak sıradaki satıra ya da (klavyede) alana taşınır.
+  useEffect(() => {
+    const pending = pendingFocus.current
+    if (!pending) return
+    pendingFocus.current = null
+    if (pending.id != null) {
+      rowButtons.current.get(pending.id)?.focus()
+    } else if (pending.keyboard) {
+      const inputs = groupRef.current?.querySelectorAll<HTMLInputElement>("input:not(:disabled)")
+      inputs?.[inputs.length - 1]?.focus()
+    }
+  }, [selectedIds])
 
   const modelState = modelLoadState(brandId ?? null, modelQuery, modelsSettled)
   const loadingModels = modelState === "loading"
@@ -358,7 +411,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
 
   return (
     <div className="space-y-3">
-      <div role="group" aria-labelledby={labelledBy} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div ref={groupRef} role="group" aria-labelledby={labelledBy} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <CatalogCombobox
           items={brands}
           value={selectedBrand}
@@ -370,6 +423,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           ref={ref}
           {...aria}
         />
+        <div className="space-y-1">
         <CatalogCombobox
           items={models}
           value={selectedModel}
@@ -392,7 +446,14 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
             modelHint ? <p className="px-3 py-2 text-sm text-muted-foreground">{modelHint}</p> : null
           }
         />
+        {modelsError && (
+          <p role="alert" className="text-sm text-destructive-strong">
+            {MODEL_LOAD_ERROR_TEXT}
+          </p>
+        )}
+        </div>
         <CatalogCombobox
+          clearOnSelect
           items={types}
           value={selectedType}
           onValueChange={handleTypeChange}
@@ -410,7 +471,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           <div className="mb-2 text-xs font-medium text-muted-foreground-strong">Seçilen araçlar ({selectedIds.length})</div>
           <ul className="space-y-1">
             {selectedIds.map((typeId) => {
-              const name = typeNames[typeId] || `Araç tipi #${typeId}`
+              const name = typeRowLabel(typeId, typeNames, types, namesSettled)
               return (
                 <li key={typeId} className="flex items-center justify-between gap-2 rounded-md bg-card py-1 pl-3 pr-1 text-sm">
                   <span className="min-w-0 break-words">{name}</span>
@@ -418,8 +479,12 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
                     type="button"
                     variant="destructive-ghost"
                     size="icon"
-                    onClick={() => removeType(typeId)}
-                    aria-label={`${name} kaldır`}
+                    ref={(node) => {
+                      if (node) rowButtons.current.set(typeId, node)
+                      else rowButtons.current.delete(typeId)
+                    }}
+                    onClick={(event) => removeType(typeId, event.detail === 0)}
+                    aria-label={namesSettled || typeNames[typeId] ? `${name} kaldır` : "Araç tipi kaldır"}
                   >
                     <X />
                   </Button>

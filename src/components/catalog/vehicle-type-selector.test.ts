@@ -13,6 +13,9 @@ import {
   modelsUrl,
   modelQueryForInputChange,
   modelLoadState,
+  nextFocusAfterRemove,
+  parseModelsResponse,
+  typeRowLabel,
 } from "./vehicle-type-selector"
 
 /**
@@ -138,7 +141,9 @@ describe("vehicle-type-selector aranabilir seçici (#1306)", () => {
   test("ürün formu seçiciyi FormField'a bağlar", () => {
     const form = readFileSync(join(ROOT, "src/app/admin/catalog/product-form.tsx"), "utf8")
     expect(form).toContain('name="vehicleTypeIds"')
-    expect(form).not.toContain('setValue("vehicleTypeIds"')
+    // Tek izinli yazım: kapsam "Tüm araçlar"a dönünce temizleme (#1344).
+    expect(form.match(/setValue\("vehicleTypeIds"/g)).toHaveLength(1)
+    expect(form).toContain('setValue("vehicleTypeIds", []')
     expect(form).not.toContain("⚠️")
   })
 })
@@ -217,5 +222,44 @@ describe("#1308 inceleme düzeltmeleri", () => {
     expect(modelHintText(true, 0, 200)).toBeNull()
     expect(modelHintText(false, 5, 200)).toBeNull()
     expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
+  })
+})
+
+describe("#1344 araç tipi seçici kusurları", () => {
+  test("nextFocusAfterRemove: ortadaki sonrakine, sondaki öncekine, tek kalan null", () => {
+    expect(nextFocusAfterRemove([1, 2, 3], 2)).toBe(3)
+    expect(nextFocusAfterRemove([1, 2, 3], 3)).toBe(2)
+    expect(nextFocusAfterRemove([1, 2, 3], 1)).toBe(2)
+    expect(nextFocusAfterRemove([7], 7)).toBeNull()
+    expect(nextFocusAfterRemove([1, 2], 9)).toBeNull()
+  })
+
+  test("parseModelsResponse JSON olmayan, hatalı ve şekilsiz yanıtta reddeder", async () => {
+    await expect(parseModelsResponse(new Response("<html>", { status: 200 }))).rejects.toThrow()
+    await expect(parseModelsResponse(new Response("<html>", { status: 502 }))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({}))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({ error: "x" }))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({ models: "x" }))).rejects.toThrow()
+  })
+
+  test("parseModelsResponse geçerli yanıtı çözer", async () => {
+    const data = await parseModelsResponse(Response.json({ models: [], hasMore: true }))
+    expect(data).toEqual({ models: [], hasMore: true })
+    const noMore = await parseModelsResponse(Response.json({ models: [{ id: 1, name: "A" }] }))
+    expect(noMore.hasMore).toBe(false)
+  })
+
+  test("typeRowLabel adı, yüklenirken 'Yükleniyor…', sonra kimlikli yedeği verir", () => {
+    const types = [{ id: 5, name: "1.6 TDI" }]
+    expect(typeRowLabel(5, { 5: "Ad" }, types, false)).toBe("Ad")
+    expect(typeRowLabel(5, {}, types, false)).toBe("1.6 TDI")
+    expect(typeRowLabel(9, {}, types, false)).toBe("Yükleniyor…")
+    expect(typeRowLabel(9, {}, types, true)).toBe("Araç tipi #9")
+  })
+
+  test("tip alanı clearOnSelect ile verilir, model alanı vermez", () => {
+    const source = readFileSync(SELECTOR, "utf8")
+    expect(source.match(/^\s+clearOnSelect$/gm)).toHaveLength(1)
+    expect(source).toContain("inputValue: text")
   })
 })

@@ -182,3 +182,8 @@ export const bakimxBulkStockSchema = z.object({
     .min(0, "Miktar negatif olamaz")
     .max(MAX_STOCK_QTY, "Miktar çok yüksek"),
 })
+
+/** "Tüm araçlar" kapsamında eşleme kimliği tutulmaz; araç bazlıda olduğu gibi geçer. */
+export function vehicleTypeIdsForScope(scope: "universal" | "vehicle_linked", ids: number[]): number[] {
+  return scope === "universal" ? [] : ids
+}
