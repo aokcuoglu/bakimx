@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { gateCtaFor } from "@/lib/action-client-error"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roles"
 import { normalizeUsername, suggestUsername } from "@/lib/user-identity"
 import {
@@ -73,23 +74,24 @@ export function AddLocalMemberForm({
 
   const normalized = normalizeUsername(username)
 
-  // Anlık müsaitlik geri bildirimi. Yarış koşulu kapalı: geç dönen eski cevap
-  // yeni girdinin sonucunu ezmesin diye hem iptal bayrağı var, hem de cevap
+  const debouncedUsername = useDebouncedValue(normalized, normalized ? AVAILABILITY_DEBOUNCE_MS : 0)
+
+  // Anlık müsaitlik geri bildirimi. Yarış koşulu kapalı: istek yalnız canlı ve
+  // gecikmeli değer eşitken atılır (yazarken önceki cleanup zaten iptal eder),
+  // sunucu eylemi iptal edilemediği için `cancelled` bayrağı durur ve cevap
   // kendi kullanıcı adıyla saklanıp aşağıda eşleşme kontrolünden geçiyor.
   useEffect(() => {
-    if (!normalized) return
+    if (!normalized || debouncedUsername !== normalized) return
     let cancelled = false
-    const timer = setTimeout(async () => {
-      const res = await checkUsernameAvailabilityAction(normalized)
+    void checkUsernameAvailabilityAction(normalized).then((res) => {
       if (!cancelled) {
         setChecked({ username: normalized, available: res.available, error: res.error })
       }
-    }, AVAILABILITY_DEBOUNCE_MS)
+    })
     return () => {
       cancelled = true
-      clearTimeout(timer)
     }
-  }, [normalized])
+  }, [normalized, debouncedUsername])
 
   // Durum TÜRETİLİR, effect içinde setState ile yazılmaz: yazılsaydı her tuşta
   // fazladan bir render turu doğardı (react-hooks/set-state-in-effect).
