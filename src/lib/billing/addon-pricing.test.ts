@@ -19,6 +19,7 @@ import {
   paidAddonKeysAfterFeatureChange,
   priceAddonOrder,
   priceRenewalAddonLines,
+  priceRenewalOrderAddonLines,
   getOrderAmountSplit,
   FIRST_PURCHASE_ADDON_KEYS,
   offerableFirstPurchaseAddonKeys,
@@ -435,8 +436,10 @@ describe("iptal edilen ek özellik yeniden alınabilir (#1052 × #1053)", () => 
     if (!sel.ok) throw new Error(sel.error)
     // Fiyatlamadan önce iptal uygulanmamış (ham satır) ya da uygulanmış (taze satır): ikisinde de tek kalem.
     for (const row of [expired, { ...expired, paidAddons: ["ocrIntake"], addons: [...OCR], addonCancellations: null }]) {
-      const lines = priceRenewalAddonLines({
-        keys: packageOrderAddonKeys(effectivePaidAddonKeys(row), sel.keys),
+      const lines = priceRenewalOrderAddonLines({
+        renewal: { keys: effectivePaidAddonKeys(row), paidBranchSlots: 0 },
+        selectedKeys: sel.keys,
+        addedBranchSlots: 0,
         cycle: "monthly",
       })
       expect(lines.map((l) => l.key)).toEqual(["vinLookup", "ocrIntake"])
@@ -629,5 +632,75 @@ describe("yenileme tutarı sabitleme (#1196)", () => {
       })
       expect(lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(c.total)
     }
+  })
+
+  // #1203: sunucu ve önizleme aynı tek üreticiyi çağırır; tablo yukarıdakiyle birebir aynı.
+  const caseName = (c: (typeof cases)[number]) => c.row + "/" + c.cycle + "/" + c.selected.join("+") + "/" + c.added
+  const literalLines = (lines: { key: string; quantity: number; unitAmountMinor: number; amountMinor: number }[]) =>
+    lines.map(({ key, quantity, unitAmountMinor, amountMinor }) => ({ key, quantity, unitAmountMinor, amountMinor }))
+
+  test("priceRenewalOrderAddonLines: 48 satırın tamamında aynı satırlar ve toplam (#1203)", () => {
+    expect(cases.length).toBe(48)
+    for (const c of cases) {
+      const lines = priceRenewalOrderAddonLines({
+        renewal: effectiveRenewalAddonInputs(rows[c.row]),
+        selectedKeys: c.selected,
+        addedBranchSlots: c.added,
+        cycle: c.cycle,
+      })
+      expect({ case: caseName(c), lines: literalLines(lines) }).toEqual({ case: caseName(c), lines: c.lines })
+      expect(lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(c.total)
+    }
+  })
+
+  test("sunucu ve istemci girdisi aynı kalemleri üretir: JSON sınırı ve string[] anahtarlar (#1203)", () => {
+    for (const c of cases) {
+      const renewal = effectiveRenewalAddonInputs(rows[c.row])
+      const server = priceRenewalOrderAddonLines({ renewal, selectedKeys: c.selected, addedBranchSlots: c.added, cycle: c.cycle })
+      // İstemci bileşeni girdiyi RSC sınırından JSON olarak ve `string[]` tipinde alır.
+      const wire = JSON.parse(JSON.stringify(renewal)) as { keys: string[]; paidBranchSlots: number }
+      const client = priceRenewalOrderAddonLines({
+        renewal: { keys: [...wire.keys] as string[], paidBranchSlots: wire.paidBranchSlots },
+        selectedKeys: [...c.selected] as string[],
+        addedBranchSlots: c.added,
+        cycle: c.cycle,
+      })
+      expect({ case: caseName(c), lines: client }).toEqual({ case: caseName(c), lines: server })
+    }
+  })
+
+  test("priceRenewalOrderAddonLines: birleştirme sırası, tekrar ve bilinmeyen anahtar (#1203)", () => {
+    const a = priceRenewalOrderAddonLines({
+      renewal: { keys: ["ocrIntake"], paidBranchSlots: 1 },
+      selectedKeys: ["vinLookup"],
+      addedBranchSlots: 2,
+      cycle: "monthly",
+    })
+    const b = priceRenewalOrderAddonLines({
+      renewal: { keys: ["vinLookup"], paidBranchSlots: 2 },
+      selectedKeys: ["ocrIntake"],
+      addedBranchSlots: 1,
+      cycle: "monthly",
+    })
+    expect(a).toEqual(b)
+    expect(a.map((l) => l.key)).toEqual(["vinLookup", "ocrIntake", "multiBranch"])
+    expect(a.find((l) => l.key === "multiBranch")?.quantity).toBe(3)
+
+    const dup = priceRenewalOrderAddonLines({
+      renewal: { keys: ["vinLookup"], paidBranchSlots: 0 },
+      selectedKeys: ["vinLookup", "vinLookup"],
+      addedBranchSlots: 0,
+      cycle: "yearly",
+    })
+    expect(dup).toHaveLength(1)
+    expect(dup[0]).toMatchObject({ key: "vinLookup", quantity: 1, amountMinor: 399_000 })
+
+    const unknown = priceRenewalOrderAddonLines({
+      renewal: { keys: ["bogus", "ocrIntake"], paidBranchSlots: 0 },
+      selectedKeys: ["nope"],
+      addedBranchSlots: 0,
+      cycle: "monthly",
+    })
+    expect(unknown.map((l) => l.key)).toEqual(["ocrIntake"])
   })
 })

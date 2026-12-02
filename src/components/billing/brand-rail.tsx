@@ -5,7 +5,8 @@ import { getPlanPackage } from "@/lib/plans-catalog"
 import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { PlanTier } from "@/lib/plan"
-import { OrderSummaryLines, renewalAddonLines, sumAddonLines } from "@/components/billing/order-summary-lines"
+import { OrderSummaryLines, sumAddonLines } from "@/components/billing/order-summary-lines"
+import type { AddonOrderLine } from "@/lib/billing/addon-pricing"
 
 type Cycle = "monthly" | "yearly"
 type Mode = "public" | "inapp"
@@ -21,23 +22,21 @@ export function BrandRail({
   cycle,
   step,
   referralDiscountBps = 0,
-  paidAddonKeys,
-  paidBranchSlots = 0,
+  addonLines = [],
 }: {
   mode: Mode
   tier: PlanTier
   cycle: Cycle
   step: number
   referralDiscountBps?: number
-  /** Yenilemede tahsil edilecek satın alınmış ek özellikler (yalnız uygulama içi, #1049). */
-  paidAddonKeys?: readonly string[]
-  paidBranchSlots?: number
+  /** Sipariş özetindeki ek özellik kalemleri (yalnız uygulama içi, #1049); sihirbaz
+   *  `priceRenewalOrderAddonLines` ile bir kez üretir (#1203). */
+  addonLines?: readonly AddonOrderLine[]
 }) {
   const pkg = getPlanPackage(tier)
   // pkg her zaman katalogda var (kapalı PlanTier union); yine de fiyat aramasını
   // koruyalım ki gelecekte katalogsuz bir tier eklenirse render çökmesin.
   const packageMinor = pkg ? mode === "inapp" ? getDiscountedPlanPriceMinor(tier, cycle, referralDiscountBps) : getPlanPriceMinor(tier, cycle) : 0
-  const addonLines = mode === "inapp" ? renewalAddonLines(paidAddonKeys, cycle, paidBranchSlots) : []
   const amount = formatMinor(packageMinor + sumAddonLines(addonLines))
   const isSummary = step === 2
 
