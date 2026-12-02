@@ -472,7 +472,7 @@ test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşın�
   expect(sonner).toContain("position={position}")
   expect(sonner).toContain("toastPosition(")
   expect(sonner).toContain('data-slot="toast-hotkey-kbd"')
-  expect(sonner).toContain('aria-hidden="true"')
+  expect(sonner).toMatch(/aria-hidden="true"\s+data-slot="toast-hotkey-kbd"/)
   // #1318: sağ Sheet kenarı Content'in data-side'ından okunur.
   expect(readFileSync(join(SRC, "components", "ui", "sheet.tsx"), "utf8")).toContain("data-side={side}")
   expect(readFileSync(join(SRC, "components", "ui", "modal-presence.tsx"), "utf8")).toContain('getAttribute("data-side")')

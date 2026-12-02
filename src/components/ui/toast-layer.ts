@@ -51,7 +51,11 @@ export const TOAST_HOTKEY_HINT = "Bildirime gitmek için Alt+T'ye, diyaloğa dö
 
 /** Görünür ipucunun ve sağ-Sheet yerleşiminin ölçüt sorguları (#1318). */
 export const TOAST_HINT_POINTER_QUERY = "(pointer: fine)"
-export const TOAST_HINT_MIN_WIDTH_QUERY = "(min-width: 600px)"
+/**
+ * Üst-ortadaki toast'ın yanındaki hap `50% + 178 + 8 px`'ten başlar ve ~150px
+ * genişliğindedir; 720px'in altında sağ kenardan taşar (#1318 inceleme).
+ */
+export const TOAST_HINT_MIN_WIDTH_QUERY = "(min-width: 720px)"
 
 export type ToasterPosition = "top-center" | "bottom-left" | "bottom-right"
 

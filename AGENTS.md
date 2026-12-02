@@ -159,7 +159,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   cases go into `OPACITY_UTILITY_EXCEPTIONS` **with a reason**. Same rule as the
   `text-<token>/<opacity>` gate; both live in `src/lib/theme-tokens.test.ts`.
 - **Toast:** ephemeral success/error → `toast.success()` / `toast.error()` (sonner). Persistent alerts → `<Alert>` component
-- **Toast + modal:** Modal (Dialog/Sheet/AlertDialog) açıkken toast'lar <1024 px'te üste geçer (`<ModalPresence />` paylaşılan sarmalayıcılarda); Toaster'daki `aria-live` bölgesi Alt+T/Escape ipucunu duyurur; Alt+T toast'a `ToastFocusBridge` ile ulaşır, Escape odağı diyaloğa geri verir (#1208). Sağdan açılan Sheet açıkken ≥1024 px'te toast sol alta geçer; ince işaretçide ≥600 px'te toast'ın yanında görünür Alt+T ipucu (`Kbd`) çıkar ve ekran okuyucu duyurusu modal oturumu başına bir kez yapılır (#1318). Çağrı yerinde `position` / odak düzeltmesi yapma.
+- **Toast + modal:** Modal (Dialog/Sheet/AlertDialog) açıkken toast'lar <1024 px'te üste geçer (`<ModalPresence />` paylaşılan sarmalayıcılarda); Toaster'daki `aria-live` bölgesi Alt+T/Escape ipucunu duyurur; Alt+T toast'a `ToastFocusBridge` ile ulaşır, Escape odağı diyaloğa geri verir (#1208). Sağdan açılan Sheet açıkken ≥1024 px'te toast sol alta geçer; ince işaretçide ≥720 px'te toast'ın yanında görünür Alt+T ipucu (`Kbd`) çıkar ve ekran okuyucu duyurusu modal oturumu başına bir kez yapılır (#1318). Çağrı yerinde `position` / odak düzeltmesi yapma.
 - **Tooltip:** wrap with `<TooltipProvider>` (in root layout), use `<Tooltip>` for hover hints (not native `title=` attribute)
 - **Menü sayfalarının başlığı `PageFrame`'den gelir (#823).** Breadcrumb,
   başlık ve standart düğmeler `src/lib/navigation/page-headers.ts` kaydından

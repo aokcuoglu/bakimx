@@ -101,6 +101,11 @@ for (const width of [390, 768, 1023, 1440]) {
         toast!.x + toast!.width <= action!.x ||
         action!.x + action!.width <= toast!.x
       expect(apart).toBe(true)
+      if (await page.evaluate(() => matchMedia("(pointer: fine)").matches)) {
+        const pill = await box(page, KBD_PILL)
+        expect(pill.x + pill.width).toBeLessThanOrEqual(width)
+        expect(intersects(pill, toast!)).toBe(false)
+      }
     }
     await page.keyboard.press("Escape")
     await expect(dialog).toHaveCount(0)
@@ -193,6 +198,6 @@ for (const width of [390, 620]) {
     expect(intersects(toast, (await search.boundingBox())!)).toBe(false)
     const panel = (await dialog.boundingBox())!
     expect(panel.y + panel.height).toBeLessThanOrEqual(900)
-    await expect(page.locator(KBD_PILL)).toHaveCount(width === 390 ? 0 : 1)
+    await expect(page.locator(KBD_PILL)).toHaveCount(0) // hap ≥720px'te; altında sağdan taşardı
   })
 }
