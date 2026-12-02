@@ -4,10 +4,10 @@ import { useId, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
-import { AlertTriangle, CreditCard, Landmark } from "lucide-react"
+import { AlertTriangle, CheckCircle2, CreditCard, Landmark } from "lucide-react"
 import { createAddonOrder } from "@/app/(app)/billing/addon-actions"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
-import { HavaleInstructions } from "@/components/billing/havale-instructions"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -148,13 +148,14 @@ export function AddonPurchaseDialog({
           done.method === "card" ? (
             <CardPaymentPanel reference={done.reference} amountMinor={done.amountMinor} planLabel={perBranch ? `Ek şube hakkı × ${quantity}` : `${addon.name} · ek özellik`} />
           ) : (
-            <HavaleInstructions
-              havale={havale}
-              reference={done.reference}
-              amountMinor={done.amountMinor}
-              subtitle={perBranch ? "Ödemeniz teyit edilince ek şube hakkınız tanımlanacak." : "Ödemeniz teyit edilince ek özellik etkinleşecek."}
-              onClose={() => handleOpenChange(false)}
-            />
+            <div className="mx-auto max-w-lg space-y-5 py-3" role="status">
+              <div className="flex items-center gap-3">
+                <CheckCircle2 className="size-7 text-success-strong" aria-hidden="true" />
+                <div><h3 className="text-lg font-semibold">Havale talebiniz oluşturuldu</h3><p className="text-sm text-muted-foreground">{perBranch ? "Ödemeniz teyit edilince ek şube hakkınız tanımlanacak." : "Ödemeniz teyit edilince ek özellik etkinleşecek."}</p></div>
+              </div>
+              <HavaleDetails havale={havale} reference={done.reference} amountMinor={done.amountMinor} />
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>Sayfaya dön</Button>
+            </div>
           )
         ) : (
           <Form {...form}>

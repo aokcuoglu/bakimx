@@ -190,10 +190,6 @@ export function CatalogProductForm({
                 <ArrowLeft className="size-4" />
               </Link>
             </Button>
-            <div className="min-w-0">
-              <h1 className="text-lg font-bold text-foreground">{isEdit ? "Ürünü Düzenle" : "Yeni Ürün"}</h1>
-              {isEdit && <p className="truncate text-xs text-muted-foreground">{product.sku}</p>}
-            </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button variant="foreground" type="submit" disabled={pending} className="min-w-32">
                 {pending ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Save className="mr-1 size-3.5" />}
@@ -204,6 +200,11 @@ export function CatalogProductForm({
               </Button>
             </div>
           </div>
+        </div>
+
+        <div className="min-w-0">
+          <h1 className="text-page-title text-foreground">{isEdit ? "Ürünü Düzenle" : "Yeni Ürün"}</h1>
+          {isEdit && <p className="truncate text-xs text-muted-foreground">{product.sku}</p>}
         </div>
 
         {error && (
