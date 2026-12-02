@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useId } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -59,7 +59,8 @@ export function modelStatusText(
   count: number,
   hint: string | null,
 ): string {
-  if (error) return MODEL_LOAD_ERROR_TEXT
+  // Hata görünür <p role="alert"> ile duyurulur; ikinci kanal çift okuma olurdu.
+  if (error) return ""
   if (state === "searching" || state === "loading") return "Aranıyor…"
   if (state === "ready") return [`${count} model bulundu`, hint].filter(Boolean).join(". ")
   return ""
@@ -246,6 +247,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const [modelsHasMore, setModelsHasMore] = useState(false)
   const [loadingTypes, setLoadingTypes] = useState(false)
   const [namesSettled, setNamesSettled] = useState(selectedIds.length === 0)
+  const modelErrorId = useId()
   const groupRef = useRef<HTMLDivElement>(null)
   const rowButtons = useRef(new Map<number, HTMLButtonElement>())
   const pendingFocus = useRef<{ id: number | null; keyboard: boolean } | null>(null)
@@ -313,7 +315,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
         signal,
       )
       if (signal.aborted) return
-      setTypeNames(data.names || {})
+      setTypeNames((prev) => ({ ...prev, ...(data.names || {}) }))
       setNamesSettled(true)
     } catch (error) {
       if (signal.aborted) return
@@ -424,33 +426,35 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           {...aria}
         />
         <div className="space-y-1">
-        <CatalogCombobox
-          items={models}
-          value={selectedModel}
-          onValueChange={handleModelChange}
-          placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
-          emptyText={
-            modelState === "searching" || modelState === "loading"
-              ? "Aranıyor…"
-              : modelsError
-                ? MODEL_LOAD_ERROR_TEXT
-                : "Model bulunamadı"
-          }
-          statusText={modelStatusText(modelState, modelsError, models.length, modelHint)}
-          ariaLabel="Model"
-          disabled={!selectedBrand || loadingModels}
-          loading={loadingModels}
-          searching={modelState === "searching"}
-          onSearchChange={setModelQuery}
-          footer={
-            modelHint ? <p className="px-3 py-2 text-sm text-muted-foreground">{modelHint}</p> : null
-          }
-        />
-        {modelsError && (
-          <p role="alert" className="text-sm text-destructive-strong">
-            {MODEL_LOAD_ERROR_TEXT}
-          </p>
-        )}
+          <CatalogCombobox
+            items={models}
+            value={selectedModel}
+            onValueChange={handleModelChange}
+            placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
+            emptyText={
+              modelState === "searching" || modelState === "loading"
+                ? "Aranıyor…"
+                : modelsError
+                  ? MODEL_LOAD_ERROR_TEXT
+                  : "Model bulunamadı"
+            }
+            statusText={modelStatusText(modelState, modelsError, models.length, modelHint)}
+            ariaLabel="Model"
+            disabled={!selectedBrand || loadingModels}
+            loading={loadingModels}
+            searching={modelState === "searching"}
+            onSearchChange={setModelQuery}
+            aria-invalid={modelsError || undefined}
+            aria-describedby={modelsError ? modelErrorId : undefined}
+            footer={
+              modelHint ? <p className="px-3 py-2 text-sm text-muted-foreground">{modelHint}</p> : null
+            }
+          />
+          {modelsError && (
+            <p id={modelErrorId} role="alert" className="text-sm text-destructive-strong">
+              {MODEL_LOAD_ERROR_TEXT}
+            </p>
+          )}
         </div>
         <CatalogCombobox
           clearOnSelect

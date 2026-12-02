@@ -7,7 +7,6 @@ import {
   filterCatalogOption,
   filterTypeOption,
   modelStatusText,
-  MODEL_LOAD_ERROR_TEXT,
   modelPlaceholder,
   typePlaceholder,
   modelsUrl,
@@ -218,7 +217,7 @@ describe("#1308 inceleme düzeltmeleri", () => {
     expect(modelStatusText("searching", false, 0, null)).toBe("Aranıyor…")
     expect(modelStatusText("ready", false, 3, null)).toBe("3 model bulundu")
     expect(modelStatusText("ready", false, 200, "İpucu")).toBe("200 model bulundu. İpucu")
-    expect(modelStatusText("ready", true, 0, null)).toBe(MODEL_LOAD_ERROR_TEXT)
+    expect(modelStatusText("ready", true, 0, null)).toBe("")
     expect(modelHintText(true, 0, 200)).toBeNull()
     expect(modelHintText(false, 5, 200)).toBeNull()
     expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
