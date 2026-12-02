@@ -41,6 +41,7 @@ import { kurusToLira, liraToKurus } from "@/lib/money"
 import { typedResolver } from "@/lib/validations/resolver"
 import { collectionSchema, type CollectionFormValues } from "@/lib/validations/collection"
 import { cn } from "@/lib/utils"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 const METHODS = [
   { key: "cash", label: "Nakit", icon: Wallet },
@@ -139,7 +140,7 @@ export function CollectionQuickModal({
     formData.set("note", values.note || "")
 
     try {
-      const res = await fetch("/api/cashbox/collections", { method: "POST", body: formData })
+      const res = await branchFetch("/api/cashbox/collections", { method: "POST", body: formData })
       const data = await res.json()
       if (data.success) {
         toast.success(`${formatTRY(liraToKurus(values.amount))} tahsilat kaydedildi`)

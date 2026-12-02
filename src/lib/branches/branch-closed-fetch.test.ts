@@ -21,6 +21,9 @@ function stubFetch(make: () => Response) {
   return () => calls
 }
 
+/** bun test'te `window` yok; tarayıcı yolunu sınamak için açıkça tarayıcı de. */
+const browser = { isServer: () => false }
+
 const closed = () => Response.json({ code: "branch_closed", error: "x" }, { status: 403 })
 const SENTINEL = Symbol("settled-first")
 const settles = (p: Promise<unknown>) =>
@@ -55,7 +58,7 @@ describe("isBranchClosedResponse", () => {
 describe("createBranchClosedRecovery", () => {
   test("200/500/403-diğer yanıtlar dokunulmadan geçer", async () => {
     const urls: string[] = []
-    const r = createBranchClosedRecovery((u) => urls.push(u))
+    const r = createBranchClosedRecovery((u) => urls.push(u), browser)
     for (const status of [200, 500, 403]) {
       stubFetch(() => Response.json({ code: "other" }, { status }))
       const res = await r.fetch("/api/x")
@@ -67,7 +70,7 @@ describe("createBranchClosedRecovery", () => {
 
   test("branch_closed: bir kez / ye gider, söz çözülmez", async () => {
     const urls: string[] = []
-    const r = createBranchClosedRecovery((u) => urls.push(u))
+    const r = createBranchClosedRecovery((u) => urls.push(u), browser)
     stubFetch(closed)
     expect(await settles(r.fetch("/api/x"))).toBe(SENTINEL)
     expect(urls).toEqual(["/"])
@@ -75,14 +78,14 @@ describe("createBranchClosedRecovery", () => {
 
   test("eşzamanlı üç branch_closed tek yönlendirme", async () => {
     const urls: string[] = []
-    const r = createBranchClosedRecovery((u) => urls.push(u))
+    const r = createBranchClosedRecovery((u) => urls.push(u), browser)
     stubFetch(closed)
     await settles(Promise.all([r.fetch("/a"), r.fetch("/b"), r.fetch("/c")]))
     expect(urls).toEqual(["/"])
   })
 
   test("kurtarma sonrası çağrı ağa gitmez", async () => {
-    const r = createBranchClosedRecovery(() => {})
+    const r = createBranchClosedRecovery(() => {}, browser)
     const calls = stubFetch(closed)
     await settles(r.fetch("/a"))
     const before = calls()
@@ -93,7 +96,7 @@ describe("createBranchClosedRecovery", () => {
 
   test("reddedilen fetch yönlendirmeden reddedilir", async () => {
     const urls: string[] = []
-    const r = createBranchClosedRecovery((u) => urls.push(u))
+    const r = createBranchClosedRecovery((u) => urls.push(u), browser)
     globalThis.fetch = (async () => {
       throw new DOMException("aborted", "AbortError")
     }) as unknown as typeof fetch
@@ -107,6 +110,7 @@ describe("createBranchClosedRecovery", () => {
     let fire: () => void = () => {}
     let delay = 0
     const r = createBranchClosedRecovery((u) => urls.push(u), {
+      ...browser,
       setTimer: (fn, ms) => {
         fire = fn
         delay = ms
@@ -130,5 +134,36 @@ describe("createBranchClosedRecovery", () => {
     expect(urls).toEqual(["/", "/"])
     fire()
     await expect(p3).rejects.toThrow(BRANCH_CLOSED_SESSION_MESSAGE)
+  })
+
+  test("sunucuda (window yok) düz geçiş: branch_closed olduğu gibi döner, kilit alınmaz", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window")
+    Reflect.deleteProperty(globalThis, "window")
+    try {
+      const urls: string[] = []
+      let timers = 0
+      const r = createBranchClosedRecovery((u) => urls.push(u), { setTimer: () => { timers++ } })
+      const calls = stubFetch(closed)
+      const first = await settles(r.fetch("/a"))
+      expect(first).toBe("settled")
+      const res = await r.fetch("/b")
+      expect(res.status).toBe(403)
+      expect((await res.json()).code).toBe("branch_closed")
+      expect(calls()).toBe(2)
+      expect(urls).toHaveLength(0)
+      expect(timers).toBe(0)
+      expect(r.isRecovering()).toBe(false)
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous)
+    }
+  })
+
+  test("isServer() true iken tarayıcı varsayılanı da devre dışı", async () => {
+    const urls: string[] = []
+    const r = createBranchClosedRecovery((u) => urls.push(u), { isServer: () => true })
+    stubFetch(closed)
+    expect((await r.fetch("/a")).status).toBe(403)
+    expect(urls).toHaveLength(0)
+    expect(r.isRecovering()).toBe(false)
   })
 })

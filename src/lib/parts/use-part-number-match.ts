@@ -10,6 +10,7 @@ import {
   PURCHASE_MATCH_MIN_LEN,
   type PurchaseMatch,
 } from "@/lib/parts/purchase-match"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Yazılan parça numarasını üç kaynakta birden arar ve BİREBİR eşleşenleri döner
@@ -73,7 +74,7 @@ export function usePartNumberMatch(input: {
 async function fetchArticles(vehicleTypeId: number | null, q: string): Promise<ArticleSearchResult[]> {
   if (vehicleTypeId == null) return []
   try {
-    const res = await fetch(
+    const res = await branchFetch(
       `/api/tecdoc/articles/search?vehicleId=${vehicleTypeId}&q=${encodeURIComponent(q)}`,
     )
     if (!res.ok) return []
@@ -86,7 +87,7 @@ async function fetchArticles(vehicleTypeId: number | null, q: string): Promise<A
 
 async function fetchStockParts(q: string): Promise<StockPartLite[]> {
   try {
-    const res = await fetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
+    const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
     if (!res.ok) return []
     const data = await res.json()
     return Array.isArray(data.parts) ? data.parts : []

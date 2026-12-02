@@ -1,10 +1,12 @@
 import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 
 /**
- * Bayat kapalı-şube oturumunda (#1282) API okuma rotaları 403 `branch_closed`
- * döner. İstemci fetch tüketicileri bunu genel bir hata gibi göstermez: tek bir
- * tam sayfa yüklemesiyle `/`'e gider ve (app) layout'unun kapalı şube kurtarması
- * (planClosedSessionRecovery) oturumu açık şubeye geçirir (#1292).
+ * Bayat kapalı-şube oturumunda (#1282) iş yeri API rotaları (okuma ve yazma) 403
+ * `branch_closed` döner. İstemci fetch tüketicileri bunu genel bir hata gibi
+ * göstermez: tek bir tam sayfa yüklemesiyle `/`'e gider ve (app) layout'unun
+ * kapalı şube kurtarması (planClosedSessionRecovery) oturumu açık şubeye geçirir
+ * (#1292). İstemcinin iş yeri `/api` çağrıları bu yardımcıdan geçer (#1294; kapı:
+ * `branch-closed-fetch-coverage.test.ts`).
  *
  * Neden `/`: kayıt sayfaları kapalı şubeye aittir, olduğu yerde yenilemek aynı
  * 403'e düşerdi.
@@ -19,8 +21,11 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * ve o sürede bekletilen çağrılar `BRANCH_CLOSED_SESSION_MESSAGE` ile reddedilir:
  * çağıranın mevcut catch/finally'si çalışır, düğmeler sonsuza dek dönmez.
  *
- * Test: `createBranchClosedRecovery` ile; tekil `branchFetch`e bun test içinde
- * branch_closed yanıtı VERME (kilit süreç boyunca kalır, çağrılar hiç çözülmez).
+ * Sunucuda (`window` yok) `branchFetch` düz `fetch`tir: yanıtı olduğu gibi döner,
+ * kilide dokunmaz (#1294).
+ *
+ * Test: `createBranchClosedRecovery` ile (`isServer: () => false` vererek); tekil
+ * `branchFetch`e bun test içinde branch_closed yanıtı VERME.
  */
 
 /** Gezinme bu sürede gerçekleşmediyse iptal edilmiş sayılır. */
@@ -46,11 +51,15 @@ export async function isBranchClosedResponse(res: Response): Promise<boolean> {
 
 type Timer = (fn: () => void, ms: number) => unknown
 
+/** Tarayıcı dışında (`window` yok) mıyız? Sunucu kodu kurtarma kilidini hiç almaz. */
+export const isServerRuntime = () => typeof window === "undefined"
+
 export function createBranchClosedRecovery(
   navigate: (url: string) => void,
-  options: { setTimer?: Timer } = {},
+  options: { setTimer?: Timer; isServer?: () => boolean } = {},
 ) {
   const setTimer: Timer = options.setTimer ?? ((fn, ms) => globalThis.setTimeout(fn, ms))
+  const isServer = options.isServer ?? isServerRuntime
   let recovering = false
   let held: Array<(reason: Error) => void> = []
 
@@ -76,6 +85,10 @@ export function createBranchClosedRecovery(
   }
 
   async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    // Sunucuda düz geçiş: kilit süreç genelidir; bir server action ya da sunucu
+    // kütüphanesi branchFetch'e geçse bile kilidi alıp HER kiracının çağrısını
+    // BRANCH_CLOSED_REARM_MS boyunca bekletemez (#1294).
+    if (isServer()) return globalThis.fetch(input, init)
     if (recovering) return hold()
     const res = await globalThis.fetch(input, init)
     if (await isBranchClosedResponse(res)) {

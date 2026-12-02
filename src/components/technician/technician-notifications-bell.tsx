@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover"
 import { formatDateTime } from "@/lib/utils-client"
 import { TechnicianPushToggle } from "@/components/technician/technician-push-toggle"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type TechnicianNotification = {
   id: string
@@ -62,7 +63,7 @@ export function TechnicianNotificationsBell() {
       if (document.hidden || inFlightRef.current || !cursorRef.current) return
       inFlightRef.current = true
       try {
-        const res = await fetch(
+        const res = await branchFetch(
           `/api/technician/notifications?since=${encodeURIComponent(cursorRef.current)}`,
           { cache: "no-store" },
         )
