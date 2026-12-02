@@ -225,6 +225,9 @@ export async function startExternalProcurement(client: ProcurementProviderClient
     idempotencyKey: input.idempotencyKey, confirmationToken: input.confirmationToken,
     lines: [{ selectedOfferId: input.externalOfferId, quantity: input.quantity, expectedUnitNetKurus: input.expectedUnitNetKurus }],
     shippingAddress: input.shippingAddress, note: input.note,
+    // Same per-workshop price as the quote (#1205); not part of requestHash —
+    // the workshop is already in the attempt's unique key.
+    customerId: input.workshopId,
   }
   try {
     let result

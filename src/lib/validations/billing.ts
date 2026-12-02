@@ -38,7 +38,7 @@ export const checkoutInAppSchema = z.object({
 })
 export type CheckoutInAppValues = z.infer<typeof checkoutInAppSchema>
 
-// Public: also create the workshop + owner (mirrors registerSchema fields).
+// Yalnız `POST /api/checkout` kullanır; istemcisi yok (#1305).
 export const checkoutPublicSchema = z.object({
   acquisitionSource: z.enum(ACQUISITION_SOURCES).default("unknown"),
   acquisitionAdvisorId: z.string().optional().default(""),
@@ -71,4 +71,3 @@ export const checkoutPublicSchema = z.object({
       message: "Devam etmek için aydınlatma metnini onaylamanız gerekir",
     }),
 })
-export type CheckoutPublicValues = z.infer<typeof checkoutPublicSchema>

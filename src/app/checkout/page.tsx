@@ -203,7 +203,6 @@ export default async function CheckoutPage({
   return (
     <main className="min-h-[100dvh] bg-background">
       <PurchaseWizard
-        mode="inapp"
         initialCycle={cycle}
         initialStep={skipPackageStep ? 1 : 0}
         ownedTier={ownedTier}

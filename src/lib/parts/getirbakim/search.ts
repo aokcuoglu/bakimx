@@ -19,11 +19,15 @@ import {
  * FİYAT VE STOK YALNIZ BURADAN GELİR. İstemci bir fiyat GÖNDEREMEZ ve gönderdiği
  * hiçbir değer bu yola girmez: uçtan yalnız arama terimi ve limit okunur. Aksi
  * hâlde atölye yüzeyinden gelen bir sayı, kaleme yazılan alış fiyatı olurdu.
+ *
+ * `workshopId` (#1205): fiyat atölye başına — oturumun aktif atölyesi, yalnız
+ * sunucu kapısından. Sağlayıcıya başlık olarak gider ve önbellek anahtarına girer.
  */
 export async function searchGetirbakimProducts(
   input: GetirbakimSearchInput,
+  workshopId: string,
 ): Promise<GetirbakimProduct[]> {
-  return (await searchGetirbakimProductsOutcome(input)).products
+  return (await searchGetirbakimProductsOutcome(input, workshopId)).products
 }
 
 /**
@@ -33,6 +37,7 @@ export async function searchGetirbakimProducts(
  */
 export async function searchGetirbakimProductsOutcome(
   input: GetirbakimSearchInput,
+  workshopId: string,
 ): Promise<{ products: GetirbakimProduct[]; ok: boolean }> {
   const limit = clampGetirbakimLimit(input.limit)
   const oem = input.oem?.trim() || null
@@ -45,11 +50,11 @@ export async function searchGetirbakimProductsOutcome(
     return { products: [], ok: true }
   }
 
-  const key = getirbakimCacheKey({ q, oem, limit, vehicleTypeId })
+  const key = getirbakimCacheKey({ workshopId, q, oem, limit, vehicleTypeId })
   const cached = readGetirbakimCache(key)
   if (cached) return { products: cached, ok: true }
 
-  const { products, ok } = await getGetirbakimProvider().searchOutcome({ q, oem, limit, vehicleTypeId })
+  const { products, ok } = await getGetirbakimProvider().searchOutcome({ q, oem, limit, vehicleTypeId }, workshopId)
 
   // Başarılı boş sonuç da yazılır: "bu terim GetirBakım'da yok" bilgisi tekrar
   // tekrar dış çağrı yapılmasını engellemeye değer. ALINAMAYAN sonuç (zaman
@@ -72,21 +77,25 @@ function matchesResolvedId(product: GetirbakimProduct, id: string): boolean {
  */
 export async function resolveGetirbakimProduct(
   id: string,
-  sku?: string | null,
+  sku: string | null | undefined,
+  workshopId: string,
 ): Promise<GetirbakimProduct | null> {
   const needle = id.trim()
   if (!needle) return null
   const skuTrim = sku?.trim() || null
 
   if (skuTrim) {
-    const byOem = await searchGetirbakimProducts({ oem: skuTrim, limit: GETIRBAKIM_MAX_LIMIT })
+    const byOem = await searchGetirbakimProducts(
+      { oem: skuTrim, limit: GETIRBAKIM_MAX_LIMIT },
+      workshopId,
+    )
     const hit = byOem.find((product) => matchesResolvedId(product, needle))
     if (hit) return hit
   }
 
-  const byQuery = await searchGetirbakimProducts({
-    q: skuTrim || needle,
-    limit: GETIRBAKIM_MAX_LIMIT,
-  })
+  const byQuery = await searchGetirbakimProducts(
+    { q: skuTrim || needle, limit: GETIRBAKIM_MAX_LIMIT },
+    workshopId,
+  )
   return byQuery.find((product) => matchesResolvedId(product, needle)) ?? null
 }

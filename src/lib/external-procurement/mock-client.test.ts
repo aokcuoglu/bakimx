@@ -13,10 +13,11 @@ describe("MockProcurementClient (contract v2.0)", () => {
 
   test("replays a known key and follows the DELETE table", async () => {
     const client = new MockProcurementClient()
-    const quote = await client.quoteOrder([{ selectedOfferId: "offer_x", quantity: 2 }])
+    const quote = await client.quoteOrder([{ selectedOfferId: "offer_x", quantity: 2 }], "cmworkshop0000000000000a")
     expect(quote.totals.grossKurus).toBe(quote.totals.netKurus + quote.totals.vatKurus + quote.totals.shippingKurus)
     const input = {
       idempotencyKey: "key-1", confirmationToken: quote.confirmationToken, shippingAddress: contractShippingAddress,
+      customerId: "cmworkshop0000000000000a",
       lines: [{ selectedOfferId: "offer_x", quantity: 2, expectedUnitNetKurus: quote.lines[0].unitNetKurus }],
     }
     const created = await client.createOrder(input)

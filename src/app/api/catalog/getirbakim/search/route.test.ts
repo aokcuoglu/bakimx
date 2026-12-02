@@ -59,3 +59,21 @@ test("başarılı boş sonuçta unavailable alanı yoktur (#1155)", async () => 
   const res = await GET(request())
   expect(await res.json()).toEqual({ products: [] })
 })
+
+test("dış çağrı kapının atölye kimliğini taşır; sorgudaki workshopId onu değiştiremez (#1205)", async () => {
+  const { GET } = await import("./route")
+  const seen: { url: string; customer: string | null }[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.push({ url: String(input), customer: new Headers(init?.headers).get("X-Partner-Customer-Id") })
+    return new Response(JSON.stringify({ products: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })
+  }) as typeof fetch
+
+  await GET(new Request("http://localhost/api/catalog/getirbakim/search?q=balata&workshopId=other"))
+
+  expect(seen).toHaveLength(1)
+  expect(seen[0].customer).toBe("w1")
+  expect(seen[0].url).not.toContain("other")
+})

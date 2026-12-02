@@ -127,11 +127,12 @@ class MockGetirbakimProvider implements GetirbakimProvider {
   readonly name = "mock" as const
 
   /** Demo veri yerel: her arama sonuç ALINMIŞ sayılır. */
-  async searchOutcome(input: GetirbakimSearchInput): Promise<GetirbakimSearchOutcome> {
-    return { products: await this.search(input), ok: true }
+  async searchOutcome(input: GetirbakimSearchInput, workshopId: string): Promise<GetirbakimSearchOutcome> {
+    return { products: await this.search(input, workshopId), ok: true }
   }
 
-  async search(input: GetirbakimSearchInput): Promise<GetirbakimProduct[]> {
+  /** Demo fiyatı atölyeye göre değişmez; `_workshopId` yalnız arayüz gereği. */
+  async search(input: GetirbakimSearchInput, _workshopId: string): Promise<GetirbakimProduct[]> {
     const limit = clampGetirbakimLimit(input.limit)
 
     const oem = input.oem?.trim()
@@ -175,7 +176,7 @@ class MockGetirbakimProvider implements GetirbakimProvider {
     }))
   }
 
-  async findOffersByPartNo(_partNo: string): Promise<GetirbakimExactOfferResult> {
+  async findOffersByPartNo(_partNo: string, _workshopId: string): Promise<GetirbakimExactOfferResult> {
     // Supplier modalında demo teklif gerçekmiş gibi gösterilmez.
     return { status: "no_match" }
   }
