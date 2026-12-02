@@ -15,7 +15,6 @@ import {
 import {
   readRegistrationOcrResponse,
   REGISTRATION_IMAGE_READ_MESSAGE,
-  REGISTRATION_READ_FAILED_MESSAGE,
   REGISTRATION_READ_NETWORK_MESSAGE,
 } from "@/lib/ocr/registration-capture-responses"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
