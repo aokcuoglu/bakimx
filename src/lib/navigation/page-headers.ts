@@ -177,6 +177,10 @@ export const SUB_PAGE_HEADERS: Readonly<Record<string, SubPageHeaderConfig>> = {
   "/vehicles/new": { parent: "/vehicles", title: "Yeni Araç", description: "Araç bilgilerini eksiksiz girin" },
   "/vehicles/[id]": { parent: "/vehicles", backLabel: "Araç Detayı" },
   "/vehicles/[id]/edit": { parent: "/vehicles/[id]", title: "Aracı Düzenle", crumb: "Düzenle" },
+  "/vehicles/[id]/passport": { parent: "/vehicles/[id]", title: "Servis Pasaportu" },
+  "/parts/[id]": { parent: "/parts" },
+  "/suppliers/[id]": { parent: "/suppliers" },
+  "/cashbox/payments/[id]": { parent: "/cashbox/payments" },
   "/technician/orders/[id]": { parent: "/technician" },
   "/quotes/new": { parent: "/quotes", title: "Yeni Teklif" },
   "/quotes/[id]": { parent: "/quotes" },
@@ -205,7 +209,12 @@ export const SUB_PAGE_HEADERS: Readonly<Record<string, SubPageHeaderConfig>> = {
  * kardeşler (`/customers/[id]` ↔ `/customers/balances`). Kendi başlığını
  * çizdikleri için çerçeveye girmezler.
  */
-export const UNFRAMED_STATIC_ROUTES: ReadonlySet<string> = new Set(["/customers/balances"])
+export const UNFRAMED_STATIC_ROUTES: ReadonlySet<string> = new Set([
+  "/customers/balances",
+  "/parts/new",
+  "/suppliers/new",
+  "/cashbox/payments/new",
+])
 
 const isDynamicSegment = (segment: string) => segment.startsWith("[") && segment.endsWith("]")
 

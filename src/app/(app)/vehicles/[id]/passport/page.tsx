@@ -7,6 +7,7 @@ import { calculateOrderTotals } from "@/lib/totals"
 import { quantityToNumber } from "@/lib/orders/quantity"
 import { getVehicleReminders } from "@/lib/reminders/queries"
 import { VehiclePassport } from "@/components/vehicles/vehicle-passport"
+import { detectPlate } from "@/lib/plate/country"
 import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 
 export const metadata = { title: "Araç Pasaportu" }
@@ -153,7 +154,7 @@ export default async function VehiclePassportPage({ params }: { params: Promise<
   }
 
   return (
-    <AppShell workshopName={workshop?.name} pageTitle="Servis Pasaportu" showGlobalSearch={false}>
+    <AppShell workshopName={workshop?.name} recordTitle={detectPlate(vehicle.plate).text} showGlobalSearch={false}>
       <VehiclePassport data={serialized} />
     </AppShell>
   )

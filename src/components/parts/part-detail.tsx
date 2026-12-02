@@ -10,7 +10,7 @@ import { StockStatusBadge } from "@/components/parts/stock-status-badge"
 import { StockMovementDialog } from "@/components/parts/stock-movement-dialog"
 import { formatPrice, formatStockQty } from "@/lib/parts/format"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
-import { ArrowLeft, Edit3, Package, DollarSign, Truck, History, Boxes, Archive, RotateCcw } from "lucide-react"
+import { Edit3, Package, DollarSign, Truck, History, Boxes, Archive, RotateCcw } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Movement = {
@@ -96,29 +96,15 @@ export function PartDetail({ part }: { part: PartType }) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center text-sm text-muted-foreground">
-        <Link href="/parts" className="hover:text-foreground inline-flex items-center gap-1">
-          <ArrowLeft className="size-3.5" />
-          Stok / Parçalar
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-foreground font-medium">{part.name}</span>
-      </div>
-
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xl sm:text-2xl font-bold text-foreground">{part.name}</h2>
-            <StockStatusBadge stockQty={part.stockQty} criticalStockQty={part.criticalStockQty} isActive={part.isActive} size="md" />
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {part.sku && <span className="font-mono text-xs">Kod: {part.sku}</span>}
-            {part.oemNo && <span className="font-mono text-xs">OEM: {part.oemNo}</span>}
-            {part.brand && <span>Marka: {part.brand}</span>}
-            {part.category && <span>Kategori: {part.category}</span>}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <StockStatusBadge stockQty={part.stockQty} criticalStockQty={part.criticalStockQty} isActive={part.isActive} size="md" />
+          {part.sku && <span className="font-mono text-xs">Kod: {part.sku}</span>}
+          {part.oemNo && <span className="font-mono text-xs">OEM: {part.oemNo}</span>}
+          {part.brand && <span>Marka: {part.brand}</span>}
+          {part.category && <span>Kategori: {part.category}</span>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setShowMovement(true)}>
             <Boxes className="size-3.5" /> Stok Hareketi
           </Button>
