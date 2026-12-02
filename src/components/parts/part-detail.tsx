@@ -148,7 +148,7 @@ export function PartDetail({ part }: { part: PartType }) {
             ) : null}
           </DetailPanel>
 
-          <DetailPanel title="Stok Hareketleri" count={part.movements.length}>
+          <DetailPanel title="Stok Hareketleri" count={Math.min(part.movements.length, 20)}>
             {part.movements.length === 0 ? (
               <DetailEmpty>Henüz stok hareketi yok</DetailEmpty>
             ) : (
@@ -197,7 +197,10 @@ export function PartDetail({ part }: { part: PartType }) {
                   end={formatPrice(sp.purchasePrice, sp.currency)}
                 />
               ))
-            ) : part.supplier ? (
+            ) : (
+              <DetailEmpty>Tedarikçi fiyatı girilmemiş.</DetailEmpty>
+            )}
+            {part.supplierPrices.length > 0 ? null : part.supplier ? (
               <>
                 <DetailField label="Tedarikçi">
                   <Button asChild variant="link" size="inline">

@@ -155,7 +155,7 @@ export function SupplierDetail({
             {supplier.email ? (
               <DetailField label="E-posta">
                 <Button asChild variant="link" size="inline">
-                  <a href={`mailto:${supplier.email}`} className="break-all">
+                  <a href={`mailto:${supplier.email}`} className="whitespace-normal break-all">
                     {supplier.email}
                   </a>
                 </Button>
@@ -168,7 +168,7 @@ export function SupplierDetail({
                     href={supplier.website.startsWith("http") ? supplier.website : `https://${supplier.website}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="break-all"
+                    className="whitespace-normal break-all"
                   >
                     {supplier.website}
                   </a>
@@ -176,7 +176,9 @@ export function SupplierDetail({
               </DetailField>
             ) : null}
             <DetailField label="İl / İlçe">{[supplier.city, supplier.district].filter(Boolean).join(" / ") || "—"}</DetailField>
-            <DetailField label="Adres">{supplier.address || "—"}</DetailField>
+            <DetailField label="Adres" stack>
+              {supplier.address || "—"}
+            </DetailField>
             <DetailField label="Vergi No">{supplier.taxNumber || "—"}</DetailField>
             <DetailField label="Vergi Dairesi">{supplier.taxOffice || "—"}</DetailField>
           </DetailPanel>
@@ -192,7 +194,9 @@ export function SupplierDetail({
                     key={p.id}
                     title={
                       <Button asChild variant="link" size="inline">
-                        <Link href={`/parts/${p.id}`}>{p.name}</Link>
+                        <Link href={`/parts/${p.id}`} className="min-w-0 whitespace-normal text-left [overflow-wrap:anywhere]">
+                          {p.name}
+                        </Link>
                       </Button>
                     }
                     sub={
@@ -201,6 +205,7 @@ export function SupplierDetail({
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <span
+                                role="img"
                                 tabIndex={0}
                                 className="mr-2 inline-block rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 aria-label="Varsayılan tedarikçi: parçanın alış fiyatı bu tedarikçiden alınır"
