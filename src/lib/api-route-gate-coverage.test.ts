@@ -97,7 +97,6 @@ const PREFIX_ALLOWLIST = new Map<string, string>([
   ["api/auth/", "Oturum açmamış kullanıcı akışları (giriş, kayıt, şifre sıfırlama)."],
   ["api/webhooks/", "Dış sistem çağrısı; kiracı oturumu yok, imza/anahtar ile korunur."],
   ["api/payments/tami/", "Ödeme sağlayıcı akışı; plan bitmiş atölye de ödeme yapabilmeli."],
-  ["api/checkout/", "Plan bitmiş atölyenin satın alma akışı; yazma kilidi uygulanamaz."],
   ["api/demo-ocr/", "Herkese açık demo; kiracı oturumu yok."],
   ["api/demo-request/", "Herkese açık demo talebi formu; kiracı oturumu yok."],
   ["api/support-request/", "Herkese açık destek formu; kiracı oturumu yok."],

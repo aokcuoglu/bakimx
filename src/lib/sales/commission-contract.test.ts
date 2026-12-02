@@ -42,9 +42,8 @@ describe("sales commission authorization and snapshot contract", () => {
     expect(commissionCall).toBeLessThan(transactionEnd)
   })
 
-  it("iki sipariş oluşturma yolu da KDV snapshot'ını sunucuda üretir", () => {
+  it("sipariş oluşturma yolu KDV snapshot'ını sunucuda üretir", () => {
     expect(source("src/app/(app)/billing/actions.ts")).toContain("createBillingTaxSnapshot(amountMinor)")
-    expect(source("src/app/api/checkout/route.ts")).toContain("createBillingTaxSnapshot(amountMinor)")
   })
 
   it("danışman ledger sorgusunu yalnız kendi advisorId değeriyle görür", () => {
