@@ -3,7 +3,71 @@ import {
   passportLinkDefaults,
   passportLinkPayload,
   passportLinkSchema,
-} from "./vehicle-passport"
+  passportTokenCreateSchema,
+  passportTokenUpdateSchema,
+} from "@/lib/validations/vehicle-passport"
+
+function firstMessage(schema: typeof passportTokenCreateSchema | typeof passportTokenUpdateSchema, input: unknown) {
+  const r = schema.safeParse(input)
+  expect(r.success).toBe(false)
+  return r.success ? "" : (r.error.issues[0]?.message ?? "")
+}
+
+describe("passportTokenCreateSchema (#1388)", () => {
+  test("boş gövde varsayılanları verir", () => {
+    const r = passportTokenCreateSchema.parse({})
+    expect(r.label).toBeNull()
+    expect(r.expiresAt).toBeNull()
+    expect(r.showPaymentStatus).toBe(false)
+    expect(r.showPhotos).toBe(true)
+  })
+  test("gün İstanbul gün sonuna çevrilir", () => {
+    expect(passportTokenCreateSchema.parse({ expiresAt: "2027-01-31" }).expiresAt?.toISOString()).toBe(
+      "2027-01-31T20:59:59.999Z",
+    )
+  })
+  test("etiket kırpılır", () => {
+    expect(passportTokenCreateSchema.parse({ label: "  Sigorta " }).label).toBe("Sigorta")
+  })
+  test("istemci gövdesi geçer", () => {
+    expect(passportTokenCreateSchema.safeParse(passportLinkPayload(passportLinkDefaults)).success).toBe(true)
+  })
+  test.each([
+    ["takvimde olmayan gün", { expiresAt: "2026-02-31" }],
+    ["tarih değil", { expiresAt: "yarın" }],
+    ["uzun etiket", { label: "a".repeat(101) }],
+    ["boolean olmayan seçenek", { showPhotos: "evet" }],
+    ["null gövde", null],
+  ])("%s Türkçe hata verir", (_n, input) => {
+    const msg = firstMessage(passportTokenCreateSchema, input)
+    expect(msg).not.toBe("")
+    expect(msg).not.toContain("Invalid")
+  })
+})
+
+describe("passportTokenUpdateSchema (#1388)", () => {
+  test("yalnız verilen alan döner", () => {
+    const r = passportTokenUpdateSchema.parse({ isActive: false })
+    expect(r).toEqual({ isActive: false })
+    expect(r.expiresAt).toBeUndefined()
+  })
+  test("expiresAt null süreyi kaldırır, gün gün sonuna çevrilir", () => {
+    expect(passportTokenUpdateSchema.parse({ expiresAt: null }).expiresAt).toBeNull()
+    expect(passportTokenUpdateSchema.parse({ expiresAt: "2027-01-31" }).expiresAt?.toISOString()).toBe(
+      "2027-01-31T20:59:59.999Z",
+    )
+  })
+  test.each([
+    ["takvimde olmayan gün", { expiresAt: "2026-02-31" }],
+    ["isActive string", { isActive: "evet" }],
+    ["uzun etiket", { label: "a".repeat(101) }],
+    ["dizi gövde", []],
+  ])("%s Türkçe hata verir", (_n, input) => {
+    const msg = firstMessage(passportTokenUpdateSchema, input)
+    expect(msg).not.toContain("Invalid")
+    expect(msg).not.toBe("")
+  })
+})
 
 describe("passportLinkSchema", () => {
   test("varsayılanlar geçerli", () => {
