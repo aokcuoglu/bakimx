@@ -273,7 +273,7 @@ istisnalar dosyadaki `ALLOWLIST`te gerekçesiyle durur.
 
 ## Kurallar
 
-- Toast kapatma düğmesi (#1289): görünür 20px; telefonda (<768px) 44px şeffaf
+- Toast kapatma düğmesi (#1289): görünür 20px; telefonda ve tablette (<1024px) 44px şeffaf
   `::before` ile dokunma alanı büyür (`globals.css`, ofsetler ekran kenarı için
   asimetrik). Düğmenin kendi ölçüsü değişmez.
 - Boyut sınıfları **çağrı yerinde ezilmez**. İhtiyacın olan ölçek yoksa varyant

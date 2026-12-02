@@ -653,12 +653,16 @@
   @apply !border-primary !bg-primary !text-primary-foreground;
 }
 
-/* Telefonda kapatma düğmesi 20px görünür kalır, dokunma alanı 44px'e şeffaf
-   ::before ile büyür (#1289). Düğme sonner'da `position: absolute` olduğundan
-   ::before'un kapsayıcısıdır. Ofsetler bilerek simetrik DEĞİL: düğme kartın sol
-   üst köşesine taşar; toast telefonda 16px sol / 12px üst boşlukla durur, bu
-   yüzden kutu ekran dışına çıkmasın diye soldan -9px, üstten -5px kaydırılır. */
-@media (max-width: 767px) {
+/* <1024px'te (telefon + tablet; `TOAST_TOP_WHEN_MODAL_QUERY` ile aynı değer,
+   `ui-contract.test.ts` eşitliği bekçiler) kapatma düğmesi 20px görünür kalır,
+   dokunma alanı 44px'e şeffaf ::before ile büyür (#1289). Düğme sonner'da
+   `position: absolute` olduğundan ::before'un kapsayıcısıdır. Ofsetler bilerek
+   simetrik DEĞİL: düğme kartın sol üst köşesine taşar; toast telefonda 16px sol /
+   12px üst boşlukla durur, bu yüzden kutu ekran dışına çıkmasın diye soldan -9px,
+   üstten -5px kaydırılır. Bu değerler sonner'ın kapatma düğmesi geometrisine
+   (absolute, 20×20, translate -35%) ve `sonner.tsx`teki `TOASTER_MOBILE_OFFSET`e
+   bağlıdır; soldan sağa (LTR) varsayar, RTL desteklenmez. */
+@media (max-width: 1023px) {
   .cn-toast[data-sonner-toast] [data-close-button]::before {
     content: "";
     position: absolute;

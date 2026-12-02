@@ -47,7 +47,7 @@ export const TOAST_HOTKEY = ["altKey", "KeyT"] as const
 export const TOAST_TOP_WHEN_MODAL_QUERY = "(max-width: 1023px)"
 
 /** Modal açıkken toast varsa ekran okuyucuya duyurulan kısayol ipucu (#1289). */
-export const TOAST_HOTKEY_HINT = "Bildirime gitmek için Alt+T, diyaloğa dönmek için Escape."
+export const TOAST_HOTKEY_HINT = "Bildirime gitmek için Alt+T'ye, diyaloğa dönmek için Escape'e basın."
 
 /** İpucu yalnız hem modal hem toast varken; aksi hâlde boş (canlı bölge sessiz). */
 export function toastHotkeyHint(modalOpen: boolean, toastCount: number): string {
