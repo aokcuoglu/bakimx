@@ -622,17 +622,22 @@ export function CatalogProductForm({
             />
 
             {form.watch("fitmentScope") === "vehicle_linked" && (
-              <div className="space-y-2">
-                <VehicleTypeSelector
-                  selectedIds={form.watch("vehicleTypeIds")}
-                  onChange={(ids) => form.setValue("vehicleTypeIds", ids)}
-                />
-                {form.watch("vehicleTypeIds").length === 0 && (
-                  <p className="text-sm text-destructive-strong">
-                    ⚠️ Hiçbir araç seçilmedi. Ürün kaydedilirse hiçbir yerde görünmez.
-                  </p>
+              <FormField
+                control={form.control}
+                name="vehicleTypeIds"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Uyumlu araç tipleri *</FormLabel>
+                    <FormControl>
+                      <VehicleTypeSelector ref={field.ref} selectedIds={field.value} onChange={field.onChange} />
+                    </FormControl>
+                    <FormDescription>
+                      Marka ve modeli arayıp araç tipini ekleyin. Ürün yalnız eklenen araçlarda görünür.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
                 )}
-              </div>
+              />
             )}
           </CardContent>
         </Card>

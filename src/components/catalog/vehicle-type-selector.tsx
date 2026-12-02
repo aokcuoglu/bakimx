@@ -4,28 +4,100 @@
 import { useState, useEffect } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { trIncludes } from "@/lib/tr-search"
 
-interface VehicleBrand {
-  id: number
-  name: string
-}
-
-interface VehicleModel {
-  id: number
-  name: string
-}
-
-interface VehicleType {
-  id: number
-  name: string
-}
+type CatalogOption = { id: number; name: string }
 
 interface VehicleTypeSelectorProps {
   selectedIds: number[]
   onChange: (ids: number[]) => void
+  id?: string
+  ref?: React.Ref<HTMLInputElement>
+  "aria-invalid"?: boolean
+  "aria-describedby"?: string
+}
+
+/** Türkçe I tuzağına dayanıklı ad süzgeci (#1124). */
+export function filterCatalogOption(item: CatalogOption, query: string): boolean {
+  return trIncludes(item.name, query)
+}
+
+export function modelPlaceholder(hasBrand: boolean, loading: boolean): string {
+  if (!hasBrand) return "Önce marka seçin"
+  if (loading) return "Modeller yükleniyor…"
+  return "Model ara veya seç"
+}
+
+export function typePlaceholder(hasModel: boolean, loading: boolean): string {
+  if (!hasModel) return "Önce model seçin"
+  if (loading) return "Araç tipleri yükleniyor…"
+  return "Araç tipi ara veya seç"
+}
+
+function CatalogCombobox({
+  items,
+  value,
+  onValueChange,
+  placeholder,
+  emptyText,
+  disabled,
+  ariaLabel,
+  loading,
+  ...inputProps
+}: {
+  items: CatalogOption[]
+  value: CatalogOption | null
+  onValueChange: (next: CatalogOption | null) => void
+  placeholder: string
+  emptyText: string
+  disabled?: boolean
+  ariaLabel: string
+  loading?: boolean
+  id?: string
+  ref?: React.Ref<HTMLInputElement>
+  "aria-invalid"?: boolean
+  "aria-describedby"?: string
+}) {
+  return (
+    <Combobox
+      items={items}
+      value={value}
+      onValueChange={onValueChange}
+      itemToStringLabel={(o: CatalogOption) => o.name}
+      isItemEqualToValue={(a: CatalogOption, b: CatalogOption) => a.id === b.id}
+      filter={filterCatalogOption}
+      disabled={disabled}
+    >
+      <ComboboxInput
+        className="w-full"
+        placeholder={placeholder}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-busy={loading || undefined}
+        {...inputProps}
+      />
+      <ComboboxContent>
+        <ComboboxEmpty>{emptyText}</ComboboxEmpty>
+        <ComboboxList>
+          {(o: CatalogOption) => (
+            <ComboboxItem key={o.id} value={o}>
+              {o.name}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
 }
 
 /** Tek kimlik: aynı kesintide paralel yüklemeler tek toast gösterir. */
@@ -42,17 +114,16 @@ function reportLoadError(label: string, error: unknown) {
   toast.error("Araç kataloğu yüklenemedi", { id: CATALOG_LOAD_ERROR_TOAST_ID })
 }
 
-export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelectorProps) {
-  const [brands, setBrands] = useState<VehicleBrand[]>([])
-  const [models, setModels] = useState<VehicleModel[]>([])
-  const [types, setTypes] = useState<VehicleType[]>([])
-  const [selectedBrand, setSelectedBrand] = useState<string>("")
-  const [selectedModel, setSelectedModel] = useState<string>("")
-  const [selectedType, setSelectedType] = useState<string>("")
+export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }: VehicleTypeSelectorProps) {
+  const [brands, setBrands] = useState<CatalogOption[]>([])
+  const [models, setModels] = useState<CatalogOption[]>([])
+  const [types, setTypes] = useState<CatalogOption[]>([])
+  const [selectedBrand, setSelectedBrand] = useState<CatalogOption | null>(null)
+  const [selectedModel, setSelectedModel] = useState<CatalogOption | null>(null)
+  const [selectedType, setSelectedType] = useState<CatalogOption | null>(null)
   const [typeNames, setTypeNames] = useState<Record<number, string>>({})
   const [loadingModels, setLoadingModels] = useState(false)
   const [loadingTypes, setLoadingTypes] = useState(false)
-  const loading = loadingModels || loadingTypes
 
   // Declare fetch functions before useEffect to avoid "accessed before declaration" errors.
   // Admin route'ları (#1295): marka/model/tip küresel referans verisidir; atölye
@@ -62,7 +133,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   // unmount) yükleme sessizce biter ve state'e yazmaz.
   const fetchBrands = async (signal: AbortSignal) => {
     try {
-      const data = await loadCatalog<{ brands?: VehicleBrand[] }>("/api/admin/vehicle-catalog/brands", signal)
+      const data = await loadCatalog<{ brands?: CatalogOption[] }>("/api/admin/vehicle-catalog/brands", signal)
       if (signal.aborted) return
       setBrands(data.brands || [])
     } catch (error) {
@@ -74,7 +145,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchModels = async (brandId: number, signal: AbortSignal) => {
     setLoadingModels(true)
     try {
-      const data = await loadCatalog<{ models?: VehicleModel[] }>(
+      const data = await loadCatalog<{ models?: CatalogOption[] }>(
         `/api/admin/vehicle-catalog/models?brandId=${brandId}`,
         signal,
       )
@@ -92,7 +163,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   const fetchTypes = async (modelId: number, signal: AbortSignal) => {
     setLoadingTypes(true)
     try {
-      const data = await loadCatalog<{ types?: VehicleType[] }>(
+      const data = await loadCatalog<{ types?: CatalogOption[] }>(
         `/api/admin/vehicle-catalog/types?modelId=${modelId}`,
         signal,
       )
@@ -129,46 +200,54 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const brandId = selectedBrand?.id
+  const modelId = selectedModel?.id
+
   useEffect(() => {
+    if (brandId == null) return
     const controller = new AbortController()
-    if (selectedBrand) {
-      fetchModels(Number(selectedBrand), controller.signal)
-      setSelectedModel("")
-      setTypes([])
-    } else {
-      setModels([])
-      setTypes([])
-    }
+    fetchModels(brandId, controller.signal)
     return () => {
       controller.abort()
       setLoadingModels(false)
     }
-  }, [selectedBrand])
+  }, [brandId])
 
   useEffect(() => {
+    if (modelId == null) return
     const controller = new AbortController()
-    if (selectedModel) {
-      fetchTypes(Number(selectedModel), controller.signal)
-      setSelectedType("")
-    } else {
-      setTypes([])
-    }
+    fetchTypes(modelId, controller.signal)
     return () => {
       controller.abort()
       setLoadingTypes(false)
     }
-  }, [selectedModel])
+  }, [modelId])
+
+  // Sıfırlamalar seçimle aynı render'da yapılır: eski markanın modelleri bir
+  // kare bile görünmez.
+  const handleBrandChange = (next: CatalogOption | null) => {
+    setSelectedBrand(next)
+    setSelectedModel(null)
+    setSelectedType(null)
+    setModels([])
+    setTypes([])
+    setLoadingModels(next != null)
+  }
+
+  const handleModelChange = (next: CatalogOption | null) => {
+    setSelectedModel(next)
+    setSelectedType(null)
+    setTypes([])
+    setLoadingTypes(next != null)
+  }
 
   const addType = () => {
     if (!selectedType) return
-    const typeId = Number(selectedType)
-    if (!selectedIds.includes(typeId)) {
-      const newIds = [...selectedIds, typeId]
-      onChange(newIds)
-      const typeName = types.find((t) => t.id === typeId)?.name || `Araç tipi #${typeId}`
-      setTypeNames({ ...typeNames, [typeId]: typeName })
+    if (!selectedIds.includes(selectedType.id)) {
+      onChange([...selectedIds, selectedType.id])
+      setTypeNames({ ...typeNames, [selectedType.id]: selectedType.name })
     }
-    setSelectedType("")
+    setSelectedType(null)
   }
 
   const removeType = (typeId: number) => {
@@ -181,44 +260,37 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <Select value={selectedBrand || ""} onValueChange={(v) => setSelectedBrand(v || "")}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Marka seçin" />
-          </SelectTrigger>
-          <SelectContent>
-            {brands.map((b) => (
-              <SelectItem key={b.id} value={String(b.id)}>
-                {b.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={selectedModel || ""} onValueChange={(v) => setSelectedModel(v || "")} disabled={!selectedBrand || loading}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Model seçin" />
-          </SelectTrigger>
-          <SelectContent>
-            {models.map((m) => (
-              <SelectItem key={m.id} value={String(m.id)}>
-                {m.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={selectedType || ""} onValueChange={(v) => setSelectedType(v || "")} disabled={!selectedModel || loading}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Araç tipi seçin" />
-          </SelectTrigger>
-          <SelectContent>
-            {types.map((t) => (
-              <SelectItem key={t.id} value={String(t.id)}>
-                {t.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CatalogCombobox
+          items={brands}
+          value={selectedBrand}
+          onValueChange={handleBrandChange}
+          placeholder="Marka ara veya seç"
+          emptyText="Marka bulunamadı"
+          ariaLabel="Marka"
+          id={id}
+          ref={ref}
+          {...aria}
+        />
+        <CatalogCombobox
+          items={models}
+          value={selectedModel}
+          onValueChange={handleModelChange}
+          placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
+          emptyText="Model bulunamadı"
+          ariaLabel="Model"
+          disabled={!selectedBrand || loadingModels}
+          loading={loadingModels}
+        />
+        <CatalogCombobox
+          items={types}
+          value={selectedType}
+          onValueChange={setSelectedType}
+          placeholder={typePlaceholder(selectedModel != null, loadingTypes)}
+          emptyText="Araç tipi bulunamadı"
+          ariaLabel="Araç tipi"
+          disabled={!selectedModel || loadingTypes}
+          loading={loadingTypes}
+        />
       </div>
 
       <Button type="button" onClick={addType} disabled={!selectedType} variant="outline" className="w-full">
@@ -238,7 +310,7 @@ export function VehicleTypeSelector({ selectedIds, onChange }: VehicleTypeSelect
                   size="icon-xs"
                   onClick={() => removeType(typeId)}
                   className="ml-1"
-                  aria-label="Kaldır"
+                  aria-label={`${typeNames[typeId] || `Araç tipi #${typeId}`} kaldır`}
                 >
                   <X className="size-3" />
                 </Button>
