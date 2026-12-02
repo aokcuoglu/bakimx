@@ -340,8 +340,9 @@
      altına düşer. Açıkça `auto` ver (Dialog/Sheet açıkken de eylem düğmesi çalışsın). */
   pointer-events: auto;
   /* <600px: sonner mobil offset'i kullanır. Açık Dialog/Sheet varken toaster
-     bu genişlikte üste geçer (`position="top-center"`, #1208) — diyalog alt
-     çubuğu aynı bantta duruyor; üst pay `sonner.tsx`teki `mobileOffset`ten gelir. */
+     <1024px'te üste geçer (`position="top-center"`, #1208/#1289) — diyalog alt
+     çubuğu ve alt nav aynı bantta duruyor; <600px'te üst pay `sonner.tsx`teki
+     `mobileOffset`ten, 600-1023px'te sonner'ın varsayılan üst payından gelir. */
   --mobile-offset-bottom: calc(78px + env(safe-area-inset-bottom)) !important;
   /* 600–1023px: masaüstü offset'i kullanılır ama alt nav hâlâ ekranda */
   --offset-bottom: calc(86px + env(safe-area-inset-bottom)) !important;
@@ -650,6 +651,26 @@
 
 .cn-toast[data-sonner-toast] [data-close-button]:hover {
   @apply !border-primary !bg-primary !text-primary-foreground;
+}
+
+/* <1024px'te (telefon + tablet; `TOAST_TOP_WHEN_MODAL_QUERY` ile aynı değer,
+   `ui-contract.test.ts` eşitliği bekçiler) kapatma düğmesi 20px görünür kalır,
+   dokunma alanı 44px'e şeffaf ::before ile büyür (#1289). Düğme sonner'da
+   `position: absolute` olduğundan ::before'un kapsayıcısıdır. Ofsetler bilerek
+   simetrik DEĞİL: düğme kartın sol üst köşesine taşar; toast telefonda 16px sol /
+   12px üst boşlukla durur, bu yüzden kutu ekran dışına çıkmasın diye soldan -9px,
+   üstten -5px kaydırılır. Bu değerler sonner'ın kapatma düğmesi geometrisine
+   (absolute, 20×20, translate -35%) ve `sonner.tsx`teki `TOASTER_MOBILE_OFFSET`e
+   bağlıdır; soldan sağa (LTR) varsayar, RTL desteklenmez. */
+@media (max-width: 1023px) {
+  .cn-toast[data-sonner-toast] [data-close-button]::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: -9px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .cn-toast[data-sonner-toast] [data-action] {
