@@ -1,11 +1,13 @@
 "use server"
 
 import { gateOkFalse, resolveGate, type GateOkFalse } from "@/lib/action-gate-result"
+import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod/v4"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
+import { userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam } from "@/lib/rbac"
 import { PERMISSIONS, actorCan, parsePermissions } from "@/lib/roles"
 
@@ -74,9 +76,10 @@ export async function saveWorkshopTeamAction(input: {
     revalidateTeams()
     return { ok: true, id }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Ekip kaydedilemedi."
-    if (message.includes("Unique constraint")) return { ok: false, error: "Bu ekip adı zaten var." }
-    return { ok: false, error: message }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return { ok: false, error: "Bu ekip adı zaten var." }
+    }
+    return { ok: false, error: userErrorMessage(error, "Ekip kaydedilemedi.") }
   }
 }
 
@@ -96,7 +99,7 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
     revalidateTeams()
     return { ok: true }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Ekip silinemedi." }
+    return { ok: false, error: userErrorMessage(error, "Ekip silinemedi.") }
   }
 }
 
@@ -120,7 +123,7 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     revalidateTeams()
     return { ok: true, id: team.id }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Üyeler eklenemedi." }
+    return { ok: false, error: userErrorMessage(error, "Üyeler eklenemedi.") }
   }
 }
 
@@ -140,6 +143,6 @@ export async function removeTeamMemberAction(teamId: string, userId: string): Pr
     revalidateTeams()
     return { ok: true }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Üye çıkarılamadı." }
+    return { ok: false, error: userErrorMessage(error, "Üye çıkarılamadı.") }
   }
 }

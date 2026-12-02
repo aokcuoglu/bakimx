@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { UserFacingError } from "@/lib/user-error"
 
 /**
  * Stok düşümü / iade yardimcilari. Yalnızca server action'lardan import edilir
@@ -45,13 +46,13 @@ export async function reserveStockInTx(
     where: { id: partId, workshopId, isActive: true },
   })
   if (!part) {
-    throw new Error("Parça bulunamadı veya pasif")
+    throw new UserFacingError("Parça bulunamadı veya pasif")
   }
 
   const previousQty = part.stockQty
   const newQty = previousQty - quantity
   if (newQty < 0) {
-    throw new Error(
+    throw new UserFacingError(
       `Yetersiz stok: ${part.name}. Mevcut: ${previousQty}, İhtiyaç: ${quantity}`,
     )
   }

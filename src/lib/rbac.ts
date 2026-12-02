@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db"
 import type { AuthUser } from "@/lib/auth"
 import { ROLE_RANK, actorCan, roleCan, type Permission } from "@/lib/roles"
 import { getEffectiveSeatLimit, getPlanState, seatLimitMessage, type PlanTier } from "@/lib/plan"
+import { UserFacingError } from "@/lib/user-error"
 
 /**
  * Workshop-scoped role-based access control (server-only — imports prisma).
@@ -81,7 +82,7 @@ export function permissionError(
 /** Throws if the user may not manage the team. */
 export function assertCanManageTeam(user: AuthUser): void {
   if (!canManageTeam(user.role)) {
-    throw new Error("Bu işlem için yetkiniz yok.")
+    throw new UserFacingError("Bu işlem için yetkiniz yok.")
   }
 }
 
@@ -92,7 +93,7 @@ export function assertCanManageTeam(user: AuthUser): void {
  */
 export function assertCanAssignRole(actorRole: UserRole, targetRole: UserRole): void {
   if (ROLE_RANK[targetRole] > ROLE_RANK[actorRole]) {
-    throw new Error("Kendinizden yüksek bir rol atayamazsınız.")
+    throw new UserFacingError("Kendinizden yüksek bir rol atayamazsınız.")
   }
 }
 
