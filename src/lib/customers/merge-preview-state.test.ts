@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { BRANCH_CLOSED_DIGEST } from "@/lib/branches/branch-open"
-import { mergePreviewFailureState, PREVIEW_FAILED_MESSAGE } from "./merge-preview-state"
+import { isBranchClosedDigestError, mergePreviewFailureState, PREVIEW_FAILED_MESSAGE } from "./merge-preview-state"
 
 test("kapalı şube digest'i yönlendirme durumuna döner (#1309)", () => {
   const err = Object.assign(new Error("x"), { digest: BRANCH_CLOSED_DIGEST })
@@ -23,4 +23,12 @@ test("merge-preview.tsx yönlendirmede spinner'da kalmaz (#1309)", () => {
   expect(src).toContain("mergePreviewFailureState(")
   expect(src).toContain('href="/"')
   expect(src).toContain("Ana sayfaya git")
+})
+
+test("isBranchClosedDigestError yalnız kapalı şube digest'li Error'u tanır (#1345)", () => {
+  expect(isBranchClosedDigestError(Object.assign(new Error("x"), { digest: BRANCH_CLOSED_DIGEST }))).toBe(true)
+  expect(isBranchClosedDigestError(Object.assign(new Error("x"), { digest: "OTHER" }))).toBe(false)
+  expect(isBranchClosedDigestError(new Error(BRANCH_CLOSED_DIGEST))).toBe(false)
+  expect(isBranchClosedDigestError({ digest: BRANCH_CLOSED_DIGEST })).toBe(false)
+  expect(isBranchClosedDigestError(null)).toBe(false)
 })

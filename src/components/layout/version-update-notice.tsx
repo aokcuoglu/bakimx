@@ -8,6 +8,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { scheduleReload } from "@/lib/reload-with-stall"
 
 /**
  * "Yeni sürüm var — yenile" bildirimi (engellemeyen).
@@ -18,6 +19,8 @@ import { branchFetch } from "@/lib/branches/branch-closed-fetch"
  * kullanıcıya shadcn Alert gösterilir.
  *
  * Kasıtlı olarak YAPILMAYANLAR: modal yok, otomatik reload yok, geri sayım yok.
+ * "Şimdi Yenile" bir beforeunload korumasıyla iptal edilirse yükleme örtüsü
+ * `RELOAD_STALL_MS` sonra kalkar (`scheduleReload`, #1345).
  * Yarım kalmış bir iş emri/teklif formu varken zorla yenileme veri kaybettirir —
  * yenileme anını kullanıcı seçer. Bildirim bir kez gösterilir; kapatılırsa geri
  * gelmez (chunk hatası olursa `chunk-error.ts` ağı hâlâ altta duruyor).
@@ -40,18 +43,23 @@ export function VersionUpdateNotice({ loadedSignature }: { loadedSignature: stri
   const [visible, setVisible] = useState(false)
   const [reloading, setReloading] = useState(false)
 
+  const cancelReload = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => cancelReload.current?.(), [])
+
   function reloadWithOverlay() {
     if (reloading) return
     setReloading(true)
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    window.setTimeout(
-      () => {
-        window.location.reload()
-      },
-      reduced ? RELOAD_HOLD_REDUCED_MS : RELOAD_HOLD_MS,
-    )
+    cancelReload.current?.()
+    // Yenileme beforeunload korumasıyla iptal edilirse örtü kalkar, bildirim geri gelir (#1345).
+    cancelReload.current = scheduleReload({
+      reload: () => window.location.reload(),
+      onStalled: () => setReloading(false),
+      holdMs: reduced ? RELOAD_HOLD_REDUCED_MS : RELOAD_HOLD_MS,
+    })
   }
 
   useEffect(() => {

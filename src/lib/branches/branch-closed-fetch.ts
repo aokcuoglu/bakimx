@@ -19,7 +19,9 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * Gezinme iptal edilebilir (beforeunload korumaları: kullanıcı "Kal" derse sayfa
  * yaşar). Bu yüzden kurtarma kilidi `BRANCH_CLOSED_REARM_MS` sonra yeniden kurulur
  * ve o sürede bekletilen çağrılar `BRANCH_CLOSED_SESSION_MESSAGE` ile reddedilir:
- * çağıranın mevcut catch/finally'si çalışır, düğmeler sonsuza dek dönmez.
+ * çağıranın mevcut catch/finally'si çalışır, düğmeler sonsuza dek dönmez. Aynı anda
+ * reddedilen çağrıların her biri aynı metni toast'larsa `Toaster` yalnız ilkini
+ * bırakır (`duplicateToastIds`, #1345).
  *
  * Sunucuda (`window` yok) `branchFetch` düz `fetch`tir: yanıtı olduğu gibi döner,
  * kilide dokunmaz (#1294).
