@@ -627,9 +627,11 @@ export function CatalogProductForm({
                 name="vehicleTypeIds"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Uyumlu araç tipleri *</FormLabel>
+                    <FormLabel id="vehicle-type-ids-label">Uyumlu araç tipleri *</FormLabel>
                     <FormControl>
-                      <VehicleTypeSelector ref={field.ref} selectedIds={field.value} onChange={field.onChange} />
+                      <VehicleTypeSelector
+                        ref={field.ref}
+                        aria-labelledby="vehicle-type-ids-label" selectedIds={field.value} onChange={field.onChange} />
                     </FormControl>
                     <FormDescription>
                       Marka ve modeli arayıp araç tipini ekleyin. Ürün yalnız eklenen araçlarda görünür.

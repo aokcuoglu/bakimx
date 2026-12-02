@@ -12,7 +12,6 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox"
-import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { trIncludes } from "@/lib/tr-search"
 
@@ -25,6 +24,17 @@ interface VehicleTypeSelectorProps {
   ref?: React.Ref<HTMLInputElement>
   "aria-invalid"?: boolean
   "aria-describedby"?: string
+  /** Üç alanı saran grubun adı (FormLabel kimliği). */
+  "aria-labelledby"?: string
+}
+
+/**
+ * Base UI tek seçimde değer değişmese de `onValueChange` çağırır. Aynı markayı
+ * yeniden seçmek bağımlı alanları sıfırlamamalı: yükleme efekti kimliğe bağlı,
+ * kimlik değişmediği için tetiklenmez ve "yükleniyor" sonsuza kadar kalırdı.
+ */
+export function shouldResetDependents(current: CatalogOption | null, next: CatalogOption | null): boolean {
+  return (current?.id ?? null) !== (next?.id ?? null)
 }
 
 /** Türkçe I tuzağına dayanıklı ad süzgeci (#1124). */
@@ -114,7 +124,7 @@ function reportLoadError(label: string, error: unknown) {
   toast.error("Araç kataloğu yüklenemedi", { id: CATALOG_LOAD_ERROR_TOAST_ID })
 }
 
-export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }: VehicleTypeSelectorProps) {
+export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labelledby": labelledBy, ...aria }: VehicleTypeSelectorProps) {
   const [brands, setBrands] = useState<CatalogOption[]>([])
   const [models, setModels] = useState<CatalogOption[]>([])
   const [types, setTypes] = useState<CatalogOption[]>([])
@@ -226,6 +236,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }:
   // Sıfırlamalar seçimle aynı render'da yapılır: eski markanın modelleri bir
   // kare bile görünmez.
   const handleBrandChange = (next: CatalogOption | null) => {
+    if (!shouldResetDependents(selectedBrand, next)) return
     setSelectedBrand(next)
     setSelectedModel(null)
     setSelectedType(null)
@@ -235,23 +246,24 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }:
   }
 
   const handleModelChange = (next: CatalogOption | null) => {
+    if (!shouldResetDependents(selectedModel, next)) return
     setSelectedModel(next)
     setSelectedType(null)
     setTypes([])
     setLoadingTypes(next != null)
   }
 
-  const addType = () => {
-    if (!selectedType) return
-    if (!selectedIds.includes(selectedType.id)) {
-      onChange([...selectedIds, selectedType.id])
-      setTypeNames({ ...typeNames, [selectedType.id]: selectedType.name })
+  // Tip seçilir seçilmez eklenir; marka ve model kalır, art arda eklenebilir.
+  const handleTypeChange = (next: CatalogOption | null) => {
+    if (next && !selectedIds.includes(next.id)) {
+      onChange([...selectedIds, next.id])
+      setTypeNames((names) => ({ ...names, [next.id]: next.name }))
     }
     setSelectedType(null)
   }
 
   const removeType = (typeId: number) => {
-    onChange(selectedIds.filter((id) => id !== typeId))
+    onChange(selectedIds.filter((selectedId) => selectedId !== typeId))
     const newNames = { ...typeNames }
     delete newNames[typeId]
     setTypeNames(newNames)
@@ -259,7 +271,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }:
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div role="group" aria-labelledby={labelledBy} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <CatalogCombobox
           items={brands}
           value={selectedBrand}
@@ -284,7 +296,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }:
         <CatalogCombobox
           items={types}
           value={selectedType}
-          onValueChange={setSelectedType}
+          onValueChange={handleTypeChange}
           placeholder={typePlaceholder(selectedModel != null, loadingTypes)}
           emptyText="Araç tipi bulunamadı"
           ariaLabel="Araç tipi"
@@ -293,30 +305,28 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, ...aria }:
         />
       </div>
 
-      <Button type="button" onClick={addType} disabled={!selectedType} variant="outline" className="w-full">
-        Araç tipi ekle
-      </Button>
-
       {selectedIds.length > 0 && (
-        <div className="rounded-lg border border-border/50 bg-muted/30 p-3">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">Seçilen araçlar ({selectedIds.length}):</div>
-          <div className="flex flex-wrap gap-2">
-            {selectedIds.map((typeId) => (
-              <Badge key={typeId} variant="secondary" className="gap-1">
-                {typeNames[typeId] || `Araç tipi #${typeId}`}
-                <Button
-                  type="button"
-                  variant="destructive-ghost"
-                  size="icon-xs"
-                  onClick={() => removeType(typeId)}
-                  className="ml-1"
-                  aria-label={`${typeNames[typeId] || `Araç tipi #${typeId}`} kaldır`}
-                >
-                  <X className="size-3" />
-                </Button>
-              </Badge>
-            ))}
-          </div>
+        <div className="rounded-lg border border-border bg-muted p-3">
+          <div className="mb-2 text-xs font-medium text-muted-foreground-strong">Seçilen araçlar ({selectedIds.length})</div>
+          <ul className="space-y-1">
+            {selectedIds.map((typeId) => {
+              const name = typeNames[typeId] || `Araç tipi #${typeId}`
+              return (
+                <li key={typeId} className="flex items-center justify-between gap-2 rounded-md bg-card py-1 pl-3 pr-1 text-sm">
+                  <span className="min-w-0 break-words">{name}</span>
+                  <Button
+                    type="button"
+                    variant="destructive-ghost"
+                    size="icon"
+                    onClick={() => removeType(typeId)}
+                    aria-label={`${name} kaldır`}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       )}
     </div>

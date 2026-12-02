@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { filterCatalogOption, modelPlaceholder, typePlaceholder } from "./vehicle-type-selector"
+import { shouldResetDependents, filterCatalogOption, modelPlaceholder, typePlaceholder } from "./vehicle-type-selector"
 
 /**
  * #1295 — admin ürün formundaki araç tipi seçicisi var olmayan
@@ -128,5 +128,27 @@ describe("vehicle-type-selector aranabilir seçici (#1306)", () => {
     expect(form).toContain('name="vehicleTypeIds"')
     expect(form).not.toContain('setValue("vehicleTypeIds"')
     expect(form).not.toContain("⚠️")
+  })
+})
+
+describe("vehicle-type-selector aynı değer yeniden seçimi (#1306)", () => {
+  const a = { id: 1, name: "FIAT" }
+
+  test("aynı kimlik bağımlı alanları sıfırlamaz", () => {
+    expect(shouldResetDependents(a, { id: 1, name: "FIAT" })).toBe(false)
+    expect(shouldResetDependents(null, null)).toBe(false)
+  })
+
+  test("farklı kimlik ya da temizleme sıfırlar", () => {
+    expect(shouldResetDependents(a, { id: 2, name: "OPEL" })).toBe(true)
+    expect(shouldResetDependents(null, a)).toBe(true)
+    expect(shouldResetDependents(a, null)).toBe(true)
+  })
+
+  test("işleyiciler yardımcıyla erken döner, 'Araç tipi ekle' düğmesi yoktur", () => {
+    const source = readFileSync(SELECTOR, "utf8")
+    expect(source.match(/if \(!shouldResetDependents\(/g)).toHaveLength(2)
+    expect(source).not.toContain("Araç tipi ekle")
+    expect(source).not.toContain("Badge")
   })
 })
