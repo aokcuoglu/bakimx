@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/combobox"
 import { toast } from "sonner"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
-import { MODEL_SEARCH_DEBOUNCE_MS } from "@/lib/catalog/model-search"
+import { MODEL_SEARCH_DEBOUNCE_MS, modelHintText } from "@/lib/catalog/model-search"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { MODEL_SEARCH_MAX_LIMIT, MODEL_SEARCH_MAX_QUERY } from "@/lib/validations/vehicle-catalog"
 
@@ -51,10 +51,6 @@ export function filterTypeOption(item: CatalogOption, query: string): boolean {
 }
 
 export const MODEL_LOAD_ERROR_TEXT = "Modeller yüklenemedi. Tekrar deneyin."
-
-export function modelHintText(hasMore: boolean, count: number, limit: number = MODEL_SEARCH_MAX_LIMIT): string | null {
-  return hasMore && count > 0 ? `İlk ${limit} model gösteriliyor. Daraltmak için yazın.` : null
-}
 
 /** Ekran okuyucu durum metni (canlı bölge). */
 export function modelStatusText(
@@ -358,7 +354,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
 
   const modelState = modelLoadState(brandId ?? null, modelQuery, modelsSettled)
   const loadingModels = modelState === "loading"
-  const modelHint = modelHintText(modelsHasMore, models.length)
+  const modelHint = modelHintText(modelsHasMore, models.length, MODEL_SEARCH_MAX_LIMIT)
 
   return (
     <div className="space-y-3">

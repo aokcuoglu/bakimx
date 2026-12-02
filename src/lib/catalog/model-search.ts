@@ -1,5 +1,10 @@
 import { partSearchIncludes } from "@/lib/tr-search"
 
+/** Liste `limit` ile kesildiyse "ilk N model" ipucu metni, aksi halde null (#1342). */
+export function modelHintText(hasMore: boolean, count: number, limit: number): string | null {
+  return hasMore && count > 0 ? `İlk ${limit} model gösteriliyor. Daraltmak için yazın.` : null
+}
+
 /** Markanın model satırlarını tek okumada çekerken üst sınır (#1308). */
 export const MODEL_SCAN_CAP = 2000
 

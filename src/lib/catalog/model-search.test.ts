@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test"
-import { brandModelScanArgs, MODEL_SCAN_CAP, searchModels, WORKSHOP_MODEL_LIMIT } from "./model-search"
+import { brandModelScanArgs, MODEL_SCAN_CAP, modelHintText, searchModels, WORKSHOP_MODEL_LIMIT } from "./model-search"
 
 test("brandModelScanArgs reads one brand ordered by name under the scan cap", () => {
   expect(brandModelScanArgs(2)).toEqual({
@@ -48,4 +48,11 @@ test("searchModels reaches the 252nd model of a large brand", () => {
   expect(all.models).toHaveLength(200)
   expect(all.hasMore).toBe(true)
   expect(searchModels(big, "model 251", 200).models.map((m) => m.id)).toEqual([251])
+})
+
+test("modelHintText names the limit and only shows when truncated (#1342)", () => {
+  expect(modelHintText(true, 5, 100)).toBe("İlk 100 model gösteriliyor. Daraltmak için yazın.")
+  expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
+  expect(modelHintText(false, 5, 100)).toBeNull()
+  expect(modelHintText(true, 0, 100)).toBeNull()
 })

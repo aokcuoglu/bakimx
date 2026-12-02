@@ -12,8 +12,7 @@ import {
 } from "@/components/ui/combobox"
 import { trEquals, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
-import { MODEL_SEARCH_DEBOUNCE_MS, WORKSHOP_MODEL_LIMIT } from "@/lib/catalog/model-search"
-import { modelHintText } from "@/components/catalog/vehicle-type-selector"
+import { MODEL_SEARCH_DEBOUNCE_MS, modelHintText, WORKSHOP_MODEL_LIMIT } from "@/lib/catalog/model-search"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type Brand = { id: number; name: string }
