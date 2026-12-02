@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parseAdminModelSearchQuery } from "./vehicle-catalog"
+import { MODEL_SEARCH_MAX_QUERY, parseAdminModelSearchQuery, parseWorkshopModelSearchQuery } from "./vehicle-catalog"
 
 const parse = (qs: string) => parseAdminModelSearchQuery(new URLSearchParams(qs))
 
@@ -22,5 +22,24 @@ describe("parseAdminModelSearchQuery (#1308)", () => {
     expect(parse("brandId=1&limit=0").success).toBe(false)
     expect(parse("brandId=1&limit=201").success).toBe(false)
     expect(parse("brandId=1&limit=50").data?.limit).toBe(50)
+  })
+})
+
+describe("parseWorkshopModelSearchQuery (#1342)", () => {
+  const wparse = (qs: string) => parseWorkshopModelSearchQuery(new URLSearchParams(qs))
+
+  test("brandId katı pozitif tam sayıdır", () => {
+    for (const bad of ["", "brandId=0", "brandId=abc", "brandId=-3"]) {
+      expect(wparse(bad).success).toBe(false)
+    }
+    expect(wparse("brandId=7").success).toBe(true)
+  })
+
+  test("q kırpılır, uzunsa reddedilmeden kısaltılır, boşsa yok sayılır", () => {
+    expect(wparse("brandId=1&q=%20scenic%20")).toMatchObject({ success: true, data: { q: "scenic" } })
+    const long = wparse(`brandId=1&q=${"a".repeat(300)}`)
+    expect(long.success).toBe(true)
+    expect(long.data?.q).toHaveLength(MODEL_SEARCH_MAX_QUERY)
+    expect(wparse("brandId=1&q=%20%20").data?.q).toBeUndefined()
   })
 })
