@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 import { Button } from "@/components/ui/button"
 import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
@@ -12,6 +12,7 @@ type ExitProps = { exitHref: string; onExit?: never } | { onExit: () => void; ex
  * `recover` modül düzeyinde kararlı bir işlev olmalıdır. Gezinme iptal edilirse
  * dönen gösterge yerine elle çıkış düğmesi çıkar ve odak ona taşınır.
  * `exitHref` düz `<a>`dır: `next/link` yumuşak gezinmesi layout kurtarmasını çalıştırmaz.
+ * `secondaryAction` yalnız takılınca, çıkış kontrolünün yanında çizilir (#1345).
  */
 export function FullPageRecovery({
   title,
@@ -19,6 +20,7 @@ export function FullPageRecovery({
   recover,
   exitLabel,
   stalledMessage = "Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.",
+  secondaryAction,
   exitHref,
   onExit,
 }: {
@@ -27,6 +29,8 @@ export function FullPageRecovery({
   recover: () => boolean
   exitLabel: string
   stalledMessage?: string
+  /** Takılınca çıkış kontrolünün yanında gösterilen ek eylem (ör. taklitten çık). */
+  secondaryAction?: ReactNode
 } & ExitProps) {
   const stalled = useStalledRecovery(recover)
   const linkRef = useRef<HTMLAnchorElement>(null)
@@ -49,15 +53,18 @@ export function FullPageRecovery({
         ) : null}
       </div>
       {stalled ? (
-        exitHref !== undefined ? (
-          <Button asChild variant="navy">
-            <a ref={linkRef} href={exitHref}>{exitLabel}</a>
-          </Button>
-        ) : (
-          <Button ref={buttonRef} type="button" variant="navy" onClick={onExit}>
-            {exitLabel}
-          </Button>
-        )
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {exitHref !== undefined ? (
+            <Button asChild variant="navy">
+              <a ref={linkRef} href={exitHref}>{exitLabel}</a>
+            </Button>
+          ) : (
+            <Button ref={buttonRef} type="button" variant="navy" onClick={onExit}>
+              {exitLabel}
+            </Button>
+          )}
+          {secondaryAction}
+        </div>
       ) : (
         <div aria-hidden="true">
           <BrandSpinner size={40} />

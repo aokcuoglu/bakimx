@@ -1,9 +1,11 @@
 import { UserX } from "lucide-react"
+import { ExitImpersonationButton } from "@/components/layout/exit-impersonation-button"
 
 /**
  * Taklit edilen kullanıcı pasifken sayfa yerine gösterilir (#1230). Yönetici
- * oturumu çıkışa gönderilmez: bant (`ImpersonationBanner`) ile birlikte çizilir,
- * taklidi bitirme yolu bantta kalır.
+ * oturumu çıkışa gönderilmez: bant (`ImpersonationBanner`) ile birlikte çizilir;
+ * taklidi bitirme yolu hem bantta hem ekranın kendisinde (#1345). Layout bu ekranı
+ * yalnız `impersonatorAdminId` varken çizer.
  */
 export function UserInactiveScreen() {
   return (
@@ -15,10 +17,11 @@ export function UserInactiveScreen() {
         <div role="status" aria-live="polite" className="space-y-2">
           <h1 className="text-lg font-semibold text-foreground">Kullanıcı devre dışı</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Taklit ettiğiniz kullanıcının hesabı devre dışı bırakıldı; veri görüntülenemez. Üstteki
-            bantta bulunan Çık düğmesiyle taklidi bitirebilirsiniz.
+            Taklit ettiğiniz kullanıcının hesabı devre dışı bırakıldı; veri görüntülenemez. Aşağıdaki
+            düğmeyle ya da üstteki banttaki Çık ile taklidi bitirebilirsiniz.
           </p>
         </div>
+        <ExitImpersonationButton />
       </div>
     </div>
   )

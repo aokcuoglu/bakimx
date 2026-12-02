@@ -75,3 +75,43 @@ test("pasif kullanıcı: taklitte bilgi ekranı, gerçek kullanıcı session_ina
   expect(boundary).toContain("window.location.reload()")
   expect(boundary).toContain("Sayfayı yenile")
 })
+
+test("pasif kullanıcı yüzeyleri taklitten çıkışı sunar; yalnız taklitte erişilir (#1345)", () => {
+  const button = read("src/components/layout/exit-impersonation-button.tsx")
+  expect(button).toContain("stopImpersonation")
+  expect(button).toContain("Taklitten çık")
+  expect(button).toContain('from "@/app/admin/impersonation-actions"')
+  const boundary = read("src/components/layout/user-inactive-boundary.tsx")
+  expect(boundary).toContain("secondaryAction={<ExitImpersonationButton />}")
+  expect(read("src/components/layout/user-inactive-screen.tsx")).toContain("<ExitImpersonationButton />")
+  // Düğme koşulsuz çizilir; güvencesi iki yüzeyin de yalnız taklitte açılması.
+  const data = read("src/app/(app)/data.ts")
+  expect(data.match(/new UserInactiveError\(/g)).toHaveLength(1)
+  expect(data).toContain("!user.isActive && user.impersonatorAdminId) throw new UserInactiveError()")
+  const layout = read("src/app/(app)/layout.tsx")
+  const screen = layout.indexOf("<UserInactiveScreen />")
+  const gate = layout.lastIndexOf("if (user.impersonatorAdminId) {", screen)
+  expect(gate).toBeGreaterThan(-1)
+  // Ekran doğrudan taklit dalının içinde: araya yalnız `return (<>` ve bant girer.
+  expect(layout.slice(gate + "if (user.impersonatorAdminId) {".length, screen)).toMatch(
+    /^\s*return \(\s*<>\s*<ImpersonationBanner [^\n]*\/>\s*$/,
+  )
+  expect(layout.match(/<UserInactiveScreen \/>/g)).toHaveLength(1)
+  // Ek eylem yalnız takılınca, çıkış kontrolünün yanında.
+  const recovery = read("src/components/layout/full-page-recovery.tsx")
+  expect(recovery).toContain("{secondaryAction}")
+})
+
+test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (#1345)", () => {
+  const src = read("src/components/customers/merge-preview.tsx")
+  const confirm = src.slice(src.indexOf("function confirm()"), src.indexOf("const deleted ="))
+  expect(confirm).toContain("isBranchClosedDigestError(err)")
+  expect(confirm).toContain("setRedirecting(true)")
+  expect(src).toContain("<BranchClosedRedirectStatus stalled={stalled} />")
+})
+
+test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {
+  const src = read("src/components/ui/sonner.tsx")
+  expect(src).toContain("duplicateToastIds(")
+  expect(src).toContain("SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]")
+})
