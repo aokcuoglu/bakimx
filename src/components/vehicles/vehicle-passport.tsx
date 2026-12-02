@@ -2,6 +2,8 @@
 
 import { StatusPill } from "@/components/shared/status-badge"
 import { useState } from "react"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -48,6 +50,13 @@ import { VehiclePhotoGrid } from "@/components/vehicles/vehicle-photo-history"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import {
+  passportLinkDefaults,
+  passportLinkPayload,
+  passportLinkSchema,
+  type PassportLinkValues,
+} from "@/lib/validations/vehicle-passport"
 import { toast } from "sonner"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
@@ -153,6 +162,15 @@ type PassportData = {
   }
 }
 
+const VISIBILITY_OPTIONS = [
+  { name: "showServiceHistory", label: "Zaman Çizelgesi" },
+  { name: "showWorkOrders", label: "Araç Kabulleri" },
+  { name: "showDamages", label: "Hasarlar" },
+  { name: "showPhotos", label: "Fotoğraflar" },
+  { name: "showReminders", label: "Hatırlatmalar" },
+  { name: "showPaymentStatus", label: "Ödeme Durumu" },
+] as const satisfies readonly { name: keyof PassportLinkValues; label: string }[]
+
 export function VehiclePassport({ data }: { data: PassportData }) {
   const { vehicle, customer, intakes, reminders, tokens } = data
   const workOrders = intakes.filter((i) => i.order)
@@ -172,28 +190,18 @@ export function VehiclePassport({ data }: { data: PassportData }) {
   const [deleting, setDeleting] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
-  const [newLabel, setNewLabel] = useState("")
-  const [newExpiry, setNewExpiry] = useState("")
-  const [newVisibility, setNewVisibility] = useState({
-    showServiceHistory: true,
-    showWorkOrders: true,
-    showDamages: true,
-    showPhotos: true,
-    showReminders: true,
-    showPaymentStatus: false,
+  const form = useForm<PassportLinkValues>({
+    resolver: zodResolver(passportLinkSchema),
+    defaultValues: passportLinkDefaults,
   })
 
-  async function handleCreate() {
+  async function handleCreate(values: PassportLinkValues) {
     setCreating(true)
     try {
       const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: newLabel || undefined,
-          expiresAt: newExpiry || undefined,
-          ...newVisibility,
-        }),
+        body: JSON.stringify(passportLinkPayload(values)),
       })
       if (res.ok) window.location.reload()
       else toast.error("Paylaşım bağlantısı oluşturulamadı.")
@@ -501,6 +509,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                aria-label={t.isActive ? "Deaktif et" : "Aktif et"}
                                 onClick={() => handleToggle(t.id, t.isActive)}
                                 disabled={toggling === t.id}
                               >
@@ -518,6 +527,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                aria-label="Sil"
                                 onClick={() => setDeleteToken(t.id)}
                               >
                                 <Trash2 className="size-4" />
@@ -583,52 +593,77 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                   Yeni Pasaport Linki Oluştur
                 </Button>
               ) : (
-                <div className="border border-border rounded-md p-3 space-y-3">
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground mb-1 block">Etiket (opsiyonel)</label>
-                    <Input
-                      type="text"
-                      value={newLabel}
-                      onChange={(e) => setNewLabel(e.target.value)}
-                      placeholder="örn: Müşteri paylaşımı"
+                <Form {...form}>
+                  <form
+                    onSubmit={form.handleSubmit(handleCreate)}
+                    className="border border-border rounded-md p-3 space-y-3"
+                  >
+                    <FormField
+                      control={form.control}
+                      name="label"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs text-muted-foreground">Etiket (opsiyonel)</FormLabel>
+                          <FormControl>
+                            <Input type="text" placeholder="örn: Müşteri paylaşımı" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground mb-1 block">Son kullanma tarihi (opsiyonel)</label>
-                    <Input
-                      type="date"
-                      value={newExpiry}
-                      onChange={(e) => setNewExpiry(e.target.value)}
+                    <FormField
+                      control={form.control}
+                      name="expiresAt"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs text-muted-foreground">Son kullanma tarihi (opsiyonel)</FormLabel>
+                          <FormControl>
+                            <Input type="date" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground mb-2">Görünürlük</p>
-                    <div className="space-y-1.5">
-                      <VisibilityToggle label="Zaman Çizelgesi" checked={newVisibility.showServiceHistory} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showServiceHistory: v }))} />
-                      <VisibilityToggle label="Araç Kabulleri" checked={newVisibility.showWorkOrders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showWorkOrders: v }))} />
-                      <VisibilityToggle label="Hasarlar" checked={newVisibility.showDamages} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showDamages: v }))} />
-                      <VisibilityToggle label="Fotoğraflar" checked={newVisibility.showPhotos} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showPhotos: v }))} />
-                      <VisibilityToggle label="Hatırlatmalar" checked={newVisibility.showReminders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showReminders: v }))} />
-                      <VisibilityToggle label="Ödeme Durumu" checked={newVisibility.showPaymentStatus} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showPaymentStatus: v }))} />
+                    <fieldset className="space-y-1.5">
+                      <legend className="text-xs font-medium text-muted-foreground mb-2">Görünürlük</legend>
+                      {VISIBILITY_OPTIONS.map(({ name, label }) => (
+                        <FormField
+                          key={name}
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => (
+                            <FormItem className="flex items-center justify-between gap-2">
+                              <FormLabel className="flex-1 py-1.5 text-sm font-normal text-foreground cursor-pointer touch-manipulation">
+                                {label}
+                              </FormLabel>
+                              <FormControl>
+                                <Checkbox
+                                  checked={field.value}
+                                  onCheckedChange={(c) => field.onChange(c === true)}
+                                />
+                              </FormControl>
+                            </FormItem>
+                          )}
+                        />
+                      ))}
+                    </fieldset>
+                    <div className="flex gap-2">
+                      <Button type="submit" variant="navy" className="flex-1" disabled={creating}>
+                        {creating ? "Oluşturuluyor..." : "Oluştur"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setShowCreateForm(false)
+                          form.reset(passportLinkDefaults)
+                        }}
+                      >
+                        İptal
+                      </Button>
                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="navy"
-                      className="flex-1"
-                      onClick={handleCreate}
-                      disabled={creating}
-                    >
-                      {creating ? "Oluşturuluyor..." : "Oluştur"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => { setShowCreateForm(false); setNewLabel(""); setNewExpiry(""); }}
-                    >
-                      İptal
-                    </Button>
-                  </div>
-                </div>
+                  </form>
+                </Form>
               )}
             </CardContent>
           </Card>
@@ -743,17 +778,5 @@ function VisibilityBadge({ label }: { label: string }) {
     <span className="inline-flex items-center h-5 px-1.5 rounded text-[10px] font-medium bg-primary/10 text-primary-strong border border-primary/20">
       {label}
     </span>
-  )
-}
-
-function VisibilityToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-2 cursor-pointer">
-      <span className="text-sm text-foreground">{label}</span>
-      <Checkbox
-        checked={checked}
-        onCheckedChange={(c) => onChange(c === true)}
-      />
-    </label>
   )
 }
