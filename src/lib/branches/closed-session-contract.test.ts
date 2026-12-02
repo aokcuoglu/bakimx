@@ -100,6 +100,9 @@ test("pasif kullanıcı yüzeyleri taklitten çıkışı sunar; yalnız taklitte
   // Ek eylem yalnız takılınca, çıkış kontrolünün yanında.
   const recovery = read("src/components/layout/full-page-recovery.tsx")
   expect(recovery).toContain("{secondaryAction}")
+  // Telefonda tam genişlik, sm+ içerik genişliği.
+  expect(recovery).toContain("[&>*]:w-full sm:[&>*]:w-auto")
+  expect(button).toContain('className="w-full sm:w-auto"')
 })
 
 test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (#1345)", () => {
@@ -108,6 +111,25 @@ test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (
   expect(confirm).toContain("isBranchClosedDigestError(err)")
   expect(confirm).toContain("setRedirecting(true)")
   expect(src).toContain("<BranchClosedRedirectStatus stalled={stalled} />")
+  // Takılınca odak tek çıkış yoluna taşınır (FullPageRecovery ile aynı).
+  const status = src.slice(src.indexOf("function BranchClosedRedirectStatus("), src.indexOf("export function MergePreviewSummary("))
+  expect(status).toContain("if (stalled) linkRef.current?.focus()")
+  expect(status).toContain('<a ref={linkRef} href="/">Ana sayfaya git</a>')
+})
+
+test("kapalı-şube oturum notu bir kez duyurulur ve klavyeyle ulaşılır (#1345)", () => {
+  const note = read("src/components/branches/branch-closed-session-note.tsx")
+  expect(note).toContain('role={announce ? "alert" : undefined}')
+  expect(note).toContain('className="underline underline-offset-4"')
+  const src = read("src/components/parts/part-search-input.tsx")
+  // Popup portal'da: canlı not girdinin altında, popup'ın DIŞINDA durur.
+  const content = src.indexOf("<AutocompleteContent")
+  const live = src.indexOf('<BranchClosedSessionNote className="mt-1.5" />')
+  expect(live).toBeGreaterThan(-1)
+  expect(live).toBeLessThan(content)
+  // Popup kopyası duyurulmaz ve arama sürerken sökülmez (tuş vuruşunda yeniden bağlanmasın).
+  expect(src).toContain("<BranchClosedSessionNote announce={false}")
+  expect(src).not.toMatch(/getirbakimSessionClosed && !getirbakimSearching/)
 })
 
 test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {

@@ -30,6 +30,7 @@ export function scheduleReload(deps: {
   handles.push(
     setTimer(() => {
       deps.reload()
+      // Yenileme `stallMs`ten yavaşsa `onStalled` gezinme sürerken de çalışır (örtü erken kalkar); kabul edildi — ikinci reload yok.
       handles.push(setTimer(deps.onStalled, stallMs))
     }, deps.holdMs),
   )

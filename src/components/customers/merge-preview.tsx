@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useTransition, type ReactNode } from "react"
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -104,6 +104,13 @@ export function useCustomerMergePreview(survivorId: string | null, duplicateIds:
  * önce "yönlendiriliyor", gezinme iptal edilirse elle çıkış bağlantısı.
  */
 function BranchClosedRedirectStatus({ stalled }: { stalled: boolean }) {
+  const linkRef = useRef<HTMLAnchorElement>(null)
+
+  // FullPageRecovery ile aynı: takılma başladığında odak tek çıkış yoluna taşınır.
+  useEffect(() => {
+    if (stalled) linkRef.current?.focus()
+  }, [stalled])
+
   if (!stalled) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
@@ -115,12 +122,12 @@ function BranchClosedRedirectStatus({ stalled }: { stalled: boolean }) {
     <Alert variant="warning">
       <AlertTriangle />
       <AlertDescription className="space-y-2">
-        <div>{BRANCH_CLOSED_REDIRECT_MESSAGE}</div>
+        <div>Çalıştığınız şube kapatıldı.</div>
         <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
-        {/* Odak bilerek taşınmaz: bağlantı diyalog içinde, yerinde kalır; varsayılan boyut dokunma hedefi için. */}
+        {/* Varsayılan boyut dokunma hedefi için. */}
         <Button asChild variant="outline">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
-          <a href="/">Ana sayfaya git</a>
+          <a ref={linkRef} href="/">Ana sayfaya git</a>
         </Button>
       </AlertDescription>
     </Alert>

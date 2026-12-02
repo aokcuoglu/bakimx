@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button"
  */
 export function ExitImpersonationButton() {
   return (
-    <form action={stopImpersonation}>
-      <Button type="submit" variant="outline">
+    // Telefonda tam genişlik (dokunma hedefi, kurtarma ekranındaki birincil düğmeyle hizalı), sm+ içerik genişliği.
+    <form action={stopImpersonation} className="w-full sm:w-auto">
+      <Button type="submit" variant="outline" className="w-full sm:w-auto">
         Taklitten çık
       </Button>
     </form>

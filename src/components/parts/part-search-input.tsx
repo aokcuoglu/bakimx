@@ -506,6 +506,10 @@ export function PartSearchInput({
         {trailing}
       </AutocompleteInputGroup>
       )}
+      {/* Kapalı-şube oturum reddi (#1345): girdinin altında, `sessionClosed` sürdükçe
+          bağlı kalır — tuş vuruşunda yeniden duyurulmaz; popup portal'da olduğundan
+          bağlantıya girdiden Tab ile ulaşılır. */}
+      {getirbakimSessionClosed && <BranchClosedSessionNote className="mt-1.5" />}
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
@@ -675,11 +679,12 @@ export function PartSearchInput({
           {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
             <GetirbakimUnavailableNote className="border-t border-border" />
           )}
-          {getirbakimSessionClosed && !getirbakimSearching && (
-            // mousedown input'u blur edip popup'ı kapatır ve bağlantı tıklaması kaybolurdu;
-            // varsayılanı engellemek odağı inputta tutar, tıklama tam sayfa yüklemeyi yapar.
+          {getirbakimSessionClosed && (
+            // Görsel kopya (popup girdinin altındaki notu örter); duyuru ve klavye yolu
+            // girdinin altındaki nottadır. mousedown input'u blur edip popup'ı kapatır ve
+            // bağlantı tıklaması kaybolurdu; varsayılanı engellemek odağı inputta tutar.
             <div onMouseDown={(e) => e.preventDefault()}>
-              <BranchClosedSessionNote className="border-t border-border px-3 py-2" />
+              <BranchClosedSessionNote announce={false} className="border-t border-border px-3 py-2" />
             </div>
           )}
           {renderCreateActions(query)}

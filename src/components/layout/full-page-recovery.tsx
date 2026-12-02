@@ -53,7 +53,7 @@ export function FullPageRecovery({
         ) : null}
       </div>
       {stalled ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row [&>*]:w-full sm:[&>*]:w-auto">
           {exitHref !== undefined ? (
             <Button asChild variant="navy">
               <a ref={linkRef} href={exitHref}>{exitLabel}</a>

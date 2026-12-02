@@ -18,7 +18,7 @@ export function UserInactiveScreen() {
           <h1 className="text-lg font-semibold text-foreground">Kullanıcı devre dışı</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
             Taklit ettiğiniz kullanıcının hesabı devre dışı bırakıldı; veri görüntülenemez. Aşağıdaki
-            düğmeyle ya da üstteki banttaki Çık ile taklidi bitirebilirsiniz.
+            düğmeyi ya da üstteki banttaki Çık düğmesini kullanarak taklidi bitirebilirsiniz.
           </p>
         </div>
         <ExitImpersonationButton />
