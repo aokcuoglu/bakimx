@@ -41,11 +41,6 @@ const PREFIX_EXCLUDED: Record<string, string> = {
 
 /** Dosya (src'ye göreli) -> gerekçe (≥20 karakter). */
 const ALLOWLIST: Record<string, { reason: string; count: number }> = {
-  "lib/parts/bakimx-client.ts": {
-    reason:
-      "arama/eşleştirme catch'leri { status: \"error\" } durum nesnesi döner, metin hiçbir yerde çizilmez, bölüm gizlenir (#1322 kararı: sessiz)",
-    count: 2,
-  },
   "components/billing/resend-verify-button.tsx": {
     reason:
       "catch yalnız setState(\"error\") durum değeri yazar; sabit metin render'da, kilit ekranı kapalı şube oturumu değil (#1322 kararı: sessiz)",
