@@ -18,7 +18,7 @@ import { DashOrderStatus, surface } from "@/components/dashboard/surface"
 import { DetailPanel, DetailPill, OrderPaymentPill, detail } from "@/components/orders/order-detail-surface"
 import { orderListReturnHref } from "@/lib/orders/list-state"
 import { isUnassignedListHref } from "@/lib/orders/unassigned-in-service"
-import { DetailHeader, type DetailHeaderAction } from "@/components/orders/detail-header"
+import { DetailHeader, type DetailHeaderAction } from "@/components/shared/detail-header"
 import { OrderRecordRail } from "@/components/orders/order-record-rail"
 import {
   Camera,
