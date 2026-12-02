@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const root = join(import.meta.dir, "..", "..", "..")
@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8")
 
 test("paket siparişi toplamı = paket + ek özellik kalemleri; KDV snapshot'ı toplamdan (#1049)", () => {
   const src = read("src/app/(app)/billing/actions.ts")
-  expect(src).toContain("priceRenewalAddonLines(")
+  expect(src).toContain("priceRenewalOrderAddonLines(")
   expect(src).toContain("const amountMinor = packageAmountMinor + addonAmountMinor")
   expect(src).toContain("createBillingTaxSnapshot(amountMinor)")
   expect(src).toContain("addonLines.length > 0")
@@ -47,12 +47,16 @@ test("ilk satın almada seçilen ek özellikler fiyatlanmadan önce sunucuda do�
   const src = read("src/app/(app)/billing/actions.ts")
   const evalAt = src.indexOf("evaluatePackageAddonSelection(")
   expect(evalAt).toBeGreaterThan(-1)
-  expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
+  const priceAt = src.indexOf("priceRenewalOrderAddonLines(")
+  expect(priceAt).toBeGreaterThan(-1)
+  expect(evalAt).toBeLessThan(priceAt)
   expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
   // Kalem anahtarları saf yardımcıdan gelir (davranış: addon-pricing.test.ts).
-  const composeAt = src.indexOf("packageOrderAddonKeys(renewalAtPricing.keys, selection.keys)")
+  const composeAt = src.indexOf("selectedKeys: selection.keys")
   expect(composeAt).toBeGreaterThan(evalAt)
-  expect(composeAt).toBeGreaterThan(src.indexOf("priceRenewalAddonLines("))
+  expect(composeAt).toBeGreaterThan(priceAt)
+  const renewalAt = src.indexOf("renewal: renewalAtPricing")
+  expect(renewalAt).toBeGreaterThan(priceAt)
   // Tutar istemciden gelmez: şema yalnız anahtar taşır.
   expect(read("src/lib/validations/billing.ts")).toContain(".array(z.enum(ADDON_ORDER_KEYS))")
 })
@@ -87,10 +91,15 @@ test("ilk satın almada ek şube adedi fiyatlanmadan önce doğrulanır ve sipar
   const src = read("src/app/(app)/billing/actions.ts")
   const evalAt = src.indexOf("evaluateFirstPurchaseBranchSlots(")
   expect(evalAt).toBeGreaterThan(-1)
-  expect(evalAt).toBeLessThan(src.indexOf("priceRenewalAddonLines("))
+  const priceAt = src.indexOf("priceRenewalOrderAddonLines(")
+  expect(priceAt).toBeGreaterThan(-1)
+  expect(evalAt).toBeLessThan(priceAt)
   expect(evalAt).toBeGreaterThan(src.indexOf("duplicatePending"))
-  // Tek `multiBranch` kalemi: yenilenen ücretli hak + eklenen hak.
-  expect(src).toContain("paidBranchSlots: renewalAtPricing.paidBranchSlots + branchSelection.added")
+  // Tek `multiBranch` kalemi: yenilenen ücretli hak + eklenen hak (toplama
+  // `priceRenewalOrderAddonLines` içinde; davranış: addon-pricing.test.ts).
+  const pricing = src.slice(priceAt, src.indexOf("})", priceAt))
+  expect(pricing).toContain("renewal: renewalAtPricing")
+  expect(pricing).toContain("addedBranchSlots: branchSelection.added")
   // Aktivasyonun okuduğu işaret sipariş anında yazılır.
   const snapshot = src.slice(src.indexOf("const billingSnapshot = {"), src.indexOf("for (let attempt"))
   expect(snapshot).toContain("addedBranchSlots: branchSelection.added")
@@ -117,4 +126,83 @@ test("admin ek özellik MRR'ı yenilemenin girdilerinden okur; elle süzgeç yok
   // Eşliği tutan davranış testi revenue-split.test.ts'te bu ifadeyi birebir taklit eder.
   const actions = read("src/app/(app)/billing/actions.ts")
   expect(actions).toContain("effectiveRenewalAddonInputs(workshop)")
+})
+
+// ---------------------------------------------------------------------------
+// #1203: paket siparişinin ek özellik kalemlerinin TEK üreticisi
+// `priceRenewalOrderAddonLines`tır (addon-pricing.ts). Sunucu (createBillingOrder)
+// ve önizleme (sihirbaz, paket yönetimi) aynı fonksiyonu çağırır; anahtar
+// birleştirme (`packageOrderAddonKeys`) ve ham fiyatlama (`priceRenewalAddonLines`)
+// üretim kodunda başka yerde yeniden kurulamaz.
+//
+// Kör nokta: önceden birleştirilmiş anahtarları `renewal.keys`e verip
+// `selectedKeys: []` geçen bir çağrı yeri yakalanmaz; çıktısı yine aynıdır
+// (birleştirme küme birleşimi ve katalog sırasındadır, davranış:
+// addon-pricing.test.ts "birleştirme sırası, tekrar ve bilinmeyen anahtar").
+// ---------------------------------------------------------------------------
+
+const PRODUCER = "src/lib/billing/addon-pricing.ts"
+
+/** Ham fiyatlamayı üretici dışında çağırmasına izin verilen dosyalar (gerekçesiyle). */
+const ALLOWLIST: Record<string, string> = {
+  "src/lib/billing/revenue-split.ts":
+    "Admin MRR'ı sipariş değil hesap satırını fiyatlar; seçim ve eklenen hak yoktur, yenileme girdisini doğrudan fiyatlar",
+}
+
+function productionSources(): string[] {
+  const out: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules") continue
+        walk(rel)
+      } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|e2e)\.tsx?$/.test(entry.name)) {
+        out.push(rel)
+      }
+    }
+  }
+  walk("src")
+  return out
+}
+
+test("paket siparişi kalemleri tek üreticiden: birleştirme ve ham fiyatlama üretici dışında yok (#1203)", () => {
+  const files = productionSources()
+  expect(files).toContain(PRODUCER)
+  expect(files.length).toBeGreaterThan(100)
+  for (const reason of Object.values(ALLOWLIST)) expect(reason.length).toBeGreaterThanOrEqual(20)
+  for (const allowed of Object.keys(ALLOWLIST)) expect(read(allowed)).toContain("priceRenewalAddonLines(")
+
+  const mergeOffenders: string[] = []
+  const priceOffenders: string[] = []
+  for (const file of files) {
+    if (file === PRODUCER) continue
+    const src = read(file)
+    if (src.includes("packageOrderAddonKeys(")) mergeOffenders.push(file)
+    if (src.includes("priceRenewalAddonLines(") && !(file in ALLOWLIST)) priceOffenders.push(file)
+  }
+  expect(mergeOffenders).toEqual([])
+  expect(priceOffenders).toEqual([])
+})
+
+test("sunucu ve önizleme çağrı yerleri tek üreticiyi çağırır; eski sarmalayıcı yok (#1203)", () => {
+  for (const path of [
+    "src/app/(app)/billing/actions.ts",
+    "src/components/billing/purchase-wizard.tsx",
+    "src/components/billing/billing-plan-manager.tsx",
+    "src/components/billing/manage-plan-dialog.tsx",
+  ]) {
+    expect({ path, calls: read(path).includes("priceRenewalOrderAddonLines(") }).toEqual({ path, calls: true })
+  }
+  expect(read("src/components/billing/order-summary-lines.tsx")).not.toContain("renewalAddonLines")
+  expect(read(PRODUCER)).toContain("export function priceRenewalOrderAddonLines(")
+})
+
+test("üretici istemci paketine girebilir: Prisma yalnız tip, sunucu modülü yok (#1203)", () => {
+  const src = read(PRODUCER)
+  const prismaImports = src.split("\n").filter((l) => /from\s+["']@prisma\/client["']/.test(l))
+  expect(prismaImports.length).toBeGreaterThan(0)
+  for (const line of prismaImports) expect(line).toMatch(/^import type\s/)
+  expect(src).not.toMatch(/from\s+["']@\/lib\/db["']/)
+  expect(src).not.toMatch(/["']server-only["']/)
 })
