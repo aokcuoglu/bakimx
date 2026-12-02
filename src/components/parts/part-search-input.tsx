@@ -87,7 +87,13 @@ export function PartSearchInput({
   onSelectBakimxProduct,
   onSelectGetirbakimProduct,
   askGetirbakimSource = false,
+  collisionBoundary,
 }: {
+  /**
+   * Önerilen listenin sığması gereken alan (varsayılan: görünüm penceresi).
+   * Diyalogda gövde öğesi verilirse liste altbilgi düğmelerinin üstünde kalır.
+   */
+  collisionBoundary?: Element | null
   value: string
   /** Seçili parçanın numarası — input içinde öndeki mono çip olarak gösterilir. */
   sku?: string | null
@@ -509,6 +515,7 @@ export function PartSearchInput({
         categoryId != null) && (
         <AutocompleteContent
           collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}
+          collisionBoundary={collisionBoundary ?? undefined}
           // Alt sayfada yer dar: liste esner, "Oluştur" eylemleri altta kırpılmadan kalır.
           className={inBottomSheet ? "flex flex-col" : undefined}
         >

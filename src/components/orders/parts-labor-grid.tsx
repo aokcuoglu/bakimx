@@ -3311,13 +3311,20 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
   // Parça kataloğu kapalıysa TecDoc kimliği uçlara verilmez (#853).
   const tecdocTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
   const { refreshSignal, handleResultsCount } = useVehiclePartsPrefetch(tecdocTypeId != null, vehicle?.id)
+  // Öneri listesi diyalog gövdesinde kalsın; altbilgideki İptal/Kaydet'i örtmesin (#1361).
+  const [boundary, setBoundary] = useState<Element | null>(null)
+  const anchorRef = useCallback((el: HTMLDivElement | null) => {
+    setBoundary(el?.closest("[data-slot=edit-item-fields]") ?? null)
+  }, [])
   return (
+    <div ref={anchorRef}>
     <PartSearchInput
       value={text}
       sku={null}
       vehicleTypeId={tecdocTypeId}
       placeholder="Parça no, adı, marka veya OEM ara…"
       plain
+      collisionBoundary={boundary}
       onNameChange={setText}
       onSelectArticle={(article) => onPick(fillFromCatalogArticle(article))}
       onSelectStockPart={onStockPick}
@@ -3334,6 +3341,7 @@ function EditItemSearch({ vehicle, onPick, onStockPick, onShowDetail }: {
       refreshSignal={refreshSignal}
       onResultsCount={handleResultsCount}
     />
+    </div>
   )
 }
 
