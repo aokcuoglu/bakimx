@@ -28,7 +28,10 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * reddi sabit metinle yutardı ("Bir hata oluştu" ekranda, düğme sessizce açılır).
  * Catch gövdesi metni `branchFetchErrorMessage(err, "<yedek metin>")` ile kurar; kapı:
  * `branch-closed-catch-coverage.test.ts`. Yabancı `err.message` ("Failed to fetch")
- * asla gösterilmez, yalnız kurtarma metni ya da yedek.
+ * asla gösterilmez, yalnız kurtarma metni ya da yedek. `.catch(` zincirleri için de aynı
+ * kural (#1322): `branchFetch(…).then(…).catch(() => setX("sabit metin"))` yerine
+ * `.catch((err) => setX(branchFetchErrorMessage(err, "…")))`; metin basmayan (bayrak
+ * yazan, sessiz) zincirler serbesttir.
  *
  * Test: `createBranchClosedRecovery` ile (`isServer: () => false` vererek); tekil
  * `branchFetch`e bun test içinde branch_closed yanıtı VERME.
