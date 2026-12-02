@@ -14,7 +14,7 @@ import { formatPrice, formatStockQty } from "@/lib/parts/format"
 import { formatDeliveryDays, formatPaymentTermDays } from "@/lib/suppliers/format"
 import { formatDate } from "@/lib/utils-client"
 import type { CriticalSupplierPart } from "@/lib/suppliers/queries"
-import { ArrowLeft, Edit3, Truck, Settings2, FileText, Boxes, AlertTriangle, Archive, RotateCcw } from "lucide-react"
+import { Edit3, Truck, Settings2, FileText, Boxes, AlertTriangle, Archive, RotateCcw } from "lucide-react"
 
 type SupplierPart = {
   id: string
@@ -92,29 +92,15 @@ export function SupplierDetail({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center text-sm text-muted-foreground">
-        <Link href="/suppliers" className="hover:text-foreground inline-flex items-center gap-1">
-          <ArrowLeft className="size-3.5" />
-          Tedarikçiler
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-foreground font-medium">{supplier.name}</span>
-      </div>
-
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xl sm:text-2xl font-bold text-foreground">{supplier.name}</h2>
-            <SupplierStatusBadge isActive={supplier.isActive} size="md" />
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {supplier.categories.length > 0 && <span>Kategori: {supplier.categories.join(", ")}</span>}
-            {supplier.contactPerson && <span>Yetkili: {supplier.contactPerson}</span>}
-            {supplier.phone && <span>Telefon: {supplier.phone}</span>}
-            {supplier.city && <span>İl: {[supplier.city, supplier.district].filter(Boolean).join(" / ")}</span>}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <SupplierStatusBadge isActive={supplier.isActive} size="md" />
+          {supplier.categories.length > 0 && <span>Kategori: {supplier.categories.join(", ")}</span>}
+          {supplier.contactPerson && <span>Yetkili: {supplier.contactPerson}</span>}
+          {supplier.phone && <span>Telefon: {supplier.phone}</span>}
+          {supplier.city && <span>İl: {[supplier.city, supplier.district].filter(Boolean).join(" / ")}</span>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild>
             <Link href={`/suppliers/${supplier.id}/edit`}>
               <Edit3 className="size-3.5" /> Düzenle
@@ -123,11 +109,6 @@ export function SupplierDetail({
           <Button size="sm" variant="outline" onClick={handleToggleActive} disabled={toggling}>
             {supplier.isActive ? <Archive className="size-3.5" /> : <RotateCcw className="size-3.5" />}
             {supplier.isActive ? "Pasifleştir" : "Aktifleştir"}
-          </Button>
-          <Button size="sm" variant="outline" asChild>
-            <Link href="/suppliers">
-              <ArrowLeft className="size-3.5" /> Geri
-            </Link>
           </Button>
         </div>
       </div>
