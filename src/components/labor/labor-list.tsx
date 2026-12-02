@@ -84,7 +84,7 @@ export function LaborList({
   const isEmpty = items.length === 0
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 sm:flex-1">

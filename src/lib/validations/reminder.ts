@@ -55,3 +55,16 @@ export const reminderCreateSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["dueMileage"], message: "Planlanan tarih veya KM'den en az biri zorunludur" })
   }
 })
+
+export const reminderPostponeSchema = z.object({
+  dueDate: z.string(),
+  dueMileage: z.string().refine((v) => v === "" || (/^\d+$/.test(v) && Number(v) >= 1), "KM pozitif tam sayı olmalıdır"),
+}).superRefine((data, ctx) => {
+  if (data.dueDate.trim() === "" && data.dueMileage === "") {
+    const message = "Yeni tarih veya KM'den en az biri zorunludur"
+    ctx.addIssue({ code: "custom", path: ["dueDate"], message })
+    ctx.addIssue({ code: "custom", path: ["dueMileage"], message })
+  }
+})
+
+export type ReminderPostponeValues = z.infer<typeof reminderPostponeSchema>

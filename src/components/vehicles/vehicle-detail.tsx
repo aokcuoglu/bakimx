@@ -255,10 +255,10 @@ export function VehicleDetail({
                     {customerDisplayName(v.customer)}
                   </p>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-                    <span onClick={() => window.location.href = `tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary cursor-pointer">
+                    <a href={`tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
                       <Phone className="size-3" />
                       {v.customer.phone}
-                    </span>
+                    </a>
                     {v.customer.email ? (
                       <span className="truncate">{v.customer.email}</span>
                     ) : null}

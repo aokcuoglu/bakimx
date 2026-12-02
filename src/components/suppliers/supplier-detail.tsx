@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { SupplierStatusBadge } from "@/components/suppliers/supplier-status-badge"
 import { StockStatusBadge } from "@/components/parts/stock-status-badge"
@@ -13,7 +14,7 @@ import { formatPrice, formatStockQty } from "@/lib/parts/format"
 import { formatDeliveryDays, formatPaymentTermDays } from "@/lib/suppliers/format"
 import { formatDate } from "@/lib/utils-client"
 import type { CriticalSupplierPart } from "@/lib/suppliers/queries"
-import { ArrowLeft, Edit3, Truck, Settings2, FileText, Boxes, AlertTriangle, Archive, RotateCcw, DollarSign, ShoppingCart, HelpCircle } from "lucide-react"
+import { ArrowLeft, Edit3, Truck, Settings2, FileText, Boxes, AlertTriangle, Archive, RotateCcw } from "lucide-react"
 
 type SupplierPart = {
   id: string
@@ -90,7 +91,7 @@ export function SupplierDetail({
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
       <div className="flex items-center text-sm text-muted-foreground">
         <Link href="/suppliers" className="hover:text-foreground inline-flex items-center gap-1">
           <ArrowLeft className="size-3.5" />
@@ -114,20 +115,20 @@ export function SupplierDetail({
           </div>
         </div>
         <div className="flex gap-2">
-          <Link href={`/suppliers/${supplier.id}/edit`}>
-            <Button size="sm" variant="outline">
-              <Edit3 className="size-3.5 mr-1" /> Düzenle
-            </Button>
-          </Link>
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/suppliers/${supplier.id}/edit`}>
+              <Edit3 className="size-3.5" /> Düzenle
+            </Link>
+          </Button>
           <Button size="sm" variant="outline" onClick={handleToggleActive} disabled={toggling}>
-            {supplier.isActive ? <Archive className="size-3.5 mr-1" /> : <RotateCcw className="size-3.5 mr-1" />}
+            {supplier.isActive ? <Archive className="size-3.5" /> : <RotateCcw className="size-3.5" />}
             {supplier.isActive ? "Pasifleştir" : "Aktifleştir"}
           </Button>
-          <Link href="/suppliers">
-            <Button size="sm" variant="outline">
-              <ArrowLeft className="size-3.5 mr-1" /> Geri
-            </Button>
-          </Link>
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/suppliers">
+              <ArrowLeft className="size-3.5" /> Geri
+            </Link>
+          </Button>
         </div>
       </div>
 
@@ -199,9 +200,14 @@ export function SupplierDetail({
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-medium text-foreground truncate">{p.name}</span>
                           {p.isDefaultSupplier && (
-                            <Badge variant="secondary" className="text-[10px] shrink-0" title="Parçanın alış fiyatı bu tedarikçiden alınır">
-                              Varsayılan
-                            </Badge>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Badge variant="secondary" className="text-[10px] shrink-0" tabIndex={0}>
+                                  Varsayılan
+                                </Badge>
+                              </TooltipTrigger>
+                              <TooltipContent>Parçanın alış fiyatı bu tedarikçiden alınır</TooltipContent>
+                            </Tooltip>
                           )}
                           {p.sku && <span className="text-[10px] font-mono text-muted-foreground bg-border px-1.5 py-0.5 rounded shrink-0">{p.sku}</span>}
                           {p.oemNo && <span className="text-[10px] font-mono text-muted-foreground shrink-0">{p.oemNo}</span>}
@@ -298,31 +304,6 @@ export function SupplierDetail({
               </CardContent>
             </Card>
           )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <ShoppingCart className="size-4 text-muted-foreground" />
-                Satın Alma / Teklif
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button variant="outline" className="w-full justify-start" disabled>
-                <DollarSign className="size-3.5 mr-2" />
-                Teklif İste
-                <span className="ml-auto text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Yakında</span>
-              </Button>
-              <Button variant="outline" className="w-full justify-start" disabled>
-                <ShoppingCart className="size-3.5 mr-2" />
-                Satın Alma Talebi Oluştur
-                <span className="ml-auto text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Yakında</span>
-              </Button>
-              <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                <HelpCircle className="size-3" />
-                Satın alma ve teklif modülleri ilerleyen sürümlerde eklenecektir.
-              </p>
-            </CardContent>
-          </Card>
 
           <Card>
             <CardHeader>
