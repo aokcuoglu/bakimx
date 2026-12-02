@@ -19,3 +19,15 @@ describe("VehicleBrandModelPicker (#1124)", () => {
     expect(SRC).not.toMatch(/setBrandId\(b\.id\)\s*\n\s*setModels\(\[\]\)/)
   })
 })
+
+describe("VehicleBrandModelPicker (#1342)", () => {
+  it("yazarak marka değişince eski markanın modelleri ve sorgusu sıfırlanır", () => {
+    expect(SRC).toContain("if (!hit || hit.id !== brandId)")
+    expect(SRC).toContain('if (hit && hit.id !== brandId) setModelQuery("")')
+  })
+
+  it("100 ile kesilen liste ipucu gösterir", () => {
+    expect(SRC).toContain("modelHintText(modelsHasMore, models.length, WORKSHOP_MODEL_LIMIT)")
+    expect(SRC).toContain("text-muted-foreground")
+  })
+})

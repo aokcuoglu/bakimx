@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/combobox"
 import { toast } from "sonner"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
+import { MODEL_SEARCH_DEBOUNCE_MS, modelHintText } from "@/lib/catalog/model-search"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { MODEL_SEARCH_MAX_LIMIT, MODEL_SEARCH_MAX_QUERY } from "@/lib/validations/vehicle-catalog"
 
 type CatalogOption = { id: number; name: string }
@@ -38,9 +40,6 @@ export function shouldResetDependents(current: CatalogOption | null, next: Catal
   return (current?.id ?? null) !== (next?.id ?? null)
 }
 
-/** Model araması yazmayı bırakınca bu kadar bekler (#1308). */
-export const MODEL_SEARCH_DEBOUNCE_MS = 250
-
 /** Marka süzgeci: Türkçe I ve aksan duyarsız, ayraç yok sayar; sunucu model aramasıyla aynı kural (#1124, #1308). */
 export function filterCatalogOption(item: CatalogOption, query: string): boolean {
   return partSearchIncludes(item.name, query)
@@ -52,10 +51,6 @@ export function filterTypeOption(item: CatalogOption, query: string): boolean {
 }
 
 export const MODEL_LOAD_ERROR_TEXT = "Modeller yüklenemedi. Tekrar deneyin."
-
-export function modelHintText(hasMore: boolean, count: number): string | null {
-  return hasMore && count > 0 ? `İlk ${MODEL_SEARCH_MAX_LIMIT} model gösteriliyor. Daraltmak için yazın.` : null
-}
 
 /** Ekran okuyucu durum metni (canlı bölge). */
 export function modelStatusText(
@@ -296,18 +291,16 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const debouncedModelQuery = useDebouncedValue(modelQuery, modelQuery.trim() ? MODEL_SEARCH_DEBOUNCE_MS : 0)
   const brandId = selectedBrand?.id
   const modelId = selectedModel?.id
 
   useEffect(() => {
     if (brandId == null) return
     const controller = new AbortController()
-    const timer = setTimeout(() => fetchModels(brandId, modelQuery, controller.signal), modelQuery.trim() ? MODEL_SEARCH_DEBOUNCE_MS : 0)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [brandId, modelQuery])
+    fetchModels(brandId, debouncedModelQuery, controller.signal)
+    return () => controller.abort()
+  }, [brandId, debouncedModelQuery])
 
   useEffect(() => {
     if (modelId == null) return
@@ -361,7 +354,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
 
   const modelState = modelLoadState(brandId ?? null, modelQuery, modelsSettled)
   const loadingModels = modelState === "loading"
-  const modelHint = modelHintText(modelsHasMore, models.length)
+  const modelHint = modelHintText(modelsHasMore, models.length, MODEL_SEARCH_MAX_LIMIT)
 
   return (
     <div className="space-y-3">
