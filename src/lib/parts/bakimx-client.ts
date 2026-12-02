@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { BakimxCategoryNode, BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import {
+  branchFetch,
+  branchFetchErrorMessage,
+  isBranchClosedSessionError,
+} from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/bakimx/*` uçlarının İSTEMCİ tarafı (BAK-35).
@@ -15,13 +19,17 @@ import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-clos
  * 403 alacak bir istek daha atılırdı.
  *
  * Ağ/sunucu hatası da aynı şekilde SESSİZ boş listeye düşer, ama hatırlanmaz:
- * geçici bir hatanın kataloğu oturum boyunca kapatmaması için.
+ * geçici bir hatanın kataloğu oturum boyunca kapatmaması için. TEK İSTİSNA kapalı
+ * şube oturumudur (#1355): `session_closed` ayrı döner ve çağıran yüzey
+ * `BranchClosedSessionNote` basar — yoksa kullanıcı "sonuç yok" sanır.
  */
 
 export type BakimxFetchResult<T> =
   | { status: "ok"; data: T }
   | { status: "locked" }
   | { status: "error" }
+  /** Oturum reddi (kapalı şube, #1322): kapı kilidi DEĞİL, yapışkan DEĞİL; yüzey kurtarma notunu basar. */
+  | { status: "session_closed" }
 
 /** Kapı bu oturumda 403 döndü mü? Modül düzeyinde — her bileşen aynı cevabı paylaşır. */
 let gateLocked = false
@@ -48,9 +56,22 @@ async function getJson<T>(url: string, key: string): Promise<BakimxFetchResult<T
     const body = (await res.json()) as Record<string, unknown>
     const data = body?.[key]
     return Array.isArray(data) ? { status: "ok", data: data as T } : { status: "error" }
-  } catch {
-    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
-    return { status: "error" }
+  } catch (err) {
+    return isBranchClosedSessionError(err) ? { status: "session_closed" } : { status: "error" }
+  }
+}
+
+/**
+ * Arama sonucunu görünüme çevirir: `locked` kapalı kapı ya da okunamayan uç
+ * (bölüm gizlenir), `sessionClosed` kapalı şube oturumu (kurtarma notu).
+ */
+export function bakimxSearchView<T>(
+  result: BakimxFetchResult<T[]>,
+): { products: T[]; locked: boolean; sessionClosed: boolean } {
+  return {
+    products: result.status === "ok" ? result.data : [],
+    locked: result.status !== "ok",
+    sessionClosed: result.status === "session_closed",
   }
 }
 
@@ -120,9 +141,8 @@ export async function fetchBakimxMatches(
     return typeof data === "object" && data !== null
       ? { status: "ok", data: data as Record<string, BakimxProductSummary> }
       : { status: "error" }
-  } catch {
-    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
-    return { status: "error" }
+  } catch (err) {
+    return isBranchClosedSessionError(err) ? { status: "session_closed" } : { status: "error" }
   }
 }
 
@@ -188,9 +208,11 @@ export function useBakimxCategories(
 ): {
   categories: BakimxCategoryNode[]
   locked: boolean
+  sessionClosed: boolean
 } {
   const [categories, setCategories] = useState<BakimxCategoryNode[]>([])
   const [locked, setLocked] = useState(false)
+  const [sessionClosed, setSessionClosed] = useState(false)
 
   useEffect(() => {
     if (!enabled) return
@@ -199,13 +221,14 @@ export function useBakimxCategories(
       if (!active) return
       setCategories(result.status === "ok" ? result.data : [])
       setLocked(result.status !== "ok")
+      setSessionClosed(result.status === "session_closed")
     })
     return () => {
       active = false
     }
   }, [enabled, vehicleTypeId])
 
-  return { categories, locked }
+  return { categories, locked, sessionClosed }
 }
 
 /**
@@ -219,12 +242,18 @@ export function useBakimxProductSearch(input: {
   categoryKey?: string | null
   limit?: number | null
   vehicleTypeId?: number | null
-}): { products: BakimxProductSummary[]; locked: boolean; searching: boolean } {
+}): {
+  products: BakimxProductSummary[]
+  locked: boolean
+  searching: boolean
+  sessionClosed: boolean
+} {
   const { enabled, categoryKey = null, limit = null, vehicleTypeId = null } = input
   const q = (input.q ?? "").trim()
   const [products, setProducts] = useState<BakimxProductSummary[]>([])
   const [locked, setLocked] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [sessionClosed, setSessionClosed] = useState(false)
   // Etkin olmayan/eşik altı sorguda temizliği effect'te değil render'da yapmamak
   // için son yayınlanan sorguyu takip ediyoruz (React Compiler render'da setState
   // yasaklıyor).
@@ -240,6 +269,7 @@ export function useBakimxProductSearch(input: {
       if (lastQueryRef.current !== null) {
         lastQueryRef.current = null
         setProducts([])
+        setSessionClosed(false)
         setSearching(false)
       }
       return
@@ -251,8 +281,10 @@ export function useBakimxProductSearch(input: {
       setSearching(true)
       void fetchBakimxProducts({ q, categoryKey, limit, vehicleTypeId }).then((result) => {
         if (!active) return
-        setProducts(result.status === "ok" ? result.data : [])
-        setLocked(result.status !== "ok")
+        const view = bakimxSearchView(result)
+        setProducts(view.products)
+        setLocked(view.locked)
+        setSessionClosed(view.sessionClosed)
         setSearching(false)
       })
     }, 300)
@@ -264,5 +296,5 @@ export function useBakimxProductSearch(input: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey])
 
-  return { products, locked, searching }
+  return { products, locked, searching, sessionClosed }
 }

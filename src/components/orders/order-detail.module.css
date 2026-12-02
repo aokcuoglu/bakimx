@@ -2,28 +2,9 @@
    çipler ve yerleşim arası tek 24px adım. Bölüm yığını (28px) ve kolon aralığı (24px) ayrı. */
 .flow { display:flex; flex-direction:column; gap:24px; min-width:0; }
 .stack { display:flex; flex-direction:column; gap:28px; }
-.header { display:grid; gap:12px; grid-template-areas:"crumb" "title" "sub" "actions"; min-width:0; }
-.crumb { grid-area:crumb; display:flex; align-items:center; gap:6px; min-width:0; font-size:15px; line-height:20px; color:var(--muted-foreground); }
 .hit { position:relative; }
 .hit::before { content:""; position:absolute; inset:-12px -6px; }
 @media (min-width:768px) { .hit::before { display:none; } }
-.crumbLink { color:var(--primary-strong); border-radius:4px; outline:none; white-space:nowrap; }
-.crumbLink:hover { text-decoration:underline; }
-.crumbLink:focus-visible { box-shadow:0 0 0 2px var(--ring); }
-.crumbCurrent { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--foreground); font-weight:500; }
-.titleRow { grid-area:title; display:flex; flex-direction:column; align-items:flex-start; gap:10px; min-width:0; }
-.title { min-width:0; font-size:30px; font-weight:700; line-height:1.08; letter-spacing:-0.035em; color:var(--foreground); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.sub { grid-area:sub; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; min-width:0; font-size:17px; line-height:1.35; color:var(--muted-foreground); }
-.subText { min-width:0; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.actions { grid-area:actions; display:flex; align-items:center; gap:8px; min-width:0; }
-.primaryAction { flex:1; min-width:0; }
-@media (min-width:640px) {
-  .header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"crumb crumb" "title actions" "sub sub"; align-items:center; column-gap:16px; }
-  .titleRow { flex-direction:row; align-items:center; gap:14px; }
-  .title { font-size:36px; }
-  .primaryAction { flex:none; }
-  .subText { display:block; -webkit-line-clamp:unset; text-overflow:ellipsis; white-space:nowrap; }
-}
 .kv { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; padding:10px 18px; font-size:15px; line-height:20px; }
 .kv + .kv { border-top:1px solid var(--dash-sep); }
 .kvLabel { flex:none; color:var(--muted-foreground); }

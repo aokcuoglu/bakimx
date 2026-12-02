@@ -29,6 +29,9 @@ import { findExactPlateMatch, type ExistingVehicleMatch } from "@/lib/search/exa
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { Alert } from "@/components/ui/alert"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const EXISTING_PLATE_DEBOUNCE_MS = 400
 
 export type InlineCreateResult = {
   customerId: string
@@ -165,30 +168,36 @@ export function InlineCreateModal({
     }, 0)
   }, [open, initialPlate, initialVin, fixedCustomer, entitlements.vinLookup]) // eslint-disable-line react-hooks/exhaustive-deps -- vinResolve is stable-shaped, re-running on its identity would loop
 
+  const normalizedPlate = normalizePlate(fields.plate)
+  const lookupPlate = normalizedPlate.length >= 5 ? normalizedPlate : ""
+  const debouncedPlate = useDebouncedValue(lookupPlate, lookupPlate ? EXISTING_PLATE_DEBOUNCE_MS : 0)
+
   // Plaka değişince mevcut aracı ara (debounce). contains araması → client'ta
-  // birebir plaka filtresi. Modal kapalıyken çalışmaz.
+  // birebir plaka filtresi. Modal kapalıyken çalışmaz. Yazarken önceki cleanup
+  // isteği iptal eder; yalnız canlı ve gecikmeli plaka eşitken aranır.
   useEffect(() => {
     if (!open) return
-    const plate = normalizePlate(fields.plate)
-    if (plate.length < 5) {
-      const t = setTimeout(() => setExistingMatch(null), 0)
-      return () => clearTimeout(t)
+    if (!lookupPlate) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setExistingMatch(null)
+      return
     }
-    let active = true
-    const t = setTimeout(() => {
-      branchFetch(`/api/search/customer-vehicle?q=${encodeURIComponent(plate)}`)
-        .then((r) => r.json())
-        .then((d: unknown) => {
-          if (!active) return
-          const results = Array.isArray((d as { results?: unknown })?.results)
-            ? (d as { results: UnifiedResult[] }).results
-            : []
-          setExistingMatch(findExactPlateMatch(results, fields.plate))
-        })
-        .catch(() => { if (active) setExistingMatch(null) })
-    }, 400)
-    return () => { active = false; clearTimeout(t) }
-  }, [open, fields.plate])
+    if (debouncedPlate !== lookupPlate) return
+    const controller = new AbortController()
+    branchFetch(`/api/search/customer-vehicle?q=${encodeURIComponent(lookupPlate)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => r.json())
+      .then((d: unknown) => {
+        if (controller.signal.aborted) return
+        const results = Array.isArray((d as { results?: unknown })?.results)
+          ? (d as { results: UnifiedResult[] }).results
+          : []
+        setExistingMatch(findExactPlateMatch(results, lookupPlate))
+      })
+      .catch(() => { if (!controller.signal.aborted) setExistingMatch(null) })
+    return () => controller.abort()
+  }, [open, lookupPlate, debouncedPlate])
 
   function applyOcr({ values, confidence: conf, owner }: RuhsattanOkuResult) {
     setFields((prev) => ({
