@@ -194,6 +194,8 @@ export default async function CheckoutPage({
 
   // Ayrı, bağlamsız bir "kilitli" sayfada bırakmak yerine /settings/billing'e yönlendirip
   // orada bir AlertDialog ile bilgilendiriyoruz (bkz. PendingOrderAlert).
+  // Yalnız sayfa yeniden açılınca çalışmalı; sipariş action'ı bu rotayı yeniden çizdirmez
+  // (#1312, src/lib/billing/checkout-done-panel-contract.test.ts).
   if (pendingOrder) {
     redirect("/settings/billing?pendingBlocked=1")
   }
