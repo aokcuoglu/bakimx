@@ -45,6 +45,11 @@ export function getHavaleInstructions(): HavaleInfo {
   }
 }
 
+/** IBAN ortamda tanımlı değilse getHavaleInstructions "—" döner; arayüz bunu ayırt eder. */
+export function isHavaleConfigured(havale: HavaleInfo): boolean {
+  return havale.iban !== "—"
+}
+
 export const manualHavaleProvider: PaymentProvider = {
   initiate({ amountMinor, reference }) {
     return {
