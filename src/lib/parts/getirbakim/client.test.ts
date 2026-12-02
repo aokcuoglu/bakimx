@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
+import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 import {
   fetchGetirbakimProducts,
   isGetirbakimGateLocked,
@@ -47,4 +48,12 @@ test("5xx, ağ hatası ve unavailable bayrağı unavailable olur, kapıyı kilit
 test("başarılı boş sonuç ok kalır", async () => {
   stub(() => json({ products: [] }))
   expect(await fetchGetirbakimProducts({ q: "balata" })).toEqual({ status: "ok", data: [] })
+})
+
+test("kurtarma reddi session_closed olur: unavailable değil, kapıyı kilitlemez (#1322)", async () => {
+  globalThis.fetch = (async () => {
+    throw new Error(BRANCH_CLOSED_SESSION_MESSAGE)
+  }) as typeof fetch
+  expect(await fetchGetirbakimProducts({ q: "balata" })).toEqual({ status: "session_closed" })
+  expect(isGetirbakimGateLocked()).toBe(false)
 })

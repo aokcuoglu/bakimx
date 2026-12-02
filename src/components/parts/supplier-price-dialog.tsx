@@ -17,7 +17,7 @@ import {
 } from "@/lib/parts/supplier-price-responses"
 import { transactionalAvailability } from "./supplier-offer-availability"
 import { formatTrDateTime } from "@/lib/format-date"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type PartInfo = { name: string; sku?: string | null; brand?: string | null }
 type SelectedOffer = { product: GetirbakimExactProduct; offer: GetirbakimOffer }
@@ -34,7 +34,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
   procurementExists?: boolean
 }) {
   const router = useRouter()
-  const [request, setRequest] = useState<{ partNo: string; result: OfferResponse } | null>(null)
+  const [request, setRequest] = useState<{ partNo: string; result: OfferResponse; errorText?: string } | null>(null)
   const [selected, setSelected] = useState<SelectedOffer | null>(null)
   const [quote, setQuote] = useState<Quote | null>(null)
   const [pending, setPending] = useState(false)
@@ -57,7 +57,11 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
       })
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") return
-        setRequest({ partNo, result: { status: "upstream_error", normalizedPartNo: partNo } })
+        setRequest({
+          partNo,
+          result: { status: "upstream_error", normalizedPartNo: partNo },
+          errorText: branchFetchErrorMessage(error, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."),
+        })
       })
     return () => controller.abort()
   }, [open, partNo, refreshCount])
@@ -153,7 +157,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
           {!loading && result?.status === "no_match" ? <StateMessage>Bu parça numarasıyla eşleşen GetirBakım ürünü bulunamadı.</StateMessage> : null}
           {!loading && result?.status === "not_configured" ? <StateMessage>GetirBakım katalog bağlantısı bu ortamda etkin değil. Tedarikçi teklifleri sorgulanamadı.</StateMessage> : null}
           {!loading && result?.status === "no_offers" ? <StateMessage>Ürün eşleşti ancak aktif tedarikçi teklifi bulunmuyor.</StateMessage> : null}
-          {!loading && result?.status === "upstream_error" ? <StateMessage error>Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin.</StateMessage> : null}
+          {!loading && result?.status === "upstream_error" ? <StateMessage error>{request?.errorText ?? "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."}</StateMessage> : null}
           {products.map((product) => (
             <section key={product.sourceProductId} className="space-y-2" aria-label={`${product.brandName || "Markasız"} teklifleri`}>
               <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
