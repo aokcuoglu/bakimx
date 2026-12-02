@@ -2,6 +2,7 @@
 
 import { useCallback, useRef } from "react"
 import { returnFocusTo } from "@/hooks/use-return-focus"
+import { OPEN_MODAL_CONTENT_SELECTOR } from "@/components/ui/toast-layer"
 
 type OpenerDocument = {
   activeElement: unknown
@@ -15,9 +16,29 @@ type OpenerElement = {
 }
 
 /** Pencere açılırken odağı tutan öğe; menü maddesiyse ayrıca menünün tetikleyici kimliği. */
-export type OpenerSnapshot = { element: OpenerElement | null; menuTriggerId: string | null }
+export type OpenerSnapshot = {
+  element: OpenerElement | null
+  menuTriggerId: string | null
+  /** Pencerenin altındaki açık modal içerikleri, en yakın olan önce; açan öğe kaybolduysa son yedek (#1330). */
+  parentModals: readonly OpenerElement[]
+}
 
-const EMPTY: OpenerSnapshot = { element: null, menuTriggerId: null }
+const EMPTY: OpenerSnapshot = { element: null, menuTriggerId: null, parentModals: [] }
+
+type ModalScope = { querySelectorAll: (selector: string) => ArrayLike<unknown> }
+
+/**
+ * `modal`ın altındaki açık modal içerikleri, en yakın olan önce. Yalnız paylaşılan
+ * modal içerikleri sayılır (`toast-layer`daki tanım): `role="dialog"` Popover'da da
+ * var. Portal içerikleri açılış sırasıyla `body`ye eklenir, yani listede öncekiler
+ * alt katmanlardır. Hiçbiri yoksa boş: Radix'in kendi dönüşü sürer.
+ */
+export function findParentModals(scope: ModalScope, modal: unknown): OpenerElement[] {
+  const open = Array.from(scope.querySelectorAll(OPEN_MODAL_CONTENT_SELECTOR))
+  const index = open.indexOf(modal)
+  if (index <= 0) return []
+  return open.slice(0, index).reverse().filter(isOpenerElement)
+}
 
 function isOpenerElement(value: unknown): value is OpenerElement {
   return typeof value === "object" && value !== null && "focus" in value && "isConnected" in value
@@ -29,14 +50,14 @@ function isOpenerElement(value: unknown): value is OpenerElement {
  * menü maddesiyse menü seçimle birlikte DOM'dan kalkar; menünün tetikleyicisinin
  * kimliği (`role="menu"` → `aria-labelledby`) yedek olarak saklanır.
  */
-export function captureOpener(doc: OpenerDocument): OpenerSnapshot {
+export function captureOpener(doc: OpenerDocument, parentModals: readonly OpenerElement[] = []): OpenerSnapshot {
   const active = doc.activeElement
-  if (!isOpenerElement(active) || active === doc.body) return EMPTY
+  if (!isOpenerElement(active) || active === doc.body) return { ...EMPTY, parentModals }
   const menuTriggerId = active.closest?.('[role="menu"]')?.getAttribute("aria-labelledby") ?? null
-  return { element: active, menuTriggerId }
+  return { element: active, menuTriggerId, parentModals }
 }
 
-/** Kapanışta odağın döneceği adaylar: önce açan öğe, o kalktıysa menünün tetikleyicisi, o da yoksa çağıranın kalıcı yedeği (mobil sheet'in içindeki açıcı sheet ile birlikte kalkar). */
+/** Kapanışta odağın döneceği adaylar: önce açan öğe, o kalktıysa menünün tetikleyicisi, sonra çağıranın kalıcı yedeği (mobil sheet'in içindeki açıcı sheet ile birlikte kalkar), en sonda üst modalın içeriği (#1330: gönderimle devre dışı kalan düğme açılışta odağı BODY'ye bırakır). */
 export function openerCandidates(
   snapshot: OpenerSnapshot,
   doc: Pick<OpenerDocument, "getElementById">,
@@ -44,7 +65,12 @@ export function openerCandidates(
 ) {
   const trigger = snapshot.menuTriggerId ? doc.getElementById(snapshot.menuTriggerId) : null
   const stable = fallback?.()
-  return [snapshot.element, isOpenerElement(trigger) ? trigger : null, isOpenerElement(stable) ? stable : null]
+  return [
+    snapshot.element,
+    isOpenerElement(trigger) ? trigger : null,
+    isOpenerElement(stable) ? stable : null,
+    ...snapshot.parentModals,
+  ]
 }
 
 /**
@@ -68,7 +94,7 @@ export function useOpenerFocus(
 
   const handleOpenAutoFocus = useCallback(
     (event: Event) => {
-      snapshot.current = captureOpener(document)
+      snapshot.current = captureOpener(document, findParentModals(document, event.target))
       onOpenAutoFocus?.(event)
     },
     [onOpenAutoFocus],
