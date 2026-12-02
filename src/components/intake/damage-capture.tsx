@@ -54,7 +54,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
     branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`).then(async response => {
       const data = await response.json()
       if (!alive) return
-      if (!response.ok) { setError(data.error || "Hasar kayıtları yüklenemedi"); return }
+      if (!response.ok) { setError(data.error || "Hasar kayıtları yüklenemedi. Tekrar deneyin."); return }
       setMarks(data.marks); setPhotos(data.photos); setBodyType(data.bodyType); setInspectionStatus(data.inspectionStatus); setInspectedAt(data.inspectedAt); setLoaded(true)
     }).catch(err => { if (alive) setError(branchFetchErrorMessage(err, "Hasar kayıtları yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.")) })
     return () => { alive = false }

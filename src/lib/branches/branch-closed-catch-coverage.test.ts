@@ -23,6 +23,7 @@ import { join } from "node:path"
  * - `branchFetch`i saran yardımcılar ve `Promise.all` köklü zincirler görünmez (#1322).
  * - Yalnız bayrak yazan zincir/catch (`setFailed(true)`) sabit içermediği için serbesttir.
  * - Bir değişkene atanıp sonra `.catch`lenen söz görünmez.
+ * - `.then(a, onRejected)`, `.then<T>(…)`, `?.catch(` ve `)!.catch(` biçimleri zinciri koparır.
  * - Zincirdeki dize/regex içi parantez geriye doğru eşlemeyi şaşırtabilir.
  * - `e.message` muafiyeti yabancı mesajı (Failed to fetch) geçirir.
  * - Sabit metin bir const/değişkense (`GENERIC_REQUEST_ERROR`) sabit sayılmaz.
@@ -41,7 +42,7 @@ const PREFIX_EXCLUDED: Record<string, string> = {
 const ALLOWLIST: Record<string, { reason: string; count: number }> = {
   "lib/parts/bakimx-client.ts": {
     reason:
-      "arama/eşleştirme catch'leri { status: \"error\" } durum nesnesi döner, metin çağıranın bileşeninde çizilir; metin hiçbir yerde çizilmez, bölüm gizlenir (#1322 kararı: sessiz)",
+      "arama/eşleştirme catch'leri { status: \"error\" } durum nesnesi döner, metin hiçbir yerde çizilmez, bölüm gizlenir (#1322 kararı: sessiz)",
     count: 2,
   },
   "components/billing/resend-verify-button.tsx": {
@@ -78,6 +79,14 @@ function walk(dir: string, out: string[] = []): string[] {
 
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1")
+}
+
+/** Yorum karakterlerini boşlukla değiştirir, satır sonlarını korur: ofset ve satır numaraları değişmez. */
+function blankComments(code: string): string {
+  const blank = (c: string) => c.replace(/[^\n]/g, " ")
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/(^|[^:"'`\\])(\/\/[^\n]*)/g, (_m, pre: string, c: string) => pre + blank(c))
 }
 
 const CATCH_RE = /\}\s*catch\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?::\s*\w+\s*)?\)\s*)?\{/g
@@ -169,7 +178,8 @@ function chainRoot(text: string, dotIdx: number): string {
 const CHAIN_CATCH_RE = /\.catch\s*\(/g
 
 /** `branchFetch` köklü zincirler: { satır, ihlal mi }. */
-function scanChains(text: string): { line: number; offender: boolean }[] {
+function scanChains(source: string): { line: number; offender: boolean }[] {
+  const text = blankComments(source)
   const out: { line: number; offender: boolean }[] = []
   for (const m of text.matchAll(CHAIN_CATCH_RE)) {
     if (chainRoot(text, m.index!) !== "branchFetch") continue
@@ -238,8 +248,8 @@ describe("branch-closed catch kapısı (#1303)", () => {
 
   test("sağlık kontrolü: branchFetch köklü .catch zincirleri bulunuyor", () => {
     const chains = files.flatMap((f) => scanChains(f.text))
-    // Ölçüm (#1322): 21 zincir; yürüyüş bozulursa sessizce 0'a düşmesin.
-    expect(chains.length).toBeGreaterThanOrEqual(17)
+    // Ölçüm (#1322): 22 zincir; yürüyüş bozulursa sessizce 0'a düşmesin.
+    expect(chains.length).toBeGreaterThanOrEqual(21)
   })
 
   test("desen: ihlali yakalar, geçerli biçimleri geçirir", () => {
@@ -262,6 +272,9 @@ describe("branch-closed catch kapısı (#1303)", () => {
   })
 
   test("desen: .catch zincirleri (#1322)", () => {
+    expect(
+      findChainCatchOffenders('branchFetch("/x")\n  .then((r) => r)\n  // karar notu\n  /* ek */\n  .catch(() => setX("Hata"))'),
+    ).toEqual([5])
     const chain = (cb: string) => `void branchFetch("/api/x")\n  .then((r) => r.json())\n  .catch(${cb})\n`
     expect(findChainCatchOffenders(chain('() => { toast.error("Hata") }'))).toEqual([3])
     expect(findChainCatchOffenders(chain('(error: unknown) => { setX({ status: "upstream_error" }) }'))).toEqual([3])

@@ -124,7 +124,7 @@ export function GetirbakimSourceDialog({
           </Button>
         ))}
         {lookupSessionClosed && (
-          <p role="alert" className="text-xs text-destructive-strong">
+          <p role="alert" className="text-sm text-destructive-strong">
             {BRANCH_CLOSED_SESSION_MESSAGE}
           </p>
         )}
