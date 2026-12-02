@@ -18,6 +18,7 @@ import {
 import { transactionalAvailability } from "./supplier-offer-availability"
 import { formatTrDateTime } from "@/lib/format-date"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { userErrorMessage } from "@/lib/user-error"
 
 type PartInfo = { name: string; sku?: string | null; brand?: string | null }
 type SelectedOffer = { product: GetirbakimExactProduct; offer: GetirbakimOffer }
@@ -72,7 +73,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
     try {
       const response = await branchFetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "quote", selectedOfferId: offer.selectedOfferId, quantity: purchaseQuantity }) })
       setQuote(await readQuoteResponse(response))
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Bağlayıcı fiyat alınamadı.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Bağlayıcı fiyat alınamadı.")) }
     finally { setPending(false) }
   }
 
@@ -127,7 +128,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
       idempotencyKey.current = null
       toast.success("Satın alma talebi oluşturuldu; tedarik bekleniyor.")
       onOpenChange(false); router.refresh()
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Satın alma talebi oluşturulamadı.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Satın alma talebi oluşturulamadı.")) }
     finally { setPending(false) }
   }
 

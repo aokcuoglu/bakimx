@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { UserFacingError } from "@/lib/user-error"
 import { readJsonObject } from "@/lib/http/json-response"
 import { PROCUREMENT_STATUSES } from "@/lib/external-procurement/types"
 
@@ -73,7 +74,7 @@ export type OfferResponse = z.infer<typeof offerResponseSchema>
 export type Quote = z.infer<typeof quoteSchema>
 export type CancellationResponse = z.infer<typeof cancellationResponseSchema>
 
-export class SupplierResponseError extends Error {
+export class SupplierResponseError extends UserFacingError {
   constructor(message: string, readonly code?: string) { super(message) }
 }
 

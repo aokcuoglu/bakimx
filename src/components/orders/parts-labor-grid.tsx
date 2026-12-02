@@ -111,6 +111,7 @@ import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import { createQuickPartAction } from "@/app/(app)/parts/actions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 type ItemType = "part" | "labor" | "external_labor"
 const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İşçilik", external_labor: "Dış İşçilik" }
@@ -2284,7 +2285,7 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
     try {
       const result = await readCancellationResponse(await post("cancel"))
       toast.success(result.cancellation === "CANCELLED" ? "GetirBakım siparişi iptal edildi." : "İptal talebi GetirBakım'a iletildi.")
-    } catch (error) { toast.error(error instanceof Error ? error.message : "İptal isteği iletilemedi.") }
+    } catch (error) { toast.error(userErrorMessage(error, "İptal isteği iletilemedi.")) }
     finally { setBusy(null); router.refresh() }
   }
   // Contract v2.0 has no webhooks: pull the current state from GetirBakım.
@@ -2294,10 +2295,10 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
       const response = await post("refresh")
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { error?: string } | null
-        throw new Error(data?.error || "Durum güncellenemedi.")
+        throw new UserFacingError(data?.error || "Durum güncellenemedi.")
       }
       router.refresh()
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Durum güncellenemedi.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Durum güncellenemedi.")) }
     finally { setBusy(null) }
   }
   return (
