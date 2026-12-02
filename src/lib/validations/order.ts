@@ -1,6 +1,7 @@
 import { z } from "zod/v4"
 import { ORDER_ITEM_UNITS } from "@/lib/orders/quantity"
 import { parseTRYToKurus } from "@/lib/money"
+import { REPLACEMENT_SOURCES } from "@/lib/orders/item-replace"
 
 /** Kuruş sütunları int4: üst sınır 20.000.000 ₺ (taşmadan önce anlamlı hata). */
 export const MAX_KURUS = 2_000_000_000
@@ -66,6 +67,17 @@ export const serviceOrderItemUpdateSchema = z.object({
   categoryId: z.coerce.number().int("Kategori id tam sayı olmalıdır").positive().nullable().optional(),
   // Katalogdan parça seçilince kurulur / serbest metne dönülünce (boş string) temizlenir.
   tecdocArticleId: z.coerce.number().int("TecDoc parça no tam sayı olmalıdır").positive().nullable().optional(),
+  /**
+   * Parçayı arama önerisiyle YERİNDE değiştirme (#1339). `source` gönderildiyse
+   * kalemin kimliği komple yenilenir; kimlik alanları (`partId`,
+   * `bakimxProductId`, `getirbakimProductId`, `tecdocArticleId`) o zaman
+   * birlikte okunur, boş = bağ yok. `source` olmadan kimlik alanı gönderilemez.
+   * `purchase` bilerek yok: dış alım kalemi değiştirilemez.
+   */
+  source: z.enum(REPLACEMENT_SOURCES, { error: "Geçersiz parça kaynağı" }).optional(),
+  partId: z.string().min(1).nullable().optional(),
+  bakimxProductId: z.string().min(1).nullable().optional(),
+  getirbakimProductId: z.string().min(1).nullable().optional(),
   /**
    * Satır KDV'ye tabi mi (BAK-53). `true`/alan yok → tabi; `false` → belgenin
    * KDV'si bu satıra uygulanmaz (src/lib/totals.ts tek karar noktası).
