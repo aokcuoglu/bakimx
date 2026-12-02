@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { shouldResetDependents, filterCatalogOption, modelPlaceholder, typePlaceholder } from "./vehicle-type-selector"
+import {
+  shouldResetDependents,
+  filterCatalogOption,
+  modelPlaceholder,
+  typePlaceholder,
+  modelsUrl,
+  modelQueryForInputChange,
+  modelLoadState,
+} from "./vehicle-type-selector"
 
 /**
  * #1295 — admin ürün formundaki araç tipi seçicisi var olmayan
@@ -150,5 +158,42 @@ describe("vehicle-type-selector aynı değer yeniden seçimi (#1306)", () => {
     expect(source.match(/if \(!shouldResetDependents\(/g)).toHaveLength(2)
     expect(source).not.toContain("Araç tipi ekle")
     expect(source).not.toContain("Badge")
+  })
+})
+
+describe("sunucu taraflı model araması (#1308)", () => {
+  test("modelsUrl q'yu kırpar, kodlar ve boşsa atlar", () => {
+    expect(modelsUrl(5, "")).toBe("/api/admin/vehicle-catalog/models?brandId=5")
+    expect(modelsUrl(5, " şk oda ")).toBe("/api/admin/vehicle-catalog/models?brandId=5&q=%C5%9Fk+oda")
+    const url = new URL(modelsUrl(5, "a".repeat(200)), "http://x")
+    expect(url.searchParams.get("q")).toHaveLength(80)
+  })
+
+  test("yalnız input-change sunucu sorgusu olur", () => {
+    expect(modelQueryForInputChange("cor", "input-change")).toBe("cor")
+    expect(modelQueryForInputChange("CORSA", "item-press")).toBe("")
+    expect(modelQueryForInputChange("", "none")).toBe("")
+  })
+
+  test("modelLoadState dört durumu ayırır", () => {
+    expect(modelLoadState(null, "", null)).toBe("idle")
+    expect(modelLoadState(1, "", null)).toBe("loading")
+    expect(modelLoadState(2, "", { brandId: 1, q: "" })).toBe("loading")
+    expect(modelLoadState(1, " co ", { brandId: 1, q: "" })).toBe("searching")
+    expect(modelLoadState(1, " co ", { brandId: 1, q: "co" })).toBe("ready")
+  })
+
+  test("marka süzgeci aksan ve Türkçe I duyarsız", () => {
+    expect(filterCatalogOption({ id: 1, name: "ŞKODA" }, "sko")).toBe(true)
+    expect(filterCatalogOption({ id: 2, name: "CITROËN" }, "citroen")).toBe(true)
+  })
+
+  test("kaynak: filter={null}, clearTimeout ve route sunucuda arar", () => {
+    expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filterCatalogOption}")
+    expect(readFileSync(SELECTOR, "utf8")).toContain("clearTimeout(")
+    const route = readFileSync(ADMIN_ROUTES[1], "utf8")
+    expect(route).toContain("parseAdminModelSearchQuery")
+    expect(route).toContain("searchModels(")
+    expect(route).not.toContain("limit: 200")
   })
 })

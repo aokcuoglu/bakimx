@@ -13,7 +13,8 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { toast } from "sonner"
-import { trIncludes } from "@/lib/tr-search"
+import { partSearchIncludes } from "@/lib/tr-search"
+import { MODEL_SEARCH_MAX_QUERY } from "@/lib/validations/vehicle-catalog"
 
 type CatalogOption = { id: number; name: string }
 
@@ -37,9 +38,37 @@ export function shouldResetDependents(current: CatalogOption | null, next: Catal
   return (current?.id ?? null) !== (next?.id ?? null)
 }
 
-/** Türkçe I tuzağına dayanıklı ad süzgeci (#1124). */
+/** Model araması yazmayı bırakınca bu kadar bekler (#1308). */
+export const MODEL_SEARCH_DEBOUNCE_MS = 250
+
+/** Türkçe I ve aksan tuzağına dayanıklı ad süzgeci; sunucu model aramasıyla aynı kural (#1124, #1308). */
 export function filterCatalogOption(item: CatalogOption, query: string): boolean {
-  return trIncludes(item.name, query)
+  return partSearchIncludes(item.name, query)
+}
+
+export function modelsUrl(brandId: number, query: string): string {
+  const params = new URLSearchParams({ brandId: String(brandId) })
+  const q = query.trim().slice(0, MODEL_SEARCH_MAX_QUERY)
+  if (q) params.set("q", q)
+  return "/api/admin/vehicle-catalog/models?" + params.toString()
+}
+
+/**
+ * Base UI öğe seçiminde ve blur/temizlemede de `onInputValueChange` çağırır;
+ * yalnız kullanıcının yazdığı metin sunucu sorgusu olur.
+ */
+export function modelQueryForInputChange(value: string, reason: string): string {
+  return reason === "input-change" ? value : ""
+}
+
+export function modelLoadState(
+  brandId: number | null,
+  query: string,
+  settled: { brandId: number; q: string } | null,
+): "idle" | "loading" | "searching" | "ready" {
+  if (brandId == null) return "idle"
+  if (settled?.brandId !== brandId) return "loading"
+  return settled.q === query.trim() ? "ready" : "searching"
 }
 
 export function modelPlaceholder(hasBrand: boolean, loading: boolean): string {
@@ -63,6 +92,9 @@ function CatalogCombobox({
   disabled,
   ariaLabel,
   loading,
+  searching,
+  onSearchChange,
+  footer,
   ...inputProps
 }: {
   items: CatalogOption[]
@@ -73,6 +105,11 @@ function CatalogCombobox({
   disabled?: boolean
   ariaLabel: string
   loading?: boolean
+  /** Sunucu araması sürüyor; alan kilitlenmez (odak kaybolmasın). */
+  searching?: boolean
+  /** Verilirse liste sunucuda süzülür: yazılan metin buraya gider. */
+  onSearchChange?: (query: string) => void
+  footer?: React.ReactNode
   id?: string
   ref?: React.Ref<HTMLInputElement>
   "aria-invalid"?: boolean
@@ -85,7 +122,13 @@ function CatalogCombobox({
       onValueChange={onValueChange}
       itemToStringLabel={(o: CatalogOption) => o.name}
       isItemEqualToValue={(a: CatalogOption, b: CatalogOption) => a.id === b.id}
-      filter={filterCatalogOption}
+      // Sunucu araması: Base UI süzülmüş listeyi önbelleğe alıp geç gelen öğeleri göstermez, filter={null} şart.
+      filter={onSearchChange ? null : filterCatalogOption}
+      onInputValueChange={
+        onSearchChange
+          ? (value, details) => onSearchChange(modelQueryForInputChange(value, details.reason))
+          : undefined
+      }
       disabled={disabled}
     >
       <ComboboxInput
@@ -93,7 +136,7 @@ function CatalogCombobox({
         placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel}
-        aria-busy={loading || undefined}
+        aria-busy={loading || searching || undefined}
         {...inputProps}
       />
       <ComboboxContent>
@@ -105,6 +148,7 @@ function CatalogCombobox({
             </ComboboxItem>
           )}
         </ComboboxList>
+        {footer}
       </ComboboxContent>
     </Combobox>
   )
@@ -132,7 +176,9 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const [selectedModel, setSelectedModel] = useState<CatalogOption | null>(null)
   const [selectedType, setSelectedType] = useState<CatalogOption | null>(null)
   const [typeNames, setTypeNames] = useState<Record<number, string>>({})
-  const [loadingModels, setLoadingModels] = useState(false)
+  const [modelQuery, setModelQuery] = useState("")
+  const [modelsSettled, setModelsSettled] = useState<{ brandId: number; q: string } | null>(null)
+  const [modelsHasMore, setModelsHasMore] = useState(false)
   const [loadingTypes, setLoadingTypes] = useState(false)
 
   // Declare fetch functions before useEffect to avoid "accessed before declaration" errors.
@@ -152,21 +198,21 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     }
   }
 
-  const fetchModels = async (brandId: number, signal: AbortSignal) => {
-    setLoadingModels(true)
+  const fetchModels = async (brandId: number, query: string, signal: AbortSignal) => {
     try {
-      const data = await loadCatalog<{ models?: CatalogOption[] }>(
-        `/api/admin/vehicle-catalog/models?brandId=${brandId}`,
+      const data = await loadCatalog<{ models?: CatalogOption[]; hasMore?: boolean }>(
+        modelsUrl(brandId, query),
         signal,
       )
       if (signal.aborted) return
       setModels(data.models || [])
+      setModelsHasMore(data.hasMore === true)
+      setModelsSettled({ brandId, q: query.trim() })
     } catch (error) {
       if (signal.aborted) return
       reportLoadError("Model yükleme hatası:", error)
-    } finally {
-      // İptalde bayrağı effect temizliği indirir; yeni yükleme kendi bayrağını kaldırmış olabilir.
-      if (!signal.aborted) setLoadingModels(false)
+      // Hata sonrası alan sonsuza dek kilitli kalmasın.
+      setModelsSettled({ brandId, q: query.trim() })
     }
   }
 
@@ -216,12 +262,12 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   useEffect(() => {
     if (brandId == null) return
     const controller = new AbortController()
-    fetchModels(brandId, controller.signal)
+    const timer = setTimeout(() => fetchModels(brandId, modelQuery, controller.signal), modelQuery.trim() ? MODEL_SEARCH_DEBOUNCE_MS : 0)
     return () => {
+      clearTimeout(timer)
       controller.abort()
-      setLoadingModels(false)
     }
-  }, [brandId])
+  }, [brandId, modelQuery])
 
   useEffect(() => {
     if (modelId == null) return
@@ -242,12 +288,15 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     setSelectedType(null)
     setModels([])
     setTypes([])
-    setLoadingModels(next != null)
+    setModelQuery("")
+    setModelsSettled(null)
+    setModelsHasMore(false)
   }
 
   const handleModelChange = (next: CatalogOption | null) => {
     if (!shouldResetDependents(selectedModel, next)) return
     setSelectedModel(next)
+    setModelQuery("")
     setSelectedType(null)
     setTypes([])
     setLoadingTypes(next != null)
@@ -269,6 +318,9 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
     setTypeNames(newNames)
   }
 
+  const modelState = modelLoadState(brandId ?? null, modelQuery, modelsSettled)
+  const loadingModels = modelState === "loading"
+
   return (
     <div className="space-y-3">
       <div role="group" aria-labelledby={labelledBy} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -288,10 +340,19 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
           value={selectedModel}
           onValueChange={handleModelChange}
           placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
-          emptyText="Model bulunamadı"
+          emptyText={modelState === "searching" ? "Aranıyor…" : "Model bulunamadı"}
           ariaLabel="Model"
           disabled={!selectedBrand || loadingModels}
           loading={loadingModels}
+          searching={modelState === "searching"}
+          onSearchChange={setModelQuery}
+          footer={
+            modelsHasMore ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                İlk 200 model gösteriliyor. Daraltmak için yazın.
+              </p>
+            ) : null
+          }
         />
         <CatalogCombobox
           items={types}
