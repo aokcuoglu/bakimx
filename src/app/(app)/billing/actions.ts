@@ -20,7 +20,7 @@ import { releaseExpiredAddonOrders } from "@/lib/billing/release-expired-addon-o
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { withDueAddonCancellationsApplied } from "@/lib/billing/apply-addon-cancellations"
 import { evaluateFirstPurchaseBranchSlots, maxPurchasableBranchSlots } from "@/lib/billing/branch-slots"
-import { effectiveRenewalAddonInputs, evaluatePackageAddonSelection, isAddonPeriodOpen, packageOrderAddonKeys, priceRenewalAddonLines } from "@/lib/billing/addon-pricing"
+import { effectiveRenewalAddonInputs, evaluatePackageAddonSelection, isAddonPeriodOpen, priceRenewalOrderAddonLines } from "@/lib/billing/addon-pricing"
 import { Prisma } from "@prisma/client"
 
 /**
@@ -172,10 +172,11 @@ export async function createBillingOrder(input: {
   // #1052: ücretli kısım, sipariş kilit altında açılırken yeniden doğrulanmak üzere saklanır.
   // #1121: tek `multiBranch` kalemi = yenilenen ücretli hak + bu siparişte eklenen hak.
   const renewalAtPricing = effectiveRenewalAddonInputs(workshop)
-  const addonLines = priceRenewalAddonLines({
-    keys: packageOrderAddonKeys(renewalAtPricing.keys, selection.keys),
+  const addonLines = priceRenewalOrderAddonLines({
+    renewal: renewalAtPricing,
+    selectedKeys: selection.keys,
+    addedBranchSlots: branchSelection.added,
     cycle,
-    paidBranchSlots: renewalAtPricing.paidBranchSlots + branchSelection.added,
   })
   const addonAmountMinor = addonLines.reduce((sum, l) => sum + l.amountMinor, 0)
   const amountMinor = packageAmountMinor + addonAmountMinor
