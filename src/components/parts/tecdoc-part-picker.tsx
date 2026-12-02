@@ -687,7 +687,7 @@ export function TecdocPartPicker({
                 </div>
                 {currentNodes.length === 0 && (
                   bakimxOnly && bakimxCategoriesClosed ? (
-                    <BranchClosedSessionNote />
+                    <BranchClosedSessionNote className="px-4 py-6 text-center" />
                   ) : (
                     <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                       {bakimxOnly ? "Listelenecek ürün bulunamadı." : "Alt kategori bulunamadı."}
