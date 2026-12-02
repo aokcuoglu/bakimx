@@ -46,6 +46,7 @@ import { CatalogLockedNote } from "@/components/parts/tecdoc-part-picker"
 import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import type { PickerVehicle } from "@/components/parts/tecdoc-part-picker"
 import { SupplierAutocompleteField } from "@/components/suppliers/supplier-autocomplete-field"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { formatTrDate } from "@/lib/format-date"
 import { kurusToLira, parseTRYToKurus } from "@/lib/money"
 import { partNameWithBrand } from "@/lib/ocr/part-box-result"
@@ -124,6 +125,8 @@ function BrandAutocompleteInput({ onBlur }: { onBlur: () => void }) {
     />
   )
 }
+
+const CODE_LOOKUP_DEBOUNCE_MS = 300
 
 /** Marka + kod çifti → karşılaştırma anahtarı (büyük/küçük harf, aksan, ayraç duyarsız). */
 function lookupKey(brand: string, sku: string): string {
@@ -230,6 +233,9 @@ export function PartAddForm({
   const autoPriceRef = useRef("")
 
   const currentKey = lookupKey(brandValue, skuValue)
+  const lookupEligible =
+    brandValue.trim() !== "" && normalizePartNo(skuValue).length >= CODE_LOOKUP_MIN_LEN
+  const debouncedKey = useDebouncedValue(currentKey, lookupEligible ? CODE_LOOKUP_DEBOUNCE_MS : 0)
   const fill = resolved?.key === currentKey ? resolved.fill : null
 
   function storeResolved(next: { key: string; fill: PartFill | null }) {
@@ -285,12 +291,14 @@ export function PartAddForm({
   }, [tecdocTypeId])
 
   // Marka + Stok kodu birebir arama (debounce). Sonuç yoksa serbest girişe devam.
+  // Yalnız canlı anahtar ve gecikmeli anahtar eşitken istek atılır: yazarken önceki
+  // cleanup isteği iptal eder, bayat yanıt ad/fiyat yazamaz.
   useEffect(() => {
-    if (!brandValue.trim() || normalizePartNo(skuValue).length < CODE_LOOKUP_MIN_LEN) return
-    const key = lookupKey(brandValue, skuValue)
+    if (!lookupEligible || debouncedKey !== currentKey) return
+    const key = currentKey
     if (resolvedKeyRef.current === key) return
     const controller = new AbortController()
-    const timer = setTimeout(async () => {
+    void (async () => {
       try {
         const qs = new URLSearchParams({ brand: brandValue.trim(), code: skuValue.trim() })
         if (tecdocTypeId != null) qs.set("vehicleTypeId", String(tecdocTypeId))
@@ -311,14 +319,11 @@ export function PartAddForm({
         // sonuç "bulunamadı" sayılır). İptal edilmiş istek sonuç yazmaz.
         if (!controller.signal.aborted) storeResolved({ key, fill: null })
       }
-    }, 300)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
+    })()
+    return () => controller.abort()
     // Tetikleyici yalnız marka/kod/araç; yardımcılar her render yeniden kurulur.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brandValue, skuValue, tecdocTypeId])
+  }, [currentKey, debouncedKey, tecdocTypeId])
 
   const brandNames = useMemo(() => brands.map((b) => b.name), [brands])
   const imageUrl = fill?.imageUrl && !brokenImages.has(fill.imageUrl) ? fill.imageUrl : null
@@ -328,10 +333,7 @@ export function PartAddForm({
   const nameLocked = fill != null && isCatalogNameLocked(source, fill.identity)
   // Geçerli marka+kod için arama bitmeden Ekle basılırsa eşleşen stok kartı
   // manuel satır olarak eklenirdi (stok düşmez): arama sürerken Ekle kapalıdır.
-  const lookupPending =
-    brandValue.trim() !== "" &&
-    normalizePartNo(skuValue).length >= CODE_LOOKUP_MIN_LEN &&
-    resolved?.key !== currentKey
+  const lookupPending = lookupEligible && resolved?.key !== currentKey
   const kindLabel = fill ? FILL_KIND_LABELS[fill.identity.kind] : null
   const shownError = error ?? addError ?? null
 
