@@ -35,6 +35,7 @@ import type { ArticleSummary, CategoryMatch, CategoryNode } from "@/lib/tecdoc/t
 import { CATEGORY_MATCH_LIMIT, searchCategoryTree } from "@/lib/tecdoc/tree"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branches/branch-open"
 import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
@@ -206,7 +207,7 @@ export function TecdocPartPicker({
       const base = `/api/tecdoc/categories?vehicleId=${tecdocTypeId}`
       const res = await branchFetch(supplierId != null ? `${base}&supplierId=${supplierId}` : base)
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Katalog yüklenemedi.")
+      if (!res.ok) throw new UserFacingError(data.error || "Katalog yüklenemedi.")
       let cats = (data.categories as CategoryNode[]) ?? []
       // Marka-filtreli ağaç best-effort (yalnız daha önce keşfedilmiş kategoriler;
       // sağlayıcıda marka→kategori ters-indeksi yok). Boş dönerse çıkmaz sokak
@@ -218,7 +219,7 @@ export function TecdocPartPicker({
       }
       setTree(cats)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Katalog yüklenemedi.")
+      setError(userErrorMessage(err, "Katalog yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       setLoading(false)
     }
@@ -332,7 +333,7 @@ export function TecdocPartPicker({
 
       if (!articlesRes.ok) {
         const articlesData = await articlesRes.json()
-        throw new Error(articlesData.error || "Parçalar yüklenemedi.")
+        throw new UserFacingError(articlesData.error || "Parçalar yüklenemedi.")
       }
       const articlesData = await articlesRes.json()
       setArticles(articlesData.articles as ArticleSummary[])
@@ -343,7 +344,7 @@ export function TecdocPartPicker({
       }
     } catch (err) {
       setStack((s) => s.slice(0, -1))
-      setError(err instanceof Error ? err.message : "Parçalar yüklenemedi.")
+      setError(userErrorMessage(err, "Parçalar yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       setLoading(false)
     }

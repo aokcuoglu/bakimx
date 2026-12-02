@@ -6,6 +6,7 @@ import type Konva from "konva"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { annotationHistory, emptyAnnotation, normalizedPoint, transformAnnotation, type AnnotationTool, type PhotoAnnotationDocument, type PhotoAnnotationShape } from "@/lib/image/photo-annotation"
 
 export interface PhotoEditorProps {
@@ -105,10 +106,10 @@ export default function PhotoEditor({ sourceUrl, initialAnnotation, onSave, onCa
     try {
       transformer.current?.nodes([])
       const blob = await stage.current.toBlob({ mimeType: "image/jpeg", quality: 0.85, pixelRatio: img.naturalWidth / w })
-      if (!(blob instanceof Blob)) throw new Error("Görsel oluşturulamadı")
+      if (!(blob instanceof Blob)) throw new UserFacingError("Görsel oluşturulamadı. Lütfen tekrar deneyin ya da başka bir fotoğraf seçin.")
       await onSave({ annotation: { version: 1, shapes: history.present }, derivative: blob })
       setBaseline(JSON.stringify(history.present))
-    } catch (e) { setError(e instanceof Error ? e.message : "Kaydedilemedi. Çizimler korundu; tekrar deneyebilirsiniz.") }
+    } catch (e) { setError(userErrorMessage(e, "Kaydedilemedi. Çizimler korundu; tekrar deneyebilirsiniz.")) }
     finally { setBusy(false); setSelected(null) }
   }
   const allShapes = draft ? [...history.present, draft] : history.present
