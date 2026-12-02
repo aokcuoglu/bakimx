@@ -544,21 +544,24 @@ export function PartSearchInput({
               className="px-2 py-1.5"
             />
           )}
-          <AutocompleteEmpty className="flex-col gap-1.5">
-            <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
-            {onSearchClick && !searchDisabled && (
-              <InputGroupButton
-                size="sm"
-                variant="outline"
-                // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onSearchClick}
-              >
-                <Search />
-                Katalogdan getir
-              </InputGroupButton>
-            )}
-          </AutocompleteEmpty>
+          {/* Kapalı oturumda "sonuç yok" yanıltır: aşağıdaki şube notu tek açıklamadır (#1355). */}
+          {!catalogSessionClosed && (
+            <AutocompleteEmpty className="flex-col gap-1.5">
+              <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
+              {onSearchClick && !searchDisabled && (
+                <InputGroupButton
+                  size="sm"
+                  variant="outline"
+                  // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onSearchClick}
+                >
+                  <Search />
+                  Katalogdan getir
+                </InputGroupButton>
+              )}
+            </AutocompleteEmpty>
+          )}
           <AutocompleteList className={inBottomSheet ? "min-h-0 flex-1" : undefined}>
             {(s: PartSuggestion) => (s.kind === "getirbakim" ? (
               <AutocompleteItem

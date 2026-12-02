@@ -132,6 +132,8 @@ test("kapalı-şube oturum notu bir kez duyurulur ve klavyeyle ulaşılır (#134
   expect(src).not.toMatch(/SessionClosed && !\w*[sS]earching/)
   // Tek not: GetirBakım ya da BakımX reddi aynı bayrağa birleşir (#1355).
   expect(src).toContain("getirbakimSessionClosed || bakimxSessionClosed")
+  // Kapalı oturumda "Eşleşen parça yok" satırı notla yarışmaz (#1355 QA).
+  expect(src).toMatch(/\{!catalogSessionClosed && \(\s*<AutocompleteEmpty/)
   const results = read("src/components/parts/tecdoc-search-results.tsx")
   expect(results).toContain("{sessionClosed && <BranchClosedSessionNote")
   expect(read("src/components/parts/tecdoc-part-picker.tsx")).toContain("bakimxSessionClosed={bakimxSessionClosed}")
