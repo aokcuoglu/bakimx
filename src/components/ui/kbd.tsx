@@ -9,8 +9,8 @@ const kbdVariants = cva(
     variants: {
       variant: {
         default: "bg-muted text-muted-foreground",
-        // Dolu birincil düğmenin üstünde: zemin ve metin primary-foreground tonundan (AA).
-        onPrimary: "bg-primary-foreground/15 text-primary-foreground",
+        // Dolu birincil düğmenin üstünde: dolgu yok, metin düğmenin kendi zemininde (AA); yalnız çerçeve.
+        onPrimary: "border border-primary-foreground/30 bg-transparent text-primary-foreground",
       },
     },
     defaultVariants: { variant: "default" },

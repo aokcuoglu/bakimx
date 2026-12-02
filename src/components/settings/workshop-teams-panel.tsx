@@ -198,10 +198,10 @@ export function WorkshopTeamsPanel({
               </div>
               <DialogFooter className="mx-0 mb-0 rounded-none border-border px-2 py-2">
                 <Button type="button" variant="outline" onClick={() => { setOpen(false); form.reset() }}>
-                  Vazgeç <Kbd aria-hidden="true">Esc</Kbd>
+                  Vazgeç <Kbd aria-hidden="true" className="hidden md:inline-flex">Esc</Kbd>
                 </Button>
                 <Button type="submit" variant="foreground" disabled={pending}>
-                  Oluştur <KbdGroup aria-hidden="true"><Kbd variant="onPrimary">⌘</Kbd><Kbd variant="onPrimary">↵</Kbd></KbdGroup>
+                  Oluştur <KbdGroup aria-hidden="true" className="hidden md:inline-flex"><Kbd variant="onPrimary">⌘</Kbd><Kbd variant="onPrimary">↵</Kbd></KbdGroup>
                 </Button>
               </DialogFooter>
             </form>
