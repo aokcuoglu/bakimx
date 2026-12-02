@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import {
   Dialog,
   DialogContent,
@@ -197,10 +198,10 @@ export function WorkshopTeamsPanel({
               </div>
               <DialogFooter className="mx-0 mb-0 rounded-none border-border px-2 py-2">
                 <Button type="button" variant="outline" onClick={() => { setOpen(false); form.reset() }}>
-                  Vazgeç <kbd aria-hidden="true" className="ml-1 rounded border border-border px-1 text-[10px] font-normal leading-4 text-muted-foreground">Esc</kbd>
+                  Vazgeç <Kbd aria-hidden="true" className="hidden md:inline-flex">Esc</Kbd>
                 </Button>
                 <Button type="submit" variant="foreground" disabled={pending}>
-                  Oluştur <span aria-hidden="true" className="ml-1 flex gap-0.5 text-xs font-normal text-primary-foreground"><kbd className="rounded border border-primary-foreground/20 px-1 leading-4">⌘</kbd><kbd className="rounded border border-primary-foreground/20 px-1 leading-4">↵</kbd></span>
+                  Oluştur <KbdGroup aria-hidden="true" className="hidden md:inline-flex"><Kbd variant="onPrimary">⌘</Kbd><Kbd variant="onPrimary">↵</Kbd></KbdGroup>
                 </Button>
               </DialogFooter>
             </form>
