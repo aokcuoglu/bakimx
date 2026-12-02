@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.22.0 hazırlandı.
+Henüz yok — v0.23.0 hazırlandı.
+
+## 0.23.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.23.0 | Mükerrer müşteri birleştirme ve önleme, vergi no tekil dizini, kapalı şubede yazma kilidi ve yeniden açma, GetirBakım atölye kimliği, API kapıları | [v0.23.0](./docs/releases/v0.23.0.md) |
+
+0.23.0 öne çıkanlar: mükerrer müşteriler **birleştirilebiliyor** ve "Olası Mükerrerler" görünümünde gruplanıyor (#1237); kayıt anında telefon/vergi no eşleşmesi mükerreri önlüyor (#1238, #1249), vergi no atölye başına **DB'de tekil** (#1251). Müşteri araması boşluk ve Türkçe harf duyarsız, liste sayfalı (#1250). **Kapalı şubede yazma kilidi** (#1192), admin kapalı şubeyi **yeniden açabiliyor** (#1191), kapanan şubedeki oturum açık şubeye yönleniyor (#1210). GetirBakım çağrıları atölye kimliğini `X-Partner-Customer-Id` ile gönderiyor (#1205, #1214). Yazan API route'ları şifre + rol kapısında (#1222, #1240). **2 geriye uyumlu migration.** Elle eklenecek env yok. Sürüm öncesi prod vergi no mükerrer sayımı = 0 olmalı.
 
 ## 0.22.x
 
