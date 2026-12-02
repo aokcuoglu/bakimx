@@ -7,7 +7,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
-  ArrowLeft,
   Car,
   User,
   Wrench,
@@ -258,22 +257,9 @@ export function VehiclePassport({ data }: { data: PassportData }) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href="/vehicles" className="hover:text-foreground inline-flex items-center gap-1">
-          <ArrowLeft className="size-4" />
-          Araçlar
-        </Link>
-        <span className="mx-1">/</span>
-        <Link href={`/vehicles/${vehicle.id}`} className="hover:text-foreground font-medium truncate">
-          {vehicle.plate}
-        </Link>
-        <span className="mx-1">/</span>
-        <span className="text-foreground font-medium">Servis Pasaportu</span>
-      </div>
-
       {/* Vehicle Header */}
       <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
               <Car className="size-5" />
@@ -292,13 +278,6 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                 {vehicle.mileage ? <span>{formatMileage(vehicle.mileage)}</span> : null}
               </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/vehicles/${vehicle.id}`}>
-                Araç Detayı
-              </Link>
-            </Button>
           </div>
         </div>
       </header>
