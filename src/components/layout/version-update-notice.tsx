@@ -7,6 +7,7 @@ import { isOutdatedBuild } from "@/lib/app-version"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Yeni sürüm var — yenile" bildirimi (engellemeyen).
@@ -66,7 +67,7 @@ export function VersionUpdateNotice({ loadedSignature }: { loadedSignature: stri
 
       let data: unknown
       try {
-        const res = await fetch("/api/version", { cache: "no-store" })
+        const res = await branchFetch("/api/version", { cache: "no-store" })
         if (!res.ok) return
         data = await res.json()
       } catch {

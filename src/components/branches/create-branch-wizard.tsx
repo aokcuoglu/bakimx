@@ -43,6 +43,7 @@ import { addonPurchaseHref, addonSectionHref } from "@/lib/billing/addon-purchas
 import type { SlotPreflight } from "@/lib/billing/branch-slot-preflight"
 import { branchSlotCountLabel } from "@/lib/billing/branch-slots"
 import { createBranchSchema, type CreateBranchInput } from "@/lib/validations/branch"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 const STEPS = [
   { title: "Şube bilgileri", description: "Ad, iletişim ve adres" },
@@ -136,7 +137,7 @@ export function CreateBranchWizard({
     preflightAbort.current?.abort()
     const controller = new AbortController()
     preflightAbort.current = controller
-    fetch("/api/branches", { signal: controller.signal, cache: "no-store" })
+    branchFetch("/api/branches", { signal: controller.signal, cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<SlotPreflight>) : null))
       .then((body) => {
         if (controller.signal.aborted) return
@@ -250,7 +251,7 @@ export function CreateBranchWizard({
   async function onSubmit(values: CreateBranchInput) {
     setSubmitting(true)
     try {
-      const res = await fetch("/api/branches", {
+      const res = await branchFetch("/api/branches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),

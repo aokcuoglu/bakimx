@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { workingHoursFormSchema, type WorkingHoursFormValues } from "@/lib/validations/settings"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   weekdayStart: string
@@ -95,7 +96,7 @@ export function WorkingHoursForm({ settings }: { settings: SettingsData }) {
     }
 
     try {
-      const res = await fetch("/api/settings/working-hours", {
+      const res = await branchFetch("/api/settings/working-hours", {
         method: "POST",
         body: formData,
       })

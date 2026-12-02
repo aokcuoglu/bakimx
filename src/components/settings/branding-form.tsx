@@ -19,6 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { brandingFormSchema, type BrandingFormValues } from "@/lib/validations/settings"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type SettingsData = {
   pdfLogoUrl: string | null
@@ -57,7 +58,7 @@ export function BrandingForm({ settings }: { settings: SettingsData }) {
     }
 
     try {
-      const res = await fetch("/api/settings/branding", {
+      const res = await branchFetch("/api/settings/branding", {
         method: "POST",
         body: formData,
       })

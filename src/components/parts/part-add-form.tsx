@@ -76,6 +76,7 @@ import { normalizePartNo, type StockPartLite } from "@/lib/parts/suggestions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 import { typedResolver } from "@/lib/validations/resolver"
 import { partAddFormSchema, type PartAddFormValues } from "@/lib/validations/order"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /** Ofiste/teknisyende "Dışarıdan alındı" kaynağının ihtiyaç duyduğu bağlam (#1070). */
 export type PartPurchaseContext = {
@@ -276,7 +277,7 @@ export function PartAddForm({
   useEffect(() => {
     const controller = new AbortController()
     const qs = tecdocTypeId != null ? `?vehicleTypeId=${tecdocTypeId}` : ""
-    fetch(`/api/parts/brands${qs}`, { signal: controller.signal })
+    branchFetch(`/api/parts/brands${qs}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : { brands: [] }))
       .then((data: { brands?: PartBrandOption[] }) => setBrands(data.brands ?? []))
       .catch(() => {})
@@ -293,7 +294,7 @@ export function PartAddForm({
       try {
         const qs = new URLSearchParams({ brand: brandValue.trim(), code: skuValue.trim() })
         if (tecdocTypeId != null) qs.set("vehicleTypeId", String(tecdocTypeId))
-        const res = await fetch(`/api/parts/lookup?${qs}`, { signal: controller.signal })
+        const res = await branchFetch(`/api/parts/lookup?${qs}`, { signal: controller.signal })
         const data: { result?: PartCodeLookupResult | null } = res.ok ? await res.json() : {}
         if (controller.signal.aborted) return
         if (data.result) {
@@ -387,7 +388,7 @@ export function PartAddForm({
       identity,
     )
     try {
-      const res = await fetch("/api/orders/purchases", { method: "POST", body })
+      const res = await branchFetch("/api/orders/purchases", { method: "POST", body })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         setError(data?.error || "Kaydedilemedi")

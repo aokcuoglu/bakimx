@@ -12,6 +12,7 @@ import { AddonLockedNote } from "@/components/billing/addon-gate"
 import { useAddonAccess } from "@/components/billing/addon-access"
 import { isPlanTier, type PlanTier } from "@/lib/plan"
 import type { PickerVehicle } from "./tecdoc-part-picker"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /** Minimal uyarı kartının varsayılan metni (#1099). */
 const UNLINKED_MESSAGE = "Araç kataloğa bağlı değil — araca özel parça araması sınırlı."
@@ -101,7 +102,7 @@ export function VinLinkPrompt({
     setLocked(false)
     setCandidates([])
     try {
-      const res = await fetch("/api/vin/resolve", {
+      const res = await branchFetch("/api/vin/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -24,6 +24,7 @@ import { compressImageForUpload } from "@/lib/image/compress-image"
 import { toast } from "sonner"
 import { formatTrDate } from "@/lib/format-date"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 export type PurchaseDetailItem = {
   id: string
@@ -139,7 +140,7 @@ export function PurchaseDetailDialog({
 
     setSubmitting(true)
     try {
-      const res = await fetch(`/api/orders/purchases?id=${item.id}&orderId=${orderId}`, {
+      const res = await branchFetch(`/api/orders/purchases?id=${item.id}&orderId=${orderId}`, {
         method: "PATCH",
         body: fd,
       })

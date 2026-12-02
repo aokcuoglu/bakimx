@@ -7,6 +7,7 @@ import { Loader2, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 export function CancelCollectionButton({ collectionId }: { collectionId: string }) {
   const router = useRouter()
@@ -18,7 +19,7 @@ export function CancelCollectionButton({ collectionId }: { collectionId: string 
     if (!reason.trim()) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/cashbox/collections/${collectionId}/cancel`, {
+      const res = await branchFetch(`/api/cashbox/collections/${collectionId}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: reason.trim() }),

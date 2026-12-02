@@ -1,3 +1,5 @@
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+
 /** OCR sunucuda birkaç saniye sürebilir; istek süresiz asılı kalmasın. */
 export const SCAN_TIMEOUT_MS = 45_000
 
@@ -40,7 +42,7 @@ export async function postImageScan<T>(endpoint: string, payload: ScanImagePaylo
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS)
   try {
-    const res = await fetch(endpoint, {
+    const res = await branchFetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ imageDataUrl: payload.dataUrl, mimeType: payload.mimeType }),

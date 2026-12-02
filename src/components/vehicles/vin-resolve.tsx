@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { InlineFeatureUpsell } from "@/components/billing/inline-feature-upsell"
 import { isPlanTier, type PlanTier } from "@/lib/plan"
 import { isValidVin, MOCK_VIN_PROVIDER, type RuhsatHints, type VinCandidate, type VinResolution } from "@/lib/vin/types"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 export type { VinCandidate }
 
@@ -56,7 +57,7 @@ export async function performVinResolve(
   callbacks: VinResolveCallbacks
 ): Promise<VinResolveState> {
   try {
-    const res = await fetch("/api/vin/resolve", {
+    const res = await branchFetch("/api/vin/resolve", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vin, hints }),
