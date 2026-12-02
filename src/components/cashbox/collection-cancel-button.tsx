@@ -7,7 +7,7 @@ import { Loader2, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 export function CancelCollectionButton({ collectionId }: { collectionId: string }) {
   const router = useRouter()
@@ -30,8 +30,8 @@ export function CancelCollectionButton({ collectionId }: { collectionId: string 
       } else {
         toast.error(data.error || "Tahsilat iptal edilemedi")
       }
-    } catch {
-      toast.error("Bir hata oluştu")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
       setShowConfirm(false)

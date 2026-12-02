@@ -33,7 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, PHOTO_TYPES } from "@/lib/constants"
 import type { IntakeEntitlements } from "@/lib/intake/entitlements"
 import { isTechnicianFlow } from "@/lib/sidebarless-route"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type Customer = {
   id: string
@@ -286,8 +286,8 @@ export function IntakeWizard({
       } else {
         setError(data.error || "Kabul oluşturulamadı")
       }
-    } catch {
-      setError("Bir hata oluştu, lütfen tekrar deneyiniz")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu, lütfen tekrar deneyiniz"))
     } finally {
       setLoading(false)
     }

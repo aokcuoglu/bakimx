@@ -26,7 +26,7 @@ import {
 import { DuplicateCustomerNotice } from "@/components/customers/duplicate-customer-notice"
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
@@ -200,8 +200,8 @@ export function CustomerSearchOrCreate({
       const label = type === "corporate" ? companyName.trim() : [firstName.trim(), lastName.trim()].filter(Boolean).join(" ")
       setBusy(false)
       onSelected(data.id, label)
-    } catch {
-      setError("Bir hata oluştu"); setBusy(false)
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu")); setBusy(false)
     }
   }
 

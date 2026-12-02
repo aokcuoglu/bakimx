@@ -45,7 +45,7 @@ import {
   quoteSchema,
   type QuoteFormValues,
 } from "@/lib/validations/quote"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 // Katalog/motor alanları TecDoc araması için gerekli (PickerVehicle ile aynı
 // şekil) — /api/customers/[id]/vehicles bunları döner.
@@ -147,10 +147,10 @@ export function QuoteCreateForm({
       } else {
         setVehicles(list)
       }
-    } catch {
+    } catch (err) {
       if (seq !== vehicleRequestSeq.current) return
       if (!selectId) setVehicles([])
-      setVehicleError("Araçlar yüklenemedi. Lütfen tekrar deneyin.")
+      setVehicleError(branchFetchErrorMessage(err, "Araçlar yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       if (seq === vehicleRequestSeq.current) setVehicleLoading(false)
     }

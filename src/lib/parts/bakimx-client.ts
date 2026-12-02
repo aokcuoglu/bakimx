@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { BakimxCategoryNode, BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * `/api/catalog/bakimx/*` uçlarının İSTEMCİ tarafı (BAK-35).
@@ -164,8 +164,8 @@ export async function createBakimxOrder(input: {
       return { ok: false, error: body?.error || "Sipariş oluşturulamadı." }
     }
     return { ok: true, orderId: body.order.id }
-  } catch {
-    return { ok: false, error: "Sipariş gönderilemedi. Bağlantınızı kontrol edin." }
+  } catch (err) {
+    return { ok: false, error: branchFetchErrorMessage(err, "Sipariş gönderilemedi. Bağlantınızı kontrol edin.") }
   }
 }
 

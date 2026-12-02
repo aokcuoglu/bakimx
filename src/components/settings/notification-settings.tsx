@@ -26,7 +26,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type TemplateData = {
   key: string
@@ -99,8 +99,9 @@ export function NotificationSettings({
       } else {
         setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: data.error || "Gönderilemedi" } }))
       }
-    } catch {
-      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text: "Bağlantı hatası" } }))
+    } catch (err) {
+      const text = branchFetchErrorMessage(err, "Bağlantı hatası")
+      setTestResult((prev) => ({ ...prev, [channel]: { type: "error", text } }))
     }
     setTestingChannel(null)
   }
@@ -119,8 +120,8 @@ export function NotificationSettings({
       } else {
         toast.error(data.error || "Sıfırlanamadı")
       }
-    } catch {
-      toast.error("Bağlantı hatası")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı hatası"))
     }
     setResettingKey(null)
   }
@@ -315,8 +316,8 @@ function TemplateEditForm({
       } else {
         setServerError(data.error || "Kaydedilemedi")
       }
-    } catch {
-      setServerError("Bağlantı hatası")
+    } catch (err) {
+      setServerError(branchFetchErrorMessage(err, "Bağlantı hatası"))
     }
   }
 

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Yanlış çekilen kareyi galeriden kaldırır. Silme sunucuda SOFT'tur (kayıt ve
@@ -50,8 +50,8 @@ export function PhotoDeleteButton({
       setOpen(false)
       toast.success("Fotoğraf kaldırıldı")
       onDeleted?.()
-    } catch {
-      toast.error("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setBusy(false)
     }
