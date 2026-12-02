@@ -18,7 +18,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Dış Alımlar" kartı — dışarıdan alınan parçalar VE dış işçilik kalemleri.
@@ -269,8 +269,8 @@ function ExternalLaborCard({
       setConfirmOpen(false)
       toast.success("Dış işçilik kalemi kaldırıldı")
       router.refresh()
-    } catch {
-      toast.error("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setBusy(false)
     }

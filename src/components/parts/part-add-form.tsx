@@ -76,7 +76,7 @@ import { normalizePartNo, type StockPartLite } from "@/lib/parts/suggestions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 import { typedResolver } from "@/lib/validations/resolver"
 import { partAddFormSchema, type PartAddFormValues } from "@/lib/validations/order"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /** Ofiste/teknisyende "Dışarıdan alındı" kaynağının ihtiyaç duyduğu bağlam (#1070). */
 export type PartPurchaseContext = {
@@ -397,8 +397,8 @@ export function PartAddForm({
       toast.success(`${values.name.trim()} dış alım olarak eklendi`)
       onClose()
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     }
   }
 

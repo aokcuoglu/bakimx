@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils"
 import { useForm } from "react-hook-form"
 import { typedResolver } from "@/lib/validations/resolver"
 import { collectionSchema, type CollectionFormValues } from "@/lib/validations/collection"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerOption = {
   id: string
@@ -154,8 +154,8 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
       } else {
         setError(data.error || "Tahsilat kaydedilemedi")
       }
-    } catch {
-      setError("Bir hata oluştu")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setLoading(false)
     }

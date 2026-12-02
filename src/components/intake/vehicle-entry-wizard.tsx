@@ -68,7 +68,7 @@ import {
   type IdentityConflict,
   type OwnerFields,
 } from "@/lib/intake/entry-wizard"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type VehicleResult = Extract<UnifiedResult, { kind: "vehicle" }>
 type CustVehicle = { id: string; plate: string; brand: string; model: string }
@@ -777,8 +777,8 @@ export function VehicleEntryWizard({
         return
       }
       setStep("confirm")
-    } catch {
-      setError("Bir hata oluştu, lütfen tekrar deneyin.")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bir hata oluştu, lütfen tekrar deneyin."))
     } finally {
       if (!opening) setSaving(false)
     }
@@ -867,8 +867,8 @@ export function VehicleEntryWizard({
         if (!data.success || !data.id) { setError(data.error || "Müşteri oluşturulamadı"); return }
         created = { id: data.id, label: ownerLabel(ownerForm), key }
         createdOwner.current = created
-      } catch {
-        setError("Bir hata oluştu, lütfen tekrar deneyin.")
+      } catch (err) {
+        setError(branchFetchErrorMessage(err, "Bir hata oluştu, lütfen tekrar deneyin."))
         return
       } finally {
         setSaving(false)

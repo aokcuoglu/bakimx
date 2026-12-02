@@ -20,7 +20,7 @@ import {
 } from "@/lib/technician/photo-upload"
 import { compressImageForUpload } from "@/lib/image/compress-image"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Teknisyen ekranında fotoğraf ekleme — iş emri ekranındaki akışın mobil
@@ -128,8 +128,8 @@ export function TechnicianPhotoUpload({
       setOpen(false)
       toast.success(`${label} fotoğrafı eklendi`)
       router.refresh()
-    } catch {
-      setError("Bağlantı hatası, lütfen tekrar deneyin")
+    } catch (err) {
+      setError(branchFetchErrorMessage(err, "Bağlantı hatası, lütfen tekrar deneyin"))
     } finally {
       setSubmitting(false)
     }

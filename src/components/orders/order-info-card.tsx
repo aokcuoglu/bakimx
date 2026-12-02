@@ -18,7 +18,7 @@ import type { OrderStatus } from "@prisma/client"
 import { cn } from "@/lib/utils"
 import { Loader2, Pencil } from "lucide-react"
 import type { OrderDetailData } from "@/components/orders/order-management-panel"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * "Araç Kabul Bilgileri" — yalnız başlıkta OLMAYAN kabul bilgileri (#912):
@@ -62,8 +62,8 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
       } else {
         toast.error(data.error || "Fatura bilgisi kaydedilemedi")
       }
-    } catch {
-      toast.error("Bir hata oluştu")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setSavingInvoice(false)
     }
@@ -85,8 +85,8 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
         router.refresh()
       }
       else toast.error(data.error || "Geliş nedeni güncellenemedi")
-    } catch {
-      toast.error("Bir hata oluştu")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bir hata oluştu"))
     } finally {
       setChangingReason(false)
     }
