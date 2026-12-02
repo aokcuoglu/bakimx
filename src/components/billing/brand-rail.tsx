@@ -21,6 +21,7 @@ export function BrandRail({
   step,
   referralDiscountBps = 0,
   addonLines = [],
+  planLocked = false,
 }: {
   tier: PlanTier
   cycle: Cycle
@@ -29,6 +30,8 @@ export function BrandRail({
   /** Sipariş özetindeki ek özellik kalemleri (#1049); sihirbaz
    *  `priceRenewalOrderAddonLines` ile bir kez üretir (#1203). */
   addonLines?: readonly AddonOrderLine[]
+  /** Kilitli planda logo bağlantı olmaz: /dashboard (app) layout'unda oturum kapanır (#1325). */
+  planLocked?: boolean
 }) {
   const pkg = getPlanPackage(tier)
   // pkg her zaman katalogda var (kapalı PlanTier union); yine de fiyat aramasını
@@ -44,13 +47,19 @@ export function BrandRail({
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-primary/25 blur-3xl" />
 
       <div className="relative flex h-full flex-col p-5 md:p-8">
-        <Link
-          href="/dashboard"
-          aria-label="BakimX ana sayfa"
-          className="inline-flex w-fit rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-navy"
-        >
-          <BrandLogo variant="primary-dark" size="lg" alt="BakimX" />
-        </Link>
+        {planLocked ? (
+          <div className="inline-flex w-fit rounded-md">
+            <BrandLogo variant="primary-dark" size="lg" alt="BakimX" />
+          </div>
+        ) : (
+          <Link
+            href="/dashboard"
+            aria-label="BakimX ana sayfa"
+            className="inline-flex w-fit rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-navy"
+          >
+            <BrandLogo variant="primary-dark" size="lg" alt="BakimX" />
+          </Link>
+        )}
 
         {/* başlık — yalnız md+ */}
         <div className="mt-8 hidden md:block">

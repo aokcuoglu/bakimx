@@ -161,7 +161,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} />
+      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} planLocked={planLocked} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -482,9 +482,12 @@ function DonePanel({
       {planLocked ? (
         // Kilitli plan /settings/billing'e gidemez: (app) layout oturumu kapatır (#1325).
         // Yenileme /checkout'ta kalır ve kilitli bekleyen sipariş kartını çizer.
-        <Button variant="foreground" size="lg" className="w-full" onClick={() => window.location.reload()}>
-          Tamam
-        </Button>
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Havaleniz onaylandığında erişiminiz açılır.</p>
+          <Button variant="foreground" size="lg" className="w-full" onClick={() => window.location.reload()}>
+            Bekleyen ödememi gör
+          </Button>
+        </div>
       ) : (
         <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
           Paket sayfasına dön

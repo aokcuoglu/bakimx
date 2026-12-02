@@ -65,3 +65,16 @@ test("CardPaymentPanel (app) grubuna bağlantı içermez (#1325)", () => {
   expect(src).not.toContain("/settings/")
   expect(src).not.toContain("next/link")
 })
+
+test("kilitli planda marka logosu ve kart formu (app) bağlantısı vermez (#1325)", () => {
+  const rail = stripComments(read("src/components/billing/brand-rail.tsx"))
+  expect(rail).toMatch(/planLocked\s*\?\s*\(/)
+  const lockedBranch = rail.slice(rail.search(/planLocked\s*\?\s*\(/), rail.search(/\)\s*:\s*\(/))
+  expect(lockedBranch).not.toMatch(/href=|<Link/)
+  // /dashboard bağlantısı yalnız kilitsiz kolda.
+  expect(rail.search(/href="\/dashboard"/)).toBeGreaterThan(rail.search(/\)\s*:\s*\(/))
+  expect(stripComments(read("src/components/billing/purchase-wizard.tsx"))).toMatch(/<BrandRail[^>]*planLocked=\{planLocked\}/)
+  const card = stripComments(read("src/components/billing/card-form-fields.tsx"))
+  expect(card).not.toMatch(/href=\s*["'{`]\/?(dashboard|settings)/)
+  expect(card).not.toMatch(/router\.(push|replace)\(\s*["'`]\/(dashboard|settings)/)
+})
