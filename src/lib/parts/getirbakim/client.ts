@@ -24,7 +24,8 @@ import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-c
  * bir hatanın kaynağı oturum boyunca kapatmaması için.
  *
  * Kapalı-şube oturum reddi (`branchFetch` reddi, #1322) `session_closed` olur:
- * GetirBakım'a ulaşılamadığı yalanı söylenmez, not basılmaz, yapışkan değildir.
+ * GetirBakım'a ulaşılamadığı yalanı söylenmez, yapışkan değildir; yüzey "ulaşılamıyor"
+ * yerine kurtarma notunu (`BranchClosedSessionNote`) basar (#1345).
  */
 
 export type GetirbakimFetchResult =
@@ -76,11 +77,31 @@ export async function fetchGetirbakimProducts(
 }
 
 /**
+ * Arama sonucunun yüzey durumu (#1345). Saf: hook ve testler aynı eşlemeyi kullanır.
+ * `sessionClosed`: kapalı-şube oturum reddi — "ulaşılamıyor" notu değil, kurtarma
+ * metni + ana sayfa bağlantısı gösterilir.
+ */
+export function getirbakimSearchView(result: GetirbakimFetchResult): {
+  products: GetirbakimProduct[]
+  locked: boolean
+  unavailable: boolean
+  sessionClosed: boolean
+} {
+  return {
+    products: result.status === "ok" ? result.data : [],
+    locked: result.status === "locked",
+    unavailable: result.status === "unavailable",
+    sessionClosed: result.status === "session_closed",
+  }
+}
+
+/**
  * GetirBakım araması — TecDoc/BakımX aramasıyla AYNI kalıp: eşik altı sorgu
  * sunucuya gitmez, sorgu 300 ms geciktirilir.
  *
  * `locked`: yalnız gerçek özellik kapısı (403) → bölüm hiç render EDİLMEMELİ.
  * `unavailable`: GetirBakım'a şu an ulaşılamadı → bölümde kısa not gösterilir.
+ * `sessionClosed`: kapalı-şube oturum reddi → bölümde kurtarma notu gösterilir (#1345).
  */
 export function useGetirbakimSearch(input: {
   enabled: boolean
@@ -92,6 +113,7 @@ export function useGetirbakimSearch(input: {
   locked: boolean
   searching: boolean
   unavailable: boolean
+  sessionClosed: boolean
 } {
   const { enabled, limit = null, vehicleTypeId = null } = input
   const q = (input.q ?? "").trim()
@@ -99,6 +121,7 @@ export function useGetirbakimSearch(input: {
   const [locked, setLocked] = useState(false)
   const [searching, setSearching] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
+  const [sessionClosed, setSessionClosed] = useState(false)
   // Etkin olmayan/eşik altı sorguda temizliği render'da değil effect'te yapmak
   // için son yayınlanan sorguyu takip ediyoruz (React Compiler render'da
   // setState yasaklıyor) — bakimx-client.ts ile aynı gerekçe.
@@ -115,6 +138,7 @@ export function useGetirbakimSearch(input: {
         setProducts([])
         setSearching(false)
         setUnavailable(false)
+        setSessionClosed(false)
       }
       return
     }
@@ -125,9 +149,11 @@ export function useGetirbakimSearch(input: {
       setSearching(true)
       void fetchGetirbakimProducts({ q, limit, vehicleTypeId }).then((result) => {
         if (!active) return
-        setProducts(result.status === "ok" ? result.data : [])
-        setLocked(result.status === "locked")
-        setUnavailable(result.status === "unavailable")
+        const view = getirbakimSearchView(result)
+        setProducts(view.products)
+        setLocked(view.locked)
+        setUnavailable(view.unavailable)
+        setSessionClosed(view.sessionClosed)
         setSearching(false)
       })
     }, 300)
@@ -145,5 +171,5 @@ export function useGetirbakimSearch(input: {
     () => sortGetirbakimByFit(products.map((product) => dropForeignFitment(product, vehicleTypeId))),
     [products, vehicleTypeId],
   )
-  return { products: safeProducts, locked, searching, unavailable }
+  return { products: safeProducts, locked, searching, unavailable, sessionClosed }
 }
