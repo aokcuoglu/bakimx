@@ -16,6 +16,7 @@ import { prepareRegistrationImage } from "@/lib/ocr/prepare-registration-image"
 import { formatPhoneTR } from "@/lib/format"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { userErrorMessage } from "@/lib/user-error"
 
 type Step = "upload" | "processing" | "confirm" | "saving"
 
@@ -104,7 +105,7 @@ export function SmartCaptureRegistration() {
     try {
       preparedFile = await prepareRegistrationImage(file)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Görsel hazırlanamadı")
+      setError(userErrorMessage(err, "Görsel hazırlanamadı. Lütfen tekrar deneyin ya da başka bir fotoğraf seçin."))
       setStep("upload")
       return
     }

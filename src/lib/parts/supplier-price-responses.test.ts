@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { UserFacingError } from "@/lib/user-error"
 import { contractQuote } from "@/lib/external-procurement/contract-v2.fixtures"
 import {
   isQuoteExpired, readCancellationResponse, readOfferResponse, readPurchaseResponse, readQuoteResponse, SupplierResponseError,
@@ -61,6 +62,7 @@ describe("supplier price endpoint responses", () => {
       .resolves.toEqual({ cancellation: "REQUESTED", procurement: { status: "CONFIRMED" } })
     const error = await readCancellationResponse(Response.json({ error: "Sipariş kargoya verildi; iptal edilemez.", code: "ORDER_ALREADY_SHIPPED" }, { status: 409 })).catch((caught) => caught)
     expect(error).toBeInstanceOf(SupplierResponseError)
+    expect(error).toBeInstanceOf(UserFacingError)
     expect(error).toMatchObject({ code: "ORDER_ALREADY_SHIPPED" })
   })
 

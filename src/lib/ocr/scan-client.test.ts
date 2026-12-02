@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { UserFacingError } from "@/lib/user-error"
 import { ScanError, postImageScan, scanErrorPrimaryAction } from "@/lib/ocr/scan-client"
 
 const realFetch = globalThis.fetch
@@ -18,6 +19,7 @@ describe("postImageScan hata kodu (#1051)", () => {
     respondWith(429, JSON.stringify({ error: "Bu ay ruhsat okuma hakkınız doldu.", code: "ocr_fair_use_exceeded" }))
     const err = await postImageScan("/api/smart-capture/ocr", PAYLOAD).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ScanError)
+    expect(err).toBeInstanceOf(UserFacingError)
     expect((err as ScanError).message).toBe("Bu ay ruhsat okuma hakkınız doldu.")
     expect((err as ScanError).code).toBe("ocr_fair_use_exceeded")
   })
