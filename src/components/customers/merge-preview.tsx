@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useTransition, type ReactNode } from "react"
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -19,7 +19,7 @@ import { getCustomerMergePreviewAction, mergeCustomersAction } from "@/app/(app)
 import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
 import { BRANCH_CLOSED_REDIRECT_MESSAGE } from "@/lib/branches/branch-open"
 import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
-import { mergePreviewFailureState } from "@/lib/customers/merge-preview-state"
+import { isBranchClosedDigestError, mergePreviewFailureState } from "@/lib/customers/merge-preview-state"
 import { formatPhoneTR } from "@/lib/format"
 import {
   MERGE_FIELD_LABELS,
@@ -99,6 +99,41 @@ export function useCustomerMergePreview(survivorId: string | null, duplicateIds:
   return result.state
 }
 
+/**
+ * Kapalı-şube tam sayfa kurtarması sürerken (önizleme ve onay, #1309/#1345):
+ * önce "yönlendiriliyor", gezinme iptal edilirse elle çıkış bağlantısı.
+ */
+function BranchClosedRedirectStatus({ stalled }: { stalled: boolean }) {
+  const linkRef = useRef<HTMLAnchorElement>(null)
+
+  // FullPageRecovery ile aynı: takılma başladığında odak tek çıkış yoluna taşınır.
+  useEffect(() => {
+    if (stalled) linkRef.current?.focus()
+  }, [stalled])
+
+  if (!stalled) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
+      </p>
+    )
+  }
+  return (
+    <Alert variant="warning">
+      <AlertTriangle />
+      <AlertDescription className="space-y-2">
+        <div>Çalıştığınız şube kapatıldı.</div>
+        <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
+        {/* Varsayılan boyut dokunma hedefi için. */}
+        <Button asChild variant="outline">
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
+          <a ref={linkRef} href="/">Ana sayfaya git</a>
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 export function MergePreviewSummary({ state }: { state: PreviewState }) {
   if (state.status === "idle") return null
   if (state.status === "loading") {
@@ -108,29 +143,7 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
       </p>
     )
   }
-  if (state.status === "redirecting") {
-    if (!state.stalled) {
-      return (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
-        </p>
-      )
-    }
-    return (
-      <Alert variant="warning">
-        <AlertTriangle />
-        <AlertDescription className="space-y-2">
-          <div>{BRANCH_CLOSED_REDIRECT_MESSAGE}</div>
-          <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
-          {/* Odak bilerek taşınmaz: bağlantı diyalog içinde, yerinde kalır; varsayılan boyut dokunma hedefi için. */}
-          <Button asChild variant="outline">
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
-            <a href="/">Ana sayfaya git</a>
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
-  }
+  if (state.status === "redirecting") return <BranchClosedRedirectStatus stalled={state.stalled} />
   if (state.status === "error") {
     return (
       <Alert variant="destructive">
@@ -232,6 +245,10 @@ export function MergeConfirmDialog({
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  // `mergeCustomersAction` kapalı-şube reddini (`BranchClosedError`) fırlatır; genel
+  // hata yerine tam sayfa kurtarma başlar (#1345).
+  const [redirecting, setRedirecting] = useState(false)
+  const stalled = useStalledRecovery(recoverFromBranchClosed, redirecting)
 
   function confirm() {
     setError(null)
@@ -239,8 +256,9 @@ export function MergeConfirmDialog({
       let result: Awaited<ReturnType<typeof mergeCustomersAction>>
       try {
         result = await mergeCustomersAction(survivorId, [...duplicateIds])
-      } catch {
-        setError(MERGE_FAILED_MESSAGE)
+      } catch (err) {
+        if (isBranchClosedDigestError(err)) setRedirecting(true)
+        else setError(MERGE_FAILED_MESSAGE)
         return
       }
       if (!result.success) {
@@ -261,7 +279,10 @@ export function MergeConfirmDialog({
       open={open}
       onOpenChange={(next) => {
         if (pending) return
-        if (!next) setError(null)
+        if (!next) {
+          setError(null)
+          setRedirecting(false)
+        }
         onOpenChange(next)
       }}
     >
@@ -274,6 +295,7 @@ export function MergeConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
+        {redirecting ? <BranchClosedRedirectStatus stalled={stalled} /> : null}
         {error ? (
           <Alert variant="destructive">
             <AlertTriangle />
@@ -284,7 +306,7 @@ export function MergeConfirmDialog({
           <AlertDialogCancel disabled={pending}>Vazgeç</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending || confirmDisabled}
+            disabled={pending || confirmDisabled || redirecting}
             onClick={(e) => {
               e.preventDefault()
               confirm()
