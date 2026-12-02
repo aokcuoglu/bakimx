@@ -8,6 +8,9 @@ import {
   MODAL_CONTENT_SELECTOR,
   shouldReturnFocusFromToast,
   TOAST_HOTKEY,
+  TOAST_HOTKEY_HINT,
+  TOAST_TOP_WHEN_MODAL_QUERY,
+  toastHotkeyHint,
   TOASTER_SELECTOR,
   toastFocusRestoreTarget,
   topmostOpenModal,
@@ -252,5 +255,22 @@ describe("köprü kalkarken tuzak devri (#1208)", () => {
     const handoff = createScopeHandoff()
     handoff.begin()
     expect(handoff.shouldReclaim(fakeNode(null), modalDoc())).toBe(false)
+  })
+})
+
+describe("toast kısayol ipucu ve yerleşim sorgusu (#1289)", () => {
+  test("ipucu yalnız modal açık ve toast varken", () => {
+    expect(toastHotkeyHint(true, 1)).toBe(TOAST_HOTKEY_HINT)
+    expect(toastHotkeyHint(true, 3)).toBe(TOAST_HOTKEY_HINT)
+  })
+
+  test("modal yok ya da toast yoksa boş", () => {
+    expect(toastHotkeyHint(false, 1)).toBe("")
+    expect(toastHotkeyHint(true, 0)).toBe("")
+    expect(toastHotkeyHint(false, 0)).toBe("")
+  })
+
+  test("üste taşıma sorgusu alt navın lg:hidden kırılımıyla aynı", () => {
+    expect(TOAST_TOP_WHEN_MODAL_QUERY).toBe("(max-width: 1023px)")
   })
 })

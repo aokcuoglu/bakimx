@@ -39,6 +39,21 @@ export function keepOpenOnToastInteraction<E extends InteractOutsideLike>(
  */
 export const TOAST_HOTKEY = ["altKey", "KeyT"] as const
 
+/**
+ * Modal açıkken toast'ın üste taşındığı genişlik (#1289). Alt çubuk
+ * (`lg:hidden`) ile aynı kırılım: <1024px'te alt nav + diyalog alt çubuğu
+ * aynı bantta durur. sonner'ın kendi 600px kırılımı değildir.
+ */
+export const TOAST_TOP_WHEN_MODAL_QUERY = "(max-width: 1023px)"
+
+/** Modal açıkken toast varsa ekran okuyucuya duyurulan kısayol ipucu (#1289). */
+export const TOAST_HOTKEY_HINT = "Bildirime gitmek için Alt+T, diyaloğa dönmek için Escape."
+
+/** İpucu yalnız hem modal hem toast varken; aksi hâlde boş (canlı bölge sessiz). */
+export function toastHotkeyHint(modalOpen: boolean, toastCount: number): string {
+  return modalOpen && toastCount > 0 ? TOAST_HOTKEY_HINT : ""
+}
+
 type HotkeyEventLike = Partial<Record<(typeof TOAST_HOTKEY)[number], unknown>> & {
   code?: string
 }

@@ -5,7 +5,7 @@ import * as React from "react"
 /**
  * Açık modal (Radix `Dialog` / `Sheet` / `AlertDialog`) sayacı (#1208).
  *
- * Toast katmanı modal açıkken iki şeyi farklı yapar: telefonda üste taşınır
+ * Toast katmanı modal açıkken iki şeyi farklı yapar: <1024px'te üste taşınır
  * (diyalog/sheet alt çubuğunu örtmesin) ve `ToastFocusBridge` Alt+T'yi diyaloğun
  * odak tuzağını duraklatarak toast'a taşır. İkisi de "şu an açık modal var mı"
  * bilgisine ihtiyaç duyar; bu bilgi paylaşılan sarmalayıcılardaki

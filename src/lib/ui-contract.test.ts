@@ -468,9 +468,18 @@ test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşın�
   expect(sonner).toContain("<ToastFocusBridge />")
   expect(sonner).toContain("const TOASTER_HOTKEY = [...TOAST_HOTKEY]")
   expect(sonner).toContain("hotkey={TOASTER_HOTKEY}")
-  expect(sonner).toContain('modalOpen && narrow ? "top-center" : "bottom-right"')
+  expect(sonner).toContain('modalOpen && belowDesktop ? "top-center" : "bottom-right"')
+  expect(sonner).toContain("TOAST_TOP_WHEN_MODAL_QUERY")
+  expect(sonner).toContain('data-slot="toast-hotkey-hint"')
+  expect(sonner).toContain('aria-live="polite"')
   // Çağrı yeri konumu yine ezebilsin: `{...props}` en sonda.
   expect(sonner).toMatch(/\{\.\.\.props\}\s*\/>/)
+
+  // #1289: telefonda kapatma düğmesinin 44px şeffaf dokunma alanı.
+  const css = readFileSync(join(SRC, "app", "globals.css"), "utf8")
+  const hit = css.match(/@media \(max-width: 767px\) \{\s*\.cn-toast\[data-sonner-toast\] \[data-close-button\]::before \{[^}]*\}/)?.[0] ?? ""
+  expect(hit).toContain("width: 44px")
+  expect(hit).toContain("height: 44px")
 
   const bridge = readFileSync(join(SRC, "components", "ui", "toast-focus-bridge.tsx"), "utf8")
   expect(bridge).toContain('import { FocusScope } from "radix-ui/internal"')
