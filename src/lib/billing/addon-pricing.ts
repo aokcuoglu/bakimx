@@ -452,6 +452,27 @@ export function packageOrderAddonKeys(
   return ADDON_ORDER_KEYS.filter((key) => wanted.has(key))
 }
 
+/**
+ * Paket siparişinin ek özellik kalemlerinin TEK üreticisi (#1203): sunucu
+ * (`createBillingOrder`) ve önizleme (satın alma sihirbazı, paket yönetimi)
+ * aynı fonksiyonu çağırır, tahsil edilen tutar ile gösterilen tutar ayrışamaz.
+ * Yenilenen ücretli anahtarlar + bu siparişte seçilenler `packageOrderAddonKeys`
+ * ile birleşir; tek `multiBranch` kalemi = yenilenen ücretli hak + eklenen hak
+ * (#1121). Bilinmeyen anahtarlar sessizce düşer.
+ */
+export function priceRenewalOrderAddonLines(i: {
+  renewal: { keys: readonly string[]; paidBranchSlots: number }
+  selectedKeys: readonly string[]
+  addedBranchSlots: number
+  cycle: BillingCycle
+}): AddonOrderLine[] {
+  return priceRenewalAddonLines({
+    keys: packageOrderAddonKeys(i.renewal.keys.filter(isAddonOrderKey), i.selectedKeys.filter(isAddonOrderKey)),
+    cycle: i.cycle,
+    paidBranchSlots: i.renewal.paidBranchSlots + i.addedBranchSlots,
+  })
+}
+
 /** Adet yalnız şube başına satılan kalemlerde birden fazla olabilir; hesap
  *  lisansı (`unit: "account"`) tek adettir. Birim katalogdan türetilir. */
 export function isPerBranchAddon(key: AddonOrderKey): boolean {
