@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { modelHintText } from "@/lib/catalog/model-search"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -6,7 +7,6 @@ import {
   filterCatalogOption,
   filterTypeOption,
   modelStatusText,
-  modelHintText,
   MODEL_LOAD_ERROR_TEXT,
   modelPlaceholder,
   typePlaceholder,
@@ -192,9 +192,10 @@ describe("sunucu taraflı model araması (#1308)", () => {
     expect(filterCatalogOption({ id: 2, name: "CITROËN" }, "citroen")).toBe(true)
   })
 
-  test("kaynak: filter={null}, clearTimeout ve route sunucuda arar", () => {
+  test("kaynak: filter={null}, ortak debounce kancası ve route sunucuda arar", () => {
     expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filter}")
-    expect(readFileSync(SELECTOR, "utf8")).toContain("clearTimeout(")
+    expect(readFileSync(SELECTOR, "utf8")).toContain("useDebouncedValue(")
+    expect(readFileSync("src/hooks/use-debounced-value.ts", "utf8")).toContain("clearTimeout(")
     const route = readFileSync(ADMIN_ROUTES[1], "utf8")
     expect(route).toContain("parseAdminModelSearchQuery")
     expect(route).toContain("searchModels(")
@@ -213,8 +214,8 @@ describe("#1308 inceleme düzeltmeleri", () => {
     expect(modelStatusText("ready", false, 3, null)).toBe("3 model bulundu")
     expect(modelStatusText("ready", false, 200, "İpucu")).toBe("200 model bulundu. İpucu")
     expect(modelStatusText("ready", true, 0, null)).toBe(MODEL_LOAD_ERROR_TEXT)
-    expect(modelHintText(true, 0)).toBeNull()
-    expect(modelHintText(false, 5)).toBeNull()
-    expect(modelHintText(true, 5)).toContain("İlk 200 model")
+    expect(modelHintText(true, 0, 200)).toBeNull()
+    expect(modelHintText(false, 5, 200)).toBeNull()
+    expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
   })
 })
