@@ -1,4 +1,5 @@
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError } from "@/lib/user-error"
 
 /** OCR sunucuda birkaç saniye sürebilir; istek süresiz asılı kalmasın. */
 export const SCAN_TIMEOUT_MS = 45_000
@@ -10,7 +11,7 @@ export type ScanImagePayload = { dataUrl: string; mimeType: string }
  * makine-okur hata kodudur (ör. `ocr_fair_use_exceeded`, #1051); tarayıcı bu
  * koda göre birincil eylemi değiştirebilir.
  */
-export class ScanError extends Error {
+export class ScanError extends UserFacingError {
   readonly code?: string
 
   constructor(message: string, code?: string) {

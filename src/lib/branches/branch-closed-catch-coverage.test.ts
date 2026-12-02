@@ -7,8 +7,10 @@ import { join } from "node:path"
  * `BRANCH_CLOSED_SESSION_MESSAGE` ile reddeder (#1294). `try { …branchFetch(…) }
  * catch { toast.error("sabit metin") }` bu reddi yutar; kullanıcı kurtarma
  * metnini hiç görmez. Catch gövdesi metni `branchFetchErrorMessage(err, "yedek")`
- * ile kurmalı, `isBranchClosedSessionError(err)` ile ayırmalı ya da yakalanan
- * hatanın `.message`ini kullanmalı (`e.message`); bağlamayı yalnız `console.error`a vermek yetmez.
+ * ile kurmalı, `isBranchClosedSessionError(err)` ile ayırmalı ya da bilinçli sunucu
+ * mesajı da taşıyorsa `userErrorMessage(err, "yedek")` (`@/lib/user-error`, #1354) kullanmalı;
+ * yakalanan hatanın ham `.message`i yabancı metni ("Failed to fetch") geçirir ve muaf DEĞİLDİR;
+ * bağlamayı yalnız `console.error`a vermek yetmez.
  *
  * Kural: taranan dosyada `branchFetch(` içeren bir try'ın catch'i, yorumsuz
  * gövdesinde dize/şablon sabiti taşıyor ve yukarıdakilerin hiçbirini yapmıyorsa
@@ -25,7 +27,6 @@ import { join } from "node:path"
  * - Bir değişkene atanıp sonra `.catch`lenen söz görünmez.
  * - `.then(a, onRejected)`, `.then<T>(…)`, `?.catch(` ve `)!.catch(` biçimleri zinciri koparır.
  * - Zincirdeki dize/regex içi parantez geriye doğru eşlemeyi şaşırtabilir.
- * - `e.message` muafiyeti yabancı mesajı (Failed to fetch) geçirir.
  * - Sabit metin bir const/değişkense (`GENERIC_REQUEST_ERROR`) sabit sayılmaz.
  * - Mesajın gerçekten ekrana basıldığını kanıtlamaz.
  */
@@ -106,10 +107,15 @@ function matchForward(text: string, openIdx: number): number {
 }
 
 /** Gövde sabit metin basıyor ve kurtarma metnini korumuyorsa ihlal. */
-function isOffendingBody(body: string, binding: string | undefined): boolean {
+function isOffendingBody(body: string): boolean {
   if (!LITERAL_RE.test(body)) return false
-  if (body.includes("branchFetchErrorMessage(") || body.includes("isBranchClosedSessionError(")) return false
-  if (binding && new RegExp(`(?<![\\w$.])${binding.replace(/\$/g, "\\$")}\\.message(?![\\w$])`).test(body)) return false
+  if (
+    body.includes("branchFetchErrorMessage(") ||
+    body.includes("isBranchClosedSessionError(") ||
+    body.includes("userErrorMessage(")
+  ) {
+    return false
+  }
   return true
 }
 
@@ -125,7 +131,7 @@ export function findCatchOffenders(text: string): number[] {
     const tryText = text.slice(tryOpen, closeBraceIdx)
     if (!tryText.includes("branchFetch(")) continue
     const body = stripComments(text.slice(openBraceIdx + 1, catchEnd))
-    if (!isOffendingBody(body, m[1])) continue
+    if (!isOffendingBody(body)) continue
     lines.push(text.slice(0, closeBraceIdx).split("\n").length)
   }
   return lines
@@ -182,10 +188,9 @@ function scanChains(source: string): { line: number; offender: boolean }[] {
     const closeIdx = matchParenForward(text, openIdx)
     if (closeIdx < 0) continue
     const cb = text.slice(openIdx + 1, closeIdx)
-    const binding = /^\s*(?:async\s*)?\(?\s*([A-Za-z_$][\w$]*)\s*(?::\s*\w+\s*)?\)?\s*=>/.exec(cb)?.[1]
     const body = stripComments(cb)
     const line = text.slice(0, m.index!).split("\n").length
-    out.push({ line, offender: isOffendingBody(body, binding) })
+    out.push({ line, offender: isOffendingBody(body) })
   }
   return out
 }
@@ -258,7 +263,8 @@ describe("branch-closed catch kapısı (#1303)", () => {
     expect(
       findCatchOffenders(wrap('catch (err) {\n if (isBranchClosedSessionError(err)) return\n toast.error("Hata")\n }')),
     ).toEqual([])
-    expect(findCatchOffenders(wrap("catch (e) {\n toast.error(e instanceof Error ? e.message : \"Hata\")\n }"))).toEqual([])
+    expect(findCatchOffenders(wrap("catch (e) {\n toast.error(e instanceof Error ? e.message : \"Hata\")\n }"))).toEqual([4])
+    expect(findCatchOffenders(wrap('catch (err) {\n toast.error(userErrorMessage(err, "Hata"))\n }'))).toEqual([])
     expect(findCatchOffenders(wrap('catch (err) {\n console.error(err)\n toast.error("Hata")\n }'))).toEqual([4])
     expect(findCatchOffenders(wrap('catch (e: unknown) {\n toast.error("Hata")\n }'))).toEqual([4])
     expect(findCatchOffenders(wrap("catch {\n setOptions([])\n }"))).toEqual([])
@@ -275,7 +281,8 @@ describe("branch-closed catch kapısı (#1303)", () => {
     expect(findChainCatchOffenders(chain('(error: unknown) => { setX({ status: "upstream_error" }) }'))).toEqual([3])
     expect(findChainCatchOffenders(chain('(err) => { setX(branchFetchErrorMessage(err, "Hata")) }'))).toEqual([])
     expect(findChainCatchOffenders(chain('(err) => { if (isBranchClosedSessionError(err)) return; setX("Hata") }'))).toEqual([])
-    expect(findChainCatchOffenders(chain('(e) => { setX(e.message) ; log("a") }'))).toEqual([])
+    expect(findChainCatchOffenders(chain('(e) => { setX(e.message) ; log("a") }'))).toEqual([3])
+    expect(findChainCatchOffenders(chain('(err) => { setX(userErrorMessage(err, "Hata")) }'))).toEqual([])
     expect(findChainCatchOffenders(chain("() => {}"))).toEqual([])
     expect(findChainCatchOffenders(chain("() => { /* toast.error(\"Hata\") */ }"))).toEqual([])
     expect(findChainCatchOffenders(chain("() => { setFailed(true) }"))).toEqual([])

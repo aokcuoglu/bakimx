@@ -12,6 +12,7 @@ import {
   type RuhsattanOkuResult,
 } from "@/lib/ocr/registration-form-values"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 export type { RuhsattanOkuResult, RuhsattanOkuValues } from "@/lib/ocr/registration-form-values"
 
@@ -68,7 +69,7 @@ export function RuhsattanOku({
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(reader.result as string)
-        reader.onerror = () => reject(new Error("Görsel okunamadı"))
+        reader.onerror = () => reject(new UserFacingError("Görsel okunamadı"))
         reader.readAsDataURL(prepared)
       })
 
@@ -87,7 +88,7 @@ export function RuhsattanOku({
 
       onResult(parseRegistrationOcr(data.result as RegistrationOcrFields))
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ruhsat okuma sırasında hata oluştu")
+      setError(userErrorMessage(err, "Ruhsat okuma sırasında hata oluştu"))
     } finally {
       setBusy(false)
     }

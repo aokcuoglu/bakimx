@@ -35,6 +35,10 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * `.catch((err) => setX(branchFetchErrorMessage(err, "…")))`; metin basmayan (bayrak
  * yazan, sessiz) zincirler serbesttir.
  *
+ * Catch'i bilinçli sunucu mesajını da göstermeliyse (`UserFacingError`, `ScanError`,
+ * `SupplierResponseError`) `userErrorMessage(err, "yedek")` (`@/lib/user-error`, #1354) kullan:
+ * kurtarma metnini korur, yabancı `err.message`'ı yedek metne çevirir.
+ *
  * Test: `createBranchClosedRecovery` ile (`isServer: () => false` vererek); tekil
  * `branchFetch`e bun test içinde branch_closed yanıtı VERME.
  */
