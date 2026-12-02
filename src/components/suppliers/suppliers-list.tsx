@@ -115,7 +115,7 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KpiStat label="Toplam Tedarikçi" value={kpis.total} icon={Truck} accent="text-primary-strong" accentBg="bg-primary/10" />
