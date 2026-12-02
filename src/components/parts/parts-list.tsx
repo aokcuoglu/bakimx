@@ -330,12 +330,14 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
 
       <div className="md:hidden space-y-3">
         {parts.map((part) => (
-          <Link key={part.id} href={`/parts/${part.id}`}>
+          <div key={part.id} className="relative rounded-lg has-[a[data-part-link]:focus-visible]:ring-2 has-[a[data-part-link]:focus-visible]:ring-ring">
             <Card size="sm">
               <CardContent className="p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-foreground truncate">{part.name}</p>
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      <Link href={`/parts/${part.id}`} data-part-link className="outline-none after:absolute after:inset-0 after:content-['']">{part.name}</Link>
+                    </p>
                     <div className="flex items-center gap-2 mt-0.5">
                       {part.sku && <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{part.sku}</span>}
                       {part.oemNo && <span className="text-[10px] font-mono text-muted-foreground">{part.oemNo}</span>}
@@ -360,7 +362,7 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
                   {(part.supplier || part.supplierName) && (
                     <span className="text-muted-foreground truncate max-w-[120px]">
                       {part.supplier ? (
-                         <Link href={`/suppliers/${part.supplier.id}`} className="text-primary hover:underline">{part.supplier.name}</Link>
+                         <Link href={`/suppliers/${part.supplier.id}`} className="relative z-10 text-primary hover:underline">{part.supplier.name}</Link>
                       ) : part.supplierName}
                     </span>
                   )}
@@ -368,7 +370,7 @@ export function PartsList({ parts, kpis, brands, categories, currentFilters }: P
                 </div>
               </CardContent>
             </Card>
-          </Link>
+          </div>
         ))}
         {parts.length === 0 && (
           <div className="text-center py-12 text-sm text-muted-foreground">
