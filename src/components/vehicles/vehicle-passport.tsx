@@ -633,7 +633,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                           name={name}
                           render={({ field }) => (
                             <FormItem className="flex items-center justify-between gap-2">
-                              <FormLabel className="flex-1 py-1.5 text-sm font-normal text-foreground cursor-pointer touch-manipulation">
+                              <FormLabel className="flex-1 min-h-(--control-h) text-sm font-normal text-foreground cursor-pointer touch-manipulation">
                                 {label}
                               </FormLabel>
                               <FormControl>

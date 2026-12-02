@@ -15,4 +15,8 @@ describe("vehicle-passport paylaşım kartı (#1375)", () => {
     expect(src).toContain("FormField")
     expect(src).not.toMatch(/<label[\s>]/)
   })
+
+  test("görünürlük satırının tamamı kontrol yüksekliğinde dokunma hedefi", () => {
+    expect(src).toMatch(/<FormLabel className="flex-1 min-h-\(--control-h\)[^"]*cursor-pointer/)
+  })
 })
