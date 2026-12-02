@@ -4,7 +4,7 @@ import { useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { useForm } from "react-hook-form"
 import Link from "next/link"
-import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, Copy, CreditCard } from "lucide-react"
+import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, CreditCard } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -26,6 +26,7 @@ import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines } from "@/components/billing/order-summary-lines"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
@@ -52,6 +53,7 @@ export function PurchaseWizard({
   offerableAddonKeys = [],
   trialOpenAddonKeys = [],
   maxBranchSlots = 0,
+  planLocked = false,
 }: {
   initialCycle?: Cycle
   initialStep?: number
@@ -71,6 +73,8 @@ export function PurchaseWizard({
   trialOpenAddonKeys?: readonly AddonOrderKey[]
   /** İlk satın almada eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
   maxBranchSlots?: number
+  /** Plan süresi dolmuş (#1325): (app) grubuna bağlantı verilemez, oturum kapanır. */
+  planLocked?: boolean
 }) {
   const [step, setStep] = useState(initialStep)
   // Satışta tek paket var (#782); sihirbaz yalnız dönemi seçtirir.
@@ -158,7 +162,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} />
+      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} planLocked={planLocked} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -171,7 +175,7 @@ export function PurchaseWizard({
                 planLabel={planLabelFor(tier, cycle, hasAddonLines)}
               />
             ) : (
-              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} />
+              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} planLocked={planLocked} />
             )
           ) : (
             <>
@@ -430,10 +434,12 @@ function DonePanel({
   done,
   havale,
   withAddons = false,
+  planLocked = false,
 }: {
   done: { reference: string; amountMinor: number }
   havale: HavaleInfo
   withAddons?: boolean
+  planLocked?: boolean
 }) {
   return (
     <div className="space-y-4 text-center">
@@ -448,35 +454,21 @@ function DonePanel({
             : "Havale teyidinden sonra paketiniz aktifleşecek."}
         </p>
       </div>
-      <div className="space-y-1.5 rounded-lg border bg-muted/40 p-4 text-left text-sm">
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <Landmark className="size-4 text-primary" /> Havale / EFT ile ödeme
+      <HavaleDetails havale={havale} reference={done.reference} amountMinor={done.amountMinor} />
+      {planLocked ? (
+        // Kilitli plan /settings/billing'e gidemez: (app) layout oturumu kapatır (#1325).
+        // Yenileme /checkout'ta kalır ve kilitli bekleyen sipariş kartını çizer.
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Havaleniz onaylandığında erişiminiz açılır.</p>
+          <Button variant="foreground" size="lg" className="w-full" onClick={() => window.location.reload()}>
+            Bekleyen ödememi gör
+          </Button>
         </div>
-        <p className="text-muted-foreground">
-          Tutar: <span className="font-semibold text-foreground">{formatMinor(done.amountMinor)}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Alıcı: <span className="text-foreground">{havale.accountTitle}</span>
-        </p>
-        <p className="text-muted-foreground">
-          IBAN: <span className="font-mono text-foreground">{havale.iban}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Banka: <span className="text-foreground">{havale.bank}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Açıklama:{" "}
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-            {done.reference} <Copy className="size-3" />
-          </span>
-        </p>
-        <p className="pt-1 text-xs text-muted-foreground">
-          Lütfen açıklama kısmına <span className="font-semibold">{done.reference}</span> referansını yazın.
-        </p>
-      </div>
-      <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
-        Paket sayfasına dön
-      </Link>
+      ) : (
+        <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
+          Paket sayfasına dön
+        </Link>
+      )}
     </div>
   )
 }

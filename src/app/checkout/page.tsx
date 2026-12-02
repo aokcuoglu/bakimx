@@ -3,6 +3,7 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
 import { BranchCheckoutNotice } from "@/components/billing/branch-checkout-notice"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { PurchaseWizard } from "@/components/billing/purchase-wizard"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
@@ -172,14 +173,17 @@ export default async function CheckoutPage({
                 </p>
               ) : (
                 <p className="text-muted-foreground mt-2">
-                  Havale açıklamasına{" "}
-                  <span className="font-semibold text-foreground">{pendingOrder.reference}</span>{" "}
-                  yazıp ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay beklerken
-                  yeni bir talep oluşturamazsınız.
+                  Ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay
+                  beklerken yeni bir talep oluşturamazsınız.
                 </p>
               )}
             </div>
           </div>
+          {!isCard && (
+            <div className="mt-4">
+              <HavaleDetails havale={HAVALE} reference={pendingOrder.reference} amountMinor={pendingOrder.amountMinor} />
+            </div>
+          )}
           {isCard && (
             <Button variant="foreground" asChild size="lg" className="mt-5 w-full">
               <Link href={`/payment/result?ref=${encodeURIComponent(pendingOrder.reference)}`}>
@@ -218,6 +222,7 @@ export default async function CheckoutPage({
         offerableAddonKeys={offerableAddonKeys}
         trialOpenAddonKeys={trialAddonKeys}
         maxBranchSlots={maxFirstPurchaseBranchSlots}
+        planLocked={planLocked}
       />
     </main>
   )
