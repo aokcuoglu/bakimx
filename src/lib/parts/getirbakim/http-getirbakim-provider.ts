@@ -1,3 +1,4 @@
+import { partnerCustomerHeaders } from "./partner-customer"
 import {
   clampGetirbakimLimit,
   parseGetirbakimProduct,
@@ -43,15 +44,15 @@ export class HttpGetirbakimProvider implements GetirbakimProvider {
     return `${this.baseUrl.replace(/\/+$/, "")}/api/partner/v1/products?${params.toString()}`
   }
 
-  async search(input: GetirbakimSearchInput): Promise<GetirbakimProduct[]> {
-    return (await this.searchOutcome(input)).products
+  async search(input: GetirbakimSearchInput, workshopId: string): Promise<GetirbakimProduct[]> {
+    return (await this.searchOutcome(input, workshopId)).products
   }
 
   /**
    * `ok: false` = sonuç ALINAMADI (zaman aşımı, ağ, HTTP hatası, geçersiz yanıt). Boş ama başarılı
    * yanıttan ayrılır ki çağıran tarafa "ürün yok" diye önbelleğe yazılmasın (#739).
    */
-  async searchOutcome(input: GetirbakimSearchInput): Promise<GetirbakimSearchOutcome> {
+  async searchOutcome(input: GetirbakimSearchInput, workshopId: string): Promise<GetirbakimSearchOutcome> {
     if (!input.oem?.trim() && !input.q?.trim()) return { products: [], ok: true }
 
     try {
@@ -59,6 +60,8 @@ export class HttpGetirbakimProvider implements GetirbakimProvider {
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           Accept: "application/json",
+          // Atölye başına fiyat (#1205). Kimlik URL'ye GİRMEZ (erişim loglarında kalırdı).
+          ...partnerCustomerHeaders(workshopId),
         },
         signal: AbortSignal.timeout(this.timeoutMs),
         // Katalog kopyalanmaz; tazelik bizim kısa TTL cache'imizle yönetilir.
@@ -93,13 +96,17 @@ export class HttpGetirbakimProvider implements GetirbakimProvider {
     }
   }
 
-  async findOffersByPartNo(partNo: string): Promise<GetirbakimExactOfferResult> {
+  async findOffersByPartNo(partNo: string, workshopId: string): Promise<GetirbakimExactOfferResult> {
     const normalized = partNo.trim()
     if (!normalized) return { status: "no_match" }
     const params = new URLSearchParams({ partNo: normalized })
     const url = `${this.baseUrl.replace(/\/+$/, "")}/api/partner/v1/products?${params.toString()}`
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json" },
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        Accept: "application/json",
+        ...partnerCustomerHeaders(workshopId),
+      },
       signal: AbortSignal.timeout(this.timeoutMs),
       cache: "no-store",
     })

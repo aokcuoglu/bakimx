@@ -9,32 +9,40 @@ import {
 } from "./cache"
 import type { GetirbakimProduct } from "./types"
 
+const WORKSHOP_ID = "cmworkshop0000000000000a"
+
 const PRODUCT = { id: "1", name: "Balata" } as GetirbakimProduct
 
 afterEach(resetGetirbakimCache)
 
 describe("getirbakimCacheKey", () => {
   test("aynı sorgu aynı anahtarı üretir; büyük/küçük harf ve boşluk önemsiz", () => {
-    expect(getirbakimCacheKey({ q: " Balata ", limit: 10 })).toBe(
-      getirbakimCacheKey({ q: "balata", limit: 10 }),
+    expect(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: " Balata ", limit: 10 })).toBe(
+      getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "balata", limit: 10 }),
     )
   })
 
   test("limit anahtarın parçası — 5 sonuçlu cevap 25'lik sorguyu karşılamaz", () => {
-    expect(getirbakimCacheKey({ q: "balata", limit: 5 })).not.toBe(
-      getirbakimCacheKey({ q: "balata", limit: 25 })
+    expect(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "balata", limit: 5 })).not.toBe(
+      getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "balata", limit: 25 })
     )
   })
 
   test("oem ve q ayrı anahtar üretir", () => {
-    expect(getirbakimCacheKey({ oem: "ABC", limit: 10 })).not.toBe(
-      getirbakimCacheKey({ q: "ABC", limit: 10 }),
+    expect(getirbakimCacheKey({ workshopId: WORKSHOP_ID, oem: "ABC", limit: 10 })).not.toBe(
+      getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "ABC", limit: 10 }),
     )
   })
 
   test("aynı sorguda farklı araçlar ayrı anahtar üretir", () => {
-    expect(getirbakimCacheKey({ q: "balata", limit: 10, vehicleTypeId: 1 })).not.toBe(
-      getirbakimCacheKey({ q: "balata", limit: 10, vehicleTypeId: 2 }),
+    expect(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "balata", limit: 10, vehicleTypeId: 1 })).not.toBe(
+      getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "balata", limit: 10, vehicleTypeId: 2 }),
+    )
+  })
+
+  test("aynı sorguda farklı atölyeler ayrı anahtar üretir — fiyat atölye başına (#1205)", () => {
+    expect(getirbakimCacheKey({ workshopId: "ws-a", q: "balata", limit: 10 })).not.toBe(
+      getirbakimCacheKey({ workshopId: "ws-b", q: "balata", limit: 10 }),
     )
   })
 })

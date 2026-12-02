@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { partnerCustomerHeaders } from "@/lib/parts/getirbakim/partner-customer"
 import {
   CANCELLATION_REQUEST_STATUSES, MAX_PROCUREMENT_LINE_QUANTITY, MAX_PROCUREMENT_LINES,
   PROCUREMENT_CANCELLED_BY, PROCUREMENT_CONTRACT_VERSION, PROCUREMENT_STATUSES, ProcurementProviderError,
@@ -102,10 +103,11 @@ export class GetirBakimClient implements ProcurementProviderClient {
     if (!baseUrl || !apiKey) throw new Error("GetirBakim client configuration is unavailable")
   }
 
-  async quoteOrder(lines: ProcurementQuoteLineRequest[]) {
+  async quoteOrder(lines: ProcurementQuoteLineRequest[], customerId: string) {
     assertQuoteLines(lines)
     const result = await this.request("/api/partner/v1/order-quotes", quoteEnvelope, {
-      method: "POST",
+      // Per-workshop price (#1205): the order below must carry the same id.
+      method: "POST", headers: partnerCustomerHeaders(customerId),
       body: JSON.stringify({ lines: lines.map(({ selectedOfferId, quantity }) => ({ selectedOfferId, quantity })) }),
     })
     return result.quote
@@ -116,8 +118,10 @@ export class GetirBakimClient implements ProcurementProviderClient {
     const address = input.shippingAddress
     const note = input.note?.trim()
     return this.request("/api/partner/v1/orders", createSchema, {
-      method: "POST", headers: { "idempotency-key": input.idempotencyKey },
+      method: "POST",
+      headers: { "idempotency-key": input.idempotencyKey, ...partnerCustomerHeaders(input.customerId) },
       // The body is strict on GetirBakım's side: only contract fields, optional ones omitted when empty.
+      // `customerId` travels as a header only.
       body: JSON.stringify({
         confirmationToken: input.confirmationToken,
         lines: input.lines.map(({ selectedOfferId, quantity, expectedUnitNetKurus }) => ({ selectedOfferId, quantity, expectedUnitNetKurus })),

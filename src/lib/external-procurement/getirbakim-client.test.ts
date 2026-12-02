@@ -3,7 +3,10 @@ import { GetirBakimClient } from "./getirbakim-client"
 import { contractOrder, contractOrderWithCustomerRef, contractQuote, contractShippingAddress, OFFER_ID } from "./contract-v2.fixtures"
 import { ProcurementProviderError } from "./types"
 
+const CUSTOMER_ID = "cmworkshop0000000000000a"
+
 const createInput = {
+  customerId: CUSTOMER_ID,
   idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950e",
   confirmationToken: "opaque-confirmation-token",
   lines: [{ selectedOfferId: OFFER_ID, quantity: 2, expectedUnitNetKurus: 13000 }],
@@ -22,7 +25,7 @@ function capture(response: () => Response) {
 describe("GetirBakimClient (contract v2.0)", () => {
   test("quotes multi-line bodies and returns the binding v2.0 quote", async () => {
     const { client, requests } = capture(() => Response.json({ quote: contractQuote }))
-    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }])).resolves.toEqual(contractQuote)
+    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }], CUSTOMER_ID)).resolves.toEqual(contractQuote)
     expect(new URL(requests[0].url).pathname).toBe("/api/partner/v1/order-quotes")
     expect(requests[0].method).toBe("POST")
     expect(await requests[0].json()).toEqual({ lines: [{ selectedOfferId: OFFER_ID, quantity: 2 }] })
@@ -39,7 +42,7 @@ describe("GetirBakimClient (contract v2.0)", () => {
       inits.push(init ?? {})
       return Response.json({ quote: discounted })
     })
-    const quote = await client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }])
+    const quote = await client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }], CUSTOMER_ID)
     expect(quote.lines[0].unitNetKurus).toBe(11700)
     expect(quote.totals).toEqual(discounted.totals)
     expect(inits[0].cache).toBe("no-store")
@@ -53,7 +56,7 @@ describe("GetirBakimClient (contract v2.0)", () => {
       [{ selectedOfferId: OFFER_ID, quantity: 1 }, { selectedOfferId: OFFER_ID, quantity: 2 }],
       Array.from({ length: 21 }, (_, index) => ({ selectedOfferId: `offer_${index}`, quantity: 1 })),
     ]) {
-      await expect(client.quoteOrder(lines)).rejects.toMatchObject({ code: "VALIDATION_ERROR", retryable: false })
+      await expect(client.quoteOrder(lines, CUSTOMER_ID)).rejects.toMatchObject({ code: "VALIDATION_ERROR", retryable: false })
     }
     expect(requests).toHaveLength(0)
   })
@@ -63,10 +66,10 @@ describe("GetirBakimClient (contract v2.0)", () => {
       selectedOfferId: OFFER_ID, quantity: 1, bindingNetKurus: 1000, bindingVatKurus: 200, bindingGrossKurus: 1200,
       unitNetKurus: 1000, currency: "TRY", policyVersion: "v1", expiresAt: "2026-08-21T21:00:00.000Z", confirmationToken: "t",
     } }))
-    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }])).rejects.toMatchObject({ code: "INVALID_PROVIDER_RESPONSE" })
+    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }], CUSTOMER_ID)).rejects.toMatchObject({ code: "INVALID_PROVIDER_RESPONSE" })
   })
 
-  test("sends the contract's order body with the address and only the idempotency header", async () => {
+  test("sends the contract's order body with the address; customerId travels only as a header (#1205)", async () => {
     const { client, requests } = capture(() => Response.json({ order: contractOrder, replayed: false }, { status: 201 }))
     const result = await client.createOrder({ ...createInput, note: "  İş emri 42  " })
     expect(result).toMatchObject({ replayed: false, order: { id: contractOrder.id, status: "REQUESTED", totals: { shippingKurus: 5000 } } })
@@ -74,12 +77,42 @@ describe("GetirBakimClient (contract v2.0)", () => {
     expect(new URL(request.url).pathname).toBe("/api/partner/v1/orders")
     expect(request.headers.get("authorization")).toBe("Bearer secret")
     expect(request.headers.get("idempotency-key")).toBe(createInput.idempotencyKey)
-    expect(await request.json()).toEqual({
+    expect(request.headers.get("x-partner-customer-id")).toBe(CUSTOMER_ID)
+    const body = await request.json() as Record<string, unknown>
+    expect(body).not.toHaveProperty("customerId")
+    expect(JSON.stringify(body)).not.toContain(CUSTOMER_ID)
+    expect(body).toEqual({
       confirmationToken: "opaque-confirmation-token",
       lines: [{ selectedOfferId: OFFER_ID, quantity: 2, expectedUnitNetKurus: 13000 }],
       shippingAddress: contractShippingAddress,
       note: "İş emri 42",
     })
+  })
+
+  test("quote and order carry the same X-Partner-Customer-Id; reads and cancel carry none (#1205)", async () => {
+    const quoted = capture(() => Response.json({ quote: contractQuote }))
+    await quoted.client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }], CUSTOMER_ID)
+    const ordered = capture(() => Response.json({ order: contractOrder, replayed: false }, { status: 201 }))
+    await ordered.client.createOrder(createInput)
+    expect(quoted.requests[0].headers.get("x-partner-customer-id")).toBe(CUSTOMER_ID)
+    expect(ordered.requests[0].headers.get("x-partner-customer-id")).toBe(CUSTOMER_ID)
+    expect(new URL(quoted.requests[0].url).search).toBe("")
+
+    const read = capture(() => Response.json({ order: contractOrder }))
+    await read.client.getOrder(contractOrder.id)
+    await read.client.getOrderByIdempotencyKey("attempt-1")
+    const cancelled = { ...contractOrder, status: "CANCELLED", cancelledBy: "PARTNER", cancelledAt: "2026-11-18T10:05:00.000Z" }
+    const cancel = capture(() => Response.json({ order: cancelled, cancellation: "CANCELLED" }))
+    await cancel.client.cancelOrder(contractOrder.id)
+    for (const request of [...read.requests, ...cancel.requests]) {
+      expect(request.headers.get("x-partner-customer-id")).toBeNull()
+    }
+  })
+
+  test("omits the customer header when the id is not an expected identifier (#1205)", async () => {
+    const { client, requests } = capture(() => Response.json({ quote: contractQuote }))
+    await client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 2 }], "5551234567")
+    expect(requests[0].headers.get("x-partner-customer-id")).toBeNull()
   })
 
   test("omits empty optional fields from the strict order body", async () => {
@@ -151,7 +184,7 @@ describe("GetirBakimClient (contract v2.0)", () => {
     const paused = () => Response.json({ error: { code: "ORDER_INTAKE_PAUSED", message: "Order intake is paused" } }, { status: 503 })
     const { client } = capture(paused)
     await expect(client.createOrder(createInput)).rejects.toMatchObject({ code: "ORDER_INTAKE_PAUSED", retryable: false, status: 503 })
-    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }])).rejects.toMatchObject({ code: "ORDER_INTAKE_PAUSED", retryable: false, status: 503 })
+    await expect(client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }], CUSTOMER_ID)).rejects.toMatchObject({ code: "ORDER_INTAKE_PAUSED", retryable: false, status: 503 })
   })
 
   test("reconciles a timed-out create by the same key and treats only ORDER_NOT_FOUND as absent", async () => {
@@ -168,7 +201,7 @@ describe("GetirBakimClient (contract v2.0)", () => {
     new Response("not-json", { status: 200, headers: { "content-type": "application/json" } }),
   ])("fails closed with a controlled provider error for a non-JSON response", async (response) => {
     const client = new GetirBakimClient("https://partner.test", "secret", async () => response.clone())
-    const error = await client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }]).catch((caught) => caught)
+    const error = await client.quoteOrder([{ selectedOfferId: OFFER_ID, quantity: 1 }], CUSTOMER_ID).catch((caught) => caught)
     expect(error).toBeInstanceOf(ProcurementProviderError)
     expect(error).not.toBeInstanceOf(SyntaxError)
   })
