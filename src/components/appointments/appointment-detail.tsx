@@ -6,7 +6,13 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPanelLink,
+} from "@/components/shared/detail-surface"
 import { AppointmentStatusBadge } from "@/components/appointments/appointment-status-badge"
 import { Plate } from "@/components/shared/plate"
 import { APPOINTMENT_STATUS, type AppointmentStatusKey, REMINDER_STATUS } from "@/lib/constants"
@@ -17,18 +23,7 @@ import {
   updateAppointmentStatusAction,
   convertAppointmentToWorkOrderAction,
 } from "@/app/(app)/appointments/actions"
-import {
-  CalendarClock,
-  User,
-  Car,
-  Phone,
-  FileText,
-  Info,
-  Loader2,
-  Wrench,
-  XCircle,
-  Share2,
-} from "lucide-react"
+import { CalendarClock, Info, Loader2, Wrench, XCircle, Share2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useFormStatus } from "react-dom"
 
@@ -161,11 +156,11 @@ export function AppointmentDetail({
       </div>
 
       {!isTerminal && transitions.length > 0 && (
-        <Card>
-          <CardContent className="p-4">
+        <DetailPanel title="Durumu Güncelle">
+          <DetailBlock>
             <form action={handleStatusUpdate} className="flex flex-wrap items-end gap-2">
               <div className="flex-1 min-w-40">
-                <Label htmlFor="status-select" className="text-xs mb-1 block">Durumu Güncelle</Label>
+                <Label htmlFor="status-select" className="mb-1 block">Durum</Label>
                 <input type="hidden" name="status" value={selectedStatus} />
                 <Select
                   value={selectedStatus}
@@ -188,145 +183,76 @@ export function AppointmentDetail({
               </div>
               <SubmitButton label="Güncelle" loading={statusUpdating} />
             </form>
-          </CardContent>
-        </Card>
+          </DetailBlock>
+        </DetailPanel>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <User className="size-4 text-muted-foreground" />
-                Müşteri
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">
-                    {customerDisplayName(appointment.customer)}
-                  </p>
-                  <a
-                    href={`tel:${appointment.customer.phone}`}
-                    className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mt-1"
-                  >
-                    <Phone className="size-3.5" />
-                    {appointment.customer.phone}
-                  </a>
-                </div>
-                <Link
-                  href={`/customers/${appointment.customer.id}`}
-                    className="text-sm text-primary hover:underline font-medium"
-                >
-                  Müşteri Detayı →
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <DetailPanel
+            title="Müşteri"
+            aside={<DetailPanelLink href={`/customers/${appointment.customer.id}`}>Müşteri Detayı</DetailPanelLink>}
+          >
+            <DetailField label="Ad">{customerDisplayName(appointment.customer)}</DetailField>
+            <DetailField label="Telefon">
+              <Button asChild variant="link" size="inline">
+                <a href={`tel:${appointment.customer.phone}`}>{appointment.customer.phone}</a>
+              </Button>
+            </DetailField>
+          </DetailPanel>
 
           {appointment.vehicle && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Car className="size-4 text-muted-foreground" />
-                  Araç
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Plate plate={appointment.vehicle.plate} />
-                    <span className="text-sm text-foreground">
-                      {appointment.vehicle.brand} {appointment.vehicle.model}
-                    </span>
-                  </div>
-                  <Link
-                    href={`/vehicles/${appointment.vehicle.id}`}
-                  className="text-sm text-primary hover:underline font-medium"
-                  >
-                    Araç Detayı →
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Araç">
+              <DetailItem
+                href={`/vehicles/${appointment.vehicle.id}`}
+                start={<Plate plate={appointment.vehicle.plate} size="sm" />}
+                title={`${appointment.vehicle.brand} ${appointment.vehicle.model}`}
+              />
+            </DetailPanel>
           )}
 
           {appointment.customerRequest && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <FileText className="size-4 text-muted-foreground" />
-                  Müşteri Talebi
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{appointment.customerRequest}</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Müşteri Talebi">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{appointment.customerRequest}</p>
+              </DetailBlock>
+            </DetailPanel>
           )}
 
           {appointment.internalNote && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Info className="size-4 text-muted-foreground" />
-                  İç Not
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{appointment.internalNote}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground italic">Bu not müşteriye gösterilmez</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="İç Not">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{appointment.internalNote}</p>
+                <p className="mt-1 text-xs text-muted-foreground italic">Bu not müşteriye gösterilmez</p>
+              </DetailBlock>
+            </DetailPanel>
           )}
         </div>
 
-        <div className="lg:col-span-1 space-y-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Info className="size-4 text-muted-foreground" />
-                Randevu Bilgileri
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2.5 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Randevu No</span>
-                <span className="font-mono text-xs text-foreground">{appointment.appointmentNo}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Oluşturulma</span>
-                <span className="text-sm text-foreground">{formatDateTime(appointment.createdAt)}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Süre</span>
-                <span className="text-sm text-foreground">
-                  {appointment.estimatedDurationMinutes ? `${appointment.estimatedDurationMinutes} dk` : "—"}
-                </span>
-              </div>
-              <div className="pt-2 border-t">
-                <span className="text-xs text-muted-foreground block mb-1">Durum</span>
-                <AppointmentStatusBadge status={appointment.status} size="md" />
-              </div>
-              <div className="pt-2 border-t">
-                <span className="text-xs text-muted-foreground block mb-1">Hatırlatma</span>
-                <StatusPill label={reminderInfo?.label || appointment.reminderStatus} tone={reminderInfo?.tone} size="md" />
-                <p className="text-[11px] text-muted-foreground mt-2">
-                  Hatırlatma entegrasyonu yakında. Bu sürümde gerçek SMS/WhatsApp gönderimi yapılmaz.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-1">
+          <DetailPanel title="Randevu Bilgileri">
+            <DetailField label="Randevu No">
+              <span className="font-mono text-xs">{appointment.appointmentNo}</span>
+            </DetailField>
+            <DetailField label="Oluşturulma">{formatDateTime(appointment.createdAt)}</DetailField>
+            <DetailField label="Süre">
+              {appointment.estimatedDurationMinutes ? `${appointment.estimatedDurationMinutes} dk` : "—"}
+            </DetailField>
+            <DetailField label="Durum">
+              <AppointmentStatusBadge status={appointment.status} size="md" />
+            </DetailField>
+            <DetailField label="Hatırlatma">
+              <StatusPill label={reminderInfo?.label || appointment.reminderStatus} tone={reminderInfo?.tone} size="md" />
+            </DetailField>
+            <DetailBlock>
+              <p className="text-xs text-muted-foreground">
+                Hatırlatma entegrasyonu yakında. Bu sürümde gerçek SMS/WhatsApp gönderimi yapılmaz.
+              </p>
+            </DetailBlock>
+          </DetailPanel>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Wrench className="size-4 text-muted-foreground" />
-                İşlemler
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
+          <DetailPanel title="İşlemler" bare>
+            <div className="space-y-2.5">
               {!isTerminal && (
                 <Button
                   onClick={handleConvert}
@@ -386,8 +312,8 @@ export function AppointmentDetail({
                 <Share2 className="size-4" />
                 WhatsApp ile Paylaş
               </Button>
-            </CardContent>
-          </Card>
+            </div>
+          </DetailPanel>
         </div>
       </div>
     </div>

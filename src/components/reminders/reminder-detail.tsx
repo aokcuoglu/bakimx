@@ -15,10 +15,6 @@ import {
   XCircle,
   CalendarClock,
   Wrench,
-  User,
-  Car,
-  FileText,
-  Info,
   Loader2,
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -26,7 +22,12 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+} from "@/components/shared/detail-surface"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
 import { Plate } from "@/components/shared/plate"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
@@ -182,7 +183,7 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
         <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert>
       ) : null}
 
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
+      <header className="rounded-lg bg-card p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
@@ -277,14 +278,8 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
       </header>
 
       <CollapsibleContent>
-        <Card className="border-warning/20 bg-warning/5">
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Clock className="size-4" />
-              Hatırlatmayı Ertele
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
+        <DetailPanel title="Hatırlatmayı Ertele">
+          <DetailBlock>
             <Form {...postponeForm}>
               <form onSubmit={postponeForm.handleSubmit(handlePostpone)} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -338,172 +333,83 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
                 </div>
               </form>
             </Form>
-          </CardContent>
-        </Card>
+          </DetailBlock>
+        </DetailPanel>
       </CollapsibleContent>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <BellRing className="size-4 text-muted-foreground" />
-                Hatırlatma Detayı
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <DetailItem label="Başlık" value={reminder.title} />
-                <DetailItem label="Bakım Türü" value={<ReminderTypeBadge type={reminder.type} />} />
-                <DetailItem label="Durum" value={<ReminderStatusBadge status={reminder.status} />} />
-                <DetailItem label="Planlanan Tarih" value={reminder.dueDate ? formatDate(reminder.dueDate) : "—"} />
-                <DetailItem label="Planlanan KM" value={reminder.dueMileage ? `${reminder.dueMileage.toLocaleString("tr-TR")} km` : "—"} />
-                <DetailItem label="Mevcut KM" value={reminder.currentMileage != null ? `${reminder.currentMileage.toLocaleString("tr-TR")} km` : "—"} />
-                <DetailItem label="Son Bakım Tarihi" value={reminder.lastServiceDate ? formatDate(reminder.lastServiceDate) : "—"} />
-                <DetailItem label="Son Bakım KM" value={reminder.lastServiceMileage ? `${reminder.lastServiceMileage.toLocaleString("tr-TR")} km` : "—"} />
-                <DetailItem label="Uyarı (gün)" value={reminder.reminderDaysBefore != null ? `${reminder.reminderDaysBefore} gün` : "—"} />
-                <DetailItem label="Uyarı (km)" value={reminder.reminderKmBefore != null ? `${reminder.reminderKmBefore} km` : "—"} />
-                <DetailItem label="Kanal" value={channelLabel(reminder.preferredChannel)} />
-                <DetailItem label="Hatırlatma Durumu" value={reminderStatusLabel(reminder.reminderStatus)} />
-                {reminder.completedAt ? (
-                  <DetailItem label="Tamamlanma" value={formatDateTime(reminder.completedAt)} />
-                ) : null}
-              </dl>
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <DetailPanel title="Hatırlatma Detayı">
+            <DetailField label="Başlık">{reminder.title}</DetailField>
+            <DetailField label="Bakım Türü"><ReminderTypeBadge type={reminder.type} /></DetailField>
+            <DetailField label="Durum"><ReminderStatusBadge status={reminder.status} /></DetailField>
+            <DetailField label="Planlanan Tarih">{reminder.dueDate ? formatDate(reminder.dueDate) : "—"}</DetailField>
+            <DetailField label="Planlanan KM">{reminder.dueMileage ? `${reminder.dueMileage.toLocaleString("tr-TR")} km` : "—"}</DetailField>
+            <DetailField label="Mevcut KM">{reminder.currentMileage != null ? `${reminder.currentMileage.toLocaleString("tr-TR")} km` : "—"}</DetailField>
+            <DetailField label="Son Bakım Tarihi">{reminder.lastServiceDate ? formatDate(reminder.lastServiceDate) : "—"}</DetailField>
+            <DetailField label="Son Bakım KM">{reminder.lastServiceMileage ? `${reminder.lastServiceMileage.toLocaleString("tr-TR")} km` : "—"}</DetailField>
+            <DetailField label="Uyarı (gün)">{reminder.reminderDaysBefore != null ? `${reminder.reminderDaysBefore} gün` : "—"}</DetailField>
+            <DetailField label="Uyarı (km)">{reminder.reminderKmBefore != null ? `${reminder.reminderKmBefore} km` : "—"}</DetailField>
+            <DetailField label="Kanal">{channelLabel(reminder.preferredChannel)}</DetailField>
+            <DetailField label="Hatırlatma Durumu">{reminderStatusLabel(reminder.reminderStatus)}</DetailField>
+            {reminder.completedAt ? (
+              <DetailField label="Tamamlanma">{formatDateTime(reminder.completedAt)}</DetailField>
+            ) : null}
+          </DetailPanel>
 
           {reminder.customerNote ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <FileText className="size-4 text-muted-foreground" />
-                  Müşteri Notu
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <p className="text-sm text-foreground whitespace-pre-wrap">{reminder.customerNote}</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Müşteri Notu">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{reminder.customerNote}</p>
+              </DetailBlock>
+            </DetailPanel>
           ) : null}
 
           {reminder.internalNote ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <FileText className="size-4 text-muted-foreground" />
-                  İç Not
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <p className="text-sm text-foreground whitespace-pre-wrap">{reminder.internalNote}</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="İç Not">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{reminder.internalNote}</p>
+              </DetailBlock>
+            </DetailPanel>
           ) : null}
 
           {reminder.createdAppointment ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <CalendarClock className="size-4 text-muted-foreground" />
-                  Oluşturulan Randevu
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <Link
-                  href={`/appointments/${reminder.createdAppointment.id}`}
-                  className="flex items-center gap-3 rounded-md border border-border p-3 hover:bg-muted transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground">
-                      {reminder.createdAppointment.appointmentNo}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(reminder.createdAppointment.appointmentAt)}
-                    </p>
-                  </div>
-                  <span className="text-xs text-primary font-medium">Görüntüle</span>
-                </Link>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Oluşturulan Randevu">
+              <DetailItem
+                href={`/appointments/${reminder.createdAppointment.id}`}
+                title={reminder.createdAppointment.appointmentNo}
+                sub={formatDate(reminder.createdAppointment.appointmentAt)}
+              />
+            </DetailPanel>
           ) : null}
         </div>
 
-        <aside className="space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <User className="size-4 text-muted-foreground" />
-                Müşteri
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <Link
-                href={`/customers/${reminder.customer.id}`}
-                className="flex items-center gap-3 rounded-md p-2 -m-2 hover:bg-muted transition-colors"
-              >
-                <div className="size-10 rounded-md bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
-                  <User className="size-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
-                    {customerDisplayName(reminder.customer)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{reminder.customer.phone}</p>
-                </div>
-              </Link>
-            </CardContent>
-          </Card>
+        <aside className="flex min-w-0 flex-col gap-7">
+          <DetailPanel title="Müşteri">
+            <DetailItem
+              href={`/customers/${reminder.customer.id}`}
+              title={customerDisplayName(reminder.customer)}
+              sub={reminder.customer.phone}
+            />
+          </DetailPanel>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Car className="size-4 text-muted-foreground" />
-                Araç
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <Link
-                href={`/vehicles/${reminder.vehicle.id}`}
-                className="flex items-center gap-3 rounded-md p-2 -m-2 hover:bg-muted transition-colors"
-              >
-                <div className="size-10 rounded-md bg-navy text-navy-foreground flex items-center justify-center shrink-0">
-                  <Car className="size-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Plate plate={reminder.vehicle.plate} />
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {reminder.vehicle.brand} {reminder.vehicle.model}
-                  </p>
-                  {reminder.vehicle.mileage != null ? (
-                    <p className="text-xs text-muted-foreground">
-                      KM: {reminder.vehicle.mileage.toLocaleString("tr-TR")}
-                    </p>
-                  ) : null}
-                </div>
-              </Link>
-            </CardContent>
-          </Card>
+          <DetailPanel title="Araç">
+            <DetailItem
+              href={`/vehicles/${reminder.vehicle.id}`}
+              start={<Plate plate={reminder.vehicle.plate} size="sm" />}
+              title={`${reminder.vehicle.brand} ${reminder.vehicle.model}`}
+              sub={
+                reminder.vehicle.mileage != null
+                  ? `KM: ${reminder.vehicle.mileage.toLocaleString("tr-TR")}`
+                  : undefined
+              }
+            />
+          </DetailPanel>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Info className="size-4 text-muted-foreground" />
-                Kayıt Bilgileri
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Oluşturulma</span>
-                <span className="text-foreground">{formatDate(reminder.createdAt)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Güncelleme</span>
-                <span className="text-foreground">{formatDate(reminder.updatedAt)}</span>
-              </div>
-            </CardContent>
-          </Card>
+          <DetailPanel title="Kayıt Bilgileri">
+            <DetailField label="Oluşturulma">{formatDate(reminder.createdAt)}</DetailField>
+            <DetailField label="Güncelleme">{formatDate(reminder.updatedAt)}</DetailField>
+          </DetailPanel>
 
           <div className="flex flex-col gap-2">
             {isActive ? (
@@ -524,15 +430,6 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
         </aside>
       </div>
     </Collapsible>
-  )
-}
-
-function DetailItem({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-border bg-muted/50 px-3 py-2">
-      <dt className="text-[11px] text-muted-foreground font-medium">{label}</dt>
-      <dd className="text-sm font-medium text-foreground mt-0.5">{value}</dd>
-    </div>
   )
 }
 
