@@ -41,6 +41,7 @@ import {
   type PartSuggestion,
   type StockPartLite,
 } from "@/lib/parts/suggestions"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
 export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
@@ -279,7 +280,7 @@ export function PartSearchInput({
         if (q.length >= 2) qs.set("q", q)
         if (supplierId != null) qs.set("supplierId", String(supplierId))
         if (categoryId != null) qs.set("categoryId", String(categoryId))
-        const res = await fetch(`/api/tecdoc/articles/search?${qs.toString()}`)
+        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
         const data = await res.json()
         if (active && res.ok) {
           const arr = Array.isArray(data.articles) ? data.articles : []
@@ -311,7 +312,7 @@ export function PartSearchInput({
     let active = true
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
+        const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
         const data = await res.json()
         if (active && res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
       } catch {

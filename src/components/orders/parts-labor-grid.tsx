@@ -101,6 +101,7 @@ import { getirbakimLineItemFields } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import { createQuickPartAction } from "@/app/(app)/parts/actions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 type ItemType = "part" | "labor" | "external_labor"
 const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İşçilik", external_labor: "Dış İşçilik" }
@@ -806,7 +807,7 @@ export function PartsLaborGrid({
     // Stok kartına bağlıysa sunucu stoğu düşürür (bkz. Row.__partId).
     if (draft.__partId) fd.set("partId", draft.__partId)
     try {
-      const res = await fetch("/api/orders/items", { method: "POST", body: fd })
+      const res = await branchFetch("/api/orders/items", { method: "POST", body: fd })
       const data = await res.json()
       if (data.success && data.id) {
         const realId: string = data.id
@@ -860,7 +861,7 @@ export function PartsLaborGrid({
       if (patch.unit !== undefined) fd.set("unit", patch.unit ?? "")
       if (patch.includeVat !== undefined) fd.set("includeVat", String(patch.includeVat !== false))
       try {
-        const res = await fetch(`/api/orders/items?id=${rowId}&orderId=${orderId}`, { method: "PATCH", body: fd })
+        const res = await branchFetch(`/api/orders/items?id=${rowId}&orderId=${orderId}`, { method: "PATCH", body: fd })
         const data = await res.json()
         if (!data.success) { onError(data.error || "Kalem güncellenemedi"); setRows(items.map(toRow)) }
         else { flashRow(rowId, "saved"); router.refresh() }
@@ -894,7 +895,7 @@ export function PartsLaborGrid({
     for (const field of changed) fd.set(field, String(draft[field] ?? ""))
     if (changed.includes("category") && !changed.includes("categoryId")) fd.set("categoryId", "")
     try {
-      const res = await fetch(`/api/orders/items?id=${draft.id}&orderId=${orderId}`, { method: "PATCH", body: fd })
+      const res = await branchFetch(`/api/orders/items?id=${draft.id}&orderId=${orderId}`, { method: "PATCH", body: fd })
       const data = await res.json()
       if (!data.success) {
         const message = data.error || "Kalem güncellenemedi"
@@ -927,7 +928,7 @@ export function PartsLaborGrid({
 
     let error: string | null = null
     try {
-      const res = await fetch(`/api/orders/items?id=${row.id}&orderId=${orderId}`, { method: "DELETE" })
+      const res = await branchFetch(`/api/orders/items?id=${row.id}&orderId=${orderId}`, { method: "DELETE" })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.success) error = data?.error || "Kalem silinemedi"
     } catch {
@@ -2241,7 +2242,7 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
   const label = procurementStatusLabel(procurement)
   const cancelAction = procurementCancelAction(procurement)
   async function post(action: "cancel" | "refresh") {
-    return fetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, procurementId: procurement!.id }) })
+    return branchFetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, procurementId: procurement!.id }) })
   }
   async function cancel() {
     setBusy("cancel")

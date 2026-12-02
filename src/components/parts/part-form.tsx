@@ -41,6 +41,7 @@ import {
   type CatalogStockPrefill,
 } from "@/lib/parts/catalog-prefill"
 import { formatTRY } from "@/lib/format"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 
 type PartData = {
@@ -160,7 +161,7 @@ export function PartForm({
   const [brands, setBrands] = useState<Brand[]>([])
   useEffect(() => {
     let active = true
-    fetch("/api/tecdoc/brands")
+    branchFetch("/api/tecdoc/brands")
       .then((r) => r.json())
       .then((d) => { if (active) setBrands(Array.isArray(d?.brands) ? d.brands : []) })
       .catch(() => { if (active) setBrands([]) })

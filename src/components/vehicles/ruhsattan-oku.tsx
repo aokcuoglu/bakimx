@@ -11,6 +11,7 @@ import {
   type RegistrationOcrFields,
   type RuhsattanOkuResult,
 } from "@/lib/ocr/registration-form-values"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 export type { RuhsattanOkuResult, RuhsattanOkuValues } from "@/lib/ocr/registration-form-values"
 
@@ -71,7 +72,7 @@ export function RuhsattanOku({
         reader.readAsDataURL(prepared)
       })
 
-      const res = await fetch("/api/smart-capture/ocr", {
+      const res = await branchFetch("/api/smart-capture/ocr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageDataUrl: dataUrl, mimeType: prepared.type }),

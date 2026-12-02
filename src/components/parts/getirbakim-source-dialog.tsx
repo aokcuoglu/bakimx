@@ -10,6 +10,7 @@ import {
 } from "@/lib/parts/getirbakim-source"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import type { StockPartLite } from "@/lib/parts/suggestions"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
 
 /**
  * Bir GetirBakım ürünü seçilince açılan "Parça nereden gelecek?" penceresi (#1149).
@@ -51,7 +52,7 @@ export function GetirbakimSourceDialog({
     if (!canLookup) return
     const controller = new AbortController()
     const qs = new URLSearchParams({ brand, code })
-    fetch(`/api/parts/lookup?${qs}`, { signal: controller.signal })
+    branchFetch(`/api/parts/lookup?${qs}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`lookup ${res.status}`)
         return res.json()

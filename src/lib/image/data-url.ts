@@ -1,8 +1,8 @@
 /**
  * `data:<mime>;base64,<veri>` dizesini Blob'a çevirir. Kamera tarayıcısının
  * yakaladığı kare (canvas.toDataURL) OCR'a gönderildikten sonra kabul
- * fotoğrafı olarak da yüklenebilsin diye kullanılır. `fetch(dataUrl)` yerine
- * elle çözülür: CSP `connect-src` `data:` şemasını engelleyebilir.
+ * fotoğrafı olarak da yüklenebilsin diye kullanılır. Veri URL'si fetch ile
+ * okunmaz, elle çözülür: CSP `connect-src` `data:` şemasını engelleyebilir.
  *
  * Geçersiz girdide `null` döner.
  */
