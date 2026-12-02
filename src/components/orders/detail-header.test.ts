@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const read = (f: string) => readFileSync(join(import.meta.dir, f), "utf8")
-const HEADER = read("detail-header.tsx")
+const HEADER = readFileSync(join(import.meta.dir, "..", "shared", "detail-header.tsx"), "utf8")
 const DETAIL = read("work-order-detail.tsx")
 
 test("başlık breadcrumb + plaka rozeti + taşma menüsü taşır", () => {
