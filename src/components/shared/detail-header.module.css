@@ -21,6 +21,9 @@
 /* `bun test` CSS modülünde `styles.sub` String.prototype.sub döner — ad `subline`. */
 .subline { grid-area:sub; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; min-width:0; font-size:17px; line-height:1.35; color:var(--muted-foreground); }
 .subText { min-width:0; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+/* Kart yüzeyinde meta satırı (müşteri: telefon / e-posta / şehir) 44px dokunma
+   hedefli bağlantılar taşır; satır kırılınca hedefler arasında en az 12px kalsın. */
+.card .subline { row-gap:12px; }
 .actions { grid-area:actions; display:flex; align-items:center; gap:8px; min-width:0; }
 @media (min-width:640px) {
   .header { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"crumb crumb" "title actions" "sub sub"; align-items:center; column-gap:16px; }
@@ -30,6 +33,10 @@
   .titleRow { flex-direction:row; align-items:center; gap:14px; }
   .title { font-size:36px; }
   .subText { display:block; -webkit-line-clamp:unset; text-overflow:ellipsis; white-space:nowrap; }
+  /* Kart yüzeyinde alt satır (araç: yıl · km · müşteri/firma) tek satıra kesilmez —
+     uzun firma adı ulaşılamaz kalırdı; iki satıra kadar kırılır. İş emri başlığı
+     (düz yüzey) tek satır kalır. */
+  .card .subText { display:-webkit-box; -webkit-line-clamp:2; white-space:normal; }
 }
 /* `titleAs="h2"`: sayfanın h1'i PageFrame'de; içerik başlığı bölüm başlığı ölçeğinde
    (customer-detail.module.css `.editTitle` ile aynı), 640'ta büyümez. */

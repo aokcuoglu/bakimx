@@ -36,6 +36,7 @@ import { CustomerTypeBadge, CustomerTagBadge, PriceGroupBadge } from "@/componen
 import { CustomerCreateForm, type CustomerFormInitial } from "@/components/customers/customer-create-form"
 import { DeleteCustomerButton } from "@/components/customers/delete-customer-button"
 import { MergeCustomerDialog } from "@/components/customers/merge-customer-dialog"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 import { DetailHeader, DetailHeaderLink, type DetailHeaderAction } from "@/components/shared/detail-header"
 import { formatTRY } from "@/lib/format"
 import { bpsToPercent } from "@/lib/money"
@@ -121,6 +122,8 @@ export function CustomerDetail({
 }) {
   const [editing, setEditing] = useState<boolean>(!!showEditInitially)
   const [merging, setMerging] = useState(false)
+  // Birleştirme penceresi tetikleyicisiz açılır: kapanınca odak başlıktaki ⋯'ye döner.
+  const { remember: rememberFocus, onCloseAutoFocus: returnFocusOnClose } = useReturnFocus()
 
   const displayName = useMemo(() => {
     if (customer.type === "corporate") return customer.companyName || "Kurumsal Müşteri"
@@ -213,6 +216,7 @@ export function CustomerDetail({
           </>
         }
         actions={headerActions}
+        rememberOpener={rememberFocus}
       />
       {customer.riskNote ? (
         <Alert variant="destructive" role="status">
@@ -529,6 +533,7 @@ export function CustomerDetail({
         <MergeCustomerDialog
           open={merging}
           onOpenChange={setMerging}
+          onCloseAutoFocus={returnFocusOnClose}
           customer={{ id: customer.id, label: displayName, phone: customer.phone || "" }}
         />
       ) : null}

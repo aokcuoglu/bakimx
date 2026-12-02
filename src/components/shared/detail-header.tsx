@@ -266,7 +266,9 @@ export function DetailHeader({
 /**
  * Başlık `meta` satırında ikonlu bağlantı (telefon, e-posta). Uzun değer 390px'te
  * taşmaz: metin kırılır, ikon küçülmez. `href` `tel:` / `mailto:` gibi uygulama
- * dışı adres olduğu için düz `<a>`.
+ * dışı adres olduğu için düz `<a>`. Dokunma hedefi bağlantının kendisidir
+ * (`--control-h`: telefonda 44px, md+ 36px) — `.hit` sözde öğesi KULLANILMAZ:
+ * yan yana telefon ve e-posta hedefleri çakışır, yanlış dokunuş arama başlatırdı.
  */
 export function DetailHeaderLink({
   href,
@@ -278,7 +280,7 @@ export function DetailHeaderLink({
   children: ReactNode
 }) {
   return (
-    <a href={href} className={cn(styles.hit, "inline-flex min-w-0 max-w-full items-center gap-1 hover:text-primary")}>
+    <a href={href} className="inline-flex min-h-(--control-h) min-w-0 max-w-full items-center gap-1 hover:text-primary">
       {Icon ? <Icon className="size-4 shrink-0" /> : null}
       <span className="min-w-0 break-all">{children}</span>
     </a>

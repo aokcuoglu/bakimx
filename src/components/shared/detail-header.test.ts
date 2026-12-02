@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { DetailHeader, type DetailHeaderAction } from "./detail-header"
 
 /**
  * #1365 — paylaşılan detay başlığı: kimlik + durum + tek birincil + ⋯.
@@ -52,10 +55,27 @@ test("CSS modülünde `.sub` adı yok (bun testte String.prototype.sub döner)",
   expect(card).not.toContain("border:")
 })
 
-test("meta bağlantısı uzun e-postada taşmaz", () => {
+test("meta bağlantısı uzun e-postada taşmaz; dokunma hedefi kendisi, .hit çakışması yok", () => {
   const link = HEADER.slice(HEADER.indexOf("export function DetailHeaderLink"))
   expect(link).toContain("min-w-0 max-w-full")
   expect(link).toContain('<span className="min-w-0 break-all">')
+  expect(link).toContain("min-h-(--control-h)")
+  expect(link).not.toContain("styles.hit")
+  expect(CSS).toContain(".card .subline { row-gap:12px; }")
+})
+
+test("kart yüzeyinde alt satır ≥640'ta da iki satıra kadar kırılır; iş emri tek satır kalır", () => {
+  const wide = CSS.slice(CSS.indexOf("@media (min-width:640px)"))
+  expect(wide).toContain(".subText { display:block; -webkit-line-clamp:unset; text-overflow:ellipsis; white-space:nowrap; }")
+  expect(wide).toContain(".card .subText { display:-webkit-box; -webkit-line-clamp:2; white-space:normal; }")
+})
+
+test("müşteri: birleştirme penceresi kapanınca odak ⋯'ye döner", () => {
+  expect(CUSTOMER).toContain("rememberOpener={rememberFocus}")
+  expect(CUSTOMER).toContain("onCloseAutoFocus={returnFocusOnClose}")
+  expect(read("..", "customers", "merge-customer-dialog.tsx")).toContain(
+    '<DialogContent className="sm:max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>',
+  )
 })
 
 test("müşteri ve araç detayı paylaşılan başlığı kart yüzeyinde, breadcrumb'sız kullanır", () => {
@@ -95,4 +115,48 @@ test("birleştirme eylemi yalnız canMerge iken diziye girer (yetki CSS ile değ
   expect(CUSTOMER.match(/key: "merge"/g)).toHaveLength(1)
   // `?edit=1` düzenleme kipini hâlâ açar.
   expect(CUSTOMER).toContain("useState<boolean>(!!showEditInitially)")
+})
+
+/**
+ * Kaynak taramasının göremediği çıktı: PageFrame'e kayıtlı sayfa biçimi (backHref
+ * yok, titleAs="h2") gerçekten yol satırı ve h1 üretmez; bağlantı birincil
+ * eylem gerçek `<a href>` olarak çizilir.
+ */
+describe("çizim", () => {
+  const linkPrimary: DetailHeaderAction[] = [
+    { key: "new", label: "Yeni Araç Kabul", tone: "primary", href: "/intakes/new?vehicleId=v1" },
+  ]
+
+  test("backHref yoksa <nav> yok; titleAs=h2 → <h2>, h1 yok; href birincil → <a>", () => {
+    const html = renderToStaticMarkup(
+      createElement(DetailHeader, {
+        surface: "card",
+        plate: "34ABC123",
+        title: "Fiat Egea",
+        titleAs: "h2",
+        subline: "2020 · Örnek Müşteri",
+        actions: linkPrimary,
+      }),
+    )
+    expect(html).not.toContain("<nav")
+    expect(html).not.toContain("<h1")
+    expect(html).toMatch(/<h2[^>]*>Fiat Egea<\/h2>/)
+    expect(html).toMatch(/<a[^>]*href="\/intakes\/new\?vehicleId=v1"[^>]*>[\s\S]*Yeni Araç Kabul[\s\S]*<\/a>/)
+    expect(html).not.toMatch(/<button[^>]*>[^<]*Yeni Araç Kabul/)
+  })
+
+  test("backHref verilince yol satırı ve varsayılan h1 çizilir (iş emri biçimi)", () => {
+    const html = renderToStaticMarkup(
+      createElement(DetailHeader, {
+        plate: "34ABC123",
+        title: "Fiat Egea",
+        subline: "Örnek Müşteri",
+        backHref: "/orders",
+        actions: [{ key: "go", label: "İşleme Al", tone: "primary", onClick: () => {} }],
+      }),
+    )
+    expect(html).toContain('<nav aria-label="Sayfa yolu"')
+    expect(html).toMatch(/<h1[^>]*>Fiat Egea<\/h1>/)
+    expect(html).toMatch(/<button[^>]*>[\s\S]*İşleme Al[\s\S]*<\/button>/)
+  })
 })
