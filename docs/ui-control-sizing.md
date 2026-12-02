@@ -271,6 +271,21 @@ içine render edilen bileşenin kök köşesini ve değişkenden/prop'tan gelen
 `className`i yakalamaz. Kapsam dilim dilim genişler; bilinçli
 istisnalar dosyadaki `ALLOWLIST`te gerekçesiyle durur.
 
+## Detay sayfası yüzeyi
+
+Kayıt detay sayfaları (#1366) tek yüzeyi paylaşır:
+`src/components/shared/detail-surface.tsx`. Başlık kartın dışında, 22px
+(`DetailPanel` — `title`, `count`, `aside`); içerik çerçevesiz beyaz kartta.
+Etiket/değer satırı `DetailField` (48px satır, 15px yazı, etiket solda soluk,
+değer sağda; uzun metin `stack`), liste satırı `DetailItem` (başlangıç / başlık
+/ alt satır / zaman / son), başlığın yanındaki bağlantı `DetailPanelLink`
+(`-strong` ton, telefonda 44px `::before`), boş durum `DetailEmpty`, serbest
+blok `DetailBlock`, hap `DetailPill`. Sayfa kendi satır/kart yardımcısını
+(`SectionCard`, `InfoRow`, `DefinitionRow`…), `Card` kabuğunu, 12px altı yazıyı ve
+`uppercase tracking-wider` etiketi yazmaz; bölüm başlıklarında ve boş durumda
+ikon yok. Kapı: `src/components/shared/detail-surface-coverage.test.ts`
+(taşınmayı bekleyen sayfalar `PENDING`te, issue numarasıyla).
+
 ## Kurallar
 
 - Toast kapatma düğmesi (#1289): görünür 20px; telefonda ve tablette (<1024px) 44px şeffaf
