@@ -104,7 +104,7 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
   if (state.status === "loading") {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-        <Loader2 className="size-4 animate-spin" /> Önizleme hazırlanıyor…
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Önizleme hazırlanıyor…
       </p>
     )
   }
@@ -112,7 +112,7 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
     if (!state.stalled) {
       return (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="size-4 animate-spin" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
         </p>
       )
     }
@@ -122,7 +122,8 @@ export function MergePreviewSummary({ state }: { state: PreviewState }) {
         <AlertDescription className="space-y-2">
           <div>{BRANCH_CLOSED_REDIRECT_MESSAGE}</div>
           <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
-          <Button asChild variant="outline" size="sm">
+          {/* Odak bilerek taşınmaz: bağlantı diyalog içinde, yerinde kalır; varsayılan boyut dokunma hedefi için. */}
+          <Button asChild variant="outline">
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
             <a href="/">Ana sayfaya git</a>
           </Button>

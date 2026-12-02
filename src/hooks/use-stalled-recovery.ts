@@ -16,7 +16,11 @@ export function useStalledRecovery(recover: () => boolean, active = true): boole
 
   useEffect(() => {
     if (!active) return
-    return watchBranchClosedRecovery({ recover, onStalled: () => setStalled(true) })
+    const stop = watchBranchClosedRecovery({ recover, onStalled: () => setStalled(true) })
+    return () => {
+      stop()
+      setStalled(false)
+    }
   }, [recover, active])
 
   return stalled

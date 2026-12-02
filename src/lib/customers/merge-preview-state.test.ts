@@ -19,7 +19,7 @@ test("diğer hatalar sabit mesajlı yeniden denenebilir hata olur", () => {
 test("merge-preview.tsx yönlendirmede spinner'da kalmaz (#1309)", () => {
   const src = readFileSync(join(import.meta.dir, "../../components/customers/merge-preview.tsx"), "utf8")
   expect(src).not.toMatch(/recoverFromBranchClosed\(\)\s*\n\s*return/)
-  expect(src).toContain("useStalledRecovery(")
+  expect(src).toContain("useStalledRecovery(recoverFromBranchClosed, redirecting)")
   expect(src).toContain("mergePreviewFailureState(")
   expect(src).toContain('href="/"')
   expect(src).toContain("Ana sayfaya git")

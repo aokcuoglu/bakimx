@@ -28,6 +28,7 @@ export function UserInactiveBoundary() {
       recover={reloadPage}
       onExit={reloadPage}
       exitLabel="Sayfayı yenile"
+      stalledMessage="Sayfa yenilenemedi. Tekrar denemek için düğmeyi kullanın."
     />
   )
 }

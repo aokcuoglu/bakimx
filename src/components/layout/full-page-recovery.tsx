@@ -18,6 +18,7 @@ export function FullPageRecovery({
   message,
   recover,
   exitLabel,
+  stalledMessage = "Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.",
   exitHref,
   onExit,
 }: {
@@ -25,6 +26,7 @@ export function FullPageRecovery({
   message: string
   recover: () => boolean
   exitLabel: string
+  stalledMessage?: string
 } & ExitProps) {
   const stalled = useStalledRecovery(recover)
   const linkRef = useRef<HTMLAnchorElement>(null)
@@ -42,7 +44,7 @@ export function FullPageRecovery({
         <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
         {stalled ? (
           <p className="max-w-sm text-sm text-muted-foreground">
-            Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.
+            {stalledMessage}
           </p>
         ) : null}
       </div>
