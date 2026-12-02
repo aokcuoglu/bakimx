@@ -195,7 +195,7 @@ export function SupplierDetail({
               ) : (
                 <div className="space-y-1.5">
                   {supplier.parts.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between flex-wrap gap-y-1 p-2.5 bg-muted rounded-md text-sm">
+                    <div key={p.id} className="flex items-center justify-between flex-wrap gap-y-1 p-2.5 bg-muted rounded-md text-sm hover:bg-accent transition-colors">
                         <div className="flex items-center gap-2 min-w-0">
                           <Link href={`/parts/${p.id}`} className="font-medium text-foreground truncate hover:underline">{p.name}</Link>
                           {p.isDefaultSupplier && (
@@ -211,7 +211,7 @@ export function SupplierDetail({
                           {p.sku && <span className="text-[10px] font-mono text-muted-foreground bg-border px-1.5 py-0.5 rounded shrink-0">{p.sku}</span>}
                           {p.oemNo && <span className="text-[10px] font-mono text-muted-foreground shrink-0">{p.oemNo}</span>}
                         </div>
-                        <Link href={`/parts/${p.id}`} className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0">
                           <StockStatusBadge stockQty={p.stockQty} criticalStockQty={p.criticalStockQty} isActive={p.isActive} />
                           <span className="text-xs font-semibold text-foreground w-16 text-right">{formatStockQty(p.stockQty)} {p.unit}</span>
                           {priceByPartId[p.id] && (
@@ -222,7 +222,7 @@ export function SupplierDetail({
                           {p.salePrice != null && (
                             <span className="text-xs text-muted-foreground w-20 text-right">{formatPrice(p.salePrice)}</span>
                           )}
-                        </Link>
+                        </div>
                     </div>
                   ))}
                 </div>

@@ -308,7 +308,16 @@ export function ReminderDetail({ reminder }: { reminder: SafeReminder }) {
                       <FormItem>
                         <FormLabel>Yeni KM</FormLabel>
                         <FormControl>
-                          <Input type="number" min="1" placeholder="Örn: 20000" {...field} />
+                          <Input
+                            type="number"
+                            min="1"
+                            placeholder="Örn: 20000"
+                            {...field}
+                            onChange={(e) => {
+                              field.onChange(e)
+                              postponeForm.clearErrors("dueDate")
+                            }}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

@@ -248,24 +248,26 @@ export async function postponeReminderAction(formData: FormData) {
     dueDate: (newDueDate ?? "").trim(),
     dueMileage: (newDueMileage ?? "").trim(),
   })
-  const postponeError = getValidationError(parsedPostpone)
-  if (postponeError) return { error: postponeError }
+  if (!parsedPostpone.success) {
+    return { error: getValidationError(parsedPostpone) ?? "Geçersiz bilgi" }
+  }
 
   assertWorkshopAccess(await prisma.maintenanceReminder.findFirst({
     where: { id, workshopId: user.workshopId },
   }), user.workshopId, "Hatırlatma")
 
   const updateData: Record<string, unknown> = { status: "postponed" as MaintenanceReminderStatus }
-  if (newDueDate) {
-    const parsedDueDate = parseIstanbulDate(newDueDate.trim())
+  const { dueDate: validDueDate, dueMileage: validDueMileage } = parsedPostpone.data
+  if (validDueDate) {
+    const parsedDueDate = parseIstanbulDate(validDueDate)
     if (!parsedDueDate) throw new Error("Geçersiz tarih")
     updateData.dueDate = parsedDueDate
   }
-  if (newDueMileage) updateData.dueMileage = Number(newDueMileage)
+  if (validDueMileage) updateData.dueMileage = Number(validDueMileage)
 
   await prisma.maintenanceReminder.update({ where: { id }, data: updateData })
 
-  await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "postponed", JSON.stringify({ newDueDate, newDueMileage }))
+  await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "postponed", JSON.stringify({ newDueDate: validDueDate, newDueMileage: validDueMileage }))
 
   revalidatePath("/reminders")
   revalidatePath(`/reminders/${id}`)
