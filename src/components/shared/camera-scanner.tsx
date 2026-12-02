@@ -212,7 +212,7 @@ export function CameraScanner({
         onDetected(value)
       } catch (err) {
         if (!mountedRef.current) return
-        setErrorMsg(userErrorMessage(err, "Bağlantı hatası. Lütfen tekrar deneyin."))
+        setErrorMsg(userErrorMessage(err, "Okuma sırasında bir sorun oluştu. Lütfen tekrar deneyin."))
         setErrorCode(err instanceof ScanError ? err.code ?? null : null)
         setStatus("error")
       }

@@ -106,7 +106,7 @@ export default function PhotoEditor({ sourceUrl, initialAnnotation, onSave, onCa
     try {
       transformer.current?.nodes([])
       const blob = await stage.current.toBlob({ mimeType: "image/jpeg", quality: 0.85, pixelRatio: img.naturalWidth / w })
-      if (!(blob instanceof Blob)) throw new UserFacingError("Görsel oluşturulamadı")
+      if (!(blob instanceof Blob)) throw new UserFacingError("Görsel oluşturulamadı. Lütfen tekrar deneyin ya da başka bir fotoğraf seçin.")
       await onSave({ annotation: { version: 1, shapes: history.present }, derivative: blob })
       setBaseline(JSON.stringify(history.present))
     } catch (e) { setError(userErrorMessage(e, "Kaydedilemedi. Çizimler korundu; tekrar deneyebilirsiniz.")) }

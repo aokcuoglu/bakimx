@@ -103,7 +103,7 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
       setBodyType(saved.bodyType); setInspectionStatus(saved.inspectionStatus); setInspectedAt(saved.inspectedAt)
       setMetadataOpen(false)
       setInspectionConfirmOpen(false)
-    } catch(e) { toast.error(userErrorMessage(e, "Kaydedilemedi")) }
+    } catch(e) { toast.error(userErrorMessage(e, "Kontrol kaydedilemedi. Lütfen tekrar deneyin.")) }
     finally {setMetadataBusy(false)}
   }
   function refreshAvailablePhotos() {

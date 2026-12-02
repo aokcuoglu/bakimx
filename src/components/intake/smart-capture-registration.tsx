@@ -105,7 +105,7 @@ export function SmartCaptureRegistration() {
     try {
       preparedFile = await prepareRegistrationImage(file)
     } catch (err) {
-      setError(userErrorMessage(err, "Görsel hazırlanamadı"))
+      setError(userErrorMessage(err, "Görsel hazırlanamadı. Lütfen tekrar deneyin ya da başka bir fotoğraf seçin."))
       setStep("upload")
       return
     }

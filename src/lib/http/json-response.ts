@@ -1,7 +1,7 @@
 import type { ZodType } from "zod"
 import { UserFacingError } from "@/lib/user-error"
 
-const INVALID_JSON_RESPONSE_MESSAGE = "Sunucudan geçersiz yanıt alındı. Lütfen tekrar denemeden önce destek ekibine bildirin."
+const INVALID_JSON_RESPONSE_MESSAGE = "Sunucudan geçersiz yanıt alındı. Lütfen tekrar deneyin; sorun sürerse destek ekibine bildirin."
 
 export async function readJsonObject<T>(response: Response, schema: ZodType<T>): Promise<T> {
   const contentType = response.headers.get("content-type")?.toLowerCase() ?? ""

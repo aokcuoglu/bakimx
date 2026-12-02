@@ -2285,7 +2285,7 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
     try {
       const result = await readCancellationResponse(await post("cancel"))
       toast.success(result.cancellation === "CANCELLED" ? "GetirBakım siparişi iptal edildi." : "İptal talebi GetirBakım'a iletildi.")
-    } catch (error) { toast.error(userErrorMessage(error, "İptal isteği iletilemedi.")) }
+    } catch (error) { toast.error(userErrorMessage(error, "İptal isteği iletilemedi. Lütfen tekrar deneyin.")) }
     finally { setBusy(null); router.refresh() }
   }
   // Contract v2.0 has no webhooks: pull the current state from GetirBakım.
@@ -2298,7 +2298,7 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
         throw new UserFacingError(data?.error || "Durum güncellenemedi.")
       }
       router.refresh()
-    } catch (error) { toast.error(userErrorMessage(error, "Durum güncellenemedi.")) }
+    } catch (error) { toast.error(userErrorMessage(error, "Durum güncellenemedi. Lütfen tekrar deneyin.")) }
     finally { setBusy(null) }
   }
   return (

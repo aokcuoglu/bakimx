@@ -211,7 +211,7 @@ export function TecdocPartPicker({
       }
       setTree(cats)
     } catch (err) {
-      setError(userErrorMessage(err, "Katalog yüklenemedi."))
+      setError(userErrorMessage(err, "Katalog yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       setLoading(false)
     }
@@ -337,7 +337,7 @@ export function TecdocPartPicker({
       }
     } catch (err) {
       setStack((s) => s.slice(0, -1))
-      setError(userErrorMessage(err, "Parçalar yüklenemedi."))
+      setError(userErrorMessage(err, "Parçalar yüklenemedi. Lütfen tekrar deneyin."))
     } finally {
       setLoading(false)
     }
