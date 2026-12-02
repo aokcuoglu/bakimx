@@ -30,9 +30,22 @@ const cfg: TamiConfig = {
  * maskeleyip asıl yükte tam alt-dize aramasına devam ediyoruz.
  */
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+/**
+ * Aynı sınıf, zaman tarafı (#1393): gövdedeki `lastLoginDate` / `registrationDate` ISO
+ * zaman damgalarının milisaniyesi ("…41.423") CVV ile çakışınca kontrol ~1/1000 olasılıkla
+ * sahte düşüyordu. Damgalar maskelenir; asıl yükte tam alt-dize araması aynen sürer.
+ */
+const ISO_TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g
 function withoutRandomIds(value: string): string {
-  return value.replace(UUID_RE, "<correlation-id>")
+  return value.replace(UUID_RE, "<correlation-id>").replace(ISO_TIMESTAMP_RE, "<timestamp>")
 }
+
+test("withoutRandomIds: zaman damgasındaki rastlantısal CVV maskelenir, gerçek sızıntı yakalanır", () => {
+  const cvv = sampleInput.card.cvv
+  const stamp = `2026-12-03T21:25:41.${cvv}`
+  expect(withoutRandomIds(`{"lastLoginDate":"${stamp}"}`)).not.toContain(cvv)
+  expect(withoutRandomIds(`{"lastLoginDate":"${stamp}","cvv":"${cvv}"}`)).toContain(cvv)
+})
 
 const sampleInput = buildTamiPaymentBody({
   orderId: "ORDER-CLIENT-TEST-1",
@@ -235,7 +248,7 @@ test("auth3ds: fetch reddedilirse (ağ hatası) → TamiError fırlatır, hata l
     const middle = jws.split(".")[1]
     const decodedPayload = Buffer.from(middle, "base64url").toString("utf8")
     expect(decodedPayload).not.toContain(sampleInput.card.number)
-    expect(decodedPayload).not.toContain(sampleInput.card.cvv)
+    expect(withoutRandomIds(decodedPayload)).not.toContain(sampleInput.card.cvv)
     expect(decodedPayload).not.toContain(sampleInput.card.holderName)
   }
   // Ayrıca loglanan body nesnesinde securityHash'in redakte edildiğini doğrudan doğrula.
@@ -272,7 +285,7 @@ test("TamiError: hata nesnesi istek gövdesini/kart verisini taşımaz (serializ
   for (const jws of jwsInError) {
     const decodedPayload = Buffer.from(jws.split(".")[1], "base64url").toString("utf8")
     expect(decodedPayload).not.toContain(sampleInput.card.number)
-    expect(decodedPayload).not.toContain(sampleInput.card.cvv)
+    expect(withoutRandomIds(decodedPayload)).not.toContain(sampleInput.card.cvv)
   }
 })
 
