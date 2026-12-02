@@ -78,6 +78,7 @@ export function OrderItemUnitCombobox({
   size = "default",
   appearance,
   className,
+  id,
 }: {
   value: OrderItemUnit
   onValueChange: (value: OrderItemUnit) => void
@@ -88,6 +89,8 @@ export function OrderItemUnitCombobox({
   /** Görünüm (#952): tablo satırında `ghost`, formda `default`. */
   appearance?: "default" | "ghost"
   className?: string
+  /** `Label htmlFor` bağı (düzenleme modalı, #1339). */
+  id?: string
 }) {
   // Taslak: Base UI liste kapanınca metni etikete döndürüyor; ama liste hiç
   // açılmadan silinen metin (Tab ile gelip Backspace) boş kalıyordu. Odak
@@ -115,6 +118,7 @@ export function OrderItemUnitCombobox({
       }}
     >
       <ComboboxInput
+        id={id}
         size={size}
         appearance={appearance}
         className={className}

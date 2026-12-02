@@ -9,12 +9,16 @@ import { useCallback, useRef, type RefObject } from "react"
  */
 export type FocusReturnTarget = HTMLElement | RefObject<HTMLElement | null>
 
-type Focusable = { readonly isConnected: boolean; focus: (options?: FocusOptions) => void }
+type Focusable = {
+  readonly isConnected: boolean
+  readonly disabled?: boolean
+  focus: (options?: FocusOptions) => void
+}
 type FocusCandidate = Focusable | { readonly current: Focusable | null } | null | undefined
 
 /**
  * `onCloseAutoFocus`ın saf çekirdeği: adaylardan DOM'da kalan ilkine odak verir ve
- * Radix'in varsayılanını durdurur. Hiçbiri yoksa ya da hepsi DOM'dan kalktıysa
+ * Radix'in varsayılanını durdurur. Hiçbiri yoksa, hepsi DOM'dan kalktıysa ya da odak hiçbirine inmediyse
  * hiçbir şey yapmaz — Radix'in kendi davranışı (tetikleyiciye dönüş) sürer.
  */
 export function returnFocusTo(
@@ -25,9 +29,11 @@ export function returnFocusTo(
   const list = Array.isArray(targets) ? targets : [targets]
   for (const target of list as readonly FocusCandidate[]) {
     const element = target && "current" in target ? target.current : target
-    if (!element?.isConnected) continue
-    event.preventDefault()
+    if (!element?.isConnected || element.disabled) continue
     element.focus(options)
+    // Odak inmediyse (gizli / devre dışı öğe) sıradaki adaya geç; Radix varsayılanı ancak odak gerçekten taşındıysa durur.
+    if (typeof document !== "undefined" && (document.activeElement as unknown) !== element) continue
+    event.preventDefault()
     return true
   }
   return false

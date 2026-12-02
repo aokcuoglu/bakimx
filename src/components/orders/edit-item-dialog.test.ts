@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+/**
+ * #1339 — "Kalemi düzenle" modalı.
+ *
+ * Modal önceden liste kartını (`MobilePartRow`) yeniden kullanıyordu: kart
+ * içinde kart, sol aksan şeridi, büyük harfli mikro etiketler ve dar alanlar;
+ * parça araması da hiç bağlı değildi. Gövde artık düz bir e-santral form
+ * yüzeyi (`EditItemFields`) ve "Başka parça ara" katalog/stok/BakımX/GetirBakım
+ * önerilerini açar. Seçim kalemin kimliğini Kaydet'e kadar yalnız taslakta
+ * değiştirir; Kaydet kimliği (kaynak + bağlar) tek pakette sunucuya yollar.
+ *
+ * Davranış tarayıcıda doğrulanır; bu tarama yalnız görünür sözleşmenin ve
+ * kaydetme yolunun sessizce eskiye dönmesini engeller.
+ */
+const GRID = readFileSync(join(import.meta.dir, "parts-labor-grid.tsx"), "utf8")
+
+function sliceFrom(marker: string, end?: string): string {
+  const start = GRID.indexOf(marker)
+  expect(start).toBeGreaterThan(-1)
+  if (!end) return GRID.slice(start)
+  const stop = GRID.indexOf(end, start + marker.length)
+  expect(stop).toBeGreaterThan(start)
+  return GRID.slice(start, stop)
+}
+
+const DIALOG = sliceFrom("<DialogTitle>Kalemi düzenle</DialogTitle>", "</Dialog>")
+const FIELDS = sliceFrom("function EditItemFields(", "\nfunction EditItemSearch(")
+const SEARCH = sliceFrom("function EditItemSearch(", "\nfunction EditAttrField(")
+const ATTR = sliceFrom("function EditAttrField(")
+const SAVE = sliceFrom("const replaced = draft.__replaced === true", "} catch (err)")
+
+describe("Kalemi düzenle modalı (#1339)", () => {
+  test("gövde düz form alanlarıdır — liste kartı yeniden kullanılmaz", () => {
+    expect(DIALOG).toContain("<EditItemFields")
+    expect(DIALOG).not.toContain("<MobilePartRow")
+  })
+
+  test("modal parça aramasını içerir", () => {
+    expect(FIELDS).toContain("<EditItemSearch")
+    expect(SEARCH).toContain("<PartSearchInput")
+    for (const handler of ["onSelectArticle=", "onSelectStockPart=", "onSelectBakimxProduct=", "onSelectGetirbakimProduct="]) {
+      expect(SEARCH).toContain(handler)
+    }
+  })
+
+  test("dış alım ve parça olmayan kalemde arama kapalıdır", () => {
+    expect(FIELDS).toContain("canReplaceItemIdentity(")
+  })
+
+  test("kart içinde kart, aksan şeridi ve büyük harfli etiket yok", () => {
+    for (const body of [FIELDS, SEARCH, ATTR]) {
+      expect(body).not.toContain('data-pl="accent"')
+      expect(body).not.toContain("uppercase")
+      expect(body).not.toContain("ROW_ACCENT")
+    }
+  })
+
+  test("salt-okunur alanın nedeni görünür notta yazar — title ipucu yok", () => {
+    for (const body of [FIELDS, ATTR]) expect(body).not.toContain("title=")
+    expect(FIELDS).toContain("Katalogdan gelen marka ve kategori değiştirilemez.")
+  })
+
+  test("alanlar etiketlidir", () => {
+    for (const label of ["Parça tanımı", "Miktar", "Birim fiyat"]) {
+      expect(FIELDS).toContain(label)
+    }
+    expect(FIELDS).toContain("htmlFor=")
+  })
+
+  test("Kaydet değiştirilen parçanın kimliğini (kaynak + bağlar) yollar", () => {
+    expect(SAVE).toContain('fd.set("source"')
+    expect(SAVE).toContain('fd.set("partId"')
+    expect(SAVE).toContain('fd.set("bakimxProductId"')
+    expect(SAVE).toContain('fd.set("getirbakimProductId"')
+    // Satış fiyatı değişmemiş olsa da gider: gönderilmezse sunucu BakımX/
+    // GetirBakım ürününün ön-fiyatını (alış maliyeti) yazardı.
+    expect(SAVE).toContain('if (draft.unitPrice != null) fd.set("unitPrice", String(draft.unitPrice))')
+    // Kimlik değişmediyse ama seçim yapıldıysa da kaydetme atlanmamalı.
+    expect(GRID).toContain("if (changed.length === 0 && !replaced) return true")
+  })
+})
