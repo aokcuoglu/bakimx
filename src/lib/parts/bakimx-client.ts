@@ -49,6 +49,7 @@ async function getJson<T>(url: string, key: string): Promise<BakimxFetchResult<T
     const data = body?.[key]
     return Array.isArray(data) ? { status: "ok", data: data as T } : { status: "error" }
   } catch {
+    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
     return { status: "error" }
   }
 }
@@ -120,6 +121,7 @@ export async function fetchBakimxMatches(
       ? { status: "ok", data: data as Record<string, BakimxProductSummary> }
       : { status: "error" }
   } catch {
+    // #1322: bilinçli sessiz; { status: "error" } bölümü gizler, hiçbir yerde metin çizilmez.
     return { status: "error" }
   }
 }
