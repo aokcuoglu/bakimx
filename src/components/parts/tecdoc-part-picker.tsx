@@ -278,7 +278,6 @@ export function TecdocPartPicker({
     // Yazarken önceki cleanup isteği zaten iptal etti; yalnız değerler eşitken ara.
     if (debouncedQuery !== trimmedQuery) return
     const controller = new AbortController()
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSearching(true)
     void (async () => {
       try {
