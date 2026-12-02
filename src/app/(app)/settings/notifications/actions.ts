@@ -6,6 +6,7 @@ import { requireFeatureWorkshop, requireWritableFeatureWorkshop } from "@/lib/au
 import type { Permission } from "@/lib/roles"
 import { revalidatePath } from "next/cache"
 import { COMMUNICATION_TEMPLATES, getDefaultTemplate, sanitizeTemplate } from "@/lib/communications/templates"
+import { userErrorMessage } from "@/lib/user-error"
 import { sendSMSDirect, sendEmailDirect, checkRateLimit, recordAttempt } from "@/lib/communications"
 import type { CommunicationTemplateKey, SendableChannel } from "@/lib/communications/types"
 import type { TemplateChannel } from "@/lib/communications/templates"
@@ -186,7 +187,7 @@ export async function sendProviderTestAction(formData: FormData): Promise<{
       )
     }
   } catch (error) {
-    result = { success: false, error: error instanceof Error ? error.message : "Sağlayıcı yapılandırma hatası" }
+    result = { success: false, error: userErrorMessage(error, "Sağlayıcı yapılandırma hatası") }
   }
 
   recordAttempt(rateKey)

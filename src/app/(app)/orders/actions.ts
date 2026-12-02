@@ -3,6 +3,7 @@
 import { resolveGate } from "@/lib/action-gate-result"
 import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { AuditLogAction } from "@/lib/audit"
 import { addTimelineEvent } from "@/lib/intake/timeline"
 import { serviceOrderItemSchema, serviceOrderItemUpdateSchema, purchaseItemCreateSchema, purchaseItemUpdateSchema, orderInvoiceSchema } from "@/lib/validations/order"
@@ -346,7 +347,7 @@ export async function addOrderItemAction(formData: FormData) {
     })
   } catch (err) {
     // Yetersiz stok / pasif parça hatalarını kullanıcıya döndür.
-    return { error: err instanceof Error ? err.message : "Kalem eklenemedi" }
+    return { error: userErrorMessage(err, "Kalem eklenemedi") }
   }
 
   await AuditLogAction(
@@ -457,7 +458,7 @@ export async function addPurchaseItemAction(formData: FormData) {
         storageProvider: process.env.STORAGE_PROVIDER || "mock",
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Dosya yükleme hatası"
+      const message = userErrorMessage(err, "Dosya yükleme hatası")
       return { error: `Fotoğraf yüklenemedi: ${message}` }
     }
   }
@@ -468,7 +469,7 @@ export async function addPurchaseItemAction(formData: FormData) {
       if (photoUpload) {
         await lockDamageIntake(tx, order.intakeFormId, user.workshopId)
         const lockedQuota = await assertIntakePhotoQuota(user.workshopId, order.intakeFormId, 1, tx)
-        if (!lockedQuota.ok) throw new Error(lockedQuota.error)
+        if (!lockedQuota.ok) throw new UserFacingError(lockedQuota.error)
       }
       const created = await tx.serviceOrderItem.create({
         data: {
@@ -525,7 +526,7 @@ export async function addPurchaseItemAction(formData: FormData) {
       return created.id
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem eklenemedi" }
+    return { error: userErrorMessage(err, "Kalem eklenemedi") }
   }
 
   await AuditLogAction(
@@ -666,7 +667,7 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
         storageProvider: process.env.STORAGE_PROVIDER || "mock",
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Dosya yükleme hatası"
+      const message = userErrorMessage(err, "Dosya yükleme hatası")
       return { error: `Fotoğraf yüklenemedi: ${message}` }
     }
   }
@@ -680,14 +681,14 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
       if (photoUpload) {
         await lockDamageIntake(tx, order.intakeFormId, user.workshopId)
         const lockedQuota = await assertIntakePhotoQuota(user.workshopId, order.intakeFormId, 1, tx)
-        if (!lockedQuota.ok) throw new Error(lockedQuota.error)
+        if (!lockedQuota.ok) throw new UserFacingError(lockedQuota.error)
       }
       if (Object.keys(data).length > 0) {
         const updRes = await tx.serviceOrderItem.updateMany({
           where: { id: itemId, workshopId: user.workshopId },
           data,
         })
-        if (updRes.count !== 1) throw new Error("Kalem bulunamadı")
+        if (updRes.count !== 1) throw new UserFacingError("Kalem bulunamadı")
         // Miktar satır toplamını değiştirir (totalPrice null → unitPrice×quantity),
         // dolayısıyla iş emri tahsilat durumunu da. Alış fiyatı/tedarikçi
         // düzenlemeleri toplama dokunmadığı için recalc YALNIZ burada gerekir.
@@ -717,7 +718,7 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
       }
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem güncellenemedi" }
+    return { error: userErrorMessage(err, "Kalem güncellenemedi") }
   }
 
   await AuditLogAction(
@@ -811,7 +812,7 @@ async function deleteOrderItemRecord(
         "VehiclePhoto",
         itemId,
         "photo_storage_delete_error",
-        JSON.stringify({ error: err instanceof Error ? err.message : "bilinmeyen", count: purchasePhotos.length }),
+        JSON.stringify({ error: err instanceof Error ? err.name : "bilinmeyen", count: purchasePhotos.length }),
         orderId,
       )
     }
@@ -1146,7 +1147,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
           : { id: itemId, workshopId: user.workshopId }
       const updRes = await tx.serviceOrderItem.updateMany({ where: guardedWhere, data })
       if (updRes.count !== 1) {
-        throw new Error("Kalem bu sırada değişti, lütfen sayfayı yenileyip tekrar deneyin")
+        throw new UserFacingError("Kalem bu sırada değişti, lütfen sayfayı yenileyip tekrar deneyin")
       }
 
       for (const move of stockMoves) {
@@ -1170,7 +1171,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
       await recalcOrderPayment(tx, orderId, user.workshopId)
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem güncellenemedi" }
+    return { error: userErrorMessage(err, "Kalem güncellenemedi") }
   }
 
   await AuditLogAction(
