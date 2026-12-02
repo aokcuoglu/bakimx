@@ -45,3 +45,23 @@ test("kart siparişi iptali /settings/billing'i yenilemeye devam eder (#1312)", 
   const body = functionBody(read(ACTIONS), "cancelPendingBillingOrder")
   expect(body).toContain('revalidatePath("/settings/billing")')
 })
+
+test("kilitli planda DonePanel (app) grubuna bağlantı vermez, /checkout'ta kalır (#1325)", () => {
+  const page = read("src/app/checkout/page.tsx")
+  expect(page).toContain("planLocked={planLocked}")
+  const src = stripComments(read("src/components/billing/purchase-wizard.tsx"))
+  const done = src.slice(src.indexOf("function DonePanel("), src.indexOf("function Field("))
+  const locked = done.indexOf("planLocked ? (")
+  const unlocked = done.indexOf('href="/settings/billing"')
+  expect(locked).toBeGreaterThan(-1)
+  // /settings/billing bağlantısı yalnız kilitsiz dalda (ternary'nin ikinci kolu).
+  expect(unlocked).toBeGreaterThan(done.indexOf(") : (", locked))
+  expect(done.slice(locked, unlocked)).toContain("window.location.reload()")
+  expect(done.slice(locked, done.indexOf(") : (", locked))).not.toContain("/settings/billing")
+})
+
+test("CardPaymentPanel (app) grubuna bağlantı içermez (#1325)", () => {
+  const src = read("src/components/billing/card-payment-panel.tsx")
+  expect(src).not.toContain("/settings/")
+  expect(src).not.toContain("next/link")
+})

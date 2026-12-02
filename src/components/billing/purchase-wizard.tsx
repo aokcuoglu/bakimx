@@ -52,6 +52,7 @@ export function PurchaseWizard({
   offerableAddonKeys = [],
   trialOpenAddonKeys = [],
   maxBranchSlots = 0,
+  planLocked = false,
 }: {
   initialCycle?: Cycle
   initialStep?: number
@@ -71,6 +72,8 @@ export function PurchaseWizard({
   trialOpenAddonKeys?: readonly AddonOrderKey[]
   /** İlk satın almada eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
   maxBranchSlots?: number
+  /** Plan süresi dolmuş (#1325): (app) grubuna bağlantı verilemez, oturum kapanır. */
+  planLocked?: boolean
 }) {
   const [step, setStep] = useState(initialStep)
   // Satışta tek paket var (#782); sihirbaz yalnız dönemi seçtirir.
@@ -171,7 +174,7 @@ export function PurchaseWizard({
                 planLabel={planLabelFor(tier, cycle, hasAddonLines)}
               />
             ) : (
-              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} />
+              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} planLocked={planLocked} />
             )
           ) : (
             <>
@@ -430,10 +433,12 @@ function DonePanel({
   done,
   havale,
   withAddons = false,
+  planLocked = false,
 }: {
   done: { reference: string; amountMinor: number }
   havale: HavaleInfo
   withAddons?: boolean
+  planLocked?: boolean
 }) {
   return (
     <div className="space-y-4 text-center">
@@ -474,9 +479,17 @@ function DonePanel({
           Lütfen açıklama kısmına <span className="font-semibold">{done.reference}</span> referansını yazın.
         </p>
       </div>
-      <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
-        Paket sayfasına dön
-      </Link>
+      {planLocked ? (
+        // Kilitli plan /settings/billing'e gidemez: (app) layout oturumu kapatır (#1325).
+        // Yenileme /checkout'ta kalır ve kilitli bekleyen sipariş kartını çizer.
+        <Button variant="foreground" size="lg" className="w-full" onClick={() => window.location.reload()}>
+          Tamam
+        </Button>
+      ) : (
+        <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
+          Paket sayfasına dön
+        </Link>
+      )}
     </div>
   )
 }
