@@ -249,6 +249,9 @@ export function PartSearchInput({
     </InputGroupAddon>
   ) : null
   const [query, setQuery] = useState(value)
+  // Liste açık/kapalı durumu denetimli: GetirBakım seçimi kaynak penceresini açarken
+  // liste kapatılır (telefon alt sayfasında açık kalıp ilk Escape'i yutuyordu, #1359).
+  const [listOpen, setListOpen] = useState(false)
   const [results, setResults] = useState<ArticleSearchResult[]>([])
   const [stockResults, setStockResults] = useState<StockPartLite[]>([])
   // Dış `value` (kayıtlı ad / otomatik-doldur / seçim) query'yi güncellesin ama
@@ -480,6 +483,8 @@ export function PartSearchInput({
       value={query}
       filter={null}
       autoHighlight
+      open={listOpen}
+      onOpenChange={setListOpen}
       openOnInputClick={supplierId != null || categoryId != null}
       itemToStringValue={suggestionLabel}
       onValueChange={(v: string) => {
@@ -568,6 +573,7 @@ export function PartSearchInput({
                 onClick={() => {
                   if (askGetirbakimSource || isGetirbakimSelectable(s.product)) {
                     onSelectGetirbakimProduct?.(s.product, s.stockPart)
+                    if (askGetirbakimSource) setListOpen(false)
                   }
                 }}
                 className="block p-0 data-disabled:opacity-70"

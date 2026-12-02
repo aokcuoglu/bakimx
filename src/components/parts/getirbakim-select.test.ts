@@ -59,3 +59,11 @@ test("askGetirbakimSource yalnız kaynak sorusunu soranlardan verilir (#1149, #1
   expect(askIndex).toBeGreaterThan(grid.indexOf("function EditItemSearch("))
   expect(grid.indexOf("function EditItemSearch(")).toBeGreaterThan(-1)
 })
+
+test("GetirBakım seçimi kaynak sorusunu açarken arama listesini kapatır (#1359)", () => {
+  // Liste denetimli; açık kalırsa (telefon alt sayfası) ilk Escape kaynak
+  // penceresini değil listeyi kapatır.
+  expect(input).toContain("open={listOpen}")
+  expect(input).toContain("onOpenChange={setListOpen}")
+  expect(input).toMatch(/onSelectGetirbakimProduct\?\.\(s\.product, s\.stockPart\)\s*\n\s*if \(askGetirbakimSource\) setListOpen\(false\)/)
+})
