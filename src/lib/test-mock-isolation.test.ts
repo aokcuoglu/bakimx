@@ -179,9 +179,10 @@ test("dosyaya özel her muafiyet hâlâ o dosyadaki bir mock.module çağrısın
  * sahte süreç geneli kalıcıdır, şeffaf yardımcı da "gerçek"i ilk kurulduğunda yakalar;
  * karışırsa yakalanan o ham sahtedir ve gerçek modülü test eden dosyalar düşer.
  *
- * Kör noktalar: yalnız `installTransparentMock(mock, "<belirteç>"` biçimi (ilk iki
- * argüman tek satırda sabit dize) görünür; belirteci değişkenle veren ya da `mock`u başka
- * adla geçen çağrı kaçar. Yalnız test dosyaları taranır, `src/lib/testing` yardımcıları değil.
+ * Kör noktalar: yalnız ilk iki argümanı düz `mock` ve sabit dize olan
+ * `installTransparentMock(mock, "<belirteç>"` çağrısı görünür (satır kırılabilir);
+ * belirteci değişkenle veren ya da `mock`u başka adla geçen çağrı kaçar. Yalnız test
+ * dosyaları taranır, `src/lib/testing` yardımcıları değil.
  */
 const TRANSPARENT_INSTALL = /installTransparentMock\(\s*mock\s*,\s*["']([^"']+)["']/g
 
