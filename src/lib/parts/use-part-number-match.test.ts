@@ -57,3 +57,15 @@ test("200 yanıtlar veriyi geçirir, sessionClosed false", async () => {
   expect(r.articles).toEqual([{ id: 1 }] as never)
   expect(r.stockParts).toEqual([{ id: "p" }] as never)
 })
+
+test("karışık: bir uç kapalı oturum reddeder, diğerleri veri döner", async () => {
+  stubFetch((url) => {
+    if (url.includes("/api/tecdoc/")) return new Error(BRANCH_CLOSED_SESSION_MESSAGE)
+    if (url.includes("/api/parts/search")) return json({ parts: [{ id: "p" }] })
+    return json({ products: [] })
+  })
+  const r = await fetchPartNumberSources("ABC123", 5)
+  expect(r.sessionClosed).toBe(true)
+  expect(r.articles).toEqual([])
+  expect(r.stockParts).toEqual([{ id: "p" }] as never)
+})
