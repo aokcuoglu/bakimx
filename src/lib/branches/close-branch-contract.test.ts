@@ -96,7 +96,7 @@ test("açık GetirBakım / depo siparişi yalnız uyarıdır, kapatmayı engelle
   expect(fnStart).toBeGreaterThan(-1)
   const lines = section.slice(fnStart, section.indexOf("\n}\n", fnStart))
   expect(lines).toContain(
-    "açık GetirBakım siparişi var; sipariş iptal edilmez, teslimat süreci devam eder ama şube kapalıyken buradan izleyemezsiniz",
+    "açık GetirBakım siparişi var; sipariş iptal edilmez ve teslim edilmeye devam eder, ancak şube kapanınca takip edemezsiniz",
   )
-  expect(lines).toContain("açık BakımX depo siparişi var; sipariş iptal edilmez, şube kapalıyken buradan izleyemezsiniz")
+  expect(lines).toContain("açık BakımX siparişi var; sipariş iptal edilmez, ancak şube kapanınca takip edemezsiniz")
 })

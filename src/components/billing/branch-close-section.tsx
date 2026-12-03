@@ -46,12 +46,12 @@ function warningLines(row: BranchCloseSectionRow): string[] {
   if (row.warnings.lockedOutUsers > 0) lines.push(`${row.warnings.lockedOutUsers} kullanıcı artık giriş yapamayacak`)
   if (row.warnings.openProcurementOrders > 0) {
     lines.push(
-      `${row.warnings.openProcurementOrders} açık GetirBakım siparişi var; sipariş iptal edilmez, teslimat süreci devam eder ama şube kapalıyken buradan izleyemezsiniz`,
+      `${row.warnings.openProcurementOrders} açık GetirBakım siparişi var; sipariş iptal edilmez ve teslim edilmeye devam eder, ancak şube kapanınca takip edemezsiniz`,
     )
   }
   if (row.warnings.openDepotOrders > 0) {
     lines.push(
-      `${row.warnings.openDepotOrders} açık BakımX depo siparişi var; sipariş iptal edilmez, şube kapalıyken buradan izleyemezsiniz`,
+      `${row.warnings.openDepotOrders} açık BakımX siparişi var; sipariş iptal edilmez, ancak şube kapanınca takip edemezsiniz`,
     )
   }
   return lines
