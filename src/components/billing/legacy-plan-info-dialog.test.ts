@@ -70,3 +70,10 @@ test("pencere yalnız bilgi: onay, fatura alanı ve dönem seçimi yok; plan yö
   expect(manager).toContain("<LegacyPlanInfoDialog")
   expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("workshopAddons={workshop.addons}")
 })
+
+test("kapanacak ek özellik satırı telefonda fiyatı adın altına dizer (#1433)", () => {
+  const html = render([])
+  expect(html).toContain("flex flex-col")
+  expect(html).toContain("sm:flex-row")
+  expect(html).toContain("sm:shrink-0")
+})
