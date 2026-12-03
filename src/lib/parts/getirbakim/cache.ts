@@ -23,6 +23,14 @@ export const GETIRBAKIM_CACHE_TTL_MS = 60_000
 /** Bellek sınırı: tek bir atölyenin tarama yapıp süreç belleğini şişirmemesi için. */
 export const GETIRBAKIM_CACHE_MAX_ENTRIES = 200
 
+/**
+ * Atölye başına sınır (#1347): genel sınır tek başına, çok sorgu atan bir atölyenin
+ * (ya da bir tarama betiğinin) diğer atölyelerin sıcak girişlerini atmasına izin
+ * verirdi. Atölye kendi en eski girişini atar; 4 atölye genel sınırı doldurur.
+ * Boyut O(n) taranır, n ≤ 200 olduğundan ölçülebilir maliyet yok.
+ */
+export const GETIRBAKIM_CACHE_MAX_ENTRIES_PER_WORKSHOP = 50
+
 interface CacheEntry {
   expiresAt: number
   products: GetirbakimProduct[]
@@ -40,6 +48,12 @@ export function getirbakimCacheKey(input: {
   const oem = input.oem?.trim().toUpperCase() ?? ""
   const q = input.q?.trim().toLocaleLowerCase("tr") ?? ""
   return `${input.workshopId}|${oem}|${q}|${input.limit}|${input.vehicleTypeId ?? ""}`
+}
+
+/** Anahtarın ilk parçası atölye kimliğidir (`getirbakimCacheKey`). */
+function cacheKeyWorkshop(key: string): string {
+  const end = key.indexOf("|")
+  return end === -1 ? key : key.slice(0, end)
 }
 
 export function readGetirbakimCache(
@@ -60,7 +74,13 @@ export function writeGetirbakimCache(
   products: GetirbakimProduct[],
   now: number = Date.now(),
 ): void {
-  // Sınıra gelindiğinde en eski giriş atılır (Map ekleme sırasını korur).
+  // Önce atölyenin kendi payı: en eski girişi atılır (Map ekleme sırasını korur).
+  if (!store.has(key)) {
+    const owner = cacheKeyWorkshop(key)
+    const own = [...store.keys()].filter((k) => cacheKeyWorkshop(k) === owner)
+    if (own.length >= GETIRBAKIM_CACHE_MAX_ENTRIES_PER_WORKSHOP) store.delete(own[0])
+  }
+  // Sonra genel sınır.
   if (store.size >= GETIRBAKIM_CACHE_MAX_ENTRIES && !store.has(key)) {
     const oldest = store.keys().next()
     if (!oldest.done) store.delete(oldest.value)

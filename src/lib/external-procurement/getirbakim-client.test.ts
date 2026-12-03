@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { GetirBakimClient } from "./getirbakim-client"
 import { contractOrder, contractOrderWithCustomerRef, contractQuote, contractShippingAddress, OFFER_ID } from "./contract-v2.fixtures"
 import { ProcurementProviderError } from "./types"
@@ -139,6 +139,28 @@ describe("GetirBakimClient (contract v2.0)", () => {
     expect((await without.client.getOrder(contractOrder.id)).customerRef).toBeUndefined()
     const withRef = capture(() => Response.json({ order: contractOrderWithCustomerRef }))
     await expect(withRef.client.getOrder(contractOrder.id)).resolves.toMatchObject({ customerRef: "cust-42" })
+  })
+
+  test("logs (ids only, no echo value) when the created order echoes another customerRef, and still returns it (#1347)", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const mismatch = capture(() => Response.json({ order: { ...contractOrder, customerRef: "someone-else" }, replayed: false }))
+      await expect(mismatch.client.createOrder(createInput)).resolves.toMatchObject({ order: { id: contractOrder.id } })
+      expect(warn).toHaveBeenCalledTimes(1)
+      const logged = String(warn.mock.calls[0].join(" "))
+      expect(logged).toContain(CUSTOMER_ID)
+      expect(logged).toContain(contractOrder.id)
+      expect(logged).not.toContain("someone-else")
+
+      warn.mockClear()
+      const match = capture(() => Response.json({ order: { ...contractOrder, customerRef: CUSTOMER_ID }, replayed: false }))
+      await match.client.createOrder(createInput)
+      const absent = capture(() => Response.json({ order: contractOrder, replayed: false }))
+      await absent.client.createOrder(createInput)
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test("tolerates the nullable address columns GetirBakım stores", async () => {

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { partnerCustomerHeaders } from "@/lib/parts/getirbakim/partner-customer"
+import { partnerCustomerHeaders, partnerCustomerId } from "@/lib/parts/getirbakim/partner-customer"
 import {
   CANCELLATION_REQUEST_STATUSES, MAX_PROCUREMENT_LINE_QUANTITY, MAX_PROCUREMENT_LINES,
   PROCUREMENT_CANCELLED_BY, PROCUREMENT_CONTRACT_VERSION, PROCUREMENT_STATUSES, ProcurementProviderError,
@@ -113,11 +113,11 @@ export class GetirBakimClient implements ProcurementProviderClient {
     return result.quote
   }
 
-  createOrder(input: CreateProcurementOrder) {
+  async createOrder(input: CreateProcurementOrder) {
     assertQuoteLines(input.lines)
     const address = input.shippingAddress
     const note = input.note?.trim()
-    return this.request("/api/partner/v1/orders", createSchema, {
+    const result = await this.request("/api/partner/v1/orders", createSchema, {
       method: "POST",
       headers: { "idempotency-key": input.idempotencyKey, ...partnerCustomerHeaders(input.customerId) },
       // The body is strict on GetirBakım's side: only contract fields, optional ones omitted when empty.
@@ -134,6 +134,8 @@ export class GetirBakimClient implements ProcurementProviderClient {
         ...(note ? { note } : {}),
       }),
     })
+    warnOnCustomerRefMismatch(input, result.order)
+    return result
   }
 
   async getOrder(id: string) {
@@ -191,4 +193,26 @@ export class GetirBakimClient implements ProcurementProviderClient {
 function isRetryableProviderStatus(status: number, code: string): boolean {
   if (code === "ORDER_INTAKE_PAUSED") return false
   return status === 429 || status >= 500
+}
+
+/**
+ * Contract 2.5 echoes the `X-Partner-Customer-Id` an order was placed with. A
+ * different echo means GetirBakım priced/attributed the order to another customer.
+ * Log only (#1347): the order already exists remotely, so failing here would orphan
+ * it; the local record is keyed by our own workshop id + idempotency key, not by the
+ * echo, so the order is never attributed to the wrong workshop on our side. Ids only
+ * — the echoed value itself is not logged (it is unvalidated partner input).
+ */
+function warnOnCustomerRefMismatch(
+  input: Pick<CreateProcurementOrder, "customerId" | "idempotencyKey">,
+  order: { id: string; customerRef?: string },
+) {
+  if (order.customerRef === undefined) return
+  if (order.customerRef === partnerCustomerId(input.customerId)) return
+  console.warn("[getirbakim] customerRef mismatch", JSON.stringify({
+    event: "partner_customer_ref_mismatch",
+    workshopId: input.customerId,
+    orderId: order.id,
+    idempotencyKey: input.idempotencyKey,
+  }))
 }

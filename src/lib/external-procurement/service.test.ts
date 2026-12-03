@@ -9,6 +9,7 @@ import {
   procurementOrderRevision,
   procurementRequestHash,
   reconcileBackoffMs,
+  startExternalProcurement,
   sweepExternalProcurements,
 } from "./service"
 import { contractOrder, contractShippingAddress } from "./contract-v2.fixtures"
@@ -19,7 +20,6 @@ const root = join(import.meta.dir, "../../..")
 const schema = readFileSync(join(root, "prisma/schema.prisma"), "utf8")
 const migration = readFileSync(join(root, "prisma/migrations/20260821233000_add_external_procurement/migration.sql"), "utf8")
 const service = readFileSync(join(import.meta.dir, "service.ts"), "utf8")
-const procurementRoute = readFileSync(join(root, "src/app/api/orders/external-procurements/route.ts"), "utf8")
 
 const input = {
   workshopId: "ws-a", serviceOrderId: "order-a", serviceOrderItemId: "item-a",
@@ -107,11 +107,31 @@ describe("external procurement guardrails", () => {
     expect(service).not.toMatch(/stockMovement|partStockItem\.(update|create)/)
   })
 
-  test("quote and order are priced for the session workshop, outside the request hash (#1205)", () => {
-    expect(service).toContain("customerId: input.workshopId")
-    expect(procurementRoute).toMatch(/quoteOrder\(\[[^\]]*\], workshop\.id\)/)
-    const hashSource = service.slice(service.indexOf("export function procurementRequestHash"))
-    expect(hashSource.slice(0, hashSource.indexOf("\n}\n"))).not.toContain("customerId")
+  test("the order is priced for the session workshop, outside the request hash (#1205, #1347)", async () => {
+    const seen: { itemWhere?: unknown; orderCustomerId?: string; createData?: Record<string, unknown> } = {}
+    const tx = {
+      $queryRaw: async () => [{ closedAt: null }],
+      serviceOrderItem: { findFirst: async ({ where }: { where: unknown }) => { seen.itemWhere = where; return { id: "item-a", partId: null } } },
+      externalProcurementOrderItem: { findUnique: async () => null, updateMany: async () => ({ count: 1 }) },
+      externalProcurementOrder: {
+        create: async ({ data }: { data: Record<string, unknown> }) => { seen.createData = data; return { id: "local-1", items: [] } },
+        findUnique: async () => ({ externalOrderId: null, partnerVersion: 0 }),
+        updateMany: async () => ({ count: 1 }),
+        findUniqueOrThrow: async () => ({ id: "local-1", items: [] }),
+      },
+    }
+    const database = {
+      externalProcurementOrder: { findUnique: async () => null },
+      $transaction: async (fn: (t: unknown) => Promise<unknown>) => fn(tx),
+    } as unknown as Parameters<typeof startExternalProcurement>[2]
+    const client = {
+      provider: "getirbakim",
+      createOrder: async (order: { customerId: string }) => { seen.orderCustomerId = order.customerId; return { order: remoteOrder, replayed: false } },
+    } as unknown as ProcurementProviderClient
+    await startExternalProcurement(client, input, database)
+    expect(seen.orderCustomerId).toBe(input.workshopId)
+    expect(seen.itemWhere).toMatchObject({ workshopId: input.workshopId, serviceOrder: { workshopId: input.workshopId } })
+    expect(seen.createData).toMatchObject({ workshopId: input.workshopId, requestHash: procurementRequestHash(input) })
   })
 
   test("all projection paths share an atomic monotonic projector", () => {
