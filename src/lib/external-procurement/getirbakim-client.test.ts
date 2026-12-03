@@ -155,9 +155,24 @@ describe("GetirBakimClient (contract v2.0)", () => {
       warn.mockClear()
       const match = capture(() => Response.json({ order: { ...contractOrder, customerRef: CUSTOMER_ID }, replayed: false }))
       await match.client.createOrder(createInput)
+      expect(warn).not.toHaveBeenCalled()
+
       const absent = capture(() => Response.json({ order: contractOrder, replayed: false }))
       await absent.client.createOrder(createInput)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0].join(" "))).toContain("partner_customer_ref_missing")
+
+      // A rejected id (phone-like) sends no header; an echo then is a mismatch, no echo is silent.
+      warn.mockClear()
+      const phoneLike = { ...createInput, customerId: "05321234567" }
+      const noHeader = capture(() => Response.json({ order: contractOrder, replayed: false }))
+      await noHeader.client.createOrder(phoneLike)
+      expect(noHeader.requests[0].headers.get("x-partner-customer-id")).toBeNull()
       expect(warn).not.toHaveBeenCalled()
+      const echoed = capture(() => Response.json({ order: { ...contractOrder, customerRef: "cust-42" }, replayed: false }))
+      await echoed.client.createOrder(phoneLike)
+      expect(echoed.requests[0].headers.get("x-partner-customer-id")).toBeNull()
+      expect(String(warn.mock.calls[0].join(" "))).toContain("partner_customer_ref_mismatch")
     } finally {
       warn.mockRestore()
     }

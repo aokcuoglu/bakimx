@@ -107,7 +107,7 @@ describe("external procurement guardrails", () => {
     expect(service).not.toMatch(/stockMovement|partStockItem\.(update|create)/)
   })
 
-  test("the order is priced for the session workshop, outside the request hash (#1205, #1347)", async () => {
+  test("the order is priced for the session workshop, and workshopId stays out of the request hash (#1205, #1347)", async () => {
     const seen: { itemWhere?: unknown; orderCustomerId?: string; createData?: Record<string, unknown> } = {}
     const tx = {
       $queryRaw: async () => [{ closedAt: null }],
@@ -131,6 +131,7 @@ describe("external procurement guardrails", () => {
     await startExternalProcurement(client, input, database)
     expect(seen.orderCustomerId).toBe(input.workshopId)
     expect(seen.itemWhere).toMatchObject({ workshopId: input.workshopId, serviceOrder: { workshopId: input.workshopId } })
+    expect(procurementRequestHash({ ...input, workshopId: "ws-b" })).toBe(procurementRequestHash(input))
     expect(seen.createData).toMatchObject({ workshopId: input.workshopId, requestHash: procurementRequestHash(input) })
   })
 

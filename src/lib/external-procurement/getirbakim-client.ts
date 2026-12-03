@@ -196,8 +196,14 @@ function isRetryableProviderStatus(status: number, code: string): boolean {
 }
 
 /**
- * Contract 2.5 echoes the `X-Partner-Customer-Id` an order was placed with. A
- * different echo means GetirBakım priced/attributed the order to another customer.
+ * Contract 2.5 (GetirBakım #1536, on its main since v0.24.0) echoes the
+ * `X-Partner-Customer-Id` an order was placed with. Two distinct events:
+ * - `partner_customer_ref_mismatch`: the echo differs from what we sent (or we sent
+ *   no header) — GetirBakım attributed the order to another customer.
+ * - `partner_customer_ref_missing`: we sent the header but no echo came back — per
+ *   contract the order was placed without it, i.e. at the partner default price. This
+ *   fires for EVERY order against a GetirBakım deployment older than 2.5, so confirm
+ *   the deployed version before reading it as a fault.
  * Log only (#1347): the order already exists remotely, so failing here would orphan
  * it; the local record is keyed by our own workshop id + idempotency key, not by the
  * echo, so the order is never attributed to the wrong workshop on our side. Ids only
@@ -207,12 +213,12 @@ function warnOnCustomerRefMismatch(
   input: Pick<CreateProcurementOrder, "customerId" | "idempotencyKey">,
   order: { id: string; customerRef?: string },
 ) {
-  if (order.customerRef === undefined) return
-  if (order.customerRef === partnerCustomerId(input.customerId)) return
-  console.warn("[getirbakim] customerRef mismatch", JSON.stringify({
-    event: "partner_customer_ref_mismatch",
-    workshopId: input.customerId,
-    orderId: order.id,
-    idempotencyKey: input.idempotencyKey,
+  const expected = partnerCustomerId(input.customerId)
+  const event = order.customerRef === undefined
+    ? expected === null ? null : "partner_customer_ref_missing"
+    : order.customerRef === expected ? null : "partner_customer_ref_mismatch"
+  if (!event) return
+  console.warn(`[getirbakim] ${event}`, JSON.stringify({
+    event, workshopId: input.customerId, orderId: order.id, idempotencyKey: input.idempotencyKey,
   }))
 }
