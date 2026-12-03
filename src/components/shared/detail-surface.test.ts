@@ -41,6 +41,12 @@ describe("bileşenler", () => {
     expect(html).toMatch(/<div[^>]*>içerik<\/div><\/section>$/)
   })
 
+  test("gömülü panel başlığı küçük: compactTitle iki sınıflı seçiciyle 22px'i ezer (#1405)", () => {
+    // bun test CSS modül sınıflarını boş döndürür; bağlama kaynaktan okunur.
+    expect(SOURCE).toContain("cn(surface.panelTitle, compactTitle && styles.panelTitleCompact)")
+    expect(declaration(CSS, ".panel .panelTitleCompact", "font-size")).toBe("16px")
+  })
+
   test("sayı yoksa başlıkta boş span yok; bare kart çizmez", () => {
     const html = renderToStaticMarkup(createElement(DetailPanel, { title: "Durum", bare: true }, "içerik"))
     expect(html).toMatch(/<h3[^>]*>Durum<\/h3>/)

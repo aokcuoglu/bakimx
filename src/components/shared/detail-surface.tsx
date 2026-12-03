@@ -26,6 +26,7 @@ export function DetailPanel({
   className,
   children,
   bare = false,
+  compactTitle = false,
 }: {
   title: string
   count?: number
@@ -34,13 +35,19 @@ export function DetailPanel({
   children: ReactNode
   /** true → içerik kendi kartlarını çizer. */
   bare?: boolean
+  /**
+   * true → başlık 16px (`panelTitleCompact`). Panel başka bir kartın/sihirbaz adımının
+   * içinde gömülüyken başlığı çevresindeki adım başlığından büyük kalmasın (#1405).
+   * Çağrı yerinden `[&_h3]:text-*` verilmez: modül sınıfı Tailwind sınıfını ezer.
+   */
+  compactTitle?: boolean
 }) {
   // Bölgenin adı başlığın kendisi (`aria-labelledby`): ad iki kez yazılmaz, sayı da okunur.
   const titleId = useId()
   return (
     <section aria-labelledby={titleId} className={cn(surface.panel, styles.panel, className)}>
       <div className={surface.panelHead}>
-        <h3 id={titleId} className={surface.panelTitle}>
+        <h3 id={titleId} className={cn(surface.panelTitle, compactTitle && styles.panelTitleCompact)}>
           {title}
           {typeof count === "number" ? <span className={surface.panelMeta}>{count}</span> : null}
         </h3>

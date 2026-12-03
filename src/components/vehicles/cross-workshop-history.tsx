@@ -64,7 +64,7 @@ export function CrossWorkshopHistoryCard({
   return (
     <DetailPanel
       bare={embedded}
-      className={embedded ? "[&_h3]:text-base" : undefined}
+      compactTitle={embedded}
       title="Diğer Servislerdeki Geçmiş"
       count={history.orderCount}
       aside={
