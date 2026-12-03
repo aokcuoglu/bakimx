@@ -20,7 +20,7 @@ describe("BranchClosedBoundary ilk faz (#1346)", () => {
   test("başlık, yönlendirme metni ve dönen gösterge görünür", () => {
     expect(html).toContain("Çalıştığınız şube kapatıldı")
     expect(html).toContain(BRANCH_CLOSED_REDIRECT_MESSAGE)
-    expect(html).toContain('aria-hidden="true"')
+    expect(html).toMatch(/<div aria-hidden="true"><div role="status" aria-label="Yükleniyor"[\s\S]*animate-spin/)
   })
 
   test("takılma fazı henüz yok: çıkış bağlantısı ve takılma metni çizilmez", () => {
@@ -38,8 +38,8 @@ describe("BranchClosedBoundary ilk faz (#1346)", () => {
   test("kaynak sözleşmesi: zamanlayıcı efektte (mount'ta) başlar ve temizlikte durur", () => {
     const hook = readFileSync(join(import.meta.dir, "..", "..", "hooks", "use-stalled-recovery.ts"), "utf8")
     const effect = hook.slice(hook.indexOf("useEffect("))
-    expect(effect).toContain("watchBranchClosedRecovery({ recover")
-    expect(effect).toContain("stop()")
-    expect(effect).toContain("[recover, active]")
+    expect(effect).toMatch(/watchBranchClosedRecovery\(\s*\{\s*recover/)
+    expect(effect).toMatch(/return\s*\(\)\s*=>\s*\{[\s\S]*stop\(\)/)
+    expect(effect).toMatch(/\[\s*recover\s*,\s*active\s*\]/)
   })
 })

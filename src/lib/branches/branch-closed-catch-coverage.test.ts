@@ -119,7 +119,7 @@ function matchForward(text: string, openIdx: number): number {
 
 /** Gövde sabit metin basıyor ve kurtarma metnini korumuyorsa ihlal. */
 function isOffendingBody(body: string, consts: readonly string[] = []): boolean {
-  const usesConst = consts.some((name) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(body))
+  const usesConst = consts.some((name) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])(?!\\s*:(?!:))`).test(body))
   if (!LITERAL_RE.test(body) && !usesConst) return false
   if (
     body.includes("branchFetchErrorMessage(") ||
@@ -180,9 +180,14 @@ function chainRoot(text: string, dotIdx: number): string {
     if (open < 0) return ""
     let j = open - 1
     if (text[j] === ">") {
-      const lt = text.lastIndexOf("<", j)
-      if (lt < 0) return ""
-      j = lt - 1
+      let angle = 0
+      let k = j
+      for (; k >= 0; k--) {
+        if (text[k] === ">" && text[k - 1] !== "=") angle++
+        else if (text[k] === "<" && --angle === 0) break
+      }
+      if (k < 0) return ""
+      j = k - 1
     }
     const end = j
     while (j >= 0 && /[\w$]/.test(text[j])) j--
@@ -203,10 +208,15 @@ const CHAIN_THEN_RE = /\??\.then\s*(?:<[^()]*>)?\s*\(/g
 function splitArgs(text: string, openIdx: number, closeIdx: number): string[] {
   const args: string[] = []
   let depth = 0
+  let quote = ""
   let start = openIdx + 1
   for (let i = openIdx + 1; i < closeIdx; i++) {
     const c = text[i]
-    if (c === "(" || c === "[" || c === "{") depth++
+    if (quote) {
+      if (c === "\\") i++
+      else if (c === quote) quote = ""
+    } else if (c === '"' || c === "'" || c === "`") quote = c
+    else if (c === "(" || c === "[" || c === "{") depth++
     else if (c === ")" || c === "]" || c === "}") depth--
     else if (c === "," && depth === 0) {
       args.push(text.slice(start, i))
@@ -216,6 +226,9 @@ function splitArgs(text: string, openIdx: number, closeIdx: number): string[] {
   args.push(text.slice(start, closeIdx))
   return args
 }
+
+/** İkinci `.then` argümanı satır içi işlev gibi mi (`(…) =>`, `x =>`, `function`)? */
+const FUNCTION_ARG_RE = /^\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/
 
 /** `branchFetch` köklü zincirler: { satır, ihlal mi }. */
 function scanChains(source: string): { line: number; offender: boolean }[] {
@@ -238,11 +251,12 @@ function scanChains(source: string): { line: number; offender: boolean }[] {
     const closeIdx = matchParenForward(text, openIdx)
     if (closeIdx < 0) continue
     const args = splitArgs(text, openIdx, closeIdx)
-    if (args.length < 2) continue
+    if (args.length < 2 || !FUNCTION_ARG_RE.test(args[1]) || !/=>|function/.test(args[1])) continue
     const body = stripComments(args[1])
     out.push({ line: lineOf(m.index!), offender: isOffendingBody(body, consts) })
   }
-  return out
+  // Aynı zincirde hem `.then(a, rej)` hem `.catch` varsa iki ayrı giriş sayılır (ikisi de ayrı işleyici).
+  return out.sort((a, b) => a.line - b.line)
 }
 
 /** İhlal eden `.catch(` zincirlerinin satırları. */
@@ -370,6 +384,18 @@ describe("branch-closed catch kapısı (#1303)", () => {
     // .then<T>(
     expect(findChainCatchOffenders('branchFetch("/x")\n  .then<Foo>((r) => r.json())\n  .catch(() => setX("Hata"))')).toEqual([3])
     expect(findChainCatchOffenders('branchFetch("/x").then<Foo>((r) => r, () => setX("Hata"))')).toEqual([1])
+    expect(
+      findChainCatchOffenders('branchFetch("/x")\n.then<Record<string, Foo>>((r) => r.json())\n.catch(() => setX("Hata"))'),
+    ).toEqual([3])
+    // false positive korumaları: dönüş tipi jenerik virgülü ve dizedeki virgül
+    expect(
+      findChainCatchOffenders(
+        'branchFetch("/x").then(async (r): Promise<Record<string, Foo>> => { setX("Tamam"); return r.json() })',
+      ),
+    ).toEqual([])
+    expect(findChainCatchOffenders('branchFetch("/x").then((r) => r.ok ? "a,b" : "c")')).toEqual([])
+    // nesne anahtarı const adıyla aynıysa kullanım sayılmaz
+    expect(findCatchOffenders(tryWith('const MODE = "edit"', "setS({ MODE: 1 })"))).toEqual([])
     // ?.catch ve )!.catch
     expect(findChainCatchOffenders('branchFetch("/x")\n  .then((r) => r)\n  ?.catch(() => setX("Hata"))')).toEqual([3])
     expect(findChainCatchOffenders('branchFetch("/x")\n  .then((r) => r)!\n  .catch(() => setX("Hata"))')).toEqual([3])
