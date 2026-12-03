@@ -4,10 +4,9 @@ import {
   DetailPill,
   DetailEmpty,
   DetailItem,
-  detail,
-  surface,
   type DetailTone,
-} from "./order-detail-surface"
+} from "@/components/shared/detail-surface"
+import { detail, surface } from "./order-detail-surface"
 import { CHECKLIST_CATEGORIES, type ChecklistCategoryKey } from "@/lib/constants"
 import { summarizeChecklist } from "@/lib/technician/gates"
 import { formatMinutes } from "@/lib/format"

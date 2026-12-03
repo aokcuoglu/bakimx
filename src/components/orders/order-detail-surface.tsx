@@ -11,21 +11,6 @@ import detail from "./order-detail.module.css"
 // kendisi içeri alır; burada yalnız CSS modülü kullanılır.
 export { detail, surface }
 
-/**
- * Panel, etiket/değer satırı, liste satırı ve hap paylaşılan yüzeyden gelir
- * (`@/components/shared/detail-surface`, #1366). Bu yeniden dışa aktarım iş emri
- * dosyalarının içe aktarımlarını değiştirmemek için duruyor; temizliği #1397.
- */
-export {
-  DetailPanel,
-  DetailField,
-  DetailField as DetailRow,
-  DetailEmpty,
-  DetailItem,
-  DetailPill,
-  type DetailTone,
-} from "@/components/shared/detail-surface"
-
 export function OrderPaymentPill({ status }: { status: string }) {
   return (
     <span className={cn(surface.pill, surface[`tone-${paymentPillTone(status)}`])}>

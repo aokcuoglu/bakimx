@@ -31,9 +31,11 @@
    blok yapar (görünüm alanına değil sayfaya göre konumlanırlar). Sayfadaki sabit
    öğeler portal'la body'ye çizilir (Dialog/Sheet/Popover); yeni fixed öğe de öyle olmalı. */
 .page { max-width:1440px; margin-inline:auto; container-type:inline-size; container-name:detail; }
-/* #848 — liste satırı parçaları (OrderActivityLog, iş emri satırları doğrudan kullanır).
+/* #848 — liste satırı parçaları: DetailItem'a sığmayan iki yer doğrudan kullanır
+   (OrderActivityLog akordeon tetikleyicisi, work-order-detail teknisyen bağlam kartı).
    Satırın kendisi (`.item`, `.itemEnd`), `.kv*` ve boş metin paylaşılan yüzeyde:
-   shared/detail-surface.module.css (#1366); buradaki kopyalar onunla birebir aynı. */
+   shared/detail-surface.module.css (#1366); buradaki kopyalar onunla birebir aynı
+   ve JSX'te kullanıldığı için bilerek duruyor (#1397). */
 .itemStart { flex:none; display:inline-flex; }
 .itemMain { flex:1; min-width:0; }
 .itemTitle { font-size:15px; line-height:20px; font-weight:500; color:var(--foreground); overflow-wrap:anywhere; }
