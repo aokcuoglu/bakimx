@@ -42,7 +42,7 @@ import {
   type PartSuggestion,
   type StockPartLite,
 } from "@/lib/parts/suggestions"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
 export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
@@ -91,6 +91,7 @@ export function PartSearchInput({
   collisionBoundary,
   collisionPadding,
   stayBelow,
+  sessionClosed,
 }: {
   /** Boundary verildiğinde yatay iç boşluk (varsayılan 5px listeyi girdiden dar yapar). */
   collisionPadding?: { top?: number; right?: number; bottom?: number; left?: number }
@@ -171,6 +172,8 @@ export function PartSearchInput({
   onResultsCount?: (count: number) => void
   /** Verilirse sonuç satırında ⓘ çıkar → parça detay modalını açar (satırı SEÇMEDEN). */
   onShowDetail?: (a: ArticleSearchResult) => void
+  /** Üst bileşenin kendi kataloğu aramasında kapalı-şube oturum reddi gördüğünü bildirir (#1381); tek not burada çizilir. */
+  sessionClosed?: boolean
 }) {
   // Composer'da dropdown/altında her zaman görünen Odoo-tarzı create aksiyonları.
   // bare (liste satırı) kullanımında showCreate geçilmez → hiç render edilmez.
@@ -254,6 +257,8 @@ export function PartSearchInput({
   const [listOpen, setListOpen] = useState(false)
   const [results, setResults] = useState<ArticleSearchResult[]>([])
   const [stockResults, setStockResults] = useState<StockPartLite[]>([])
+  const [tecdocSessionClosed, setTecdocSessionClosed] = useState(false)
+  const [stockSessionClosed, setStockSessionClosed] = useState(false)
   // Dış `value` (kayıtlı ad / otomatik-doldur / seçim) query'yi güncellesin ama
   // arama TETİKLEMESİN — yoksa doldurulan ad tekrar aranıp liste geri açılır.
   const skipNextSearch = useRef(false)
@@ -281,12 +286,17 @@ export function PartSearchInput({
       skipNextSearch.current = false
       return
     }
-    if (vehicleTypeId == null) return
+    if (vehicleTypeId == null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTecdocSessionClosed(false)
+      return
+    }
     const q = query.trim()
     const hasFilter = supplierId != null || categoryId != null
     if (q.length < 2 && !hasFilter) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setResults([])
+      setTecdocSessionClosed(false)
       onResultsCountRef.current?.(0)
       return
     }
@@ -299,13 +309,15 @@ export function PartSearchInput({
         if (categoryId != null) qs.set("categoryId", String(categoryId))
         const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
         const data = await res.json()
+        if (active) setTecdocSessionClosed(false)
         if (active && res.ok) {
           const arr = Array.isArray(data.articles) ? data.articles : []
           setResults(arr)
           onResultsCountRef.current?.(arr.length)
         }
-      } catch {
-        /* arama hatası sessiz — serbest metin girişi çalışmaya devam eder */
+      } catch (err) {
+        /* arama hatası sessiz — yalnız kapalı-şube oturum reddi not olur (#1381) */
+        if (active && isBranchClosedSessionError(err)) setTecdocSessionClosed(true)
       }
     }, 300)
     return () => {
@@ -319,11 +331,16 @@ export function PartSearchInput({
   // araç kataloğa bağlı olmasa da stok kartları aranabilir olmalı — iş emri
   // araması bugüne dek kendi stoğumuzu hiç sorgulamıyordu.
   useEffect(() => {
-    if (!onSelectStockPart) return
+    if (!onSelectStockPart) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStockSessionClosed(false)
+      return
+    }
     const q = query.trim()
     if (q.length < 2) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setStockResults([])
+      setStockSessionClosed(false)
       return
     }
     let active = true
@@ -331,9 +348,11 @@ export function PartSearchInput({
       try {
         const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
         const data = await res.json()
+        if (active) setStockSessionClosed(false)
         if (active && res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
-      } catch {
-        /* stok araması sessizce boş kalır — katalog araması ve serbest metin çalışır */
+      } catch (err) {
+        /* stok araması sessizce boş kalır; yalnız kapalı-şube oturum reddi not olur (#1381) */
+        if (active && isBranchClosedSessionError(err)) setStockSessionClosed(true)
       }
     }, 300)
     return () => {
@@ -367,7 +386,8 @@ export function PartSearchInput({
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
     vehicleTypeId,
   })
-  const catalogSessionClosed = getirbakimSessionClosed || bakimxSessionClosed
+  const catalogSessionClosed =
+    getirbakimSessionClosed || bakimxSessionClosed || tecdocSessionClosed || stockSessionClosed || !!sessionClosed
 
   // "Yalnız bu araca uyanlar" (#755): istemci tarafı süzgeç, yeni sorgu atmaz.
   // Varsayılan kapalı — her parça aranabilir kalır. Araç kataloğa bağlı
