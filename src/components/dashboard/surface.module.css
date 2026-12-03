@@ -678,7 +678,7 @@ a.row:focus-visible {
 }
 
 .tone-neutral {
-  background: color-mix(in oklab, var(--foreground) 6%, var(--card));
+  background: color-mix(in oklab, var(--foreground) 4%, var(--card));
   color: var(--muted-foreground);
 }
 
