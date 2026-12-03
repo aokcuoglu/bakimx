@@ -86,3 +86,53 @@ export const LEGACY_PERIOD_END_LOCK_NOTE =
   "Dönem bittiğinde paket satın alınana kadar ana şube ve tüm şubeler kullanıma kapanır."
 
 export const LEGACY_NO_REFUND_NOTE = "Ödenmiş döneme ait ücret iade edilmez."
+
+export type LegacySeatOverflow = {
+  used: number
+  limit: number
+  deactivatedUsers: number
+  revokedInvites: number
+}
+
+/**
+ * Servis Paketi satın alınırken `selectSeatAdjustment`'in uygulayacağı koltuk
+ * düşüşünün sayısal özeti (#1432). Aritmetik onunla birebir aynıdır: önce aktif
+ * kullanıcılar sınıra kadar kalır, bekleyen davetler yalnız kalan koltuğu doldurur.
+ * Aşım yoksa null.
+ */
+export function legacySeatOverflow(input: {
+  activeUsers: number
+  pendingInvites: number
+  limit: number
+}): LegacySeatOverflow | null {
+  const limit = Math.max(0, input.limit)
+  const activeUsers = Math.max(0, input.activeUsers)
+  const pendingInvites = Math.max(0, input.pendingInvites)
+  const deactivatedUsers = Math.max(0, activeUsers - limit)
+  const revokedInvites = Math.max(0, pendingInvites - Math.max(0, limit - activeUsers))
+  if (deactivatedUsers === 0 && revokedInvites === 0) return null
+  return { used: activeUsers + pendingInvites, limit, deactivatedUsers, revokedInvites }
+}
+
+export const LEGACY_SEAT_OVERFLOW_TITLE = "Kullanıcı hakkı aşılıyor"
+
+/** İlk paragraf: kullanım ve yeni hak. Kullanıcı hakkı = aktif kullanıcı + bekleyen davet. */
+export function legacySeatOverflowUsageLine(overflow: LegacySeatOverflow): string {
+  return `Şu an ${overflow.used} kullanıcı hakkı kullanılıyor (aktif kullanıcılar ve bekleyen davetler). Servis Paketi ${overflow.limit} kullanıcıyla gelir.`
+}
+
+/** İkinci paragraf: kimin kalacağı ve neyin kapanacağı; sıfır olan parça yazılmaz. Türkçede sayıdan sonra isim tekil kalır. */
+export function legacySeatOverflowOutcomeLine(overflow: LegacySeatOverflow): string {
+  const keep = "Satın alma sırasında önce en eski hesap sahibi, sonra en eski kullanıcılar açık kalır."
+  const users = overflow.deactivatedUsers > 0 ? `${overflow.deactivatedUsers} kullanıcı pasifleşir` : null
+  const invites = overflow.revokedInvites > 0 ? `en yeni ${overflow.revokedInvites} bekleyen davet iptal edilir` : null
+  if (users && invites) return `${keep} ${users}, ${invites}.`
+  if (users) return `${keep} ${users}.`
+  if (invites) return `${keep} ${invites[0].toLocaleUpperCase("tr-TR")}${invites.slice(1)}.`
+  return keep
+}
+
+export const LEGACY_SEAT_OVERFLOW_ARRANGE_NOTE =
+  "Kimin açık kalacağını satın almadan önce Üyeler sayfasından düzenleyebilirsiniz."
+
+export const LEGACY_SEAT_OVERFLOW_LINK_LABEL = "Üyeler sayfasına git"
