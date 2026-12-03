@@ -114,8 +114,10 @@ test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez 
   const sheet = page.locator('[data-slot="sheet-content"][data-state="open"]')
   await expect(sheet).toBeVisible()
   await expectToast(page)
-  // Giriş animasyonları otursun.
-  await expect.poll(async () => (await sheet.boundingBox())?.y).toBeGreaterThan(60)
+  // Giriş animasyonu bitsin: kayarken `y` geçici olarak ekranın altından gelir.
+  await expect
+    .poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+    .toBe(true)
 
   const toast = (await page.locator(TOAST).first().boundingBox())!
   const title = (await sheet.locator('[data-slot="sheet-title"]').boundingBox())!
@@ -124,6 +126,7 @@ test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez 
   expect(intersects(toast, close)).toBe(false)
   const sheetBox = (await sheet.boundingBox())!
   expect(sheetBox.y).toBeGreaterThanOrEqual(toast.y + toast.height)
+  expect(Math.abs(sheetBox.y - 72)).toBeLessThanOrEqual(2)
 })
 
 const SEARCH_PLACEHOLDER = "Parça no, adı, marka veya OEM ara…"
