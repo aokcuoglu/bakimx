@@ -187,10 +187,10 @@ export function RuhsattanOku({
         <>
           <p className="text-xs text-muted-foreground">{description}</p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => openScanner(true)}>
+            <Button type="button" variant="outline" className="flex-1 gap-1.5" onClick={() => openScanner(true)}>
               <Camera className="size-4" /> Kamera
             </Button>
-            <Button type="button" size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => fileInputRef.current?.click()}>
+            <Button type="button" variant="outline" className="flex-1 gap-1.5" onClick={() => fileInputRef.current?.click()}>
               <Upload className="size-4" /> Dosyadan
             </Button>
           </div>
