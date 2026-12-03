@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -145,4 +145,34 @@ test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {
   const src = read("src/components/ui/sonner.tsx")
   expect(src).toContain("duplicateToastIds(")
   expect(src).toContain("SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]")
+})
+
+describe("(app) dışı yüzeyler (#1231)", () => {
+  test("checkout getAppData'nın kapalı şube hatasını layout kurtarmasına devreder", () => {
+    expect(read("src/app/checkout/page.tsx")).toContain("getAppData().catch(redirectClosedBranchToRecovery)")
+  })
+
+  test("onboarding layout kapalı şubeyi pasif ve kurulum kontrollerinden ÖNCE devreder", () => {
+    const src = read("src/app/onboarding/layout.tsx")
+    expect(src).toContain("closedAt: true")
+    const first = src.indexOf("closedSessionNeedsLayoutRecovery(")
+    expect(first).toBeGreaterThan(-1)
+    expect(first).toBeLessThan(src.indexOf("!user.isActive"))
+    expect(first).toBeLessThan(src.indexOf("isOnboardingPending("))
+    expect(src.indexOf("closedSessionNeedsLayoutRecovery(user, workshop)")).toBeLessThan(
+      src.indexOf("isOnboardingPending("),
+    )
+  })
+
+  test("satın alma sihirbazı kapalı-şube reddinde tam sayfa kurtarma başlatır", () => {
+    const src = read("src/components/billing/purchase-wizard.tsx")
+    expect(src).toContain("isBranchClosedDigestError(")
+    expect(src).toContain("recoverFromBranchClosed(")
+  })
+
+  test("TAMI geri çağrısı oturumsuz kalır", () => {
+    const src = read("src/app/api/payments/tami/callback/route.ts")
+    expect(src).not.toMatch(/from "@\/lib\/auth"/)
+    expect(src).not.toMatch(/from "@\/lib\/session"/)
+  })
 })

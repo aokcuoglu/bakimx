@@ -22,6 +22,8 @@ import {
 import { ADDON_CATALOG, SERVICE_PACKAGE } from "@/lib/plans-catalog"
 import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
+import { BRANCH_CLOSED_REDIRECT_MESSAGE, isBranchClosedDigestError } from "@/lib/branches/branch-open"
+import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
 import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
@@ -150,8 +152,15 @@ export function PurchaseWizard({
         trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: res.method })
         setDone({ reference: res.reference, amountMinor: res.amountMinor, method: res.method })
       } else setError(res.error)
-    } catch {
-      setError("Bir hata oluştu. Lütfen tekrar deneyin.")
+    } catch (err) {
+      // #1231: kapalı/bayat şube oturumunda action BranchClosedError fırlatır; genel
+      // hata yerine tam sayfa kurtarma (`/` → (app) layout'u) başlatılır.
+      if (isBranchClosedDigestError(err)) {
+        recoverFromBranchClosed()
+        setError(BRANCH_CLOSED_REDIRECT_MESSAGE)
+      } else {
+        setError("Bir hata oluştu. Lütfen tekrar deneyin.")
+      }
     } finally {
       submitRef.current = false
       setLoading(false)

@@ -1,15 +1,9 @@
-import { BRANCH_CLOSED_DIGEST } from "@/lib/branches/branch-open"
+import { isBranchClosedDigestError } from "@/lib/branches/branch-open"
+
+// #1231: tanım `branch-open`a taşındı; mevcut içe aktarmalar için yeniden dışa verilir.
+export { isBranchClosedDigestError }
 
 export const PREVIEW_FAILED_MESSAGE = "Önizleme yüklenemedi. Tekrar deneyin."
-
-/**
- * Sunucu çağrısının hatası kapalı-şube reddi mi? Üretimde Next hata iletisini gizler
- * ama `digest`'i korur (#1210); `BranchClosedError` `resolveGate` tarafından çevrilmez,
- * yani action'dan fırlar (#1345).
- */
-export function isBranchClosedDigestError(err: unknown): boolean {
-  return err instanceof Error && (err as Error & { digest?: unknown }).digest === BRANCH_CLOSED_DIGEST
-}
 
 /**
  * Önizleme sunucu çağrısı fırlatınca gösterilecek durum (#1309). Bayat kapalı-şube
