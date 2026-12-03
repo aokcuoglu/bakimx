@@ -51,6 +51,7 @@ import {
   type PassportLinkValues,
 } from "@/lib/validations/vehicle-passport"
 import { toast } from "sonner"
+import { istanbulDayKey } from "@/lib/istanbul-time"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type PassportData = {
@@ -491,7 +492,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                 </Button>
               ) : (
                 <Form {...form}>
-                  <form onSubmit={form.handleSubmit(handleCreate)} className="space-y-3">
+                  <form noValidate onSubmit={form.handleSubmit(handleCreate)} className="space-y-3">
                     <FormField
                       control={form.control}
                       name="label"
@@ -512,7 +513,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                         <FormItem>
                           <FormLabel className="text-xs text-muted-foreground">Son kullanma tarihi (opsiyonel)</FormLabel>
                           <FormControl>
-                            <Input type="date" {...field} />
+                            <Input type="date" min={istanbulDayKey(new Date())} {...field} />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
