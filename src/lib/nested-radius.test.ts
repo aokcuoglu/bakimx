@@ -64,8 +64,6 @@ const CONTAINER_TAGS = new Set([
   "DropdownMenuContent",
   "SelectContent",
   "DetailPanel",
-  // Dosya-yerel Card sarmalayıcısı (customer-detail.tsx)
-  "SectionCard",
 ])
 // Diyalog kabuğu (18px) önceki kapları sıfırlar ve kendisi tek kap olur; içindeki kutu iç kutudur.
 const RESET_TAGS = new Set(["DialogContent", "AlertDialogContent", "SheetContent"])
@@ -218,8 +216,8 @@ export const E = () => (
 export const I = () => <Card header={<div className="rounded-lg" />} />`
   expect(findNestedRadiusOffenders(selfClosing)).toEqual([3, 6])
 
-  const sectionCard = `export const J = () => (
-  <SectionCard><div className="rounded-lg" /></SectionCard>
+  const detailPanel = `export const J = () => (
+  <DetailPanel title="x"><div className="rounded-lg" /></DetailPanel>
 )`
-  expect(findNestedRadiusOffenders(sectionCard)).toEqual([2])
+  expect(findNestedRadiusOffenders(detailPanel)).toEqual([2])
 })

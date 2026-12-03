@@ -140,7 +140,7 @@ export function PurchaseFormSheet({
   // "Yok say" dedikten sonra aynı numara için uyarı bir daha açılmaz.
   const [dismissedNo, setDismissedNo] = useState<string | null>(null)
 
-  const { matches, searching } = usePartNumberMatch({
+  const { matches, searching, sessionClosed: matchSessionClosed } = usePartNumberMatch({
     partNo: sku,
     vehicleTypeId: vehicle.catalogVehicleTypeId,
     // Bağ zaten kuruluysa ya da bu numara için "yok say" denmişse sorgu atılmaz.
@@ -287,6 +287,7 @@ export function PurchaseFormSheet({
           <PartSearchInput
             value={name}
             sku={null}
+            sessionClosed={matchSessionClosed}
             vehicleTypeId={vehicle.catalogVehicleTypeId}
             placeholder="Parça no, adı, marka veya OEM ara…"
             onNameChange={(v) => {
