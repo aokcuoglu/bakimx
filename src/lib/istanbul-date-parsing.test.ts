@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parseIstanbulDate } from "@/lib/istanbul-time"
+import { parseIstanbulDate, parseIstanbulDateEnd } from "@/lib/istanbul-time"
 import { trDateToDate } from "@/lib/format"
 
 describe("sunucu tarih ayrıştırma İstanbul gününe bağlı (#933)", () => {
@@ -22,5 +22,16 @@ describe("sunucu tarih ayrıştırma İstanbul gününe bağlı (#933)", () => {
     const start = parseIstanbulDate("2026-11-26")!
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1)
     expect(end.toISOString()).toBe("2026-11-26T20:59:59.999Z")
+  })
+})
+
+describe("parseIstanbulDateEnd (#1388)", () => {
+  test("günün İstanbul'daki son anını verir", () => {
+    expect(parseIstanbulDateEnd("2027-01-31")?.toISOString()).toBe("2027-01-31T20:59:59.999Z")
+  })
+  test("takvimde olmayan ya da biçim dışı değer null", () => {
+    expect(parseIstanbulDateEnd("2026-02-31")).toBeNull()
+    expect(parseIstanbulDateEnd("yarın")).toBeNull()
+    expect(parseIstanbulDateEnd("")).toBeNull()
   })
 })

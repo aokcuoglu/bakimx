@@ -6,7 +6,7 @@ import { isGateActionError } from "@/lib/action-gate-result"
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string; tokenId: string }> }) {
   try {
     const { id, tokenId } = await params
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
     const result = await updatePassportTokenAction(tokenId, id, body)
     if (isGateActionError(result)) return gateActionResultResponse(result)
     if (result?.error) {
