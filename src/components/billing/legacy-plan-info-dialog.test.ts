@@ -71,7 +71,7 @@ test("pencere yalnız bilgi: onay, fatura alanı ve dönem seçimi yok; plan yö
   expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("workshopAddons={workshop.addons}")
 })
 
-test("koltuk kullanımı yeni hakkı aşıyorsa uyarı ve Kullanıcılar bağlantısı çıkar (#1432)", () => {
+test("koltuk kullanımı yeni hakkı aşıyorsa uyarı ve Üyeler bağlantısı çıkar (#1432)", () => {
   const info = legacyPlanManageInfo({ ownedTier: "premium", currentPeriodEnd: PERIOD_END, addons: [], now: NOW })!
   const html = renderToStaticMarkup(
     createElement(LegacyPlanInfoContent, { planName: "Paket", info, seatUsage: { activeUsers: 7, pendingInvites: 1 } }),
@@ -91,4 +91,11 @@ test("koltuk kullanımı sınırdaysa ya da verilmediyse uyarı çizilmez (#1432
   )
   expect(at).not.toContain("Kullanıcı hakkı aşılıyor")
   expect(render([])).not.toContain("Kullanıcı hakkı aşılıyor")
+})
+
+test("kapanacak ek özellik satırı telefonda fiyatı adın altına dizer (#1433)", () => {
+  const html = render([])
+  expect(html).toContain("flex flex-col")
+  expect(html).toContain("sm:flex-row")
+  expect(html).toContain("sm:shrink-0")
 })

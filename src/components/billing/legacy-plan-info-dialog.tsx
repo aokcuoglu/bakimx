@@ -131,10 +131,10 @@ export function LegacyPlanInfoContent({ planName, info, referralDiscountBps = 0,
             <p className="text-sm leading-5 text-muted-foreground">{LEGACY_CLOSING_ADDONS_NOTE}</p>
             <ul className="divide-y overflow-hidden rounded-md shadow-[inset_0_0_0_1px_var(--border)]">
               {info.closingAddons.map((addon) => (
-                <li key={addon.key} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                <li key={addon.key} className="flex flex-col gap-0.5 px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                   <span className="min-w-0 font-medium text-foreground">{addon.name}</span>
                   {addon.monthlyPrice !== null && (
-                    <span className="shrink-0 text-right text-muted-foreground">
+                    <span className="text-muted-foreground sm:shrink-0 sm:text-right">
                       {formatAddonMinor(addon.monthlyPrice * 100)}/ay · KDV dahil
                       {addon.unit === "extraBranch" && <span className="block">ek şube başına</span>}
                     </span>
