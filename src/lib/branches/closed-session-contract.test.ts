@@ -112,7 +112,11 @@ test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (
   expect(confirm).toContain("setRedirecting(true)")
   expect(src).toContain("<BranchClosedRedirectStatus stalled={stalled} />")
   // Takılınca odak tek çıkış yoluna taşınır (FullPageRecovery ile aynı).
-  const status = src.slice(src.indexOf("function BranchClosedRedirectStatus("), src.indexOf("export function MergePreviewSummary("))
+  // Durum bileşeni paylaşıldı (#1231); satın alma sihirbazı da aynısını kullanır.
+  expect(src).toContain('from "@/components/branches/branch-closed-redirect-status"')
+  const status = read("src/components/branches/branch-closed-redirect-status.tsx")
+  expect(status).toContain('role="status"')
+  expect(status).toContain("BRANCH_CLOSED_REDIRECT_MESSAGE")
   expect(status).toContain("if (stalled) linkRef.current?.focus()")
   expect(status).toContain('<a ref={linkRef} href="/">Ana sayfaya git</a>')
 })
@@ -164,10 +168,18 @@ describe("(app) dışı yüzeyler (#1231)", () => {
     )
   })
 
-  test("satın alma sihirbazı kapalı-şube reddinde tam sayfa kurtarma başlatır", () => {
+  test("satın alma sihirbazı kapalı-şube reddinde tam sayfa kurtarma başlatır ve kilitli kalır", () => {
     const src = read("src/components/billing/purchase-wizard.tsx")
     expect(src).toContain("isBranchClosedDigestError(")
-    expect(src).toContain("recoverFromBranchClosed(")
+    expect(src).toContain("useStalledRecovery(recoverFromBranchClosed, redirecting)")
+    // Yönlendirme hata değil: yıkıcı uyarı yerine paylaşılan durum, gönder düğmesinin altında.
+    const status = src.indexOf("<BranchClosedRedirectStatus stalled={stalled} />")
+    expect(status).toBeGreaterThan(src.indexOf("onClick={submit}"))
+    expect(src).not.toContain("BRANCH_CLOSED_REDIRECT_MESSAGE")
+    // Kurtarma yolunda finally kilidi açmaz; geri ve gönder kapalı kalır.
+    const fin = src.slice(src.indexOf("} finally {"), src.indexOf("} finally {") + 200)
+    expect(fin).toContain("if (!recovering)")
+    expect(src.match(/disabled=\{loading \|\| redirecting\}/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
   })
 
   test("TAMI geri çağrısı oturumsuz kalır", () => {

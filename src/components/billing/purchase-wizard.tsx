@@ -22,8 +22,10 @@ import {
 import { ADDON_CATALOG, SERVICE_PACKAGE } from "@/lib/plans-catalog"
 import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
-import { BRANCH_CLOSED_REDIRECT_MESSAGE, isBranchClosedDigestError } from "@/lib/branches/branch-open"
+import { isBranchClosedDigestError } from "@/lib/branches/branch-open"
 import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
+import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
+import { BranchClosedRedirectStatus } from "@/components/branches/branch-closed-redirect-status"
 import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
@@ -104,6 +106,10 @@ export function PurchaseWizard({
     method: PayMethod
   } | null>(null)
   const submitRef = useRef(false)
+  // #1231: kapalı/bayat şube reddinde tam sayfa kurtarma başlar (`/` → (app) layout'u).
+  // Gezinme sürerken sihirbaz kilitli kalır; ikinci dokunuş siparişi yeniden göndermez.
+  const [redirecting, setRedirecting] = useState(false)
+  const stalled = useStalledRecovery(recoverFromBranchClosed, redirecting)
 
   const form = useForm<CheckoutInAppValues>({
     resolver: typedResolver(checkoutInAppSchema),
@@ -135,6 +141,7 @@ export function PurchaseWizard({
     submitRef.current = true
     setError("")
     setLoading(true)
+    let recovering = false
     try {
       const effectiveMethod: PayMethod = method
       const values = getValues()
@@ -153,17 +160,20 @@ export function PurchaseWizard({
         setDone({ reference: res.reference, amountMinor: res.amountMinor, method: res.method })
       } else setError(res.error)
     } catch (err) {
-      // #1231: kapalı/bayat şube oturumunda action BranchClosedError fırlatır; genel
-      // hata yerine tam sayfa kurtarma (`/` → (app) layout'u) başlatılır.
+      // #1231: kapalı/bayat şube oturumunda action BranchClosedError fırlatır; hata
+      // değil, süren bir yönlendirme gösterilir (kurtarmayı useStalledRecovery başlatır).
       if (isBranchClosedDigestError(err)) {
-        recoverFromBranchClosed()
-        setError(BRANCH_CLOSED_REDIRECT_MESSAGE)
+        recovering = true
+        setRedirecting(true)
       } else {
         setError("Bir hata oluştu. Lütfen tekrar deneyin.")
       }
     } finally {
-      submitRef.current = false
-      setLoading(false)
+      // Kurtarma yolunda kilit açılmaz: sayfa gidene kadar gönderim ve geri dönüş kapalı.
+      if (!recovering) {
+        submitRef.current = false
+        setLoading(false)
+      }
     }
   }
 
@@ -367,6 +377,7 @@ export function PurchaseWizard({
                           variant="outline"
                           size="control"
                           value={method}
+                          disabled={loading || redirecting}
                           onValueChange={(value) => { if (value) setMethod(value as PayMethod) }}
                           aria-labelledby={methodLabelId}
                           className="mt-1.5 grid w-full gap-2 sm:grid-cols-2"
@@ -407,16 +418,22 @@ export function PurchaseWizard({
                         </Alert>
                       )}
                       <div className="flex justify-between pt-1">
-                        <Button type="button" variant="outline" size="lg" onClick={() => setStep(1)}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="lg"
+                          disabled={loading || redirecting}
+                          onClick={() => setStep(1)}
+                        >
                           <ChevronLeft className="size-4" /> Geri
                         </Button>
                         <Button variant="foreground"
                           type="button"
                           size="lg"
-                          disabled={loading}
+                          disabled={loading || redirecting}
                           onClick={submit}
                         >
-                          {loading ? (
+                          {loading && !redirecting ? (
                             <>
                               <BrandSpinner size={20} /> Gönderiliyor…
                             </>
@@ -427,6 +444,8 @@ export function PurchaseWizard({
                           )}
                         </Button>
                       </div>
+                      {/* Gönder düğmesinin hemen altında: telefonda kullanıcının baktığı yer. */}
+                      {redirecting ? <BranchClosedRedirectStatus stalled={stalled} /> : null}
                     </div>
                   )}
                 </motion.div>

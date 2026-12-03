@@ -21,8 +21,11 @@ test("merge-preview.tsx yönlendirmede spinner'da kalmaz (#1309)", () => {
   expect(src).not.toMatch(/recoverFromBranchClosed\(\)\s*\n\s*return/)
   expect(src).toContain("useStalledRecovery(recoverFromBranchClosed, redirecting)")
   expect(src).toContain("mergePreviewFailureState(")
-  expect(src).toContain('href="/"')
-  expect(src).toContain("Ana sayfaya git")
+  // Elle çıkış bağlantısı paylaşılan durum bileşeninde (#1231).
+  expect(src).toContain('from "@/components/branches/branch-closed-redirect-status"')
+  const status = readFileSync(join(import.meta.dir, "../../components/branches/branch-closed-redirect-status.tsx"), "utf8")
+  expect(status).toContain('href="/"')
+  expect(status).toContain("Ana sayfaya git")
 })
 
 test("isBranchClosedDigestError yalnız kapalı şube digest'li Error'u tanır (#1345)", () => {
