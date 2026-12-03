@@ -154,8 +154,8 @@ export function SupplierDetail({
             ) : null}
             {supplier.email ? (
               <DetailField label="E-posta">
-                <Button asChild variant="link" size="inline">
-                  <a href={`mailto:${supplier.email}`} className="whitespace-normal break-all">
+                <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-right break-all">
+                  <a href={`mailto:${supplier.email}`}>
                     {supplier.email}
                   </a>
                 </Button>
@@ -163,12 +163,11 @@ export function SupplierDetail({
             ) : null}
             {supplier.website ? (
               <DetailField label="Web Sitesi">
-                <Button asChild variant="link" size="inline">
+                <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-right break-all">
                   <a
                     href={supplier.website.startsWith("http") ? supplier.website : `https://${supplier.website}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="whitespace-normal break-all"
                   >
                     {supplier.website}
                   </a>
@@ -193,8 +192,8 @@ export function SupplierDetail({
                   <DetailItem
                     key={p.id}
                     title={
-                      <Button asChild variant="link" size="inline">
-                        <Link href={`/parts/${p.id}`} className="min-w-0 whitespace-normal text-left [overflow-wrap:anywhere]">
+                      <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-left [overflow-wrap:anywhere]">
+                        <Link href={`/parts/${p.id}`}>
                           {p.name}
                         </Link>
                       </Button>
