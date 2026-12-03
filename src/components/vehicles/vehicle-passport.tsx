@@ -279,7 +279,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
 
       <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
         <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
-          <DetailPanel title="Servis Geçmişi" count={allTimelineEvents.length}>
+          <DetailPanel title="Servis Geçmişi" count={Math.min(allTimelineEvents.length, 20)}>
             {allTimelineEvents.length === 0 ? (
               <DetailEmpty>Henüz servis geçmişi yok.</DetailEmpty>
             ) : (
