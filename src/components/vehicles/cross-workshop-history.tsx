@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { AlertTriangle, Building2, Lock, ScanLine, ShieldCheck, Wrench } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -44,9 +44,15 @@ export function CrossWorkshopHistoryCard({
    * kapatılabilir.
    */
   showOrders = true,
+  /**
+   * Sihirbaz gömülü görünümü: sihirbazın kendi kartının içinde beyaz-üstü-beyaz
+   * kaybolmaz (soluk iç yüzey + ince kenar) ve başlık sihirbaz başlığından büyük olmaz.
+   */
+  embedded = false,
 }: {
   history: CrossWorkshopHistory
   showOrders?: boolean
+  embedded?: boolean
 }) {
   const access = useAddonAccess()
   if (history.workshopCount === 0) return null
@@ -57,6 +63,8 @@ export function CrossWorkshopHistoryCard({
 
   return (
     <DetailPanel
+      bare={embedded}
+      className={embedded ? "[&_h3]:text-base" : undefined}
       title="Diğer Servislerdeki Geçmiş"
       count={history.orderCount}
       aside={
@@ -66,6 +74,7 @@ export function CrossWorkshopHistoryCard({
         </DetailPill>
       }
     >
+      <EmbeddedBody embedded={embedded}>
       <DetailField label="Servis">{history.workshopCount}</DetailField>
       <DetailField label="Araç Kabul">{history.orderCount}</DetailField>
       <DetailField label="Son İşlem">
@@ -97,11 +106,14 @@ export function CrossWorkshopHistoryCard({
       )}
 
       {history.owner ? (
-        <DetailItem
-          title={history.owner.name}
-          sub={[history.owner.phone, history.owner.email, history.owner.city].filter(Boolean).join(" · ")}
-          meta="Kayıtlı Sahip"
-        />
+        <>
+          <DetailField label="Kayıtlı Sahip">{history.owner.name}</DetailField>
+          {[history.owner.phone, history.owner.email, history.owner.city].filter(Boolean).length > 0 ? (
+            <DetailField label="İletişim" stack>
+              {[history.owner.phone, history.owner.email, history.owner.city].filter(Boolean).join(" · ")}
+            </DetailField>
+          ) : null}
+        </>
       ) : null}
 
       {history.vehicle ? (
@@ -152,7 +164,16 @@ export function CrossWorkshopHistoryCard({
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              meta={[formatDate(o.servicedAt), ...o.itemLabels].join(" · ")}
+              meta={
+                o.itemLabels.length > 0 ? (
+                  <>
+                    <span className="block">{formatDate(o.servicedAt)}</span>
+                    <span className="block">Parçalar: {o.itemLabels.join(", ")}</span>
+                  </>
+                ) : (
+                  formatDate(o.servicedAt)
+                )
+              }
             />
           ))}
         </>
@@ -174,15 +195,21 @@ export function CrossWorkshopHistoryCard({
                 key={dm.key}
                 title={dm.zone}
                 sub={`${dt?.label || dm.damageType} · ${sev?.label || dm.severity}`}
-                meta={formatDate(dm.markedAt)}
-                end={<WorkshopChip name={dm.workshopName} />}
+                meta={`${formatDate(dm.markedAt)} · ${dm.workshopName}`}
               />
             )
           })}
         </>
       ) : null}
+      </EmbeddedBody>
     </DetailPanel>
   )
+}
+
+/** Gömülü görünümde panel `bare`dir; içeriği soluk, kenarlı iç yüzey çizer. */
+function EmbeddedBody({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  if (!embedded) return <>{children}</>
+  return <div className="overflow-hidden rounded-md border border-border bg-muted/40">{children}</div>
 }
 
 /**
@@ -192,9 +219,12 @@ export function CrossWorkshopHistoryCard({
 export function WorkshopChip({ name, city }: { name: string; city?: string | null }) {
   return (
     <DetailPill tone="neutral">
-      <Building2 aria-hidden className="size-3" />
-      {name}
-      {city ? ` · ${city}` : null}
+      <Building2 aria-hidden className="size-3 shrink-0" />
+      {/* Uzun servis adı satırı taşırmasın; tam ad `title`da ve metinde durur. */}
+      <span className="block max-w-[16rem] truncate" title={city ? `${name} · ${city}` : name}>
+        {name}
+        {city ? ` · ${city}` : null}
+      </span>
     </DetailPill>
   )
 }
@@ -244,5 +274,5 @@ export function CrossWorkshopHistoryLoader({
   }, [plate, vehicleId, refreshKey])
 
   if (!history || history.workshopCount === 0) return null
-  return <CrossWorkshopHistoryCard history={history} />
+  return <CrossWorkshopHistoryCard history={history} embedded />
 }
