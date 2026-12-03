@@ -86,7 +86,7 @@ export function BillingPlanManager({
   addonNotice,
   usage,
   addonCancel,
-  workshopAddons = [],
+  workshopAddons,
 }: {
   ownedTier: PlanTier | null
   currentPlanName: string
@@ -135,7 +135,7 @@ export function BillingPlanManager({
   /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
   addonCancel?: AddonCancelState
   /** Hesaba tanımlı ek özellikler (`Workshop.addons`); eski paketin dönem sonu bilgisi için (#1406). */
-  workshopAddons?: readonly string[]
+  workshopAddons: readonly string[]
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -315,7 +315,7 @@ export function BillingPlanManager({
           onOpenChange={setManageOpen}
           planName={currentPlanName}
           info={legacyInfo}
-          referralDiscountBps={referralDiscountBps}
+          // Liste fiyatı: satın alma dönem sonunda olur, bugünkü davet indirimi o tarihte geçmeyebilir.
           branchesUsed={branchSlots?.used ?? 0}
         />
       )}
