@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.23.0 hazırlandı.
+Henüz yok — v0.24.0 hazırlandı.
+
+## 0.24.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.24.0 | Ek özellik iptalini geri almada ücret onayı, şube kapatırken açık sipariş uyarısı, Türkçe/aksan duyarsız model araması, ortak detay yüzeyi, Türkçe hata mesajları | [v0.24.0](./docs/releases/v0.24.0.md) |
+
+0.24.0 öne çıkanlar: "İptali geri al" artık **ücret etkisini söyleyen bir onay** açıyor (#1219). Şube kapatma penceresi **açık siparişleri sayıp uyarıyor**, kapatmayı engellemiyor (#1200). Atölyedeki **model araması Türkçe harf ve aksan duyarsız** (#1342). Müşteri, araç, tahsilat, pasaport, teklif, randevu, hatırlatma, parça, tedarikçi ve iş emri detayları **ortak başlık ve detay yüzeyine** geçti (#1365, #1366, #1394–#1397, #1405). Kullanıcıya yabancı hata metni yerine **Türkçe yedek mesaj** gösteriliyor (#1354, #1380, #1392). Kapalı şube oturumu `/checkout`, `/onboarding` ve satın alma sihirbazında da kurtarılıyor (#1231, #1345). Kilitli planda havale kartı IBAN talimatını gösteriyor (#1326). **Migration yok.** Elle eklenecek env yok.
 
 ## 0.23.x
 
