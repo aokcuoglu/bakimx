@@ -40,6 +40,7 @@ const DETAIL_FILES = [
   "components/reminders/reminder-detail.tsx",
   "components/parts/part-detail.tsx",
   "components/suppliers/supplier-detail.tsx",
+  "components/vehicles/cross-workshop-history.tsx",
 ] as const
 
 /** Taşınmayı bekleyen dosya → issue numarası. */
