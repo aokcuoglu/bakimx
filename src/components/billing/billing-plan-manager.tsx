@@ -317,6 +317,7 @@ export function BillingPlanManager({
           info={legacyInfo}
           // Liste fiyatı: satın alma dönem sonunda olur, bugünkü davet indirimi o tarihte geçmeyebilir.
           branchesUsed={branchSlots?.used ?? 0}
+          seatUsage={seatUsage}
         />
       )}
       {manageOpen && !legacyInfo && (
