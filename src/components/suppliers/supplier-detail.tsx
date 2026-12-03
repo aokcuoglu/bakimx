@@ -7,14 +7,21 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailEmpty,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { SupplierStatusBadge } from "@/components/suppliers/supplier-status-badge"
 import { StockStatusBadge } from "@/components/parts/stock-status-badge"
 import { formatPrice, formatStockQty } from "@/lib/parts/format"
 import { formatDeliveryDays, formatPaymentTermDays } from "@/lib/suppliers/format"
 import { formatDate } from "@/lib/utils-client"
 import type { CriticalSupplierPart } from "@/lib/suppliers/queries"
-import { Edit3, Truck, Settings2, FileText, Boxes, AlertTriangle, Archive, RotateCcw } from "lucide-react"
+import { Edit3, Archive, RotateCcw } from "lucide-react"
 
 type SupplierPart = {
   id: string
@@ -115,210 +122,163 @@ export function SupplierDetail({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Truck className="size-4 text-muted-foreground" />
-                Tedarikçi Özeti
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                <InfoItem label="Tedarikçi Adı" value={supplier.name} />
-                <InfoItem label="Yetkili Kişi" value={supplier.contactPerson || "—"} />
-                <InfoItem
-                  label="Kategoriler"
-                  value={
-                    supplier.categories.length > 0 ? (
-                      <span className="flex flex-wrap gap-1">
-                        {supplier.categories.map((c) => (
-                          <Badge key={c} variant="secondary">{c}</Badge>
-                        ))}
-                      </span>
-                    ) : (
-                      "—"
-                    )
+          <DetailPanel title="Tedarikçi Özeti">
+            <DetailField label="Tedarikçi Adı">{supplier.name}</DetailField>
+            <DetailField label="Yetkili Kişi">{supplier.contactPerson || "—"}</DetailField>
+            <DetailField label="Kategoriler">
+              {supplier.categories.length > 0 ? (
+                <span className="flex flex-wrap justify-end gap-1">
+                  {supplier.categories.map((c) => (
+                    <Badge key={c} variant="secondary">
+                      {c}
+                    </Badge>
+                  ))}
+                </span>
+              ) : (
+                "—"
+              )}
+            </DetailField>
+            {supplier.phone ? (
+              <DetailField label="Telefon">
+                <Button asChild variant="link" size="inline">
+                  <a href={`tel:${supplier.phone}`}>{supplier.phone}</a>
+                </Button>
+              </DetailField>
+            ) : null}
+            {supplier.phone2 ? (
+              <DetailField label="Telefon 2">
+                <Button asChild variant="link" size="inline">
+                  <a href={`tel:${supplier.phone2}`}>{supplier.phone2}</a>
+                </Button>
+              </DetailField>
+            ) : null}
+            {supplier.email ? (
+              <DetailField label="E-posta">
+                <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-right break-all">
+                  <a href={`mailto:${supplier.email}`}>
+                    {supplier.email}
+                  </a>
+                </Button>
+              </DetailField>
+            ) : null}
+            {supplier.website ? (
+              <DetailField label="Web Sitesi">
+                <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-right break-all">
+                  <a
+                    href={supplier.website.startsWith("http") ? supplier.website : `https://${supplier.website}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {supplier.website}
+                  </a>
+                </Button>
+              </DetailField>
+            ) : null}
+            <DetailField label="İl / İlçe">{[supplier.city, supplier.district].filter(Boolean).join(" / ") || "—"}</DetailField>
+            <DetailField label="Adres" stack>
+              {supplier.address || "—"}
+            </DetailField>
+            <DetailField label="Vergi No">{supplier.taxNumber || "—"}</DetailField>
+            <DetailField label="Vergi Dairesi">{supplier.taxOffice || "—"}</DetailField>
+          </DetailPanel>
+
+          <DetailPanel title="İlişkili Parçalar" count={supplier.parts.length}>
+            {supplier.parts.length === 0 ? (
+              <DetailEmpty>Bu tedarikçiyle ilişkili parça yok.</DetailEmpty>
+            ) : (
+              supplier.parts.map((p) => {
+                const purchase = priceByPartId[p.id]
+                return (
+                  <DetailItem
+                    key={p.id}
+                    title={
+                      <Button asChild variant="link" size="inline" className="min-w-0 max-w-full shrink whitespace-normal text-left [overflow-wrap:anywhere]">
+                        <Link href={`/parts/${p.id}`}>
+                          {p.name}
+                        </Link>
+                      </Button>
+                    }
+                    sub={
+                      <>
+                        {p.isDefaultSupplier ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                role="img"
+                                tabIndex={0}
+                                className="mr-2 inline-block rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                aria-label="Varsayılan tedarikçi: parçanın alış fiyatı bu tedarikçiden alınır"
+                              >
+                                <Badge variant="secondary">Varsayılan</Badge>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>Parçanın alış fiyatı bu tedarikçiden alınır</TooltipContent>
+                          </Tooltip>
+                        ) : null}
+                        {[p.sku, p.oemNo].filter(Boolean).join(" · ")}
+                      </>
+                    }
+                    meta={
+                      <>
+                        <StockStatusBadge stockQty={p.stockQty} criticalStockQty={p.criticalStockQty} isActive={p.isActive} />{" "}
+                        {formatStockQty(p.stockQty)} {p.unit}
+                        {p.salePrice != null ? ` · Satış ${formatPrice(p.salePrice)}` : ""}
+                      </>
+                    }
+                    end={purchase ? formatPrice(purchase.purchasePrice, purchase.currency) : undefined}
+                  />
+                )
+              })
+            )}
+          </DetailPanel>
+
+          {criticalParts.length > 0 ? (
+            <DetailPanel title="Kritik Stok Parçaları" count={criticalParts.length}>
+              {criticalParts.map((p) => (
+                <DetailItem
+                  key={p.id}
+                  href={`/parts/${p.id}`}
+                  title={p.name}
+                  sub={p.sku}
+                  meta={
+                    <>
+                      <DetailPill tone="destructive">{p.status === "out_of_stock" ? "Stokta Yok" : "Kritik"}</DetailPill>{" "}
+                      {formatStockQty(p.stockQty)} / {formatStockQty(p.criticalStockQty)}
+                    </>
                   }
                 />
-                {supplier.phone && (
-                  <InfoItem label="Telefon" value={<a href={`tel:${supplier.phone}`} className="text-primary hover:text-primary">{supplier.phone}</a>} />
-                )}
-                {supplier.phone2 && (
-                  <InfoItem label="Telefon 2" value={<a href={`tel:${supplier.phone2}`} className="text-primary hover:text-primary">{supplier.phone2}</a>} />
-                )}
-                {supplier.email && (
-                  <InfoItem label="E-posta" value={<a href={`mailto:${supplier.email}`} className="text-primary hover:text-primary break-all">{supplier.email}</a>} />
-                )}
-                {supplier.website && (
-                  <InfoItem label="Web Sitesi" value={<a href={supplier.website.startsWith("http") ? supplier.website : `https://${supplier.website}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-primary break-all">{supplier.website}</a>} />
-                )}
-                <InfoItem label="İl / İlçe" value={[supplier.city, supplier.district].filter(Boolean).join(" / ") || "—"} />
-                <InfoItem label="Adres" value={supplier.address || "—"} />
-                <InfoItem label="Vergi No" value={supplier.taxNumber || "—"} />
-                <InfoItem label="Vergi Dairesi" value={supplier.taxOffice || "—"} />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Boxes className="size-4 text-muted-foreground" />
-                İlişkili Parçalar
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {supplier.parts.length === 0 ? (
-                <div className="text-center py-6 text-sm text-muted-foreground">
-                  <Boxes className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                  Bu tedarikçiyle ilişkili parça yok.
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {supplier.parts.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between flex-wrap gap-y-1 p-2.5 bg-muted rounded-md text-sm hover:bg-accent transition-colors">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Link href={`/parts/${p.id}`} className="font-medium text-foreground truncate hover:underline">{p.name}</Link>
-                          {p.isDefaultSupplier && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span tabIndex={0} className="shrink-0 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Varsayılan tedarikçi: parçanın alış fiyatı bu tedarikçiden alınır">
-                                  <Badge variant="secondary" className="text-[10px]">Varsayılan</Badge>
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>Parçanın alış fiyatı bu tedarikçiden alınır</TooltipContent>
-                            </Tooltip>
-                          )}
-                          {p.sku && <span className="text-[10px] font-mono text-muted-foreground bg-border px-1.5 py-0.5 rounded shrink-0">{p.sku}</span>}
-                          {p.oemNo && <span className="text-[10px] font-mono text-muted-foreground shrink-0">{p.oemNo}</span>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <StockStatusBadge stockQty={p.stockQty} criticalStockQty={p.criticalStockQty} isActive={p.isActive} />
-                          <span className="text-xs font-semibold text-foreground w-16 text-right">{formatStockQty(p.stockQty)} {p.unit}</span>
-                          {priceByPartId[p.id] && (
-                            <span className="text-xs font-semibold text-foreground w-20 text-right">
-                              {formatPrice(priceByPartId[p.id].purchasePrice, priceByPartId[p.id].currency)}
-                            </span>
-                          )}
-                          {p.salePrice != null && (
-                            <span className="text-xs text-muted-foreground w-20 text-right">{formatPrice(p.salePrice)}</span>
-                          )}
-                        </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {criticalParts.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <AlertTriangle className="size-4 text-destructive-strong" />
-                  Kritik Stok Parçaları
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-1.5">
-                  {criticalParts.map((p) => (
-                    <Link key={p.id} href={`/parts/${p.id}`}>
-                      <div className="flex items-center justify-between p-2.5 bg-destructive/10 rounded-md text-sm hover:bg-destructive/20 transition-colors">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <AlertTriangle className="size-3.5 text-destructive-strong shrink-0" />
-                          <span className="font-medium text-foreground truncate">{p.name}</span>
-                          {p.sku && <span className="text-[10px] font-mono text-muted-foreground shrink-0">{p.sku}</span>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs font-semibold text-foreground">
-                            {p.status === "out_of_stock" ? "Stokta Yok" : "Kritik"}
-                          </span>
-                          <span className="text-xs text-foreground">{formatStockQty(p.stockQty)} / {formatStockQty(p.criticalStockQty)}</span>
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {criticalParts.length === 0 && (
-            <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">
-              Bu tedarikçiye bağlı kritik stokta parça yok.
-            </div>
+              ))}
+            </DetailPanel>
+          ) : (
+            <DetailPanel title="Kritik Stok Parçaları">
+              <DetailEmpty>Bu tedarikçiye bağlı kritik stokta parça yok.</DetailEmpty>
+            </DetailPanel>
           )}
         </div>
 
         <div className="lg:col-span-1 space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Settings2 className="size-4 text-muted-foreground" />
-                Operasyon Bilgileri
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              <InfoRow label="Ortalama Teslimat Süresi" value={formatDeliveryDays(supplier.averageDeliveryDays)} />
-              <InfoRow label="Ödeme Vadesi" value={formatPaymentTermDays(supplier.paymentTermDays)} />
-              {supplier.performanceNote && (
-                <div className="pt-2 border-t">
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Performans Notu</p>
-                  <p className="text-sm text-foreground whitespace-pre-wrap">{supplier.performanceNote}</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <DetailPanel title="Operasyon Bilgileri">
+            <DetailField label="Ortalama Teslimat Süresi">{formatDeliveryDays(supplier.averageDeliveryDays)}</DetailField>
+            <DetailField label="Ödeme Vadesi">{formatPaymentTermDays(supplier.paymentTermDays)}</DetailField>
+            {supplier.performanceNote ? (
+              <DetailField label="Performans Notu" stack>
+                {supplier.performanceNote}
+              </DetailField>
+            ) : null}
+          </DetailPanel>
 
-          {supplier.internalNote && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <FileText className="size-4 text-muted-foreground" />
-                  Dahili Notlar
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{supplier.internalNote}</p>
-              </CardContent>
-            </Card>
-          )}
+          {supplier.internalNote ? (
+            <DetailPanel title="Dahili Notlar">
+              <DetailBlock>{supplier.internalNote}</DetailBlock>
+            </DetailPanel>
+          ) : null}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold">Kayıt Bilgileri</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Oluşturulma</span>
-                <span className="text-foreground">{formatDate(supplier.createdAt)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Güncellenme</span>
-                <span className="text-foreground">{formatDate(supplier.updatedAt)}</span>
-              </div>
-            </CardContent>
-          </Card>
+          <DetailPanel title="Kayıt Bilgileri">
+            <DetailField label="Oluşturulma">{formatDate(supplier.createdAt)}</DetailField>
+            <DetailField label="Güncellenme">{formatDate(supplier.updatedAt)}</DetailField>
+          </DetailPanel>
         </div>
       </div>
-    </div>
-  )
-}
-
-function InfoItem({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div>
-      <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
-      <p className="text-sm font-semibold text-foreground mt-0.5">{value}</p>
-    </div>
-  )
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium text-foreground">{value}</span>
     </div>
   )
 }
