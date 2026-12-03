@@ -1,9 +1,10 @@
 "use client"
 
 import { useId } from "react"
-import { Info } from "lucide-react"
+import Link from "next/link"
+import { Info, TriangleAlert } from "lucide-react"
 import { DetailField } from "@/components/shared/detail-surface"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -20,9 +21,15 @@ import {
   LEGACY_PERIOD_END_LOCK_NOTE,
   LEGACY_PLAN_INFO_DESCRIPTION,
   LEGACY_PLAN_INFO_TITLE,
+  LEGACY_SEAT_OVERFLOW_ARRANGE_NOTE,
+  LEGACY_SEAT_OVERFLOW_LINK_LABEL,
+  LEGACY_SEAT_OVERFLOW_TITLE,
   legacyPlanPeriodLine,
+  legacySeatOverflow,
+  legacySeatOverflowMessage,
   type LegacyPlanManageInfo,
 } from "@/lib/billing/legacy-plan-notice"
+import { MANAGE_MEMBERS_HREF } from "@/components/billing/billing-usage-panel"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import { formatTrLongDate } from "@/lib/format-date"
 import { SERVICE_PACKAGE } from "@/lib/plans-catalog"
@@ -33,6 +40,8 @@ type LegacyPlanInfoProps = {
   referralDiscountBps?: number
   /** Kullanımdaki ek şube sayısı; şube notunun hangi biçimde yazılacağını seçer. */
   branchesUsed?: number
+  /** Bugünkü koltuk kullanımı; hakkı aşıyorsa satın alma uyarısı çıkar (#1432). */
+  seatUsage?: { activeUsers: number; pendingInvites: number }
 }
 
 /**
@@ -68,11 +77,12 @@ export function LegacyPlanInfoDialog({
 }
 
 /** Pencerenin gövdesi; portalsız çizildiği için birim testinde de okunur. */
-export function LegacyPlanInfoContent({ planName, info, referralDiscountBps = 0, branchesUsed = 0 }: LegacyPlanInfoProps) {
+export function LegacyPlanInfoContent({ planName, info, referralDiscountBps = 0, branchesUsed = 0, seatUsage }: LegacyPlanInfoProps) {
   const headingId = useId()
   const periodEnd = formatTrLongDate(info.periodEnd)
   const monthly = formatAddonMinor(getDiscountedPlanPriceMinor(SERVICE_PACKAGE.tier, "monthly", referralDiscountBps))
   const yearly = formatAddonMinor(getDiscountedPlanPriceMinor(SERVICE_PACKAGE.tier, "yearly", referralDiscountBps))
+  const seatOverflow = seatUsage ? legacySeatOverflow({ ...seatUsage, limit: info.seats.next }) : null
   const branchNote = !info.branchCreationCloses
     ? LEGACY_BRANCH_NOTE_KEEPS
     : branchesUsed > 0
@@ -96,6 +106,20 @@ export function LegacyPlanInfoContent({ planName, info, referralDiscountBps = 0,
           {info.seats.current} → {info.seats.next} kullanıcı
         </DetailField>
       </div>
+
+      {seatOverflow && (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>{LEGACY_SEAT_OVERFLOW_TITLE}</AlertTitle>
+          <AlertDescription>
+            <p>{legacySeatOverflowMessage(seatOverflow)}</p>
+            <p>{LEGACY_SEAT_OVERFLOW_ARRANGE_NOTE}</p>
+            <Button asChild variant="link" size="inline">
+              <Link href={MANAGE_MEMBERS_HREF}>{LEGACY_SEAT_OVERFLOW_LINK_LABEL}</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <section aria-labelledby={headingId} className="space-y-2">
         <h3 id={headingId} className="text-sm font-semibold text-foreground">

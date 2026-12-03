@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { legacyPlanManageInfo } from "./legacy-plan-notice"
+import { legacyPlanManageInfo, legacySeatOverflow, legacySeatOverflowMessage } from "./legacy-plan-notice"
+import { selectSeatAdjustment } from "./seat-adjustment"
 
 const NOW = new Date("2026-12-03T09:00:00.000Z")
 const FUTURE = new Date("2027-03-01T00:00:00.000Z")
