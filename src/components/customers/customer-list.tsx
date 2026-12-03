@@ -22,6 +22,7 @@ import { FilterSheet, type FilterField } from "@/components/shared/filter-sheet"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
 import { newIntakeHref } from "@/lib/intake/entry-links"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 export type CustomerRow = {
   id: string
@@ -53,8 +54,6 @@ type Filters = {
   tag: string
   source: string
 }
-
-import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 const SEARCH_DEBOUNCE_MS = 400
 

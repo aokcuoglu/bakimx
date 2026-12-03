@@ -69,6 +69,7 @@ import {
   type OwnerFields,
 } from "@/lib/intake/entry-wizard"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type VehicleResult = Extract<UnifiedResult, { kind: "vehicle" }>
 type CustVehicle = { id: string; plate: string; brand: string; model: string }
@@ -106,8 +107,6 @@ function ownerFormData(o: OwnerFields, allowDuplicatePhone: boolean): FormData {
   if (allowDuplicatePhone) fd.set(ALLOW_DUPLICATE_PHONE_FIELD, "on")
   return fd
 }
-
-import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 const SEARCH_DEBOUNCE_MS = 250
 const PLATE_DUPLICATE_DEBOUNCE_MS = 400

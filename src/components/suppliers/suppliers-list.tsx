@@ -12,7 +12,6 @@ import type { SupplierKPIs } from "@/lib/suppliers/queries"
 import { Search, X, Truck, Users, Eye, Edit3, Archive, Trash2, RotateCcw, AlertCircle } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
-
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 const SEARCH_DEBOUNCE_MS = 400

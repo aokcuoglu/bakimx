@@ -14,6 +14,7 @@ import { fetchGlobalSearchResults, fetchOrderSearchResults, resultHref, type Ord
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { trIncludes } from "@/lib/tr-search"
+import { searchKeyChanged } from "@/lib/search-query"
 import type { GatedFeature } from "@/lib/plan"
 import { lockedFeatureLabels } from "@/lib/feature-catalog"
 import { cn } from "@/lib/utils"
@@ -117,6 +118,7 @@ export function GlobalSearch({
 
   function changeQuery(value: string) {
     setQuery(value)
+    if (!searchKeyChanged(query, value)) return
     setRecords([])
     setOrders([])
     setLoading(value.trim().length >= 2)

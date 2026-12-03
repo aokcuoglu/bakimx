@@ -30,6 +30,7 @@ import {
   parseTurkishSalesAddress,
   type ParsedSalesAddress,
 } from "@/lib/sales/google-place"
+import { searchKeyChanged } from "@/lib/search-query"
 import { canonicalizeTurkishCity } from "@/lib/tr-cities"
 import { canonicalizeTurkishDistrict } from "@/lib/tr-districts"
 import { salesLeadSchema } from "@/lib/validations/sales"
@@ -119,7 +120,13 @@ function GoogleAddressComponentCombobox({
   useEffect(() => {
     const library = placesLibrary
     const query = addressQuery
-    if (!addressEligible || !library || debouncedAddressKey !== addressKey) return
+    if (!addressEligible || !library) {
+      // Önceki istek iptal edildiyse finally yükleniyor bayrağını indirmez.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSearching(false)
+      return
+    }
+    if (debouncedAddressKey !== addressKey) return
 
     const requestId = ++newestRequestRef.current
     void (async () => {
@@ -224,9 +231,9 @@ function GoogleAddressComponentCombobox({
         itemToStringLabel={(option: GoogleAddressOption) => option.label}
         itemToStringValue={(option: GoogleAddressOption) => option.label}
         onInputValueChange={(next: string) => {
+          if (searchKeyChanged(inputValue, next)) setSuggestions([])
           setInputValue(next)
           setQueryTouched(true)
-          setSuggestions([])
           if (next.trim().length < 2) {
             newestRequestRef.current += 1
             setSearching(false)
@@ -454,7 +461,13 @@ export function SalesLocationPicker({
   // Yazarken önceki cleanup uçuştaki isteği geçersiz kılar (Places isteği iptal
   // edilemez); yalnız canlı ve gecikmeli sorgu eşitken istek atılır.
   useEffect(() => {
-    if (!placeEligible || !placesLibrary || debouncedPlaceQuery !== placeQuery) return
+    if (!placeEligible || !placesLibrary) {
+      // Önceki istek iptal edildiyse finally yükleniyor bayrağını indirmez.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSearching(false)
+      return
+    }
+    if (debouncedPlaceQuery !== placeQuery) return
 
     const requestId = ++newestRequestRef.current
     void (async () => {
@@ -631,7 +644,7 @@ export function SalesLocationPicker({
                       onChange={(event) => {
                         field.onChange(event)
                         setQueryTouched(true)
-                        setSuggestions([])
+                        if (searchKeyChanged(query ?? "", event.target.value)) setSuggestions([])
                         if (event.target.value.trim().length < 3) {
                           newestRequestRef.current += 1
                           setSearching(false)

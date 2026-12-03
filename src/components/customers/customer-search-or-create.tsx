@@ -27,9 +27,9 @@ import { DuplicateCustomerNotice } from "@/components/customers/duplicate-custom
 import { CityDistrictFields } from "@/components/shared/forms/city-district-fields"
 import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
-import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 const CUSTOMER_SEARCH_DEBOUNCE_MS = 250
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"

@@ -28,10 +28,10 @@ import { MergeConfirmDialog, MergePreviewSummary, useCustomerMergePreview } from
 import { formatPhoneTR } from "@/lib/format"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 type Party = { id: string; label: string; phone: string }
-import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 const CUSTOMER_SEARCH_DEBOUNCE_MS = 250
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"

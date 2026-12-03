@@ -283,7 +283,8 @@ export function PartSearchInput({
   const tecdocKey = tecdocKeyOf(trimmedQuery)
   const tecdocEligible = vehicleTypeId != null && (trimmedQuery.length >= MIN_QUERY_LEN || hasFilter)
   const debouncedTecdocKey = useDebouncedValue(tecdocKey, tecdocEligible ? TECDOC_SEARCH_DEBOUNCE_MS : 0)
-  const stockEligible = !!onSelectStockPart && trimmedQuery.length >= MIN_QUERY_LEN
+  const stockEnabled = !!onSelectStockPart
+  const stockEligible = stockEnabled && trimmedQuery.length >= MIN_QUERY_LEN
   const debouncedStockQuery = useDebouncedValue(trimmedQuery, stockEligible ? STOCK_SEARCH_DEBOUNCE_MS : 0)
 
   useEffect(() => {
@@ -348,7 +349,7 @@ export function PartSearchInput({
   // araç kataloğa bağlı olmasa da stok kartları aranabilir olmalı — iş emri
   // araması bugüne dek kendi stoğumuzu hiç sorgulamıyordu.
   useEffect(() => {
-    if (!onSelectStockPart) {
+    if (!stockEnabled) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setStockSessionClosed(false)
       return
@@ -375,7 +376,7 @@ export function PartSearchInput({
       }
     })()
     return () => controller.abort()
-  }, [trimmedQuery, debouncedStockQuery, onSelectStockPart])
+  }, [trimmedQuery, debouncedStockQuery, stockEnabled])
 
   // BakımX ürün kataloğu (BAK-35). TecDoc'tan BAĞIMSIZ: ürünler araçtan bağımsız
   // olduğu için araç kataloğa bağlı olmasa da aranır. Kapı kapalıysa hook boş
