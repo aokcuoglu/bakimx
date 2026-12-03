@@ -2,33 +2,18 @@
 
 import { StatusPill } from "@/components/shared/status-badge"
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
+import { Mail, Phone, MapPin, AlertTriangle, Pencil, Plus, Wrench, Merge } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import {
-  Car as CarIcon,
-  ClipboardList,
-  Mail,
-  Phone,
-  MapPin,
-  MessageCircle,
-  Smartphone,
-  ShieldCheck,
-  AlertTriangle,
-  Pencil,
-  Plus,
-  Wrench,
-  Wallet,
-  FileText,
-  X,
-  Check,
-  ChevronRight,
-  Hash,
-  ExternalLink,
-  BellRing,
-  Calendar,
-  Gauge,
-  Merge,
-} from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+  DetailBlock,
+  DetailEmpty,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPanelLink,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { Plate } from "@/components/shared/plate"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
@@ -43,7 +28,6 @@ import { bpsToPercent } from "@/lib/money"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { INTAKE_STATUS, CUSTOMER_SOURCES } from "@/lib/constants"
 import { summarizeCustomerOrders } from "@/lib/customer-totals"
-import { cn } from "@/lib/utils"
 import type { ReminderRow } from "@/lib/reminders/queries"
 import { newIntakeHref } from "@/lib/intake/entry-links"
 import styles from "./customer-detail.module.css"
@@ -226,296 +210,214 @@ export function CustomerDetail({
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <BalanceCard balance={balance} totalPaid={totalPaidFromCollections} customerId={customer.id} />
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <BalancePanel balance={balance} totalPaid={totalPaidFromCollections} customerId={customer.id} />
 
-          <SectionCard
+          <DetailPanel
             title="Araçlar"
-            icon={CarIcon}
             count={vehicles.length}
-            action={
-              <Link
-                href={`/vehicles/new?customerId=${customer.id}`}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
-              >
-                <Plus className="size-3.5" />
+            aside={
+              <DetailPanelLink href={`/vehicles/new?customerId=${customer.id}`} icon={Plus}>
                 Araç Ekle
-              </Link>
+              </DetailPanelLink>
             }
           >
             {vehicles.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <CarIcon className="size-10 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Henüz araç kaydı yok</p>
-                <Link
-                  href={`/vehicles/new?customerId=${customer.id}`}
-                  className="inline-flex items-center gap-1.5 mt-2 text-sm text-primary hover:text-primary font-medium"
-                >
-                  <Plus className="size-3.5" />
-                  Araç ekle
-                </Link>
-              </div>
+              <DetailEmpty>
+                Henüz araç kaydı yok.{" "}
+                <Button asChild variant="link" size="inline">
+                  <Link href={`/vehicles/new?customerId=${customer.id}`}>Araç ekle</Link>
+                </Button>
+              </DetailEmpty>
             ) : (
-              <ul className="divide-y divide-border -mx-4 sm:-mx-5">
-                {vehicles.map((v) => (
-                  <li key={v.id}>
-                    <Link
-                      href={`/vehicles/${v.id}`}
-                      className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Plate plate={v.plate} />
-                          <span className="text-sm font-medium text-foreground truncate">
-                            {v.brand} {v.model}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {v.modelYear ? `${v.modelYear} • ` : ""}
-                          {v.mileage ? `${v.mileage.toLocaleString("tr-TR")} km • ` : ""}
-                          {v.vin ? `Şase: ${v.vin}` : "Şase girilmemiş"}
-                        </p>
-                      </div>
-                      <ChevronRight className="size-4 text-muted-foreground" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              vehicles.map((v) => (
+                <DetailItem
+                  key={v.id}
+                  href={`/vehicles/${v.id}`}
+                  start={<Plate plate={v.plate} size="sm" />}
+                  title={`${v.brand} ${v.model}`}
+                  sub={[
+                    v.modelYear ? String(v.modelYear) : null,
+                    v.mileage ? `${v.mileage.toLocaleString("tr-TR")} km` : null,
+                    v.vin ? `Şase: ${v.vin}` : "Şase girilmemiş",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          <SectionCard
-            title="Araç Kabulleri"
-            icon={Wrench}
-            count={orderIntakes.length}
-          >
+          <DetailPanel title="Araç Kabulleri" count={orderIntakes.length}>
             {orderIntakes.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <Wrench className="size-10 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Henüz araç kabulü yok</p>
-                <Link
-                  href={newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` })}
-                  className="inline-flex items-center gap-1.5 mt-2 text-sm text-primary hover:text-primary font-medium"
-                >
-                  <Plus className="size-3.5" />
-                  Yeni Araç Kabul
-                </Link>
-              </div>
+              <DetailEmpty>
+                Henüz araç kabulü yok.{" "}
+                <Button asChild variant="link" size="inline">
+                  <Link href={newIntakeHref({ customerId: customer.id, back: `/customers/${customer.id}` })}>
+                    Yeni Araç Kabul
+                  </Link>
+                </Button>
+              </DetailEmpty>
             ) : (
-              <ul className="divide-y divide-border -mx-4 sm:-mx-5">
-                {orderIntakes.map((i) =>
-                  i.order ? (
-                    <li key={i.id}>
-                      <Link
-                        href={`/orders/${i.order.id}`}
-                        className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-mono font-semibold text-muted-foreground">
-                              {i.order.workOrderNo || "—"}
-                            </span>
-                            <Plate plate={i.vehicle.plate} />
-                            <StatusBadge status={i.order.status} />
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            {i.vehicle.brand} {i.vehicle.model} • {i.customerComplaint}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className="text-sm font-semibold text-foreground">
-                            {i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : <span className="text-muted-foreground font-normal">—</span>}
-                          </p>
-                          {i.order.estimatedDeliveryAt ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Tahmini: {formatDate(i.order.estimatedDeliveryAt)}
-                            </p>
-                          ) : null}
-                        </div>
-                      </Link>
-                    </li>
-                  ) : null
-                )}
-              </ul>
+              orderIntakes.map((i) =>
+                i.order ? (
+                  <DetailItem
+                    key={i.id}
+                    href={`/orders/${i.order.id}`}
+                    start={<Plate plate={i.vehicle.plate} size="sm" />}
+                    title={`${i.vehicle.brand} ${i.vehicle.model}`}
+                    sub={
+                      <span className="block truncate">
+                        {[i.order.workOrderNo || "—", i.customerComplaint].filter(Boolean).join(" · ")}
+                      </span>
+                    }
+                    meta={
+                      <RowMeta
+                        badge={<StatusBadge status={i.order.status} />}
+                        text={[
+                          i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : null,
+                          i.order.estimatedDeliveryAt ? `Tahmini: ${formatDate(i.order.estimatedDeliveryAt)}` : null,
+                        ]}
+                      />
+                    }
+                  />
+                ) : null,
+              )
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          <SectionCard
+          <DetailPanel
             title="Bakım Hatırlatmaları"
-            icon={BellRing}
             count={reminders.length}
-            action={
-              <Link
-                href={`/reminders/new?customerId=${customer.id}`}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
-              >
-                <Plus className="size-3.5" />
+            aside={
+              <DetailPanelLink href={`/reminders/new?customerId=${customer.id}`} icon={Plus}>
                 Yeni Hatırlatma
-              </Link>
+              </DetailPanelLink>
             }
           >
             {reminders.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <BellRing className="size-10 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Henüz bakım hatırlatması yok</p>
-                <Link
-                  href={`/reminders/new?customerId=${customer.id}`}
-                  className="inline-flex items-center gap-1.5 mt-2 text-sm text-primary hover:text-primary font-medium"
-                >
-                  <Plus className="size-3.5" />
-                  Yeni hatırlatma oluştur
-                </Link>
-              </div>
+              <DetailEmpty>
+                Henüz bakım hatırlatması yok.{" "}
+                <Button asChild variant="link" size="inline">
+                  <Link href={`/reminders/new?customerId=${customer.id}`}>Yeni hatırlatma oluştur</Link>
+                </Button>
+              </DetailEmpty>
             ) : (
-              <ul className="divide-y divide-border -mx-4 sm:-mx-5">
-                {reminders.map((r) => (
-                  <li key={r.id}>
-                    <Link
-                      href={`/reminders/${r.id}`}
-                      className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Plate plate={r.vehicle.plate} />
-                          <span className="text-sm font-medium text-foreground truncate">{r.title}</span>
-                          <ReminderStatusBadge status={r.status} />
-                          <ReminderTypeBadge type={r.type} />
-                        </div>
-                        <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
-                          {r.dueDate ? (
-                            <span className="inline-flex items-center gap-1">
-                              <Calendar className="size-3" />
-                              {formatDate(r.dueDate)}
-                            </span>
-                          ) : null}
-                          {r.dueMileage ? (
-                            <span className="inline-flex items-center gap-1">
-                              <Gauge className="size-3" />
-                              {r.dueMileage.toLocaleString("tr-TR")} km
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                      <ChevronRight className="size-4 text-muted-foreground" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              reminders.map((r) => (
+                <DetailItem
+                  key={r.id}
+                  href={`/reminders/${r.id}`}
+                  start={<Plate plate={r.vehicle.plate} size="sm" />}
+                  title={r.title}
+                  sub={
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <ReminderStatusBadge status={r.status} />
+                      <ReminderTypeBadge type={r.type} />
+                    </span>
+                  }
+                  meta={[
+                    r.dueDate ? formatDate(r.dueDate) : null,
+                    r.dueMileage ? `${r.dueMileage.toLocaleString("tr-TR")} km` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
 
           {otherIntakes.length > 0 ? (
-            <SectionCard title="Araç Kabul Oluşmamış Kayıtlar" icon={ClipboardList} count={otherIntakes.length}>
-              <ul className="divide-y divide-border -mx-4 sm:-mx-5">
-                {otherIntakes.map((i) => {
-                  const intakeStatus = INTAKE_STATUS[i.status as keyof typeof INTAKE_STATUS]
-                  return (
-                    <li key={i.id}>
-                      <div
-                        className="flex items-center gap-3 px-4 sm:px-5 py-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <Plate plate={i.vehicle.plate} />
-                            <StatusPill label={intakeStatus?.label || i.status} tone={intakeStatus?.tone} />
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-1">{i.customerComplaint}</p>
-                        </div>
-                        <span className="text-xs text-muted-foreground">{formatDate(i.createdAt)}</span>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            </SectionCard>
+            <DetailPanel title="Araç Kabul Oluşmamış Kayıtlar" count={otherIntakes.length}>
+              {otherIntakes.map((i) => {
+                const intakeStatus = INTAKE_STATUS[i.status as keyof typeof INTAKE_STATUS]
+                return (
+                  <DetailItem
+                    key={i.id}
+                    start={<Plate plate={i.vehicle.plate} size="sm" />}
+                    title={i.customerComplaint || "Şikayet girilmedi"}
+                    meta={
+                      <RowMeta
+                        badge={<StatusPill label={intakeStatus?.label || i.status} tone={intakeStatus?.tone} />}
+                        text={[formatDate(i.createdAt)]}
+                      />
+                    }
+                  />
+                )
+              })}
+            </DetailPanel>
           ) : null}
 
           {customer.notes ? (
-            <SectionCard title="Müşteri Notu" icon={FileText}>
-              <p className="text-sm text-foreground whitespace-pre-wrap">{customer.notes}</p>
-            </SectionCard>
+            <DetailPanel title="Müşteri Notu">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] leading-5 text-foreground">{customer.notes}</p>
+              </DetailBlock>
+            </DetailPanel>
           ) : null}
         </div>
 
-        <aside className="space-y-5">
-          <SectionCard title="Müşteri Özeti" icon={Hash}>
-            <dl className="text-sm space-y-2.5">
-              <DefinitionRow label="Tip" value={customer.type === "corporate" ? "Kurumsal" : "Bireysel"} />
-              {customer.companyName ? (
-                <DefinitionRow label="Şirket" value={customer.companyName} />
-              ) : null}
-              {customer.contactName ? (
-                <DefinitionRow label="Yetkili" value={customer.contactName} />
-              ) : null}
-              {customer.tag ? <DefinitionRow label="Etiket" value={<CustomerTagBadge tag={customer.tag} />} /> : null}
-              {customer.source ? (
-                <DefinitionRow
-                  label="Kaynak"
-                  value={CUSTOMER_SOURCES[customer.source as keyof typeof CUSTOMER_SOURCES]?.label || customer.source}
-                />
-              ) : null}
-              {customer.priceGroup ? (
-                <DefinitionRow
-                  label="Fiyat Grubu"
-                  value={
-                    <span className="inline-flex items-center gap-2">
-                      <PriceGroupBadge group={customer.priceGroup} />
-                      {customer.discountRate ? (
-                        <span className="text-xs text-muted-foreground">%{bpsToPercent(customer.discountRate)} iskonto</span>
-                      ) : null}
-                    </span>
-                  }
-                />
-              ) : null}
-              <DefinitionRow label="Kayıt Tarihi" value={formatDate(customer.createdAt)} />
-              <DefinitionRow label="Son Güncelleme" value={formatDateTime(customer.updatedAt)} />
-            </dl>
-          </SectionCard>
-
-          <SectionCard title="İletişim İzinleri" icon={ShieldCheck}>
-            <ul className="space-y-2 text-sm">
-              <ConsentRow icon={<MessageCircle className="size-4 text-success-strong" />} label="WhatsApp izni" granted={customer.whatsappConsent} />
-              <ConsentRow icon={<Smartphone className="size-4 text-primary" />} label="SMS izni" granted={customer.smsConsent} />
-              <ConsentRow icon={<Mail className="size-4 text-primary" />} label="E-posta izni" granted={customer.emailConsent} />
-              <li className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/60 px-3 py-2">
-                <div className="flex items-center gap-2 text-foreground">
-                  <ShieldCheck className="size-4 text-muted-foreground" />
-                  <span>KVKK Onay Tarihi</span>
-                </div>
-                <span className="text-xs font-medium text-muted-foreground">
-                  {customer.kvkkApprovedAt ? formatDate(customer.kvkkApprovedAt) : "Kayıt yok"}
+        <aside className="flex min-w-0 flex-col gap-7">
+          <DetailPanel title="Müşteri Özeti">
+            <DetailField label="Tip">{customer.type === "corporate" ? "Kurumsal" : "Bireysel"}</DetailField>
+            {customer.companyName ? <DetailField label="Şirket">{customer.companyName}</DetailField> : null}
+            {customer.contactName ? <DetailField label="Yetkili">{customer.contactName}</DetailField> : null}
+            {customer.tag ? (
+              <DetailField label="Etiket">
+                <CustomerTagBadge tag={customer.tag} />
+              </DetailField>
+            ) : null}
+            {customer.source ? (
+              <DetailField label="Kaynak">
+                {CUSTOMER_SOURCES[customer.source as keyof typeof CUSTOMER_SOURCES]?.label || customer.source}
+              </DetailField>
+            ) : null}
+            {customer.priceGroup ? (
+              <DetailField label="Fiyat Grubu">
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <PriceGroupBadge group={customer.priceGroup} />
+                  {customer.discountRate ? (
+                    <span className="font-normal text-muted-foreground">%{bpsToPercent(customer.discountRate)} iskonto</span>
+                  ) : null}
                 </span>
-              </li>
-            </ul>
-          </SectionCard>
+              </DetailField>
+            ) : null}
+            <DetailField label="Kayıt Tarihi">{formatDate(customer.createdAt)}</DetailField>
+            <DetailField label="Son Güncelleme">{formatDateTime(customer.updatedAt)}</DetailField>
+          </DetailPanel>
+
+          <DetailPanel title="İletişim İzinleri">
+            <DetailField label="WhatsApp izni">
+              <ConsentPill granted={customer.whatsappConsent} />
+            </DetailField>
+            <DetailField label="SMS izni">
+              <ConsentPill granted={customer.smsConsent} />
+            </DetailField>
+            <DetailField label="E-posta izni">
+              <ConsentPill granted={customer.emailConsent} />
+            </DetailField>
+            <DetailField label="KVKK Onay Tarihi">
+              {customer.kvkkApprovedAt ? formatDate(customer.kvkkApprovedAt) : "Kayıt yok"}
+            </DetailField>
+          </DetailPanel>
 
           {(customer.identityNumber || customer.taxNumber || customer.taxOffice || customer.city || customer.address) ? (
-            <SectionCard title="Vergi / Adres" icon={MapPin}>
-              <dl className="text-sm space-y-2.5">
-                {customer.identityNumber ? (
-                  <DefinitionRow label="TC Kimlik No" value={customer.identityNumber} />
-                ) : null}
-                {customer.taxNumber ? (
-                  <DefinitionRow label="Vergi No" value={customer.taxNumber} />
-                ) : null}
-                {customer.taxOffice ? (
-                  <DefinitionRow label="Vergi Dairesi" value={customer.taxOffice} />
-                ) : null}
-                {customer.city ? (
-                  <DefinitionRow
-                    label="Adres"
-                    value={[customer.district, customer.city].filter(Boolean).join(" / ") + (customer.address ? ` — ${customer.address}` : "")}
-                  />
-                ) : null}
-              </dl>
-            </SectionCard>
+            <DetailPanel title="Vergi / Adres">
+              {customer.identityNumber ? <DetailField label="TC Kimlik No">{customer.identityNumber}</DetailField> : null}
+              {customer.taxNumber ? <DetailField label="Vergi No">{customer.taxNumber}</DetailField> : null}
+              {customer.taxOffice ? <DetailField label="Vergi Dairesi">{customer.taxOffice}</DetailField> : null}
+              {customer.city ? (
+                <DetailField label="Adres">
+                  {[customer.district, customer.city].filter(Boolean).join(" / ") + (customer.address ? ` — ${customer.address}` : "")}
+                </DetailField>
+              ) : null}
+            </DetailPanel>
           ) : null}
 
           <Alert variant="destructive" role="group" className="space-y-2 p-3">
-            <AlertTitle className="text-xs uppercase tracking-wider">Tehlikeli Bölge</AlertTitle>
+            <AlertTitle>Tehlikeli Bölge</AlertTitle>
             <AlertDescription className="text-xs">
-              Müşteriyi silmek ilişkili araç ve kabul/araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
+              Müşteriyi silmek ilişkili araç ve araç kabul kayıtlarını otomatik silmez. Önce ilişkili kayıtları silmeniz gerekir.
               {canMerge
                 ? " Aynı müşteri için ikinci bir kayıt açıldıysa silmek yerine ⋯ menüsündeki “Başka müşteriyle birleştir” seçeneğini kullanın; kayıtlar taşınır."
                 : null}
@@ -541,121 +443,43 @@ export function CustomerDetail({
   )
 }
 
-function SectionCard({
-  title,
-  icon: Icon,
-  count,
-  action,
-  children,
-}: {
-  title: string
-  icon: React.ComponentType<{ className?: string }>
-  count?: number
-  action?: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Icon className="size-4 text-muted-foreground" />
-          {title}
-          {typeof count === "number" ? (
-            <span className="text-xs text-muted-foreground font-normal">({count})</span>
-          ) : null}
-        </CardTitle>
-        {action}
-      </CardHeader>
-      <CardContent className="pt-0">{children}</CardContent>
-    </Card>
-  )
-}
-
-function BalanceCard({ balance, totalPaid, customerId }: { balance: ReturnType<typeof summarizeCustomerOrders>; totalPaid: number; customerId: string }) {
+function BalancePanel({ balance, totalPaid, customerId }: { balance: ReturnType<typeof summarizeCustomerOrders>; totalPaid: number; customerId: string }) {
   const actualRemaining = Math.max(0, balance.grandTotal - totalPaid)
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Wallet className="size-4 text-muted-foreground" />
-          Bakiye Özeti
-        </CardTitle>
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/cashbox/payments/new?customerId=${customerId}`}
-            className="text-xs text-primary hover:text-primary font-medium inline-flex items-center gap-1"
-          >
-            <Plus className="size-3" />
-            Tahsilat Ekle
-          </Link>
-          <Link
-            href="/customers/balances"
-            className="text-xs text-muted-foreground hover:text-foreground font-medium inline-flex items-center gap-1"
-          >
-            Bakiye listesi
-            <ExternalLink className="size-3" />
-          </Link>
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0 space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <Stat label="Araç Kabul" value={balance.ordersCount.toString()} accent="bg-muted text-foreground" />
-          <Stat label="Genel Toplam" value={balance.grandTotal > 0 ? formatTRY(balance.grandTotal) : "—"} accent="bg-primary/10 text-foreground" />
-          <Stat label="Tahsil Edilen" value={totalPaid > 0 ? formatTRY(totalPaid) : "—"} accent="bg-success/10 text-foreground" />
-          <Stat
-            label="Kalan Bakiye"
-            value={actualRemaining > 0 ? formatTRY(actualRemaining) : formatTRY(0)}
-            accent={actualRemaining > 0 ? "bg-destructive/10 text-foreground" : "bg-success/10 text-foreground"}
-          />
-        </div>
-      </CardContent>
-    </Card>
+    <DetailPanel
+      title="Bakiye Özeti"
+      aside={
+        <DetailPanelLink href={`/cashbox/payments/new?customerId=${customerId}`} icon={Plus}>
+          Tahsilat Ekle
+        </DetailPanelLink>
+      }
+    >
+      <DetailField label="Araç Kabul">{balance.ordersCount}</DetailField>
+      <DetailField label="Genel Toplam">{balance.grandTotal > 0 ? formatTRY(balance.grandTotal) : "—"}</DetailField>
+      <DetailField label="Tahsil Edilen">{totalPaid > 0 ? formatTRY(totalPaid) : "—"}</DetailField>
+      <DetailField label="Kalan Bakiye">
+        <span className={actualRemaining > 0 ? "text-destructive-strong" : undefined}>{formatTRY(actualRemaining)}</span>
+      </DetailField>
+      {/* Başlıkta iki bağlantı telefonda sığmıyor (dokunma katmanları çakışırdı): liste kartın son satırı. */}
+      <DetailItem href="/customers/balances" title="Bakiye listesi" sub="Tüm müşterilerin açık bakiyeleri" />
+    </DetailPanel>
   )
 }
 
-function Stat({ label, value, accent }: { label: string; value: string; accent: string }) {
-  return (
-    <div className={cn("rounded-md px-3 py-2.5 border border-border/60", accent)}>
-      <p className="text-[11px] font-medium uppercase tracking-wider">{label}</p>
-      <p className="text-base font-bold mt-0.5 truncate">{value}</p>
-    </div>
-  )
+function ConsentPill({ granted }: { granted: boolean }) {
+  return <DetailPill tone={granted ? "success" : "neutral"}>{granted ? "Var" : "Yok"}</DetailPill>
 }
 
-function DefinitionRow({ label, value }: { label: string; value: React.ReactNode }) {
+/**
+ * Liste satırının zaman satırı: durum rozeti + metin. Rozet satırın sonundayken
+ * telefonda (390 px) başlık sütunu ~80 px'e iniyor, metin sözcük ortasından kırılıyordu.
+ */
+function RowMeta({ badge, text }: { badge: ReactNode; text: Array<string | null> }) {
+  const line = text.filter(Boolean).join(" · ")
   return (
-    <div className="flex items-start justify-between gap-3">
-      <dt className="text-xs text-muted-foreground shrink-0">{label}</dt>
-      <dd className="text-sm text-foreground text-right break-words">{value}</dd>
-    </div>
-  )
-}
-
-function ConsentRow({ icon, label, granted }: { icon: React.ReactNode; label: string; granted: boolean }) {
-  return (
-    <li className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/60 px-3 py-2">
-      <div className="flex items-center gap-2 text-foreground">
-        {icon}
-        <span>{label}</span>
-      </div>
-      <span
-        className={cn(
-          "inline-flex items-center gap-1 text-xs font-medium",
-          granted ? "text-success-strong" : "text-muted-foreground"
-        )}
-      >
-        {granted ? (
-          <>
-            <Check className="size-3.5" />
-            Var
-          </>
-        ) : (
-          <>
-            <X className="size-3.5" />
-            Yok
-          </>
-        )}
-      </span>
-    </li>
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {badge}
+      {line ? <span>{line}</span> : null}
+    </span>
   )
 }
