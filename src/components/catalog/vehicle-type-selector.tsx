@@ -218,7 +218,8 @@ function CatalogCombobox({
         </span>
       )}
       <ComboboxContent>
-        <ComboboxEmpty>{emptyText}</ComboboxEmpty>
+        {/* Boş metin yoksa (model yükleme hatası) boş şerit çizilmez; hata satır içi alert'te. */}
+        {emptyText ? <ComboboxEmpty>{emptyText}</ComboboxEmpty> : null}
         <ComboboxList>
           {(o: CatalogOption) => (
             <ComboboxItem key={o.id} value={o}>
