@@ -24,6 +24,7 @@ import { useAddonAccess } from "@/components/billing/addon-access"
 import { lockedHistoryHint } from "@/lib/vehicle-history/locked-copy"
 import type { CrossWorkshopHistory } from "@/lib/vehicle-history/types"
 import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 /**
  * Aracın BAŞKA servislerdeki geçmişi (BAK-77).
@@ -234,6 +235,9 @@ export function WorkshopChip({ name, city }: { name: string; city?: string | nul
  * adımı) ya da mevcut bir araç için geçmişi çeker. Sunucu bileşeninden veri
  * geçirilebilen yerlerde `CrossWorkshopHistoryCard` doğrudan kullanılır.
  */
+/** Plaka yazılırken geçmiş sorgusunun beklemesi (#1382 öncesi satır içi 400 ms). */
+const HISTORY_LOOKUP_DEBOUNCE_MS = 400
+
 export function CrossWorkshopHistoryLoader({
   plate,
   vehicleId,
@@ -245,33 +249,33 @@ export function CrossWorkshopHistoryLoader({
   refreshKey?: string | number
 }) {
   const [history, setHistory] = useState<CrossWorkshopHistory | null>(null)
+  const query = vehicleId
+    ? `vehicleId=${encodeURIComponent(vehicleId)}`
+    : plate
+      ? `plate=${encodeURIComponent(plate)}`
+      : ""
+  // Sihirbazda plaka harf harf yazılıyor; her tuşta sorgu atmamak için anahtarı beklet.
+  // `refreshKey` anahtarın parçası: ruhsat okutulunca kilit yeniden çekilir.
+  const lookupKey = query ? `${query}|${refreshKey ?? ""}` : ""
+  const debouncedKey = useDebouncedValue(lookupKey, HISTORY_LOOKUP_DEBOUNCE_MS)
 
   useEffect(() => {
-    const query = vehicleId
-      ? `vehicleId=${encodeURIComponent(vehicleId)}`
-      : plate
-        ? `plate=${encodeURIComponent(plate)}`
-        : ""
     if (!query) {
-      const clear = setTimeout(() => setHistory(null), 0)
-      return () => clearTimeout(clear)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHistory(null)
+      return
     }
-    let active = true
-    // Sihirbazda plaka harf harf yazılıyor; her tuşta sorgu atmamak için beklet.
-    const t = setTimeout(() => {
-      branchFetch(`/api/vehicle-history?${query}`)
-        .then((r) => r.json())
-        .then((d: CrossWorkshopHistory & { error?: string }) => {
-          if (!active || d?.error) return
-          setHistory(d)
-        })
-        .catch(() => {})
-    }, 400)
-    return () => {
-      active = false
-      clearTimeout(t)
-    }
-  }, [plate, vehicleId, refreshKey])
+    if (debouncedKey !== lookupKey) return
+    const controller = new AbortController()
+    branchFetch(`/api/vehicle-history?${query}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((d: CrossWorkshopHistory & { error?: string }) => {
+        if (controller.signal.aborted || d?.error) return
+        setHistory(d)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [query, lookupKey, debouncedKey])
 
   if (!history || history.workshopCount === 0) return null
   return <CrossWorkshopHistoryCard history={history} embedded />

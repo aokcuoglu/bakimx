@@ -116,6 +116,7 @@ describe("kaynak sözleşmesi", () => {
       { path: "src/components/suppliers/suppliers-list.tsx", constants: ["SEARCH_DEBOUNCE_MS = 400"], guards: ["debouncedSearch !== search"], aborts: false },
       { path: "src/components/intake/vehicle-entry-wizard.tsx", constants: ["SEARCH_DEBOUNCE_MS = 250", "PLATE_DUPLICATE_DEBOUNCE_MS = 400"], guards: ["debouncedQuery !== trimmedQuery", "debouncedPlate !== lookupPlate"], aborts: true },
       { path: "src/components/sales/sales-location-picker.tsx", constants: ["PLACES_DEBOUNCE_MS = 350"], guards: ["debouncedAddressKey !== addressKey", "debouncedPlaceQuery !== placeQuery"], aborts: false },
+      { path: "src/components/vehicles/cross-workshop-history.tsx", constants: ["HISTORY_LOOKUP_DEBOUNCE_MS = 400"], guards: ["debouncedKey !== lookupKey"], aborts: true },
     ]
     for (const { path, constants, guards, aborts } of MIGRATED) {
       const src = read(path)
@@ -125,7 +126,7 @@ describe("kaynak sözleşmesi", () => {
       if (aborts) expect(src).toContain("controller.signal")
     }
     // Wizard'ın sahip-doldurma `setTimeout(…, 0)`ı debounce değil, lint geçici çözümüdür.
-    for (const p of ["src/components/parts/part-search-input.tsx", "src/components/layout/global-search-box.tsx", "src/components/customers/customer-search-or-create.tsx", "src/components/customers/merge-customer-dialog.tsx", "src/components/customers/customer-list.tsx", "src/components/suppliers/suppliers-list.tsx", "src/components/sales/sales-location-picker.tsx"]) {
+    for (const p of ["src/components/parts/part-search-input.tsx", "src/components/layout/global-search-box.tsx", "src/components/customers/customer-search-or-create.tsx", "src/components/customers/merge-customer-dialog.tsx", "src/components/customers/customer-list.tsx", "src/components/suppliers/suppliers-list.tsx", "src/components/sales/sales-location-picker.tsx", "src/components/vehicles/cross-workshop-history.tsx"]) {
       expect(read(p)).not.toContain("clearTimeout(")
     }
   })
