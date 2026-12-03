@@ -39,16 +39,22 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
   const [request, setRequest] = useState<OfferRequestState | null>(null)
   const [session, setSession] = useState(0)
   const [wasOpen, setWasOpen] = useState(false)
-  // Every open is a new session: derive it during render (no setState-in-effect).
-  if (open !== wasOpen) {
-    setWasOpen(open)
-    if (open) setSession((value) => value + 1)
-  }
   const [selected, setSelected] = useState<SelectedOffer | null>(null)
   const [quote, setQuote] = useState<Quote | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmationChanged, setConfirmationChanged] = useState(false)
   const [refreshCount, setRefreshCount] = useState(0)
+  // Every open is a new session: derive it during render (no setState-in-effect).
+  // A reopen starts clean — no previous offer list, selected offer or quote panel.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setSession((value) => value + 1)
+      setSelected(null)
+      setQuote(null)
+      setConfirmationChanged(false)
+    }
+  }
   const idempotencyKey = useRef<string | null>(null)
   const partNo = part.sku?.trim() ?? ""
   const purchaseQuantity = quantity ?? 1
