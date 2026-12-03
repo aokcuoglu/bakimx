@@ -7,7 +7,7 @@ import styles from "./detail-surface.module.css"
 
 /**
  * Detay sayfası yüzeyi — paylaşılan (#1366). İş emri detayında doğdu (#848,
- * #913); müşteri ve tahsilat detayı da bunu kullanır. Kalan detay sayfaları
+ * #913); müşteri, tahsilat, araç detayı ve servis pasaportu da bunu kullanır. Kalan detay sayfaları
  * `detail-surface-coverage.test.ts`teki `PENDING` listesinde.
  *
  * `"use client"` YOK: tahsilat detayı sunucu bileşeni. `dashboard/surface.tsx`

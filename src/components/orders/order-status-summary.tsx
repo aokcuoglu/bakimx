@@ -1,7 +1,8 @@
 "use client"
 
 import { ChevronRight, TriangleAlert } from "lucide-react"
-import { DetailPanel, OrderStatusPill, detail } from "@/components/orders/order-detail-surface"
+import { DetailPanel } from "@/components/shared/detail-surface"
+import { OrderStatusPill, detail } from "@/components/orders/order-detail-surface"
 import { formatTRY } from "@/lib/format"
 import { formatTrDateTime } from "@/lib/format-date"
 import type { OrderSectionId } from "@/lib/orders/detail-sections"

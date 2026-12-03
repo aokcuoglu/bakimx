@@ -1,34 +1,21 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import Link from "next/link"
-import {
-  Car,
-  Plus,
-  Pencil,
-  Wrench,
-  ClipboardList,
-  Hash,
-  ShieldCheck,
-  Phone,
-  User,
-  FileText,
-  Camera,
-  AlertTriangle,
-  ChevronRight,
-  BellRing,
-  Calendar,
-  Gauge,
-  Cog,
-  PackageCheck,
-  ScrollText,
-} from "lucide-react"
+import { Plus, Pencil, Wrench, ScrollText } from "lucide-react"
 import { DetailHeader, type DetailHeaderAction } from "@/components/shared/detail-header"
+import {
+  DetailBlock,
+  DetailEmpty,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPanelLink,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { StatusBadge, PaymentBadge } from "@/components/shared/status-badge"
 import { ReminderStatusBadge, ReminderTypeBadge } from "@/components/reminders/reminder-status-badge"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -51,7 +38,6 @@ import {
   fuelTypeLabel,
   transmissionLabel,
 } from "@/lib/constants"
-import { cn } from "@/lib/utils"
 import type { ReminderRow } from "@/lib/reminders/queries"
 import { VehiclePhotoGrid } from "@/components/vehicles/vehicle-photo-history"
 import {
@@ -179,6 +165,7 @@ export function VehicleDetail({
   ]
 
   const workOrders = v.intakes.filter((i): i is OwnWorkOrderIntake => i.order !== null)
+  const openOrderCount = workOrders.filter((i) => !["delivered", "cancelled"].includes(i.order.status)).length
 
   const allDamageMarks = v.intakes.flatMap((i) =>
     i.damageMarks.map((dm) => ({ ...dm, orderId: i.order?.id ?? null, intakeDate: i.createdAt }))
@@ -204,295 +191,193 @@ export function VehicleDetail({
         actions={headerActions}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Car className="size-4 text-muted-foreground" />
-                Araç Özeti
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <VehicleMetric icon={Car} label="Araç" value={[v.brand, v.model].filter(Boolean).join(" ") || "—"} />
-                <VehicleMetric icon={Gauge} label="Kilometre" value={v.mileage ? `${v.mileage.toLocaleString("tr-TR")} km` : "—"} />
-                <VehicleMetric icon={Calendar} label="Model yılı" value={v.modelYear ? String(v.modelYear) : "—"} />
-              </div>
-              <dl className="mt-4 grid gap-x-6 gap-y-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
-                <CompactDetail label="Tip" value={vehicleTypeLabel(v.vehicleType) || "—"} />
-                <CompactDetail label="Renk" value={v.color || "—"} />
-                <CompactDetail label="Yakıt" value={fuelTypeLabel(v.fuelType) || "—"} />
-                <CompactDetail label="Şanzıman" value={transmissionLabel(v.transmission) || "—"} />
-                <CompactDetail label="Şase No" value={v.vin || "—"} mono />
-                <CompactDetail label="Motor No" value={v.engineNo || "—"} mono />
-              </dl>
-              {v.vin ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
-                  <span className={v.vinConfirmed ? "inline-flex items-center gap-1.5 text-success-strong" : "inline-flex items-center gap-1.5 text-warning-strong"}>
-                    <ShieldCheck className="size-4" />
-                    {v.vinConfirmed ? "Şase numarası teyit edildi" : "Şase numarası teyit bekliyor"}
-                  </span>
-                  {!v.vinConfirmed ? <Button variant="outline" size="sm" onClick={() => setConfirmVinOpen(true)}>Teyit Et</Button> : null}
-                </div>
-              ) : null}
-              <div className="mt-3 grid grid-cols-1 gap-1 border-t border-border pt-3 text-xs text-muted-foreground sm:grid-cols-2">
-                <span>Kayıt: {formatDate(v.createdAt)}</span>
-                <span>Güncelleme: {formatDateTime(v.updatedAt)}</span>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <DetailPanel title="Araç Özeti">
+            <DetailField label="Araç">{[v.brand, v.model].filter(Boolean).join(" ") || "—"}</DetailField>
+            <DetailField label="Kilometre">{v.mileage ? `${v.mileage.toLocaleString("tr-TR")} km` : "—"}</DetailField>
+            <DetailField label="Model yılı">{v.modelYear ? String(v.modelYear) : "—"}</DetailField>
+            <DetailField label="Tip">{vehicleTypeLabel(v.vehicleType) || "—"}</DetailField>
+            <DetailField label="Renk">{v.color || "—"}</DetailField>
+            <DetailField label="Yakıt">{fuelTypeLabel(v.fuelType) || "—"}</DetailField>
+            <DetailField label="Şanzıman">{transmissionLabel(v.transmission) || "—"}</DetailField>
+            <DetailField label="Şase No">
+              <span className="font-mono">{v.vin || "—"}</span>
+            </DetailField>
+            {v.vin ? (
+              <DetailField label="Şase teyidi">
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <DetailPill tone={v.vinConfirmed ? "success" : "warning"}>
+                    {v.vinConfirmed ? "Teyit edildi" : "Teyit bekliyor"}
+                  </DetailPill>
+                  {!v.vinConfirmed ? (
+                    <Button variant="outline" size="sm" onClick={() => setConfirmVinOpen(true)}>
+                      Teyit Et
+                    </Button>
+                  ) : null}
+                </span>
+              </DetailField>
+            ) : null}
+            <DetailField label="Motor No">
+              <span className="font-mono">{v.engineNo || "—"}</span>
+            </DetailField>
+            <DetailField label="Kayıt">{formatDate(v.createdAt)}</DetailField>
+            <DetailField label="Güncelleme">{formatDateTime(v.updatedAt)}</DetailField>
+          </DetailPanel>
 
-          <SectionCard title="Müşteri Bilgisi" icon={User} count={0}>
-            <div className="flex items-start gap-3">
-              <Link
-                href={`/customers/${v.customer.id}`}
-                className="flex items-center gap-3 hover:bg-muted rounded-md p-2 -m-2 transition-colors flex-1"
-              >
-                <div className="size-10 rounded-sm bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
-                  <User className="size-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
-                    {customerDisplayName(v.customer)}
-                  </p>
-                </div>
-                <ChevronRight className="size-4 text-muted-foreground shrink-0 ml-auto" />
-              </Link>
-            </div>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 pl-[3.25rem]">
-              <a href={`tel:${v.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
-                <Phone className="size-3" />
-                {v.customer.phone}
-              </a>
-              {v.customer.email ? (
-                <span className="truncate">{v.customer.email}</span>
-              ) : null}
-            </div>
-          </SectionCard>
+          <DetailPanel title="Müşteri">
+            <DetailItem
+              href={`/customers/${v.customer.id}`}
+              title={customerDisplayName(v.customer)}
+              sub={v.customer.email || undefined}
+            />
+            <DetailField label="Telefon">
+              <Button asChild variant="link" size="inline">
+                <a href={`tel:${v.customer.phone}`}>{v.customer.phone}</a>
+              </Button>
+            </DetailField>
+          </DetailPanel>
 
-          <SectionCard
+          <DetailPanel
             title="Araç Kabul Geçmişi"
-            icon={Wrench}
             count={workOrders.length + crossWorkshop.orders.length}
-            action={
-              <Link
-                href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
-              >
-                <Plus className="size-3.5" />
+            aside={
+              <DetailPanelLink href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })} icon={Plus}>
                 Yeni Araç Kabul
-              </Link>
+              </DetailPanelLink>
             }
           >
             <Tabs defaultValue="own">
-              <TabsList variant="line" size="control" className="grid w-full grid-cols-2 border-b border-border">
+              <TabsList variant="line" size="control" className="grid w-full grid-cols-2 border-b border-(--dash-sep)">
                 <TabsTrigger value="own">Kendi ({workOrders.length})</TabsTrigger>
                 <TabsTrigger value="other">Başkası ({crossWorkshop.orders.length})</TabsTrigger>
               </TabsList>
-              <TabsContent value="own" className="pt-3">
-                {workOrders.length === 0 ? <OrderHistoryEmpty message="Bu araç için kendi araç kabulünüz bulunmuyor" /> : (
-                  <div className="grid gap-3">
-                    {workOrders.map((intake) => (
-                      <OwnWorkOrderCard key={intake.order.id} intake={intake} workshopName={workshopName} />
-                    ))}
-                  </div>
+              <TabsContent value="own">
+                {workOrders.length === 0 ? (
+                  <DetailEmpty>Bu araç için kendi araç kabulünüz bulunmuyor.</DetailEmpty>
+                ) : (
+                  workOrders.map((intake) => (
+                    <OwnWorkOrderRow key={intake.order.id} intake={intake} workshopName={workshopName} />
+                  ))
                 )}
               </TabsContent>
-              <TabsContent value="other" className="pt-3">
-                {crossWorkshop.orders.length === 0 ? <OrderHistoryEmpty message="Teslim edilmiş başka servis kaydı bulunmuyor" /> : (
-                  <div className="grid gap-3">
-                    {crossWorkshop.orders.map((order) => <OtherWorkOrderCard key={order.key} order={order} />)}
-                  </div>
+              <TabsContent value="other">
+                {crossWorkshop.orders.length === 0 ? (
+                  <DetailEmpty>Teslim edilmiş başka servis kaydı bulunmuyor.</DetailEmpty>
+                ) : (
+                  <>
+                    {crossWorkshop.orders.map((order) => (
+                      <OtherWorkOrderRow key={order.key} order={order} />
+                    ))}
+                    {/* Satır ayracıyla aynı çizgi: not listenin son satırı gibi okunur. */}
+                    <DetailBlock className="border-t border-(--dash-sep)">
+                      <p className="text-sm text-muted-foreground">Diğer servislerin fiyat bilgisi paylaşılmaz.</p>
+                    </DetailBlock>
+                  </>
                 )}
               </TabsContent>
             </Tabs>
-          </SectionCard>
+          </DetailPanel>
 
           <CrossWorkshopHistoryCard history={crossWorkshop} showOrders={false} />
 
-          <SectionCard
+          <DetailPanel
             title="Bakım Hatırlatmaları"
-            icon={BellRing}
             count={v.reminders.length}
-            action={
-              <Link
-                href={`/reminders/new?customerId=${v.customer.id}&vehicleId=${v.id}`}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
-              >
-                <Plus className="size-3.5" />
+            aside={
+              <DetailPanelLink href={`/reminders/new?customerId=${v.customer.id}&vehicleId=${v.id}`} icon={Plus}>
                 Yeni Hatırlatma
-              </Link>
+              </DetailPanelLink>
             }
           >
             {v.reminders.length === 0 ? (
-              <div className="text-center py-6 text-muted-foreground">
-                <BellRing className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Bu araç için bakım hatırlatması bulunmuyor</p>
-              </div>
+              <DetailEmpty>Bu araç için bakım hatırlatması bulunmuyor.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {v.reminders.map((r) => (
-                  <Link
-                    key={r.id}
-                    href={`/reminders/${r.id}`}
-                    className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-foreground">{r.title}</span>
-                        <ReminderStatusBadge status={r.status} />
-                        <ReminderTypeBadge type={r.type} />
-                      </div>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
-                        {r.dueDate ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="size-3" />
-                            {formatDate(r.dueDate)}
-                          </span>
-                        ) : null}
-                        {r.dueMileage ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Gauge className="size-3" />
-                            {r.dueMileage.toLocaleString("tr-TR")} km
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <ChevronRight className="size-4 text-muted-foreground shrink-0" />
-                  </Link>
-                ))}
-              </div>
+              v.reminders.map((r) => (
+                <DetailItem
+                  key={r.id}
+                  href={`/reminders/${r.id}`}
+                  title={r.title}
+                  sub={
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <ReminderStatusBadge status={r.status} />
+                      <ReminderTypeBadge type={r.type} />
+                    </span>
+                  }
+                  meta={[
+                    r.dueDate ? formatDate(r.dueDate) : null,
+                    r.dueMileage ? `${r.dueMileage.toLocaleString("tr-TR")} km` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          <SectionCard title="Hasar Geçmişi" icon={AlertTriangle} count={allDamageMarks.length}>
+          <DetailPanel title="Hasar Geçmişi" count={allDamageMarks.length}>
             {allDamageMarks.length === 0 ? (
-              <div className="text-center py-6 text-muted-foreground">
-                <AlertTriangle className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Bu araç için kayıtlı hasar bulunmuyor</p>
-              </div>
+              <DetailEmpty>Bu araç için kayıtlı hasar bulunmuyor.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {allDamageMarks.map((dm) => {
-                  const dt = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]
-                  const sev = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]
-                  return (
-                    <div
-                      key={dm.id}
-                      className="px-4 sm:px-5 py-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-semibold text-foreground">{dm.zone}</span>
-                            <span
-                              className="inline-flex items-center h-4 px-1.5 rounded text-[10px] font-medium text-white"
-                              style={{ backgroundColor: dt?.color || "#6B7280" }}
-                            >
-                              {dt?.label || dm.damageType}
-                            </span>
-                            <span
-                              className="inline-flex items-center h-4 px-1.5 rounded text-[10px] font-medium text-white"
-                              style={{ backgroundColor: sev?.color || "#9CA3AF" }}
-                            >
-                              {sev?.label || dm.severity}
-                            </span>
-                          </div>
-                          {dm.note ? (
-                            <p className="text-xs text-muted-foreground mt-0.5">{dm.note}</p>
-                          ) : null}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground shrink-0">{formatDate(dm.createdAt)}</span>
-                      </div>
-                      <div className="mt-1">
-                        <Link
-                          href={`/orders/${dm.orderId}`}
-                          className="text-[11px] text-primary hover:text-primary"
-                        >
-                          Araç kabulü →
-                        </Link>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+              allDamageMarks.map((dm) => (
+                <DetailItem
+                  key={dm.id}
+                  href={dm.orderId ? `/orders/${dm.orderId}` : undefined}
+                  title={dm.zone}
+                  sub={damageLine(dm)}
+                  meta={formatDate(dm.createdAt)}
+                />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          <SectionCard title="Fotoğraf Geçmişi" icon={Camera} count={allPhotos.length}>
+          <DetailPanel title="Fotoğraf Geçmişi" count={allPhotos.length}>
             {allPhotos.length === 0 ? (
-              <div className="text-center py-6 text-muted-foreground">
-                <Camera className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                <p className="text-sm">Bu araç için fotoğraf bulunmuyor</p>
-              </div>
+              <DetailEmpty>Bu araç için fotoğraf bulunmuyor.</DetailEmpty>
             ) : (
-              <VehiclePhotoGrid photos={allPhotos} />
+              <DetailBlock>
+                <VehiclePhotoGrid photos={allPhotos} />
+              </DetailBlock>
             )}
-          </SectionCard>
+          </DetailPanel>
 
           {v.notes ? (
-            <SectionCard title="Notlar" icon={FileText}>
-              <p className="text-sm text-foreground whitespace-pre-wrap">{v.notes}</p>
-            </SectionCard>
+            <DetailPanel title="Notlar">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] leading-5 text-foreground">{v.notes}</p>
+              </DetailBlock>
+            </DetailPanel>
           ) : null}
         </div>
 
-        <aside className="space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Hash className="size-4 text-muted-foreground" />
-                Araç Durumu
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 space-y-3">
-              <StatusIndicator
-                label="İşlem"
-                value={v.intakes.length > 0 ? "İşlem var" : "Pasif"}
-                color={v.intakes.length > 0 ? "text-foreground bg-success/10 border-success/20" : "text-muted-foreground bg-muted border-border"}
-              />
-              {workOrders.length > 0 && (
-                <StatusIndicator
-                  label="Açık Araç Kabul"
-                  value={workOrders.filter((i) => i.order && !["delivered", "cancelled"].includes(i.order.status)).length > 0 ? "Var" : "Yok"}
-                  color={workOrders.filter((i) => i.order && !["delivered", "cancelled"].includes(i.order.status)).length > 0 ? "text-foreground bg-warning/10 border-warning/20" : "text-muted-foreground bg-muted border-border"}
-                />
-              )}
-              {v.intakes.some((i) => i.status === "waiting_approval") && (
-                  <StatusIndicator
-                    label="Onay Bekliyor"
-                    value="Var"
-                    color="text-foreground bg-warning/10 border-warning/20"
-                  />
-              )}
-              <StatusIndicator
-                label="Hasar Kaydı"
-                value={allDamageMarks.length > 0 ? `${allDamageMarks.length} hasar` : "Yok"}
-                color={allDamageMarks.length > 0 ? "text-foreground bg-destructive/10 border-destructive/20" : "text-muted-foreground bg-muted border-border"}
-              />
-              <StatusIndicator
-                label="Fotoğraf"
-                value={allPhotos.length > 0 ? `${allPhotos.length} fotoğraf` : "Yok"}
-                color={allPhotos.length > 0 ? "text-foreground bg-primary/10 border-primary/20" : "text-muted-foreground bg-muted border-border"}
-              />
-            </CardContent>
-          </Card>
-
-          <div className="flex flex-col gap-2">
-            <Button variant="outline" className="w-full" asChild>
-              <Link href={`/vehicles/${v.id}/edit`}>
-                <Pencil className="size-4" />
-                Aracı Düzenle
-              </Link>
-            </Button>
-            <Button variant="outline" className="w-full" asChild>
-              <Link href={newIntakeHref({ vehicleId: v.id, back: `/vehicles/${v.id}` })}>
-                <ClipboardList className="size-4" />
-                Yeni Araç Kabul
-              </Link>
-            </Button>
-          </div>
+        <aside className="flex min-w-0 flex-col gap-7">
+          <DetailPanel title="Araç Durumu">
+            <DetailField label="İşlem">
+              <DetailPill tone={v.intakes.length > 0 ? "success" : "neutral"}>
+                {v.intakes.length > 0 ? "İşlem var" : "Pasif"}
+              </DetailPill>
+            </DetailField>
+            {workOrders.length > 0 ? (
+              <DetailField label="Açık Araç Kabul">
+                <DetailPill tone={openOrderCount > 0 ? "warning" : "neutral"}>{openOrderCount > 0 ? "Var" : "Yok"}</DetailPill>
+              </DetailField>
+            ) : null}
+            {v.intakes.some((i) => i.status === "waiting_approval") ? (
+              <DetailField label="Onay Bekliyor">
+                <DetailPill tone="warning">Var</DetailPill>
+              </DetailField>
+            ) : null}
+            <DetailField label="Hasar Kaydı">
+              <DetailPill tone={allDamageMarks.length > 0 ? "destructive" : "neutral"}>
+                {allDamageMarks.length > 0 ? `${allDamageMarks.length} hasar` : "Yok"}
+              </DetailPill>
+            </DetailField>
+            <DetailField label="Fotoğraf">
+              <DetailPill tone={allPhotos.length > 0 ? "info" : "neutral"}>
+                {allPhotos.length > 0 ? `${allPhotos.length} fotoğraf` : "Yok"}
+              </DetailPill>
+            </DetailField>
+          </DetailPanel>
         </aside>
       </div>
 
@@ -522,130 +407,92 @@ export function VehicleDetail({
   )
 }
 
-function OwnWorkOrderCard({ intake, workshopName }: { intake: OwnWorkOrderIntake; workshopName: string }) {
+function OwnWorkOrderRow({ intake, workshopName }: { intake: OwnWorkOrderIntake; workshopName: string }) {
   const { order } = intake
   return (
-    <Link
+    <DetailItem
       href={`/orders/${order.id}`}
-      className="group rounded-md border border-border p-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-semibold text-foreground">{order.workOrderNo || "—"}</span>
-            <StatusBadge status={order.status} />
-            <PaymentBadge status={order.paymentStatus} />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <WorkshopChip name={workshopName} />
-            <span>{formatDate(order.createdAt)}</span>
-            {intake.mileageAtIntake ? <span>{intake.mileageAtIntake.toLocaleString("tr-TR")} km</span> : null}
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-3 sm:block sm:text-right">
-          <span className="text-xs text-muted-foreground sm:hidden">Toplam</span>
-          <p className="text-sm font-semibold text-foreground">{order.grandTotal > 0 ? formatTRY(order.grandTotal) : "—"}</p>
-          {order.estimatedDeliveryAt ? <p className="text-[11px] text-muted-foreground">Tahmini: {formatDate(order.estimatedDeliveryAt)}</p> : null}
-        </div>
-      </div>
-      {intake.customerComplaint ? <p className="mt-3 text-sm text-muted-foreground">{intake.customerComplaint}</p> : null}
-      <ChangedParts labels={order.changedPartLabels} />
-    </Link>
+      title={<span className="font-mono">{order.workOrderNo || "—"}</span>}
+      sub={
+        <>
+          {intake.customerComplaint ? <span className="block">{intake.customerComplaint}</span> : null}
+          <span className="block">{changedPartsLine(order.changedPartLabels)}</span>
+        </>
+      }
+      meta={
+        <RowMeta
+          badges={
+            <>
+              <StatusBadge status={order.status} />
+              <PaymentBadge status={order.paymentStatus} />
+              <WorkshopChip name={workshopName} />
+            </>
+          }
+          text={[
+            formatDate(order.createdAt),
+            intake.mileageAtIntake ? `${intake.mileageAtIntake.toLocaleString("tr-TR")} km` : null,
+            order.estimatedDeliveryAt ? `Tahmini: ${formatDate(order.estimatedDeliveryAt)}` : null,
+          ]}
+        />
+      }
+      end={
+        <span className="text-[15px] font-semibold tabular-nums text-foreground">
+          {order.grandTotal > 0 ? formatTRY(order.grandTotal) : "—"}
+        </span>
+      }
+    />
   )
 }
 
-function OtherWorkOrderCard({ order }: { order: CrossWorkshopHistory["orders"][number] }) {
+function OtherWorkOrderRow({ order }: { order: CrossWorkshopHistory["orders"][number] }) {
   return (
-    <article className="rounded-md border border-border p-3 sm:p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={order.status} />
-          <WorkshopChip name={order.workshopName} city={order.workshopCity} />
-        </div>
-        <span className="text-xs text-muted-foreground">{formatDate(order.servicedAt)}</span>
-      </div>
-      <div className="mt-3 grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
-        <p>{order.complaint || "Şikâyet bilgisi yok"}</p>
-        <p className="sm:text-right">
-          {[order.arrivalReason ? arrivalReasonLabel(order.arrivalReason) : null, order.mileage ? `${order.mileage.toLocaleString("tr-TR")} km` : null]
-            .filter(Boolean)
-            .join(" · ") || "—"}
-        </p>
-      </div>
-      <ChangedParts labels={order.itemLabels} />
-      <p className="mt-3 text-[11px] text-muted-foreground">Diğer servisin fiyat bilgisi paylaşılmaz.</p>
-    </article>
+    <DetailItem
+      title={order.complaint || "Şikâyet bilgisi yok"}
+      sub={
+        <>
+          <span className="block">
+            {[order.arrivalReason ? arrivalReasonLabel(order.arrivalReason) : null, order.mileage ? `${order.mileage.toLocaleString("tr-TR")} km` : null]
+              .filter(Boolean)
+              .join(" · ") || "—"}
+          </span>
+          <span className="block">{changedPartsLine(order.itemLabels)}</span>
+        </>
+      }
+      meta={
+        <RowMeta
+          badges={
+            <>
+              <StatusBadge status={order.status} />
+              <WorkshopChip name={order.workshopName} city={order.workshopCity} />
+            </>
+          }
+          text={[formatDate(order.servicedAt)]}
+        />
+      }
+    />
   )
 }
 
-function ChangedParts({ labels }: { labels: string[] }) {
+function changedPartsLine(labels: string[]) {
+  return labels.length > 0 ? `Değişen parçalar: ${labels.join(", ")}` : "Değişen parça kaydı yok."
+}
+
+function damageLine(dm: { damageType: string; severity: string; note: string | null }) {
+  const type = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]?.label || dm.damageType
+  const severity = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]?.label || dm.severity
+  return [`${type} · ${severity}`, dm.note].filter(Boolean).join(" — ")
+}
+
+/**
+ * Liste satırının zaman satırı: rozetler + metin. Rozetler satırın sonundayken
+ * telefonda (390 px) başlık sütunu daralıp metin sözcük ortasından kırılıyordu (#1366).
+ */
+function RowMeta({ badges, text }: { badges: ReactNode; text: Array<string | null> }) {
+  const line = text.filter(Boolean).join(" · ")
   return (
-    <div className="mt-3 border-t border-border pt-3">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-        <PackageCheck className="size-3.5 text-muted-foreground" />
-        Değişen parçalar
-      </p>
-      {labels.length > 0 ? (
-        <ul className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-          {labels.map((label, index) => <li key={`${label}-${index}`} className="flex min-w-0 items-start gap-2"><Cog className="mt-0.5 size-3 shrink-0" /><span>{label}</span></li>)}
-        </ul>
-      ) : <p className="mt-1 text-xs text-muted-foreground">Değişen parça kaydı yok.</p>}
-    </div>
-  )
-}
-
-function OrderHistoryEmpty({ message }: { message: string }) {
-  return <div className="rounded-md border border-dashed border-border py-7 text-center text-muted-foreground"><Wrench className="mx-auto mb-2 size-7" /><p className="text-sm">{message}</p></div>
-}
-
-function VehicleMetric({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-md bg-muted px-3 py-2.5">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-background text-muted-foreground"><Icon className="size-4" /></span>
-      <div className="min-w-0"><p className="text-[11px] font-medium text-muted-foreground">{label}</p><p className="truncate text-sm font-semibold text-foreground">{value}</p></div>
-    </div>
-  )
-}
-
-function CompactDetail({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return <div className="flex min-w-0 items-baseline justify-between gap-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className={cn("truncate text-right font-medium text-foreground", mono && "font-mono text-xs")}>{value}</dd></div>
-}
-
-function StatusIndicator({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <div className={cn("flex items-center justify-between rounded-md border px-3 py-2 text-sm", color)}>
-      <span className="font-medium">{label}</span>
-      <span className="font-semibold text-xs">{value}</span>
-    </div>
-  )
-}
-
-function SectionCard({
-  title,
-  icon: Icon,
-  count,
-  action,
-  children,
-}: {
-  title: string
-  icon: React.ComponentType<{ className?: string }>
-  count?: number
-  action?: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Icon className="size-4 text-muted-foreground" />
-          {title}
-          {typeof count === "number" ? (
-            <span className="text-xs text-muted-foreground font-normal">({count})</span>
-          ) : null}
-        </CardTitle>
-        {action}
-      </CardHeader>
-      <CardContent className="pt-0">{children}</CardContent>
-    </Card>
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {badges}
+      {line ? <span>{line}</span> : null}
+    </span>
   )
 }

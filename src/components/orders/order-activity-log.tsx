@@ -14,7 +14,8 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react"
-import { DetailPanel, DetailPill, DetailEmpty, DetailItem, detail, surface } from "./order-detail-surface"
+import { DetailPanel, DetailPill, DetailEmpty, DetailItem } from "@/components/shared/detail-surface"
+import { detail, surface } from "./order-detail-surface"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"

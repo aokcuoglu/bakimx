@@ -3,7 +3,8 @@
 import type { ReactNode } from "react"
 import { CheckCircle2, CircleAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { DetailPanel, DetailPill, detail } from "@/components/orders/order-detail-surface"
+import { DetailPanel, DetailPill } from "@/components/shared/detail-surface"
+import { detail } from "@/components/orders/order-detail-surface"
 import {
   checklistSummary,
   type OrderChecklistAction,

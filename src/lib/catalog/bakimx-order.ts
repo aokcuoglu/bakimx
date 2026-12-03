@@ -78,6 +78,9 @@ export function isBakimxOrderOpen(status: BakimxOrderStatusValue): boolean {
   return ALLOWED_TRANSITIONS[status].length > 0
 }
 
+/** Henüz terminal olmayan (açık) sipariş durumları — şube kapatma uyarısı bunları sayar (#1200). */
+export const OPEN_BAKIMX_ORDER_STATUSES: BakimxOrderStatusValue[] = BAKIMX_ORDER_STATUSES.filter(isBakimxOrderOpen)
+
 // ---------------------------------------------------------------------------
 // Kalem anlık görüntüsü
 // ---------------------------------------------------------------------------
