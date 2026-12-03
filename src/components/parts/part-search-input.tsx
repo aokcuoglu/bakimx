@@ -43,6 +43,12 @@ import {
   type StockPartLite,
 } from "@/lib/parts/suggestions"
 import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const TECDOC_SEARCH_DEBOUNCE_MS = 300
+const STOCK_SEARCH_DEBOUNCE_MS = 300
+/** TecDoc/stok aramasının en az karakter eşiği (filtre varsa TecDoc'ta aşılır). */
+const MIN_QUERY_LEN = 2
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
 export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
@@ -261,7 +267,7 @@ export function PartSearchInput({
   const [stockSessionClosed, setStockSessionClosed] = useState(false)
   // Dış `value` (kayıtlı ad / otomatik-doldur / seçim) query'yi güncellesin ama
   // arama TETİKLEMESİN — yoksa doldurulan ad tekrar aranıp liste geri açılır.
-  const skipNextSearch = useRef(false)
+  const skipKey = useRef<string | null>(null)
   // onResultsCount'u ref'te tut: arama effect'inin deps'ini kirletmesin (çağıran
   // memoize etmese bile her render'da yeniden-fetch tetiklenmesin). Ref render'da
   // değil effect'te güncellenir (React Compiler render'da ref yazmayı yasaklar).
@@ -270,10 +276,20 @@ export function PartSearchInput({
     onResultsCountRef.current = onResultsCount
   }, [onResultsCount])
 
+  const trimmedQuery = query.trim()
+  const hasFilter = supplierId != null || categoryId != null
+  // Süzgeç/yenileme sinyali de anahtarda: eskiden hepsi aynı 300 ms'yi bekliyordu.
+  const tecdocKeyOf = (q: string) => `${q}|${supplierId ?? ""}|${categoryId ?? ""}|${refreshSignal ?? ""}`
+  const tecdocKey = tecdocKeyOf(trimmedQuery)
+  const tecdocEligible = vehicleTypeId != null && (trimmedQuery.length >= MIN_QUERY_LEN || hasFilter)
+  const debouncedTecdocKey = useDebouncedValue(tecdocKey, tecdocEligible ? TECDOC_SEARCH_DEBOUNCE_MS : 0)
+  const stockEligible = !!onSelectStockPart && trimmedQuery.length >= MIN_QUERY_LEN
+  const debouncedStockQuery = useDebouncedValue(trimmedQuery, stockEligible ? STOCK_SEARCH_DEBOUNCE_MS : 0)
+
   useEffect(() => {
     // Dış value'yu iç query'ye senkronla (React↔prop senkronu; kaçınılmaz setState).
     if (value !== query) {
-      skipNextSearch.current = true
+      skipKey.current = tecdocKeyOf(value.trim())
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setQuery(value)
     }
@@ -282,50 +298,51 @@ export function PartSearchInput({
   }, [value])
 
   useEffect(() => {
-    if (skipNextSearch.current) {
-      skipNextSearch.current = false
-      return
+    if (skipKey.current !== null) {
+      // Dış değerden gelen query aranmaz; gecikmeli anahtar yetişince de atlanır.
+      if (skipKey.current === tecdocKey) return
+      skipKey.current = null
     }
     if (vehicleTypeId == null) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTecdocSessionClosed(false)
       return
     }
-    const q = query.trim()
-    const hasFilter = supplierId != null || categoryId != null
-    if (q.length < 2 && !hasFilter) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!tecdocEligible) {
       setResults([])
       setTecdocSessionClosed(false)
       onResultsCountRef.current?.(0)
       return
     }
-    let active = true
-    const t = setTimeout(async () => {
+    // Yazarken önceki cleanup isteği iptal eder; yalnız canlı ve gecikmeli anahtar eşitken ara.
+    if (debouncedTecdocKey !== tecdocKey) return
+    const controller = new AbortController()
+    void (async () => {
       try {
         const qs = new URLSearchParams({ vehicleId: String(vehicleTypeId) })
-        if (q.length >= 2) qs.set("q", q)
+        if (trimmedQuery.length >= MIN_QUERY_LEN) qs.set("q", trimmedQuery)
         if (supplierId != null) qs.set("supplierId", String(supplierId))
         if (categoryId != null) qs.set("categoryId", String(categoryId))
-        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
+        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`, {
+          signal: controller.signal,
+        })
         const data = await res.json()
-        if (active) setTecdocSessionClosed(false)
-        if (active && res.ok) {
+        if (controller.signal.aborted) return
+        setTecdocSessionClosed(false)
+        if (res.ok) {
           const arr = Array.isArray(data.articles) ? data.articles : []
           setResults(arr)
           onResultsCountRef.current?.(arr.length)
         }
       } catch (err) {
         /* arama hatası sessiz — yalnız kapalı-şube oturum reddi not olur (#1381) */
-        if (active && isBranchClosedSessionError(err)) setTecdocSessionClosed(true)
+        if (!controller.signal.aborted && isBranchClosedSessionError(err)) setTecdocSessionClosed(true)
       }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(t)
-    }
-    // refreshSignal: prefetch dolarken dışarıdan tetiklenen yeniden-arama sinyali.
-  }, [query, vehicleTypeId, supplierId, categoryId, refreshSignal])
+    })()
+    return () => controller.abort()
+    // Tetikleyici yalnız anahtar çifti; trimmedQuery/süzgeçler anahtarın parçasıdır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tecdocKey, debouncedTecdocKey, tecdocEligible, vehicleTypeId])
 
   // Atölyenin kendi stok kartlarında arama (#181). TecDoc aramasından BAĞIMSIZ:
   // araç kataloğa bağlı olmasa da stok kartları aranabilir olmalı — iş emri
@@ -336,30 +353,29 @@ export function PartSearchInput({
       setStockSessionClosed(false)
       return
     }
-    const q = query.trim()
-    if (q.length < 2) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (trimmedQuery.length < MIN_QUERY_LEN) {
       setStockResults([])
       setStockSessionClosed(false)
       return
     }
-    let active = true
-    const t = setTimeout(async () => {
+    if (debouncedStockQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    void (async () => {
       try {
-        const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
+        const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(trimmedQuery)}`, {
+          signal: controller.signal,
+        })
         const data = await res.json()
-        if (active) setStockSessionClosed(false)
-        if (active && res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
+        if (controller.signal.aborted) return
+        setStockSessionClosed(false)
+        if (res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
       } catch (err) {
         /* stok araması sessizce boş kalır; yalnız kapalı-şube oturum reddi not olur (#1381) */
-        if (active && isBranchClosedSessionError(err)) setStockSessionClosed(true)
+        if (!controller.signal.aborted && isBranchClosedSessionError(err)) setStockSessionClosed(true)
       }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(t)
-    }
-  }, [query, onSelectStockPart])
+    })()
+    return () => controller.abort()
+  }, [trimmedQuery, debouncedStockQuery, onSelectStockPart])
 
   // BakımX ürün kataloğu (BAK-35). TecDoc'tan BAĞIMSIZ: ürünler araçtan bağımsız
   // olduğu için araç kataloğa bağlı olmasa da aranır. Kapı kapalıysa hook boş

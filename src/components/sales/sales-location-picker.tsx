@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useFormContext, useWatch } from "react-hook-form"
 import type { z } from "zod"
 import { CheckCircle2, Loader2, MapPin, Search, TriangleAlert } from "lucide-react"
@@ -53,6 +54,9 @@ type GoogleAddressSelection = {
   coordinates: Coordinates | null
 }
 
+/** Google Places öneri araması için yazma bekleme süresi. */
+const PLACES_DEBOUNCE_MS = 350
+
 function GoogleAddressComponentCombobox({
   apiKey,
   mapId,
@@ -103,15 +107,22 @@ function GoogleAddressComponentCombobox({
     return () => { cancelled = true }
   }, [apiKey, mapId])
 
+  const addressQuery = inputValue.trim()
+  // Bağlam (il/ilçe/mahalle) de anahtarda: eskiden her biri aynı 350 ms'yi bekliyordu.
+  const addressKey = `${addressQuery}|${city}|${district}|${neighborhood ?? ""}|${kind}`
+  const addressEligible =
+    configured && !disabled && queryTouched && addressQuery.length >= 2 && placesLibrary != null
+  const debouncedAddressKey = useDebouncedValue(addressKey, addressEligible ? PLACES_DEBOUNCE_MS : 0)
+
+  // Yazarken önceki cleanup uçuştaki isteği geçersiz kılar (Places isteği iptal
+  // edilemez); yalnız canlı ve gecikmeli anahtar eşitken istek atılır.
   useEffect(() => {
     const library = placesLibrary
-    const query = inputValue.trim()
-    if (!configured || disabled || !queryTouched || query.length < 2 || !library) {
-      return
-    }
+    const query = addressQuery
+    if (!addressEligible || !library || debouncedAddressKey !== addressKey) return
 
     const requestId = ++newestRequestRef.current
-    const timer = window.setTimeout(async () => {
+    void (async () => {
       try {
         setSearching(true)
         sessionTokenRef.current ??= new library.AutocompleteSessionToken()
@@ -153,10 +164,12 @@ function GoogleAddressComponentCombobox({
       } finally {
         if (requestId === newestRequestRef.current) setSearching(false)
       }
-    }, 350)
+    })()
 
-    return () => window.clearTimeout(timer)
-  }, [city, configured, disabled, district, inputValue, kind, neighborhood, placesLibrary, queryTouched])
+    return () => { newestRequestRef.current += 1 }
+    // Tetikleyici yalnız anahtar çifti; bağlam/sorgu anahtarın parçasıdır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addressEligible, addressKey, debouncedAddressKey, placesLibrary])
 
   async function selectOption(option: GoogleAddressOption) {
     try {
@@ -434,19 +447,23 @@ export function SalesLocationPicker({
     return () => { cancelled = true }
   }, [apiKey, mapId])
 
+  const placeQuery = (query ?? "").trim()
+  const placeEligible = configured && queryTouched && placeQuery.length >= 3 && placesLibrary != null
+  const debouncedPlaceQuery = useDebouncedValue(placeQuery, placeEligible ? PLACES_DEBOUNCE_MS : 0)
+
+  // Yazarken önceki cleanup uçuştaki isteği geçersiz kılar (Places isteği iptal
+  // edilemez); yalnız canlı ve gecikmeli sorgu eşitken istek atılır.
   useEffect(() => {
-    if (!configured || !queryTouched || !query || query.trim().length < 3 || !placesLibrary) {
-      return
-    }
+    if (!placeEligible || !placesLibrary || debouncedPlaceQuery !== placeQuery) return
 
     const requestId = ++newestRequestRef.current
-    const timer = window.setTimeout(async () => {
+    void (async () => {
       try {
         setSearching(true)
         sessionTokenRef.current ??= new placesLibrary.AutocompleteSessionToken()
         await reserveSalesGoogleMapsUsage("autocomplete_requests")
         const result = await placesLibrary.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input: query.trim(),
+          input: placeQuery,
           includedRegionCodes: ["tr"],
           language: "tr",
           region: "tr",
@@ -466,10 +483,10 @@ export function SalesLocationPicker({
       } finally {
         if (requestId === newestRequestRef.current) setSearching(false)
       }
-    }, 350)
+    })()
 
-    return () => window.clearTimeout(timer)
-  }, [configured, placesLibrary, query, queryTouched])
+    return () => { newestRequestRef.current += 1 }
+  }, [placeEligible, placeQuery, debouncedPlaceQuery, placesLibrary])
 
   function clearResolvedLocation({ keepCoordinates = false }: { keepCoordinates?: boolean } = {}) {
     const hasCoordinates = keepCoordinates && form.getValues("latitude") != null && form.getValues("longitude") != null

@@ -106,4 +106,28 @@ describe("kaynak sözleşmesi", () => {
     expect(read("src/components/settings/add-local-member-form.tsx")).toContain("cancelled")
     expect(read("src/components/parts/part-add-form.tsx")).toContain("[currentKey, debouncedKey, lookupEligible, tecdocTypeId]")
   })
+  test("arama/fetch debounce'ları ortak kancaya geçti (#1382)", () => {
+    const MIGRATED: { path: string; constants: string[]; guards: string[]; aborts: boolean }[] = [
+      { path: "src/components/parts/part-search-input.tsx", constants: ["TECDOC_SEARCH_DEBOUNCE_MS = 300", "STOCK_SEARCH_DEBOUNCE_MS = 300"], guards: ["debouncedTecdocKey !== tecdocKey", "debouncedStockQuery !== trimmedQuery"], aborts: true },
+      { path: "src/components/layout/global-search-box.tsx", constants: ["GLOBAL_SEARCH_DEBOUNCE_MS = 250"], guards: ["debouncedQuery !== trimmedQuery"], aborts: true },
+      { path: "src/components/customers/customer-search-or-create.tsx", constants: ["CUSTOMER_SEARCH_DEBOUNCE_MS = 250"], guards: ["debouncedQuery !== trimmedQuery"], aborts: true },
+      { path: "src/components/customers/merge-customer-dialog.tsx", constants: ["CUSTOMER_SEARCH_DEBOUNCE_MS = 250"], guards: ["debouncedQuery !== trimmedQuery"], aborts: true },
+      { path: "src/components/customers/customer-list.tsx", constants: ["SEARCH_DEBOUNCE_MS = 400"], guards: ["debouncedQ !== q"], aborts: false },
+      { path: "src/components/suppliers/suppliers-list.tsx", constants: ["SEARCH_DEBOUNCE_MS = 400"], guards: ["debouncedSearch !== search"], aborts: false },
+      { path: "src/components/intake/vehicle-entry-wizard.tsx", constants: ["SEARCH_DEBOUNCE_MS = 250", "PLATE_DUPLICATE_DEBOUNCE_MS = 400"], guards: ["debouncedQuery !== trimmedQuery", "debouncedPlate !== lookupPlate"], aborts: true },
+      { path: "src/components/sales/sales-location-picker.tsx", constants: ["PLACES_DEBOUNCE_MS = 350"], guards: ["debouncedAddressKey !== addressKey", "debouncedPlaceQuery !== placeQuery"], aborts: false },
+    ]
+    for (const { path, constants, guards, aborts } of MIGRATED) {
+      const src = read(path)
+      expect(src).toContain("useDebouncedValue(")
+      for (const c of constants) expect(src).toContain(c)
+      for (const g of guards) expect(src).toContain(g)
+      if (aborts) expect(src).toContain("controller.signal")
+    }
+    // Wizard'ın sahip-doldurma `setTimeout(…, 0)`ı debounce değil, lint geçici çözümüdür.
+    for (const p of ["src/components/parts/part-search-input.tsx", "src/components/layout/global-search-box.tsx", "src/components/customers/customer-search-or-create.tsx", "src/components/customers/merge-customer-dialog.tsx", "src/components/customers/customer-list.tsx", "src/components/suppliers/suppliers-list.tsx", "src/components/sales/sales-location-picker.tsx"]) {
+      expect(read(p)).not.toContain("clearTimeout(")
+    }
+  })
 })
+

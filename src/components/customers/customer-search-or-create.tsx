@@ -29,6 +29,9 @@ import { TaxIdentityFields } from "@/components/shared/forms/tax-identity-fields
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const CUSTOMER_SEARCH_DEBOUNCE_MS = 250
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 export function CustomerSearchOrCreate({
@@ -84,26 +87,32 @@ export function CustomerSearchOrCreate({
   const [duplicateKind, setDuplicateKind] = useState<DuplicateKind>("phone")
   const clearDuplicates = () => { setDuplicates([]); setError("") }
 
+  const trimmedQuery = query.trim()
+  const searchEligible = !creating && trimmedQuery.length >= 1
+  const debouncedQuery = useDebouncedValue(trimmedQuery, searchEligible ? CUSTOMER_SEARCH_DEBOUNCE_MS : 0)
+
+  // Yazarken önceki cleanup isteği iptal eder; yalnız canlı ve gecikmeli sorgu eşitken ara.
   useEffect(() => {
-    if (creating || query.trim().length < 1) {
-      const t = setTimeout(() => { setResults([]); setLoading(false) }, 0)
-      return () => clearTimeout(t)
+    if (!searchEligible) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResults([])
+      setLoading(false)
+      return
     }
-    let active = true
-    const t = setTimeout(() => {
-      setLoading(true)
-      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
-        .then((r) => r.json())
-        .then((d) => {
-          if (!active) return
-          const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
-          setResults(list.filter((x): x is CustomerHit => x.kind === "customer"))
-        })
-        .catch(() => { if (active) setResults([]) })
-        .finally(() => { if (active) setLoading(false) })
-    }, 250)
-    return () => { active = false; clearTimeout(t) }
-  }, [query, creating])
+    if (debouncedQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    setLoading(true)
+    branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(trimmedQuery)}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((d) => {
+        if (controller.signal.aborted) return
+        const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
+        setResults(list.filter((x): x is CustomerHit => x.kind === "customer"))
+      })
+      .catch(() => { if (!controller.signal.aborted) setResults([]) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [searchEligible, trimmedQuery, debouncedQuery])
 
   function openCreate() {
     const t = initialType ?? "individual"

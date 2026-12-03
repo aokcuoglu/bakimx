@@ -107,6 +107,10 @@ function ownerFormData(o: OwnerFields, allowDuplicatePhone: boolean): FormData {
   return fd
 }
 
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const SEARCH_DEBOUNCE_MS = 250
+const PLATE_DUPLICATE_DEBOUNCE_MS = 400
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 /** Müşterinin kayıtlı araçları (müşteri seçilince "Aracı seçin" listesi). */
@@ -435,29 +439,32 @@ export function VehicleEntryWizard({
   }, [value.vehicleId, value.customerId, confirmed?.vehicleId, onChange, confirmless])
 
   // ——— Arama (plaka/müşteri) ———
+  const trimmedQuery = query.trim()
+  // Plaka modunda yalnız il kodu ("34") aranmaz; il kodundan sonra harf beklenir.
+  const searchEligible =
+    step === "capture" && method === "plate" && isPlateOrCustomerQueryReady(trimmedQuery)
+  const debouncedQuery = useDebouncedValue(trimmedQuery, searchEligible ? SEARCH_DEBOUNCE_MS : 0)
   useEffect(() => {
     if (step !== "capture" || method !== "plate") return
-    const q = query.trim()
-    // Boş/eksik sorguda listeyi temizle. setState doğrudan effect gövdesinde
-    // çağrılmıyor (react-hooks/set-state-in-effect) — aynı desen picker'da da var.
-    // Plaka modunda yalnız il kodu ("34") aranmaz; il kodundan sonra harf beklenir.
-    if (!isPlateOrCustomerQueryReady(q)) {
-      const clear = setTimeout(() => { setResults([]); setSearching(false) }, 0)
-      return () => clearTimeout(clear)
+    // Boş/eksik sorguda listeyi temizle.
+    if (!searchEligible) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResults([])
+      setSearching(false)
+      return
     }
+    if (debouncedQuery !== trimmedQuery) return
     // Sorgu değişince uçuştaki istek iptal edilir: "34 K" yanıtı, kutu "34"e
     // döndükten sonra gelip listeyi geri doldurmasın.
     const controller = new AbortController()
-    const t = setTimeout(() => {
-      setSearching(true)
-      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal: controller.signal })
-        .then((r) => r.json())
-        .then((d) => setResults(Array.isArray(d?.results) ? d.results : []))
-        .catch(() => { if (!controller.signal.aborted) setResults([]) })
-        .finally(() => { if (!controller.signal.aborted) setSearching(false) })
-    }, 250)
-    return () => { clearTimeout(t); controller.abort() }
-  }, [query, step, method])
+    setSearching(true)
+    branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(trimmedQuery)}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((d) => { if (!controller.signal.aborted) setResults(Array.isArray(d?.results) ? d.results : []) })
+      .catch(() => { if (!controller.signal.aborted) setResults([]) })
+      .finally(() => { if (!controller.signal.aborted) setSearching(false) })
+    return () => controller.abort()
+  }, [step, method, searchEligible, trimmedQuery, debouncedQuery])
 
   // ——— Müşteriden açılan kabul, odaklı olmayan akış (#822): araç listesi ———
   // Müşteri ilk durumda seçili; burada yalnız araçları çekilir (setState
@@ -475,27 +482,29 @@ export function VehicleEntryWizard({
   }, [initialCustomerId])
 
   // ——— Plaka çakışması: araç adımında girilen plaka zaten kayıtlıysa uyar ———
+  const normalizedPlate = normalizePlate(fields.plate)
+  const lookupPlate = step === "vehicle" && normalizedPlate.length >= 5 ? normalizedPlate : ""
+  const debouncedPlate = useDebouncedValue(lookupPlate, lookupPlate ? PLATE_DUPLICATE_DEBOUNCE_MS : 0)
   useEffect(() => {
     if (step !== "vehicle") return
-    const plate = normalizePlate(fields.plate)
-    if (plate.length < 5) {
-      const clear = setTimeout(() => setDuplicate(null), 0)
-      return () => clearTimeout(clear)
+    if (!lookupPlate) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDuplicate(null)
+      return
     }
-    let active = true
-    const t = setTimeout(() => {
-      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(plate)}`)
-        .then((r) => r.json())
-        .then((d: unknown) => {
-          if (!active) return
-          const list = Array.isArray((d as { results?: unknown })?.results) ? (d as { results: UnifiedResult[] }).results : []
-          const match = findExactPlateMatch(list, fields.plate)
-          setDuplicate(match ? (list.find((r) => r.kind === "vehicle" && r.vehicleId === match.vehicleId) as VehicleResult) ?? null : null)
-        })
-        .catch(() => { if (active) setDuplicate(null) })
-    }, 400)
-    return () => { active = false; clearTimeout(t) }
-  }, [step, fields.plate])
+    if (debouncedPlate !== lookupPlate) return
+    const controller = new AbortController()
+    branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(lookupPlate)}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((d: unknown) => {
+        if (controller.signal.aborted) return
+        const list = Array.isArray((d as { results?: unknown })?.results) ? (d as { results: UnifiedResult[] }).results : []
+        const match = findExactPlateMatch(list, lookupPlate)
+        setDuplicate(match ? (list.find((r) => r.kind === "vehicle" && r.vehicleId === match.vehicleId) as VehicleResult) ?? null : null)
+      })
+      .catch(() => { if (!controller.signal.aborted) setDuplicate(null) })
+    return () => controller.abort()
+  }, [step, lookupPlate, debouncedPlate])
 
   // Hata mesajı adımın en üstünde; telefonda Devam ekranın altında kaldığı için
   // yeni bir hata görünür alana kaydırılır.

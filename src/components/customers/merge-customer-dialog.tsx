@@ -31,6 +31,9 @@ import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-clos
 
 type CustomerHit = Extract<UnifiedResult, { kind: "customer" }>
 type Party = { id: string; label: string; phone: string }
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const CUSTOMER_SEARCH_DEBOUNCE_MS = 250
 const SEARCH_ENDPOINT = "/api/search/customer-vehicle"
 
 /**
@@ -213,43 +216,43 @@ function CustomerPicker({
   const [loading, setLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
 
+  const trimmedQuery = query.trim()
+  const searchEligible = trimmedQuery.length >= 1
+  const debouncedQuery = useDebouncedValue(trimmedQuery, searchEligible ? CUSTOMER_SEARCH_DEBOUNCE_MS : 0)
+
+  // Yazarken önceki cleanup isteği iptal eder; yalnız canlı ve gecikmeli sorgu eşitken ara.
   useEffect(() => {
-    if (query.trim().length < 1) {
-      const t = setTimeout(() => {
-        setResults([])
-        setLoading(false)
-        setSearchError(null)
-      }, 0)
-      return () => clearTimeout(t)
-    }
-    let active = true
-    const t = setTimeout(() => {
-      setLoading(true)
+    if (!searchEligible) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResults([])
+      setLoading(false)
       setSearchError(null)
-      branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(query.trim())}`)
-        .then((r) => {
-          if (!r.ok) throw new Error(`search ${r.status}`)
-          return r.json()
-        })
-        .then((d) => {
-          if (!active) return
-          const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
-          setResults(list.filter((x): x is CustomerHit => x.kind === "customer" && x.customerId !== excludeId))
-        })
-        .catch((err) => {
-          if (!active) return
-          setResults([])
-          setSearchError(branchFetchErrorMessage(err, "Arama yapılamadı. Tekrar deneyin."))
-        })
-        .finally(() => {
-          if (active) setLoading(false)
-        })
-    }, 250)
-    return () => {
-      active = false
-      clearTimeout(t)
+      return
     }
-  }, [query, excludeId])
+    if (debouncedQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    setLoading(true)
+    setSearchError(null)
+    branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(trimmedQuery)}`, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(`search ${r.status}`)
+        return r.json()
+      })
+      .then((d) => {
+        if (controller.signal.aborted) return
+        const list: UnifiedResult[] = Array.isArray(d?.results) ? d.results : []
+        setResults(list.filter((x): x is CustomerHit => x.kind === "customer" && x.customerId !== excludeId))
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        setResults([])
+        setSearchError(branchFetchErrorMessage(err, "Arama yapılamadı. Tekrar deneyin."))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [searchEligible, trimmedQuery, debouncedQuery, excludeId])
 
   return (
     <Combobox
