@@ -492,7 +492,7 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                 </Button>
               ) : (
                 <Form {...form}>
-                  <form onSubmit={form.handleSubmit(handleCreate)} className="space-y-3">
+                  <form noValidate onSubmit={form.handleSubmit(handleCreate)} className="space-y-3">
                     <FormField
                       control={form.control}
                       name="label"
