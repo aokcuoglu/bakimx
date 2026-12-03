@@ -7,7 +7,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
-  Car,
   Copy,
   CheckCircle2,
   Plus,
@@ -16,7 +15,7 @@ import {
   Trash2,
   ExternalLink,
 } from "lucide-react"
-import { Plate } from "@/components/shared/plate"
+import { DetailHeader } from "@/components/shared/detail-header"
 import { PassportQRCode } from "@/components/vehicles/passport-qr-code"
 import {
   DetailBlock,
@@ -253,29 +252,20 @@ export function VehiclePassport({ data }: { data: PassportData }) {
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Vehicle Header */}
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
-              <Car className="size-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Plate plate={vehicle.plate} size="lg" />
-                <h2 className="text-lg sm:text-xl font-bold text-foreground truncate">
-                  {vehicle.brand} {vehicle.model}
-                </h2>
-              </div>
-              <div className="mt-1 flex items-center gap-2 text-xs sm:text-sm text-muted-foreground flex-wrap">
-                {vehicle.vehicleType ? <span>{vehicleTypeLabel(vehicle.vehicleType)}</span> : null}
-                {vehicle.modelYear ? <span>{vehicle.modelYear}</span> : null}
-                {vehicle.color ? <span>{vehicle.color}</span> : null}
-                {vehicle.mileage ? <span>{formatMileage(vehicle.mileage)}</span> : null}
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
+      <DetailHeader
+        surface="card"
+        plate={vehicle.plate}
+        title={`${vehicle.brand} ${vehicle.model}`}
+        titleAs="h2"
+        subline={[
+          vehicle.vehicleType ? vehicleTypeLabel(vehicle.vehicleType) : null,
+          vehicle.modelYear ? String(vehicle.modelYear) : null,
+          vehicle.color,
+          vehicle.mileage ? formatMileage(vehicle.mileage) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
 
       <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
         <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">

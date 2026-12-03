@@ -9,6 +9,7 @@ import {
   bakimxOrderTransitions,
   canTransitionBakimxOrder,
   isBakimxOrderOpen,
+  OPEN_BAKIMX_ORDER_STATUSES,
   type BakimxOrderStatusValue,
 } from "./bakimx-order"
 import type { BakimxProductSummary } from "@/lib/parts/bakimx-catalog"
@@ -57,6 +58,10 @@ describe("durum geçişleri", () => {
   it("requested → shipped doğrudan yapılamaz", () => {
     expect(canTransitionBakimxOrder("requested", "shipped")).toBe(false)
     expect(canTransitionBakimxOrder("confirmed", "shipped")).toBe(true)
+  })
+
+  it("açık durumlar yalnız requested ve confirmed — şube kapatma uyarısı bunları sayar (#1200)", () => {
+    expect(OPEN_BAKIMX_ORDER_STATUSES).toEqual(["requested", "confirmed"])
   })
 
   it("shipped ve cancelled terminaldir", () => {

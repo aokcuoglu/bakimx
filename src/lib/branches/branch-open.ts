@@ -35,6 +35,15 @@ export const BRANCH_CLOSED_DIGEST = "BRANCH_CLOSED"
 /** API 403 gövdesindeki `code` değeri; istemci fetch tüketicileri bunu tanır (#1292). */
 export const BRANCH_CLOSED_CODE = "branch_closed" as const
 
+/**
+ * Sunucu çağrısının hatası kapalı-şube reddi mi? Üretimde Next hata iletisini gizler
+ * ama `digest`'i korur (#1210); `BranchClosedError` `resolveGate` tarafından çevrilmez,
+ * yani action'dan fırlar (#1345). İstemci bileşenleri de kullanır (#1231).
+ */
+export function isBranchClosedDigestError(err: unknown): boolean {
+  return err instanceof Error && (err as Error & { digest?: unknown }).digest === BRANCH_CLOSED_DIGEST
+}
+
 export class BranchClosedError extends Error {
   readonly code = BRANCH_CLOSED_CODE
   readonly digest = BRANCH_CLOSED_DIGEST

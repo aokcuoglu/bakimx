@@ -2,7 +2,13 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { PlanWriteLockedError } from "@/lib/plan"
 
-let identity: { role: string; workshopId: string; isActive: boolean; impersonatorAdminId?: string } | null
+let identity: {
+  role: string
+  workshopId: string
+  isActive: boolean
+  impersonatorAdminId?: string
+  homeWorkshopClosed?: boolean
+} | null
 let gateError: Error | null = null
 let updateCount = 1
 let written: unknown = null
@@ -49,6 +55,17 @@ describe("post-registration onboarding", () => {
     identity = { role: "manager", workshopId: "own-workshop", isActive: true }
     expect((await POST(request())).status).toBe(403)
     expect(written).toBeNull()
+  })
+
+  test("inactive account whose home workshop is closed gets 403 branch_closed (#1231)", async () => {
+    identity = { role: "owner", workshopId: "own-workshop", isActive: false, homeWorkshopClosed: true }
+    const response = await POST(request())
+    expect(response.status).toBe(403)
+    expect((await response.json()).code).toBe("branch_closed")
+    identity = { role: "owner", workshopId: "own-workshop", isActive: false, homeWorkshopClosed: false }
+    expect((await POST(request())).status).toBe(401)
+    expect(written).toBeNull()
+    expect(permission).toBeNull()
   })
 
   test("blocks impersonation and locked plans", async () => {

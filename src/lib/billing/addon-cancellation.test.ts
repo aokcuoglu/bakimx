@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   addonResumeDescription,
+  addonResumeTarget,
   ADDON_CANCEL_ERRORS,
   ADDON_CANCELLATION_KEYS,
   EMPTY_ADDON_CANCEL_STATE,
@@ -12,6 +13,7 @@ import {
   pendingCancelledKeys,
   planDueCancellations,
   serializeAddonCancellations,
+  type AddonCancelState,
   type AddonCancellationEntry,
 } from "@/lib/billing/addon-cancellation"
 import { ADDON_ORDER_KEYS, addonFeaturesFor } from "@/lib/billing/addon-pricing"
@@ -287,4 +289,48 @@ describe("addonResumeDescription (#1180)", () => {
     expect(text).not.toContain("ek şube")
     expect(text).toEndWith("Şimdi ödeme alınmaz.")
   })
+})
+
+describe("addonResumeTarget (#1219)", () => {
+  const at = new Date(now.getTime() + 20 * day)
+  const state = (over: Partial<AddonCancelState>): AddonCancelState => ({ ...EMPTY_ADDON_CANCEL_STATE, ...over })
+  const cases: { name: string; state: AddonCancelState | undefined; key: string; want: ReturnType<typeof addonResumeTarget> }[] = [
+    {
+      name: "geri alınabilir VIN iptali → 1 adet, yenileme tarihi",
+      state: state({ pending: [{ key: "vinLookup", effectiveAt: at, resumable: true }] }),
+      key: "vinLookup",
+      want: { key: "vinLookup", quantity: 1, effectiveAt: at },
+    },
+    {
+      name: "geri alınamaz OCR iptali → null",
+      state: state({ pending: [{ key: "ocrIntake", effectiveAt: at, resumable: false }] }),
+      key: "ocrIntake",
+      want: null,
+    },
+    {
+      name: "ek şube iptali adetiyle (2)",
+      state: state({ branchSlots: { cancellable: 0, pending: { quantity: 2, effectiveAt: at, resumable: true } } }),
+      key: "multiBranch",
+      want: { key: "multiBranch", quantity: 2, effectiveAt: at },
+    },
+    {
+      name: "geri alınamaz ek şube iptali → null",
+      state: state({ branchSlots: { cancellable: 0, pending: { quantity: 2, effectiveAt: at, resumable: false } } }),
+      key: "multiBranch",
+      want: null,
+    },
+    {
+      name: "başka anahtarın girdisi → null",
+      state: state({ pending: [{ key: "vinLookup", effectiveAt: at, resumable: true }] }),
+      key: "ocrIntake",
+      want: null,
+    },
+    { name: "bekleyen iptal yok → null", state: EMPTY_ADDON_CANCEL_STATE, key: "vinLookup", want: null },
+    { name: "durum yok → null", state: undefined, key: "multiBranch", want: null },
+  ]
+  for (const c of cases) {
+    test(c.name, () => {
+      expect(addonResumeTarget(c.state, c.key)).toEqual(c.want)
+    })
+  }
 })

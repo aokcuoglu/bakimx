@@ -17,7 +17,13 @@ export type BranchCloseSectionRow = {
   name: string
   city: string
   blockers: { inService: number; openAppointments: number }
-  warnings: { unpaidOrders: number; stockItems: number; lockedOutUsers: number }
+  warnings: {
+    unpaidOrders: number
+    stockItems: number
+    lockedOutUsers: number
+    openProcurementOrders: number
+    openDepotOrders: number
+  }
 }
 
 function blockerLines(row: BranchCloseSectionRow): string[] {
@@ -38,13 +44,25 @@ function warningLines(row: BranchCloseSectionRow): string[] {
   }
   if (row.warnings.stockItems > 0) lines.push(`Stokta ${row.warnings.stockItems} kalem var`)
   if (row.warnings.lockedOutUsers > 0) lines.push(`${row.warnings.lockedOutUsers} kullanıcı artık giriş yapamayacak`)
+  if (row.warnings.openProcurementOrders > 0) {
+    lines.push(
+      `${row.warnings.openProcurementOrders} açık GetirBakım siparişi var; sipariş iptal edilmez ve teslim edilmeye devam eder, ancak şube kapanınca takip edemezsiniz`,
+    )
+  }
+  if (row.warnings.openDepotOrders > 0) {
+    lines.push(
+      `${row.warnings.openDepotOrders} açık BakımX siparişi var; sipariş iptal edilmez, ancak şube kapanınca takip edemezsiniz`,
+    )
+  }
   return lines
 }
 
 /**
  * Ana şubenin "Şubeler" bölümü (#1176): kullanılmayan şube yumuşak kapatılır,
  * kullanılan şube hakkından düşer. Engeller (serviste iş emri, açık randevu)
- * onayı kaldırır; sunucu aynı kuralı kilit altında yeniden uygular.
+ * onayı kaldırır; sunucu aynı kuralı kilit altında yeniden uygular. Açık
+ * GetirBakım / BakımX depo siparişleri (#1200) yalnız uyarı satırıdır: kapatmayı
+ * engellemez, siparişler iptal edilmez ve güncellemeleri işlenmeye devam eder.
  */
 export function BranchCloseSection({
   branches,

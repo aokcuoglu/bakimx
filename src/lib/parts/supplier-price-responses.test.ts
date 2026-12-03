@@ -118,3 +118,15 @@ describe("supplier price endpoint responses", () => {
     await expect(readPurchaseResponse(Response.json({ error: 42 }, { status: 502 }))).rejects.toThrow("Sunucudan geçersiz yanıt alındı")
   })
 })
+
+describe("readOfferResponse failures", () => {
+  test("502 upstream_error without error text keeps the full retry hint", async () => {
+    const error = await readOfferResponse(Response.json({ status: "upstream_error" }, { status: 502 })).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SupplierResponseError)
+    expect((error as Error).message).toBe("Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin.")
+  })
+
+  test("502 with a Turkish error text surfaces that text", async () => {
+    await expect(readOfferResponse(Response.json({ error: "Katalog geçici olarak kapalı" }, { status: 502 }))).rejects.toThrow("Katalog geçici olarak kapalı")
+  })
+})

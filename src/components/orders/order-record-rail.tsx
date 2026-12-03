@@ -1,7 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { DetailPanel, DetailRow as Row, detail } from "@/components/orders/order-detail-surface"
+import { DetailPanel, DetailField } from "@/components/shared/detail-surface"
+import { detail } from "@/components/orders/order-detail-surface"
 import { cn } from "@/lib/utils"
 import { formatFuelLevel } from "@/lib/fuel-level"
 import { formatDate } from "@/lib/utils-client"
@@ -33,45 +34,45 @@ export function OrderRecordRail({
         <div className={detail.kvCols}>
           {/* SOL: müşteri ve iletişim */}
           <div>
-            <Row label="Müşteri">
+            <DetailField label="Müşteri">
               <Link href={`/customers/${order.customer.id}`} className={cn(detail.hit, "text-primary hover:underline")}>
                 {customerName}
               </Link>
               {order.customer.type === "corporate" && order.customer.contactName ? (
                 <p className="text-xs text-muted-foreground">Yetkili: {order.customer.contactName}</p>
               ) : null}
-            </Row>
-            <Row label="Telefon">
+            </DetailField>
+            <DetailField label="Telefon">
               <a href={`tel:${order.customer.phone}`} className={cn(detail.hit, "text-primary hover:underline")}>
                 {order.customer.phone}
               </a>
-            </Row>
+            </DetailField>
             {order.customer.email ? (
-              <Row label="E-posta">
+              <DetailField label="E-posta">
                 <a href={`mailto:${order.customer.email}`} className={cn(detail.hit, "break-all text-primary hover:underline")}>
                   {order.customer.email}
                 </a>
-              </Row>
+              </DetailField>
             ) : null}
-            {order.intake.approvedAt ? <Row label="Müşteri onayı">{formatDate(order.intake.approvedAt)}</Row> : null}
+            {order.intake.approvedAt ? <DetailField label="Müşteri onayı">{formatDate(order.intake.approvedAt)}</DetailField> : null}
           </div>
           {/* SAĞ: araç ve kabuldeki durumu */}
           <div>
-            <Row label="Araç">
+            <DetailField label="Araç">
               <Link href={`/vehicles/${order.vehicle.id}`} className={cn(detail.hit, "text-primary hover:underline")}>
                 {vehicle}
               </Link>
-            </Row>
+            </DetailField>
             {order.vehicle.vin ? (
-              <Row label="Şase">
+              <DetailField label="Şase">
                 <span className="font-mono text-sm">{order.vehicle.vin}</span>
-              </Row>
+              </DetailField>
             ) : null}
             {mileage != null && (
-              <Row label="Kilometre">{mileage.toLocaleString("tr-TR")} km</Row>
+              <DetailField label="Kilometre">{mileage.toLocaleString("tr-TR")} km</DetailField>
             )}
             {order.intake.fuelLevelAtIntake != null && (
-              <Row label="Yakıt">{formatFuelLevel(order.intake.fuelLevelAtIntake)}</Row>
+              <DetailField label="Yakıt">{formatFuelLevel(order.intake.fuelLevelAtIntake)}</DetailField>
             )}
           </div>
         </div>

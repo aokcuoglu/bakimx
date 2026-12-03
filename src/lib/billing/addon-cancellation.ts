@@ -295,6 +295,26 @@ export type AddonCancelState = {
   branchSlots: BranchSlotCancelView
 }
 
+/** "İptali geri al" onayının hedefi (#1219): anahtar, geri alınacak adet ve yenileme tarihi. */
+export type AddonResumeTarget = { key: AddonOrderKey; quantity: number; effectiveAt: Date }
+
+/**
+ * Satırdaki "İptali geri al" onayına ne gösterileceği (#1219). Yalnız bekleyen
+ * iptal geri alınabiliyorsa dolu: ek şube hakkı adetini `branchSlots.pending`ten,
+ * hesap lisansı anahtarları 1 adetle `pending`ten alır; aksi halde null.
+ */
+export function addonResumeTarget(state: AddonCancelState | undefined, key: string): AddonResumeTarget | null {
+  if (!state) return null
+  if (key === "multiBranch") {
+    const pending = state.branchSlots.pending
+    if (!pending?.resumable) return null
+    return { key: "multiBranch", quantity: pending.quantity, effectiveAt: pending.effectiveAt }
+  }
+  const pending = state.pending.find((p) => p.key === key)
+  if (!pending?.resumable) return null
+  return { key: pending.key, quantity: 1, effectiveAt: pending.effectiveAt }
+}
+
 export const EMPTY_ADDON_CANCEL_STATE: AddonCancelState = {
   cancellable: [],
   pending: [],

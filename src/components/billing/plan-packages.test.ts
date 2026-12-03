@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { PlanPackages } from "./plan-packages"
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { getPublicAddonOffers } from "@/lib/plans-catalog"
 import { resolveAddonRowViews } from "@/lib/billing/addon-row-state"
 
@@ -95,4 +96,26 @@ test("ayarlar satırları atlama kimliği taşır, herkese açık sayfa taşıma
   )
   expect(withNotice).toContain('href="#ayarlar-ek-ozellik-ocrIntake"')
   expect(withNotice).toContain("satırına git")
+})
+
+test("iptali bekleyen VIN satırı 'İptali geri al'ı gösterir; onay penceresi tıklanmadan çizilmez (#1219)", () => {
+  const effectiveAt = new Date(Date.now() + 86_400_000 * 20)
+  // Satır eylemi `useRouter` kullanır; uygulama yönlendiricisi bağlamı olmadan çizilmez.
+  const html = renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance }, createElement(PlanPackages, {
+      ...common,
+      ownedTier: "pro",
+      presentation: "settings",
+      checkoutBasePath: "/checkout",
+      onCancelAddon: () => {},
+      addonCancel: {
+        cancellable: [],
+        pending: [{ key: "vinLookup", effectiveAt, resumable: true }],
+        branchSlots: { cancellable: 0, pending: null },
+      },
+    })),
+  )
+  expect(html).toContain("İptali geri al")
+  expect(html).toContain("İptal edilecek")
+  expect(html).not.toContain("yenilemeye dahil edilir ve ücretlendirilir")
 })

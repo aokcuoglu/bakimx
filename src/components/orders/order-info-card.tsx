@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { DetailPanel, DetailRow, detail } from "@/components/orders/order-detail-surface"
+import { DetailPanel, DetailField } from "@/components/shared/detail-surface"
+import { detail } from "@/components/orders/order-detail-surface"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { ARRIVAL_REASON_ORDER, ARRIVAL_REASONS, arrivalReasonLabel } from "@/lib/constants"
 import { isOrderLocked } from "@/lib/status-transitions"
@@ -112,15 +113,15 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
               <InfoRow label="Teknisyen (eski)" value={order.technicianName} />
             )}
             {order.notes && (
-              <DetailRow label="Notlar" stack>
+              <DetailField label="Notlar" stack>
                 {order.notes}
-              </DetailRow>
+              </DetailField>
             )}
           </div>
 
           {/* SAĞ: fatura ve geliş nedeni. */}
           <div>
-            <DetailRow label="Fatura Numarası">
+            <DetailField label="Fatura Numarası">
               <span className="flex items-center justify-end gap-2">
                 <span className="font-mono text-sm">{order.invoiceNo || "—"}</span>
                 {invoiceEditable && (
@@ -140,12 +141,12 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
                   </Tooltip>
                 )}
               </span>
-            </DetailRow>
+            </DetailField>
             <InfoRow
               label="Fatura Tarihi"
               value={order.invoiceDate ? formatDate(order.invoiceDate) : "—"}
             />
-            <DetailRow label="Servise Geliş Nedeni">
+            <DetailField label="Servise Geliş Nedeni">
               {locked ? (
                 <span>{arrivalReasonLabel(order.arrivalReason)}</span>
               ) : (
@@ -157,7 +158,7 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
                   </SelectContent>
                 </Select>
               )}
-            </DetailRow>
+            </DetailField>
           </div>
         </div>
         </div>
@@ -193,8 +194,8 @@ export function OrderInfoCard({ order }: { order: OrderDetailData }) {
 
 function InfoRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <DetailRow label={label}>
+    <DetailField label={label}>
       <span className={cn(mono && "font-mono text-sm")}>{value}</span>
-    </DetailRow>
+    </DetailField>
   )
 }

@@ -15,7 +15,14 @@ import { LOW_CONFIDENCE_THRESHOLD } from "@/lib/ocr/types"
 import { prepareRegistrationImage } from "@/lib/ocr/prepare-registration-image"
 import { formatPhoneTR } from "@/lib/format"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import {
+  readRegistrationConfirmResponse,
+  readRegistrationOcrResponse,
+  REGISTRATION_IMAGE_READ_MESSAGE,
+  REGISTRATION_READ_NETWORK_MESSAGE,
+  type RegistrationConfirmResponse,
+} from "@/lib/ocr/registration-capture-responses"
 import { userErrorMessage } from "@/lib/user-error"
 
 type Step = "upload" | "processing" | "confirm" | "saving"
@@ -28,18 +35,7 @@ const PROVIDER_LABELS: Record<OcrProviderName, string> = {
   anthropic: "Claude Vision",
 }
 
-type SaveResult = {
-  customerId: string
-  vehicleId: string
-  customerCreated: boolean
-  vehicleCreated: boolean
-  vehicleCustomerChanged: boolean
-  customerName: string
-  vehicleLabel: string
-  catalogLinked?: boolean
-  intakeUrl: string
-  warnings?: string[]
-}
+type SaveResult = RegistrationConfirmResponse
 
 type FieldConfig = {
   key: string
@@ -127,44 +123,38 @@ export function SmartCaptureRegistration() {
           }),
         })
 
-        const data = await res.json()
-
-        if (!res.ok) {
-          setError(data.error || "Ruhsat okuma başarısız oldu")
-          setStep("upload")
-          return
-        }
+        const data = await readRegistrationOcrResponse(res)
 
         // Adil kullanım eşiği (%80/%90/son hak) — sunucu yalnız eşikte gönderir (#1051).
         notifyOcrFairUse(data.notice)
-        setOcrResult(data.result)
+        setOcrResult(data.result as Record<string, OcrFieldConfidence>)
         setOcrLogId(data.ocrLogId)
-        setOcrProvider(data.provider || null)
+        setOcrProvider((data.provider || null) as OcrProviderName | null)
         if (data.previewDataUrl) {
           setImagePreview(data.previewDataUrl)
         }
         setConfirmedFields({
-          plate: data.result.plate.value,
-          vin: data.result.vin.value,
-          ownerName: data.result.ownerName.value,
-          ownerSurname: data.result.ownerSurname.value,
-          identityOrTaxNumber: data.result.identityOrTaxNumber?.value || "",
+          plate: data.result.plate?.value ?? "",
+          vin: data.result.vin?.value ?? "",
+          ownerName: data.result.ownerName?.value ?? "",
+          ownerSurname: data.result.ownerSurname?.value ?? "",
+          identityOrTaxNumber: data.result.identityOrTaxNumber?.value ?? "",
           phone: "",
-          brand: data.result.brand.value,
-          model: data.result.model.value,
-          vehicleType: data.result.vehicleType.value,
-          modelYear: data.result.modelYear.value,
-          engineNo: data.result.engineNo.value,
-          registrationDate: data.result.registrationDate.value,
+          brand: data.result.brand?.value ?? "",
+          model: data.result.model?.value ?? "",
+          vehicleType: data.result.vehicleType?.value ?? "",
+          modelYear: data.result.modelYear?.value ?? "",
+          engineNo: data.result.engineNo?.value ?? "",
+          registrationDate: data.result.registrationDate?.value ?? "",
         })
         setStep("confirm")
       } catch (err) {
-        setError(branchFetchErrorMessage(err, "Bağlantı hatası. Lütfen tekrar deneyin."))
+        setError(userErrorMessage(err, REGISTRATION_READ_NETWORK_MESSAGE))
         setStep("upload")
       }
     }
     reader.onerror = () => {
-      setError("Görsel dosyası okunamadı")
+      setError(REGISTRATION_IMAGE_READ_MESSAGE)
       setStep("upload")
     }
     reader.readAsDataURL(preparedFile)
@@ -188,18 +178,12 @@ export function SmartCaptureRegistration() {
         }),
       })
 
-      const data = await res.json()
-
-      if (!res.ok) {
-        setError(data.error || "Kayıt sırasında hata oluştu")
-        setStep("confirm")
-        return
-      }
+      const data = await readRegistrationConfirmResponse(res)
 
       setSaveResult(data)
       setStep("confirm")
     } catch (err) {
-      setError(branchFetchErrorMessage(err, "Kayıt sırasında bağlantı hatası"))
+      setError(userErrorMessage(err, "Kayıt sırasında bağlantı hatası"))
       setStep("confirm")
     }
   }
@@ -443,8 +427,8 @@ export function SmartCaptureRegistration() {
 
         {error && (
           <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         <div className="flex flex-col sm:flex-row gap-3">

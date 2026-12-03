@@ -11,6 +11,7 @@ import {
   bakimxBulkPriceSchema,
   bakimxBulkStockSchema,
   bakimxProductInputSchema,
+  vehicleTypeIdsForScope,
 } from "@/lib/validations/bakimx-product"
 import {
   applyPricePercent,
@@ -101,6 +102,7 @@ function toWriteInput(input: {
   fitmentScope?: string
   vehicleTypeIds?: number[]
 }): BakimxProductWriteInput & { fitmentScope: "universal" | "vehicle_linked"; vehicleTypeIds: number[] } {
+  const fitmentScope = input.fitmentScope === "vehicle_linked" ? "vehicle_linked" : "universal"
   return {
     sku: input.sku,
     name: input.name,
@@ -121,8 +123,8 @@ function toWriteInput(input: {
     backorderable: input.backorderable,
     leadTimeDays: input.leadTimeDays,
     isActive: input.isActive,
-    fitmentScope: (input.fitmentScope === "vehicle_linked" ? "vehicle_linked" : "universal") as "universal" | "vehicle_linked",
-    vehicleTypeIds: input.vehicleTypeIds || [],
+    fitmentScope,
+    vehicleTypeIds: vehicleTypeIdsForScope(fitmentScope, input.vehicleTypeIds || []),
   }
 }
 

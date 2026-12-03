@@ -26,6 +26,7 @@ import { typedResolver } from "@/lib/validations/resolver"
 import {
   bakimxProductFormSchema,
   type BakimxProductFormValues,
+  vehicleTypeIdsForScope,
 } from "@/lib/validations/bakimx-product"
 import { BAKIMX_CATEGORIES, parseOemNumbers } from "@/lib/catalog/bakimx-catalog"
 import { bpsToPercent, formatKurus, grossFromNetKurus, kurusToLira, liraToKurus, percentToBps } from "@/lib/money"
@@ -162,7 +163,7 @@ export function CatalogProductForm({
       leadTimeDays: leadTimeDays == null ? null : Math.trunc(leadTimeDays),
       isActive: values.isActive,
       fitmentScope: values.fitmentScope,
-      vehicleTypeIds: values.vehicleTypeIds,
+      vehicleTypeIds: vehicleTypeIdsForScope(values.fitmentScope, values.vehicleTypeIds),
     }
 
     startTransition(async () => {
@@ -604,7 +605,16 @@ export function CatalogProductForm({
                 <FormItem>
                   <FormLabel>Kapsam</FormLabel>
                   <FormControl>
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value}
+                      onValueChange={(next) => {
+                        field.onChange(next)
+                        if (next === "universal") {
+                          form.setValue("vehicleTypeIds", [], { shouldDirty: true })
+                          form.clearErrors("vehicleTypeIds")
+                        }
+                      }}
+                    >
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -632,7 +642,10 @@ export function CatalogProductForm({
                     <FormControl>
                       <VehicleTypeSelector
                         ref={field.ref}
-                        aria-labelledby="vehicle-type-ids-label" selectedIds={field.value} onChange={field.onChange} />
+                        aria-labelledby="vehicle-type-ids-label"
+                        selectedIds={field.value}
+                        onChange={field.onChange}
+                      />
                     </FormControl>
                     <FormDescription>
                       Marka ve modeli arayıp araç tipini ekleyin. Ürün yalnız eklenen araçlarda görünür.
