@@ -14,10 +14,14 @@ import { fetchGlobalSearchResults, fetchOrderSearchResults, resultHref, type Ord
 import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import type { UnifiedResult } from "@/lib/search/unified-results"
 import { trIncludes } from "@/lib/tr-search"
+import { searchKeyChanged } from "@/lib/search-query"
 import type { GatedFeature } from "@/lib/plan"
 import { lockedFeatureLabels } from "@/lib/feature-catalog"
 import { cn } from "@/lib/utils"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import styles from "./global-search-box.module.css"
+
+const GLOBAL_SEARCH_DEBOUNCE_MS = 250
 
 export type SearchDestination = {
   href: string
@@ -77,24 +81,28 @@ export function GlobalSearch({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [onOpenChange])
 
+  const trimmedQuery = query.trim()
+  const searchEligible = open && trimmedQuery.length >= 2
+  const debouncedQuery = useDebouncedValue(trimmedQuery, searchEligible ? GLOBAL_SEARCH_DEBOUNCE_MS : 0)
+
+  // Yazarken önceki cleanup isteği iptal eder; yalnız canlı ve gecikmeli sorgu eşitken ara.
   useEffect(() => {
-    const q = query.trim()
-    if (!open || q.length < 2) return
-    let active = true
-    const timeout = setTimeout(async () => {
+    if (!searchEligible || debouncedQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    void (async () => {
       const [foundRecords, foundOrders] = isTechRole
         ? [[], []] as [UnifiedResult[], OrderSearchResult[]]
-        : await Promise.all([fetchGlobalSearchResults(q), fetchOrderSearchResults(q)])
-      if (!active) return
+        : await Promise.all([
+            fetchGlobalSearchResults(trimmedQuery, controller.signal),
+            fetchOrderSearchResults(trimmedQuery, controller.signal),
+          ])
+      if (controller.signal.aborted) return
       setRecords(foundRecords)
       setOrders(foundOrders)
       setLoading(false)
-    }, 250)
-    return () => {
-      active = false
-      clearTimeout(timeout)
-    }
-  }, [open, query, isTechRole])
+    })()
+    return () => controller.abort()
+  }, [searchEligible, trimmedQuery, debouncedQuery, isTechRole])
 
   function changeOpen(next: boolean) {
     onOpenChange(next)
@@ -110,6 +118,7 @@ export function GlobalSearch({
 
   function changeQuery(value: string) {
     setQuery(value)
+    if (!searchKeyChanged(query, value)) return
     setRecords([])
     setOrders([])
     setLoading(value.trim().length >= 2)

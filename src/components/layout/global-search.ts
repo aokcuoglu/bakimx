@@ -18,11 +18,11 @@ export function resultHref(result: UnifiedResult): string {
  * non-ok yanıt veya beklenmeyen gövdede sessizce `[]` döner (arama kutusu
  * çalışmaya devam etsin).
  */
-export async function fetchGlobalSearchResults(query: string): Promise<UnifiedResult[]> {
+export async function fetchGlobalSearchResults(query: string, signal?: AbortSignal): Promise<UnifiedResult[]> {
   const q = query.trim()
   if (!q) return []
   try {
-    const res = await branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
+    const res = await branchFetch(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal })
     if (!res.ok) return []
     const data = await res.json()
     return Array.isArray(data?.results) ? (data.results as UnifiedResult[]) : []
@@ -31,11 +31,11 @@ export async function fetchGlobalSearchResults(query: string): Promise<UnifiedRe
   }
 }
 
-export async function fetchOrderSearchResults(query: string): Promise<OrderSearchResult[]> {
+export async function fetchOrderSearchResults(query: string, signal?: AbortSignal): Promise<OrderSearchResult[]> {
   const q = query.trim()
   if (q.length < 2) return []
   try {
-    const res = await branchFetch(`${ORDER_SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`)
+    const res = await branchFetch(`${ORDER_SEARCH_ENDPOINT}?q=${encodeURIComponent(q)}`, { signal })
     if (!res.ok) return []
     const data = await res.json()
     return Array.isArray(data?.results) ? (data.results as OrderSearchResult[]) : []
