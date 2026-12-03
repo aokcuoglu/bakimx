@@ -64,7 +64,7 @@ const CONTAINER_TAGS = new Set([
   "DropdownMenuContent",
   "SelectContent",
   "DetailPanel",
-  // Dosya-yerel Card sarmalayıcısı (customer-detail.tsx)
+  // Dosya-yerel Card sarmalayıcısı (vehicle-detail.tsx, vehicle-passport.tsx; #1394'te kalkar)
   "SectionCard",
 ])
 // Diyalog kabuğu (18px) önceki kapları sıfırlar ve kendisi tek kap olur; içindeki kutu iç kutudur.
