@@ -154,12 +154,12 @@ export async function applyExternalProcurementProjection(
  * Trusted application boundary. Callers must derive workshop/user identity from
  * requireWritableWorkshop("parts.purchase"), never from a request body.
  */
-export async function startExternalProcurement(client: ProcurementProviderClient, input: StartProcurementInput) {
+export async function startExternalProcurement(client: ProcurementProviderClient, input: StartProcurementInput, database: typeof prisma = prisma) {
   if (input.quantity <= 0 || input.quantity > MAX_PROCUREMENT_LINE_QUANTITY || !Number.isInteger(input.quantity)) {
     throw new Error("Invalid procurement quantity")
   }
   const requestHash = procurementRequestHash(input)
-  const existing = await prisma.externalProcurementOrder.findUnique({
+  const existing = await database.externalProcurementOrder.findUnique({
     where: { provider_workshopId_idempotencyKey: {
       provider: client.provider, workshopId: input.workshopId, idempotencyKey: input.idempotencyKey,
     } }, include: { items: true },
@@ -171,7 +171,7 @@ export async function startExternalProcurement(client: ProcurementProviderClient
 
   let local = existing
   if (!local) try {
-    local = await prisma.$transaction(async (tx) => {
+    local = await database.$transaction(async (tx) => {
       // Yeni talep kapalı şubeye açılmaz (#1192). Projeksiyon/webhook/süpürme
       // bilerek açık kalır: kapanmadan önce başlamış siparişler güncellenmeye devam eder.
       await assertBranchOpenTx(tx, input.workshopId)
@@ -208,7 +208,7 @@ export async function startExternalProcurement(client: ProcurementProviderClient
     if ((error as { code?: string })?.code !== "P2002") throw error
     // Both the idempotency key and the item relation are unique. A concurrent
     // retry may have created the same attempt while this transaction ran.
-    local = await prisma.externalProcurementOrder.findUnique({
+    local = await database.externalProcurementOrder.findUnique({
       where: { provider_workshopId_idempotencyKey: {
         provider: client.provider, workshopId: input.workshopId, idempotencyKey: input.idempotencyKey,
       } }, include: { items: true },
@@ -238,7 +238,7 @@ export async function startExternalProcurement(client: ProcurementProviderClient
       // The same provider idempotency key safely reconciles an ambiguous first attempt.
       result = await client.createOrder(order)
     }
-    return await prisma.$transaction(async (tx) => {
+    return await database.$transaction(async (tx) => {
       await applyExternalProcurementProjection(tx, local.id, result.order)
       return tx.externalProcurementOrder.findUniqueOrThrow({ where: { id: local.id }, include: { items: true } })
     })
@@ -246,14 +246,14 @@ export async function startExternalProcurement(client: ProcurementProviderClient
     // A definite rejection created nothing: release the item for a new quote and
     // a new Idempotency-Key, as the contract asks after an order-creation 409.
     if (error instanceof ProcurementProviderError && (requiresProcurementReconfirmation(error.code) || releasesProcurementAttempt(error))) {
-      await prisma.externalProcurementOrder.delete({ where: { id: local.id } })
+      await database.externalProcurementOrder.delete({ where: { id: local.id } })
       throw error
     }
     // The provider may have created an order before a timeout. Keep this local
     // attempt and its key so the next user retry can replay the remote result.
     if (error instanceof ProcurementProviderError && error.retryable) throw error
     const code = error instanceof ProcurementProviderError ? error.code : "PROVIDER_UNAVAILABLE"
-    await prisma.externalProcurementOrder.update({
+    await database.externalProcurementOrder.update({
       where: { id: local.id }, data: { partnerStatus: "FAILED", failureCode: code, failedAt: new Date() },
     })
     throw error

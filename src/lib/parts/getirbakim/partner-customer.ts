@@ -7,6 +7,17 @@
  * atölye kimliğidir (şube düzeyi) — istemciden gelen hiçbir veri bu başlığa
  * giremez; çağıranlar kimliği `requireAuth()` / route kapısından geçirir.
  *
+ * ORGANİZASYON mu ŞUBE mi (#1347): ŞUBE. Her şube ayrı bir `Workshop` satırıdır
+ * (`organizationId` yalnızca onları gruplar) ve sevk adresi, cari/kredi, sipariş
+ * kaydı şube düzeyindedir. GetirBakım sözleşmesi müşteriyi "a workshop" olarak
+ * tanımlar ve iskontoyu müşteri başına tutar (partner-order-contract, Customer
+ * reference). Organizasyon kimliği gönderilseydi şubeler tek iskonto havuzuna
+ * toplanır, sipariş eşleşmesi (workshopId + idempotencyKey) şube sınırını aşardı.
+ * AÇIK SORU (sahip/GetirBakım teyidi): sözleşme "workshop"un şube mi işletme mi
+ * olduğunu belirtmiyor; her şube ayrı referans kaydeder (partner başına 5000 sınır).
+ * Davranış değişmedi; işletme düzeyinde tek iskonto istenirse yalnızca burada
+ * üretilen kimlik değiştirilmelidir.
+ *
  * FAIL-SOFT: kimlik beklenen biçimde değilse başlık hiç gönderilmez ve partner
  * varsayılan fiyatı döner. Bu modül fırlatmaz ve değeri loga yazmaz.
  */

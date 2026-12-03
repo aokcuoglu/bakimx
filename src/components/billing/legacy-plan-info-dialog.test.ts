@@ -71,6 +71,28 @@ test("pencere yalnız bilgi: onay, fatura alanı ve dönem seçimi yok; plan yö
   expect(read("src/app/(app)/settings/plans/page.tsx")).toContain("workshopAddons={workshop.addons}")
 })
 
+test("koltuk kullanımı yeni hakkı aşıyorsa uyarı ve Üyeler bağlantısı çıkar (#1432)", () => {
+  const info = legacyPlanManageInfo({ ownedTier: "premium", currentPeriodEnd: PERIOD_END, addons: [], now: NOW })!
+  const html = renderToStaticMarkup(
+    createElement(LegacyPlanInfoContent, { planName: "Paket", info, seatUsage: { activeUsers: 7, pendingInvites: 1 } }),
+  ).replaceAll("&#x27;", "'")
+  expect(html).toContain("Kullanıcı hakkı aşılıyor")
+  expect(html).toContain("Şu an 8 kullanıcı hakkı kullanılıyor (aktif kullanıcılar ve bekleyen davetler). Servis Paketi 5 kullanıcıyla gelir.")
+  expect(html).toContain("2 kullanıcı pasifleşir, en yeni 1 bekleyen davet iptal edilir")
+  expect(html).toContain("Kimin açık kalacağını satın almadan önce Üyeler sayfasından düzenleyebilirsiniz.")
+  expect(html).toContain("Üyeler sayfasına git")
+  expect(html).toContain('href="/settings/members-and-teams/members"')
+})
+
+test("koltuk kullanımı sınırdaysa ya da verilmediyse uyarı çizilmez (#1432)", () => {
+  const info = legacyPlanManageInfo({ ownedTier: "premium", currentPeriodEnd: PERIOD_END, addons: [], now: NOW })!
+  const at = renderToStaticMarkup(
+    createElement(LegacyPlanInfoContent, { planName: "Paket", info, seatUsage: { activeUsers: 4, pendingInvites: 1 } }),
+  )
+  expect(at).not.toContain("Kullanıcı hakkı aşılıyor")
+  expect(render([])).not.toContain("Kullanıcı hakkı aşılıyor")
+})
+
 test("kapanacak ek özellik satırı telefonda fiyatı adın altına dizer (#1433)", () => {
   const html = render([])
   expect(html).toContain("flex flex-col")
