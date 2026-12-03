@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { TOAST_TOP_LANE_PX } from "@/components/ui/toast-layer"
+
 const read = (p: string) => readFileSync(p, "utf8")
 
 describe("alt sayfa kapatma düğmesi (#1060)", () => {
@@ -45,7 +47,8 @@ describe("klavyeye duyarlı alt sayfa (#1092)", () => {
 
   test("tam boy, Sheet tabanının data-[side=bottom]:h-auto sınıfını aynı variantla ezer", () => {
     expect(read("src/components/ui/sheet.tsx")).toContain("data-[side=bottom]:h-auto")
-    expect(sheet).toContain('size === "full" ? "data-[side=bottom]:h-[calc(100dvh-2.5rem)]" : "max-h-[85vh]"')
+    expect(sheet).toContain('"data-[side=bottom]:h-[calc(100dvh-var(--bottom-sheet-top-gap))]"')
+    expect(sheet).toContain('"max-h-[85vh]"')
     expect(sheet).toContain('export type BottomSheetSize = "auto" | "full"')
     expect(sheet).toContain('size = "auto"')
   })
@@ -129,5 +132,19 @@ describe("alt sayfa odak kipi (#1099)", () => {
   test("PartAddForm: marka listesi alt sayfada yukarı dönmez (SHEET_COLLISION)", () => {
     expect(partForm).toContain('collisionAvoidance={surface === "sheet" ? SHEET_COLLISION : undefined}')
     expect(partForm).toContain("SHEET_COLLISION")
+  })
+})
+
+describe("tam boy alt sayfa toast şeridinin altından başlar (#1333)", () => {
+  const sheet = read("src/components/shared/bottom-sheet.tsx")
+
+  test("<1024px üst pay = TOAST_TOP_LANE_PX, ≥1024px eski pay", () => {
+    expect(TOAST_TOP_LANE_PX).toBe(72)
+    expect(sheet).toContain(`[--bottom-sheet-top-gap:calc(${TOAST_TOP_LANE_PX}px+env(safe-area-inset-top))]`)
+    expect(sheet).toContain("lg:[--bottom-sheet-top-gap:max(2.5rem,env(safe-area-inset-top)+0.75rem)]")
+  })
+
+  test("klavye açıkken hesaplanan yükseklik de aynı payı kullanır", () => {
+    expect(sheet).toContain("height: `calc(${box.available}px - ${FULL_TOP_GAP_VAR})`")
   })
 })
