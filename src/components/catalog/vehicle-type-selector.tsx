@@ -13,6 +13,8 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { toast } from "sonner"
+import { z } from "zod"
+import { readJsonObject } from "@/lib/http/json-response"
 import { partSearchIncludes, trIncludes } from "@/lib/tr-search"
 import { MODEL_SEARCH_DEBOUNCE_MS, modelHintText } from "@/lib/catalog/model-search"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
@@ -91,12 +93,23 @@ export function modelLoadState(
   return settled.q === query.trim() ? "ready" : "searching"
 }
 
+const catalogOptionSchema = z.object({ id: z.number(), name: z.string() })
+const modelsResponseSchema = z.object({ models: z.array(catalogOptionSchema), hasMore: z.unknown().optional() })
+const brandsResponseSchema = z.object({ brands: z.array(catalogOptionSchema).optional() })
+const typesResponseSchema = z.object({ types: z.array(catalogOptionSchema).optional() })
+const namesResponseSchema = z.object({ names: z.record(z.string(), z.string()).optional() })
+
 /** Model yanıtı: ok değil, JSON değil ya da beklenen şekilde değilse hata sayılır (boş liste sanılmaz). */
 export async function parseModelsResponse(res: Response): Promise<{ models: CatalogOption[]; hasMore: boolean }> {
   if (!res.ok) throw new Error(`Araç kataloğu isteği başarısız (${res.status})`)
-  const data = (await res.json()) as { models?: unknown; hasMore?: unknown } | null
-  if (!Array.isArray(data?.models)) throw new Error("Araç kataloğu model yanıtı geçersiz")
-  return { models: data.models as CatalogOption[], hasMore: data.hasMore === true }
+  const data = await readJsonObject(res, modelsResponseSchema)
+  return { models: data.models, hasMore: data.hasMore === true }
+}
+
+/** Model açılır listesinin boş metni: hata ayrıca satır içi uyarıda duyurulur, burada nötr kalır. */
+export function modelEmptyText(state: "idle" | "loading" | "searching" | "ready", failed: boolean): string {
+  if (state === "searching" || state === "loading") return "Aranıyor…"
+  return failed ? "" : "Model bulunamadı"
 }
 
 /** Satır kaldırılınca odak: aynı sıradaki (bir sonraki) satır, yoksa öncekine, o da yoksa null. */
@@ -205,7 +218,8 @@ function CatalogCombobox({
         </span>
       )}
       <ComboboxContent>
-        <ComboboxEmpty>{emptyText}</ComboboxEmpty>
+        {/* Boş metin yoksa (model yükleme hatası) boş şerit çizilmez; hata satır içi alert'te. */}
+        {emptyText ? <ComboboxEmpty>{emptyText}</ComboboxEmpty> : null}
         <ComboboxList>
           {(o: CatalogOption) => (
             <ComboboxItem key={o.id} value={o}>
@@ -222,10 +236,13 @@ function CatalogCombobox({
 /** Tek kimlik: aynı kesintide paralel yüklemeler tek toast gösterir. */
 const CATALOG_LOAD_ERROR_TOAST_ID = "vehicle-catalog-load-error"
 
-async function loadCatalog<T>(url: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal })
+export async function readCatalogResponse<T>(res: Response, schema: z.ZodType<T>, url: string): Promise<T> {
   if (!res.ok) throw new Error(`Araç kataloğu isteği başarısız (${res.status}): ${url}`)
-  return (await res.json()) as T
+  return readJsonObject(res, schema)
+}
+
+async function loadCatalog<T>(url: string, signal: AbortSignal, schema: z.ZodType<T>): Promise<T> {
+  return readCatalogResponse(await fetch(url, { signal }), schema, url)
 }
 
 function reportLoadError(label: string, error: unknown) {
@@ -260,7 +277,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   // unmount) yükleme sessizce biter ve state'e yazmaz.
   const fetchBrands = async (signal: AbortSignal) => {
     try {
-      const data = await loadCatalog<{ brands?: CatalogOption[] }>("/api/admin/vehicle-catalog/brands", signal)
+      const data = await loadCatalog("/api/admin/vehicle-catalog/brands", signal, brandsResponseSchema)
       if (signal.aborted) return
       setBrands(data.brands || [])
     } catch (error) {
@@ -293,9 +310,10 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const fetchTypes = async (modelId: number, signal: AbortSignal) => {
     setLoadingTypes(true)
     try {
-      const data = await loadCatalog<{ types?: CatalogOption[] }>(
+      const data = await loadCatalog(
         `/api/admin/vehicle-catalog/types?modelId=${modelId}`,
         signal,
+        typesResponseSchema,
       )
       if (signal.aborted) return
       setTypes(data.types || [])
@@ -310,9 +328,10 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
   const fetchTypeNames = async (signal: AbortSignal) => {
     if (selectedIds.length === 0) return
     try {
-      const data = await loadCatalog<{ names?: Record<number, string> }>(
+      const data = await loadCatalog(
         `/api/admin/vehicle-catalog/types?ids=${selectedIds.join(",")}`,
         signal,
+        namesResponseSchema,
       )
       if (signal.aborted) return
       setTypeNames((prev) => ({ ...prev, ...(data.names || {}) }))
@@ -431,13 +450,7 @@ export function VehicleTypeSelector({ selectedIds, onChange, id, ref, "aria-labe
             value={selectedModel}
             onValueChange={handleModelChange}
             placeholder={modelPlaceholder(selectedBrand != null, loadingModels)}
-            emptyText={
-              modelState === "searching" || modelState === "loading"
-                ? "Aranıyor…"
-                : modelsError
-                  ? MODEL_LOAD_ERROR_TEXT
-                  : "Model bulunamadı"
-            }
+            emptyText={modelEmptyText(modelState, modelsError)}
             statusText={modelStatusText(modelState, modelsError, models.length, modelHint)}
             ariaLabel="Model"
             disabled={!selectedBrand || loadingModels}

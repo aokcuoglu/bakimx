@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { describe, expect, test } from "bun:test"
 import { modelHintText } from "@/lib/catalog/model-search"
 import { existsSync, readFileSync } from "node:fs"
@@ -14,6 +15,8 @@ import {
   modelLoadState,
   nextFocusAfterRemove,
   parseModelsResponse,
+  modelEmptyText,
+  readCatalogResponse,
   typeRowLabel,
 } from "./vehicle-type-selector"
 
@@ -260,5 +263,24 @@ describe("#1344 araç tipi seçici kusurları", () => {
     const source = readFileSync(SELECTOR, "utf8")
     expect(source.match(/^\s+clearOnSelect$/gm)).toHaveLength(1)
     expect(source).toContain("inputValue: text")
+  })
+})
+
+describe("#1421 araç tipi seçici hata yolu", () => {
+  test("modelEmptyText: hata varken açılır liste nötr kalır (tek canlı bölge satır içi uyarı)", () => {
+    expect(modelEmptyText("ready", true)).toBe("")
+    expect(modelEmptyText("ready", false)).toBe("Model bulunamadı")
+    expect(modelEmptyText("loading", true)).toBe("Aranıyor…")
+    expect(modelEmptyText("searching", false)).toBe("Aranıyor…")
+  })
+
+  test("readCatalogResponse: 200 HTML (oturum düştü) ortak geçersiz-yanıt yoluna düşer", async () => {
+    const schema = z.object({ brands: z.array(z.object({ id: z.number(), name: z.string() })).optional() })
+    const html = new Response("<html>login</html>", { status: 200, headers: { "content-type": "text/html" } })
+    await expect(readCatalogResponse(html, schema, "/x")).rejects.toThrow("Sunucudan geçersiz yanıt")
+    await expect(readCatalogResponse(new Response("x", { status: 500 }), schema, "/x")).rejects.toThrow("500")
+    expect(await readCatalogResponse(Response.json({ brands: [{ id: 1, name: "A" }] }), schema, "/x")).toEqual({
+      brands: [{ id: 1, name: "A" }],
+    })
   })
 })
