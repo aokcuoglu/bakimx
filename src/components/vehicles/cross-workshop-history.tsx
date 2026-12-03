@@ -220,8 +220,8 @@ export function WorkshopChip({ name, city }: { name: string; city?: string | nul
   return (
     <DetailPill tone="neutral">
       <Building2 aria-hidden className="size-3 shrink-0" />
-      {/* Uzun servis adı satırı taşırmasın; tam ad `title`da ve metinde durur. */}
-      <span className="block max-w-[16rem] truncate" title={city ? `${name} · ${city}` : name}>
+      {/* Uzun servis adı satırı taşırmasın; tam ad DOM metninde durur (ekran okuyucu tamamını okur). */}
+      <span className="block max-w-[16rem] truncate">
         {name}
         {city ? ` · ${city}` : null}
       </span>
