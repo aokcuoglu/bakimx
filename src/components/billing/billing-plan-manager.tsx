@@ -20,6 +20,7 @@ import type { AddonRowViews } from "@/lib/billing/addon-row-state"
 import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
 import type { AddonLandingNotice } from "@/lib/billing/addon-landing"
 import { ManagePlanDialog } from "@/components/billing/manage-plan-dialog"
+import { LegacyPlanInfoDialog } from "@/components/billing/legacy-plan-info-dialog"
 import { OrderSummaryRows, sumAddonLines } from "@/components/billing/order-summary-lines"
 import { BillingUsagePanel } from "@/components/billing/billing-usage-panel"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
@@ -32,6 +33,7 @@ import { HavaleDetails } from "@/components/billing/havale-details"
 import { CancelPendingOrderButton } from "@/components/billing/pending-order-actions"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
 import { DOWNGRADE_BLOCKED_MESSAGE, isDowngradeBlocked } from "@/lib/billing/plan-change"
+import { legacyPlanManageInfo } from "@/lib/billing/legacy-plan-notice"
 import { formatMinor, getPlanPriceMinor } from "@/lib/billing/pricing"
 import { getDiscountedPlanPriceMinor } from "@/lib/billing/referral-discount"
 import type { HavaleInfo } from "@/lib/billing/provider"
@@ -84,6 +86,7 @@ export function BillingPlanManager({
   addonNotice,
   usage,
   addonCancel,
+  workshopAddons = [],
 }: {
   ownedTier: PlanTier | null
   currentPlanName: string
@@ -131,6 +134,8 @@ export function BillingPlanManager({
   usage?: { plan: PlanState; quota: WorkshopQuotaUsage; ocr?: OcrFairUseSummary }
   /** Dönem sonu iptal durumu (#1052); yalnız ayarlar görünümü. */
   addonCancel?: AddonCancelState
+  /** Hesaba tanımlı ek özellikler (`Workshop.addons`); eski paketin dönem sonu bilgisi için (#1406). */
+  workshopAddons?: readonly string[]
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -146,6 +151,8 @@ export function BillingPlanManager({
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const saleOwned = ownedTier && isSalePlanTier(ownedTier) ? ownedTier : null
+  // #1406: dönemi süren eski paket "Paketi yönet"te yalnız bilgi görür; geçiş sunucuda zaten kapalı.
+  const legacyInfo = legacyPlanManageInfo({ ownedTier, currentPeriodEnd, addons: workshopAddons, extraSeats })
   const initialTier = saleOwned ?? "pro"
   const form = useForm<CheckoutInAppValues, unknown, CheckoutInAppValues>({
     resolver: typedResolver<CheckoutInAppValues>(checkoutInAppSchema),
@@ -302,7 +309,17 @@ export function BillingPlanManager({
         />
       )}
 
-      {manageOpen && (
+      {manageOpen && legacyInfo && (
+        <LegacyPlanInfoDialog
+          open={manageOpen}
+          onOpenChange={setManageOpen}
+          planName={currentPlanName}
+          info={legacyInfo}
+          referralDiscountBps={referralDiscountBps}
+          branchesUsed={branchSlots?.used ?? 0}
+        />
+      )}
+      {manageOpen && !legacyInfo && (
         <ManagePlanDialog
           key={`${saleOwned ?? "none"}-${currentCycle ?? "monthly"}-${managePreferredCycle ?? "current"}`}
           open={manageOpen}

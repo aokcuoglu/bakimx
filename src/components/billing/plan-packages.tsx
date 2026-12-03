@@ -497,6 +497,8 @@ export function PlanPackages({
     // Denemede seçilmiş bir dönem yoktur; dönem ifadesi ve geçiş eylemi yalnız
     // dönemi belli ücretli aboneliklerde gösterilir.
     const hasCommittedCycle = !isTrialing && currentCycle !== null
+    // #1406: dönemi süren eski paket Servis Paketi dönemine geçemez; dönem geçişi gizlenir.
+    const periodLocked = planActionState({ ownedTier, currentPeriodEnd, packageTier: PACKAGE.tier }) === "blocked"
     // Dönem belli değilken aylık liste fiyatı gösterilir (landing / fiyatlar ile aynı).
     const stripPriceCycle: BillingCycle = hasCommittedCycle ? stripCycle : "monthly"
     const monthlyEquivalent = (tier: PlanTier, cycle: BillingCycle) => {
@@ -555,7 +557,7 @@ export function PlanPackages({
                         Paketi yönet
                       </Button>
                     )}
-                    {planManageable && hasCommittedCycle && (
+                    {planManageable && hasCommittedCycle && !periodLocked && (
                       <Button
                         type="button"
                         variant="tint-ghost"
