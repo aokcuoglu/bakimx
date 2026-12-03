@@ -2,6 +2,7 @@ import { Clock } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
+import { redirectClosedBranchToRecovery } from "@/lib/branches/closed-session-redirect"
 import { BranchCheckoutNotice } from "@/components/billing/branch-checkout-notice"
 import { HavaleDetails } from "@/components/billing/havale-details"
 import { PurchaseWizard } from "@/components/billing/purchase-wizard"
@@ -40,7 +41,9 @@ export default async function CheckoutPage({
 }: {
   searchParams: Promise<{ tier?: string | string[]; cycle?: string | string[] }>
 }) {
-  const { user, workshop } = await getAppData()
+  // #1231: kapalı/bayat şube oturumu burada çıkmaz bir hata ekranında kalmaz;
+  // (app) layout'unun kurtarmasına (`planClosedSessionRecovery`) devredilir.
+  const { user, workshop } = await getAppData().catch(redirectClosedBranchToRecovery)
   const sp = await searchParams
   // Satışta tek paket var (#782): `?tier=` ne gelirse gelsin Servis Paketi
   // satılır; eski bağlantılar (`?tier=premium`) kırılmaz.

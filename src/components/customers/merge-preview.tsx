@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react"
+import { useEffect, useState, useTransition, type ReactNode } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -16,8 +16,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { getCustomerMergePreviewAction, mergeCustomersAction } from "@/app/(app)/customers/actions"
+import { BranchClosedRedirectStatus } from "@/components/branches/branch-closed-redirect-status"
 import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
-import { BRANCH_CLOSED_REDIRECT_MESSAGE } from "@/lib/branches/branch-open"
 import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
 import { isBranchClosedDigestError, mergePreviewFailureState } from "@/lib/customers/merge-preview-state"
 import { formatPhoneTR } from "@/lib/format"
@@ -97,41 +97,6 @@ export function useCustomerMergePreview(survivorId: string | null, duplicateIds:
     return { ...result.state, retry: () => setAttempt((n) => n + 1) }
   }
   return result.state
-}
-
-/**
- * Kapalı-şube tam sayfa kurtarması sürerken (önizleme ve onay, #1309/#1345):
- * önce "yönlendiriliyor", gezinme iptal edilirse elle çıkış bağlantısı.
- */
-function BranchClosedRedirectStatus({ stalled }: { stalled: boolean }) {
-  const linkRef = useRef<HTMLAnchorElement>(null)
-
-  // FullPageRecovery ile aynı: takılma başladığında odak tek çıkış yoluna taşınır.
-  useEffect(() => {
-    if (stalled) linkRef.current?.focus()
-  }, [stalled])
-
-  if (!stalled) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> {BRANCH_CLOSED_REDIRECT_MESSAGE}
-      </p>
-    )
-  }
-  return (
-    <Alert variant="warning">
-      <AlertTriangle />
-      <AlertDescription className="space-y-2">
-        <div>Çalıştığınız şube kapatıldı.</div>
-        <div>Yönlendirme tamamlanmadı. Devam etmek için düğmeyi kullanın.</div>
-        {/* Varsayılan boyut dokunma hedefi için. */}
-        <Button asChild variant="outline">
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- tam sayfa yükleme şart: layout'un kapalı şube kurtarması yalnız böyle çalışır (#1304) */}
-          <a ref={linkRef} href="/">Ana sayfaya git</a>
-        </Button>
-      </AlertDescription>
-    </Alert>
-  )
 }
 
 export function MergePreviewSummary({ state }: { state: PreviewState }) {
