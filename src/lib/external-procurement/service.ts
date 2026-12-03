@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db"
 import { requireWritableWorkshop } from "@/lib/auth"
 import { requireWorkshopShippingAddress } from "./shipping-address"
 import {
-  MAX_PROCUREMENT_LINE_QUANTITY, PROCUREMENT_STATUSES, ProcurementProviderError, TERMINAL_PROCUREMENT_STATUSES,
+  MAX_PROCUREMENT_LINE_QUANTITY, NON_TERMINAL_PROCUREMENT_STATUSES, ProcurementProviderError, TERMINAL_PROCUREMENT_STATUSES,
   releasesProcurementAttempt, requiresProcurementReconfirmation,
   type ProcurementOrder, type ProcurementProviderClient, type ProcurementShippingAddress, type ProcurementStatus,
 } from "./types"
@@ -315,7 +315,7 @@ export async function sweepExternalProcurements(
       provider: client.provider,
       OR: [
         { externalOrderId: null, partnerStatus: "INITIATING" },
-        { externalOrderId: { not: null }, partnerStatus: { in: PROCUREMENT_STATUSES.filter((status) => !TERMINAL_PROCUREMENT_STATUSES.has(status)) } },
+        { externalOrderId: { not: null }, partnerStatus: { in: NON_TERMINAL_PROCUREMENT_STATUSES } },
       ],
       AND: [{ OR: [{ nextReconcileAt: null }, { nextReconcileAt: { lte: now } }] }],
     },

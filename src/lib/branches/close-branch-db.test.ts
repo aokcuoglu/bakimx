@@ -26,7 +26,14 @@ type W = {
 type U = { id: string; workshopId: string; username: string | null; isActive: boolean; role: string }
 type M = { id: string; userId: string; workshopId: string; role: string; isActive: boolean; createdAt: Date }
 type I = { id: string; workshopId: string; status: string }
-type Counts = { inService: number; openAppointments: number; unpaidOrders: number; stockItems: number }
+type Counts = {
+  inService: number
+  openAppointments: number
+  unpaidOrders: number
+  stockItems: number
+  openProcurementOrders: number
+  openDepotOrders: number
+}
 
 let workshops: W[] = []
 let users: U[] = []
@@ -36,6 +43,8 @@ let counts: Record<string, Partial<Counts>> = {}
 /** Kilitler ve yazımlar tek sırada: kilit sırası ve "yazım yok" iddiaları buradan okunur. */
 let ops: string[] = []
 let audits: { workshopId: string; action: string; meta: Record<string, unknown> }[] = []
+/** Açık sipariş sayımlarının (#1200) `where`'i — kiracı ve durum filtresi buradan doğrulanır. */
+let orderWheres: { model: string; where: unknown }[] = []
 
 type IdFilter = string | { in?: string[]; not?: string } | undefined
 function matchId(value: string, filter: IdFilter): boolean {
@@ -93,6 +102,18 @@ const db = {
   },
   partStockItem: {
     groupBy: async ({ where }: { where: { workshopId: { in: string[] } } }) => grouped(where, "stockItems"),
+  },
+  externalProcurementOrder: {
+    groupBy: async ({ where }: { where: { workshopId: { in: string[] } } }) => {
+      orderWheres.push({ model: "externalProcurementOrder", where })
+      return grouped(where, "openProcurementOrders")
+    },
+  },
+  bakimxOrder: {
+    groupBy: async ({ where }: { where: { workshopId: { in: string[] } } }) => {
+      orderWheres.push({ model: "bakimxOrder", where })
+      return grouped(where, "openDepotOrders")
+    },
   },
   user: {
     findMany: async ({ where }: { where: { workshopId: IdFilter; isActive?: boolean; id?: IdFilter } }) =>
@@ -230,6 +251,7 @@ beforeEach(() => {
   counts = { b1: { unpaidOrders: 2, stockItems: 7 } }
   ops = []
   audits = []
+  orderWheres = []
 })
 
 function close(branchId: string) {
@@ -286,7 +308,7 @@ describe("closeBranchTx", () => {
       deactivatedUserIds: ["u-only", "u-usta"],
       repointedUsers: [{ userId: "u-move", workshopId: "b2", role: "manager" }],
       revokedInviteIds: ["i-b1"],
-      warnings: { unpaidOrders: 2, stockItems: 7, lockedOutUsers: 2 },
+      warnings: { unpaidOrders: 2, stockItems: 7, lockedOutUsers: 2, openProcurementOrders: 0, openDepotOrders: 0 },
     })
     expect(audit.meta.deactivatedMembershipIds).toEqual([
       "m-owner-b1",
@@ -295,6 +317,20 @@ describe("closeBranchTx", () => {
       "m-usta-b1",
       "m-guest-b1",
     ])
+  })
+
+  test("açık GetirBakım / depo siparişi kapatmayı engellemez; sayılar denetim uyarısına yazılır (#1200)", async () => {
+    counts.b1 = { openProcurementOrders: 2, openDepotOrders: 1 }
+    const res = await close("b1")
+    expect(res.ok).toBe(true)
+    expect(workshops.find((w) => w.id === "b1")?.closedAt).toEqual(now)
+    expect(audits).toHaveLength(1)
+    expect(audits[0]?.meta.warnings).toMatchObject({ openProcurementOrders: 2, openDepotOrders: 1 })
+    // Sayım kilitten sonra, yalnız kapatılan şube için yapılır.
+    expect(orderWheres.map((w) => w.model).sort()).toEqual(["bakimxOrder", "externalProcurementOrder"])
+    for (const { where } of orderWheres) {
+      expect(where).toMatchObject({ workshopId: { in: ["b1"] } })
+    }
   })
 
   test("usedAfter = usedBefore - 1; kapalı şube iki tarafta da sayılmaz", async () => {
@@ -360,8 +396,34 @@ describe("getBranchCloseOverview", () => {
     expect(rows?.map((r) => r.id)).toEqual(["b2", "b1"])
     const b1 = rows?.find((r) => r.id === "b1")
     // u-only + u-usta; u-move b2'ye taşınır, u-guest ve sahip ana şubede kalır.
-    expect(b1?.warnings).toEqual({ unpaidOrders: 2, stockItems: 7, lockedOutUsers: 2 })
+    expect(b1?.warnings).toEqual({
+      unpaidOrders: 2,
+      stockItems: 7,
+      lockedOutUsers: 2,
+      openProcurementOrders: 0,
+      openDepotOrders: 0,
+    })
     expect(rows?.find((r) => r.id === "b2")?.warnings.lockedOutUsers).toBe(0)
+  })
+
+  test("açık sipariş sayıları şube başına döner, şubeler arasında sızmaz (#1200)", async () => {
+    counts = { b1: { openProcurementOrders: 3 }, b2: { openDepotOrders: 2 } }
+    const rows = await getBranchCloseOverview({ id: "acc", organizationId: "org" }, "owner", now)
+    const b1 = rows?.find((r) => r.id === "b1")
+    const b2 = rows?.find((r) => r.id === "b2")
+    expect(b1?.warnings).toMatchObject({ openProcurementOrders: 3, openDepotOrders: 0 })
+    expect(b2?.warnings).toMatchObject({ openProcurementOrders: 0, openDepotOrders: 2 })
+    // Kapatmayı engellemez: engel sayıları sıfır kalır.
+    expect(b1?.blockers).toEqual({ inService: 0, openAppointments: 0 })
+    expect(b2?.blockers).toEqual({ inService: 0, openAppointments: 0 })
+
+    const procurement = orderWheres.find((w) => w.model === "externalProcurementOrder")?.where
+    const depot = orderWheres.find((w) => w.model === "bakimxOrder")?.where
+    expect(procurement).toEqual({
+      workshopId: { in: ["b2", "b1"] },
+      partnerStatus: { in: ["INITIATING", "REQUESTED", "CONFIRMED", "SHIPPED"] },
+    })
+    expect(depot).toEqual({ workshopId: { in: ["b2", "b1"] }, status: { in: ["requested", "confirmed"] } })
   })
 
   test("işlemi yapan kullanıcı uyarı sayısına girmez", async () => {

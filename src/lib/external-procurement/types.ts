@@ -16,6 +16,19 @@ export type ProcurementStatus = (typeof PROCUREMENT_STATUSES)[number]
 /** Orders in these statuses never change again; polling stops. */
 export const TERMINAL_PROCUREMENT_STATUSES: ReadonlySet<string> = new Set<ProcurementStatus>(["CANCELLED", "COMPLETED"])
 
+/** Partner statuses that can still change; the reconcile sweep keeps polling these. */
+export const NON_TERMINAL_PROCUREMENT_STATUSES: ProcurementStatus[] = PROCUREMENT_STATUSES.filter(
+  (status) => !TERMINAL_PROCUREMENT_STATUSES.has(status),
+)
+
+/**
+ * Stored `partnerStatus` values that count as an open (live) order, e.g. for the
+ * branch-close warning (#1200). `INITIATING` is counted: the order was submitted
+ * and the partner response is unresolved — the sweep treats it as live. `FAILED`
+ * is excluded: the order was never placed.
+ */
+export const OPEN_PROCUREMENT_PARTNER_STATUSES: readonly string[] = ["INITIATING", ...NON_TERMINAL_PROCUREMENT_STATUSES]
+
 export const CANCELLATION_REQUEST_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const
 export type CancellationRequestStatus = (typeof CANCELLATION_REQUEST_STATUSES)[number]
 
