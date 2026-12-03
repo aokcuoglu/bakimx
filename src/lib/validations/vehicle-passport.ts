@@ -1,5 +1,13 @@
 import { z } from "zod/v4"
-import { parseIstanbulDate, parseIstanbulDateEnd } from "@/lib/istanbul-time"
+import { istanbulDayStart, parseIstanbulDate, parseIstanbulDateEnd } from "@/lib/istanbul-time"
+
+const PAST_EXPIRY_MESSAGE = "Son kullanma tarihi bugünden önce olamaz"
+
+/** `YYYY-MM-DD` günü, `now`'ın düştüğü İstanbul gününden önceyse true (bugün geçerli). */
+export function isPastIstanbulDay(value: string, now: Date = new Date()): boolean {
+  const day = parseIstanbulDate(value)
+  return day !== null && day.getTime() < istanbulDayStart(now).getTime()
+}
 
 const passportLabelField = z.string().max(100, "Etiket en fazla 100 karakter olabilir")
 
@@ -7,6 +15,7 @@ const passportLabelField = z.string().max(100, "Etiket en fazla 100 karakter ola
 const passportExpiryDayField = z
   .string()
   .refine((v) => v === "" || parseIstanbulDate(v) !== null, "Geçerli bir tarih giriniz")
+  .refine((v) => !isPastIstanbulDay(v), PAST_EXPIRY_MESSAGE)
 
 export const passportLinkSchema = z.object({
   label: passportLabelField,
@@ -66,6 +75,10 @@ const expiryInput = z
     const end = parseIstanbulDateEnd(v)
     if (!end) {
       ctx.addIssue({ code: "custom", message: "Geçerli bir tarih giriniz" })
+      return z.NEVER
+    }
+    if (isPastIstanbulDay(v)) {
+      ctx.addIssue({ code: "custom", message: PAST_EXPIRY_MESSAGE })
       return z.NEVER
     }
     return end
