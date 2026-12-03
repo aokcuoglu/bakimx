@@ -1,9 +1,15 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { AlertTriangle, Building2, Lock, ScanLine, ShieldCheck, Wrench } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { formatDate } from "@/lib/utils-client"
 import {
@@ -38,9 +44,15 @@ export function CrossWorkshopHistoryCard({
    * kapatılabilir.
    */
   showOrders = true,
+  /**
+   * Sihirbaz gömülü görünümü: sihirbazın kendi kartının içinde beyaz-üstü-beyaz
+   * kaybolmaz (soluk iç yüzey + ince kenar) ve başlık sihirbaz başlığından büyük olmaz.
+   */
+  embedded = false,
 }: {
   history: CrossWorkshopHistory
   showOrders?: boolean
+  embedded?: boolean
 }) {
   const access = useAddonAccess()
   if (history.workshopCount === 0) return null
@@ -50,36 +62,27 @@ export function CrossWorkshopHistoryCard({
   const hint = lockedHistoryHint(ocrEnabled)
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Building2 className="size-4 text-muted-foreground" />
-          Diğer Servislerdeki Geçmiş
-          <span className="text-xs font-normal text-muted-foreground">({history.orderCount})</span>
-        </CardTitle>
-        <span
-          className={
-            locked
-              ? "inline-flex items-center gap-1 text-[11px] font-medium text-warning-strong"
-              : "inline-flex items-center gap-1 text-[11px] font-medium text-success-strong"
-          }
-        >
-          {locked ? <Lock className="size-3" /> : <ShieldCheck className="size-3" />}
+    <DetailPanel
+      bare={embedded}
+      compactTitle={embedded}
+      title="Diğer Servislerdeki Geçmiş"
+      count={history.orderCount}
+      aside={
+        <DetailPill tone={locked ? "warning" : "success"}>
+          {locked ? <Lock aria-hidden className="size-3" /> : <ShieldCheck aria-hidden className="size-3" />}
           {locked ? "KVKK maskeli" : "Erişim açık"}
-        </span>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-0">
-        <div className="grid grid-cols-3 gap-3 text-sm">
-          <Stat label="Servis" value={String(history.workshopCount)} />
-          <Stat label="Araç Kabul" value={String(history.orderCount)} />
-          <Stat
-            label="Son İşlem"
-            value={history.lastServicedAt ? formatDate(history.lastServicedAt) : "—"}
-          />
-        </div>
+        </DetailPill>
+      }
+    >
+      <EmbeddedBody embedded={embedded}>
+      <DetailField label="Servis">{history.workshopCount}</DetailField>
+      <DetailField label="Araç Kabul">{history.orderCount}</DetailField>
+      <DetailField label="Son İşlem">
+        {history.lastServicedAt ? formatDate(history.lastServicedAt) : "—"}
+      </DetailField>
 
-        {locked ? (
-          <>
+      {locked ? (
+        <DetailBlock className="space-y-3">
           <Alert variant="warning">
             <ScanLine className="size-4" />
             <AlertDescription>
@@ -90,120 +93,123 @@ export function CrossWorkshopHistoryCard({
           </Alert>
           {/* Alert'in dışında: not düz yüzeyde okunur (tinted zeminde kontrast düşer). */}
           {!ocrEnabled && access.showUpsell && <AddonLockedNote feature="ocrIntake" />}
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">
+        </DetailBlock>
+      ) : (
+        <DetailBlock>
+          <p className="text-sm text-muted-foreground">
             {history.accessReason === "registration_scan"
               ? "Ruhsat bu serviste okutulduğu için geçmiş açık."
               : "Bu aracı daha önce servis ettiğiniz için geçmiş açık."}{" "}
             Diğer servislerin fiyatlandırması hiçbir koşulda paylaşılmaz.
           </p>
-        )}
+        </DetailBlock>
+      )}
 
-        {history.owner ? (
-          <div className="rounded-md border border-border bg-muted/50 px-3 py-2">
-            <p className="text-[11px] font-medium text-muted-foreground">Kayıtlı Sahip</p>
-            <p className="mt-0.5 text-sm font-semibold text-foreground">{history.owner.name}</p>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-              <span>{history.owner.phone}</span>
-              {history.owner.email ? <span className="truncate">{history.owner.email}</span> : null}
-              {history.owner.city ? <span>{history.owner.city}</span> : null}
-            </div>
-          </div>
-        ) : null}
+      {history.owner ? (
+        <>
+          <DetailField label="Kayıtlı Sahip">{history.owner.name}</DetailField>
+          {[history.owner.phone, history.owner.email, history.owner.city].filter(Boolean).length > 0 ? (
+            <DetailField label="İletişim" stack>
+              {[history.owner.phone, history.owner.email, history.owner.city].filter(Boolean).join(" · ")}
+            </DetailField>
+          ) : null}
+        </>
+      ) : null}
 
-        {history.vehicle ? (
-          <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-            <Field label="Marka" value={history.vehicle.brand} />
-            <Field label="Model" value={history.vehicle.model} />
-            <Field label="Araç Tipi" value={vehicleTypeLabel(history.vehicle.vehicleType)} />
-            <Field
-              label="Model Yılı"
-              value={history.vehicle.modelYear ? String(history.vehicle.modelYear) : null}
-            />
-            <Field label="Renk" value={history.vehicle.color} />
-            <Field label="Yakıt" value={fuelTypeLabel(history.vehicle.fuelType)} />
-            <Field label="Şase No" value={history.vehicle.vin} mono />
-            <Field label="Motor No" value={history.vehicle.engineNo} mono />
-            <Field
-              label="Son Bilinen KM"
-              value={
-                history.vehicle.lastKnownMileage
-                  ? `${history.vehicle.lastKnownMileage.toLocaleString("tr-TR")} km`
-                  : null
-              }
-            />
-          </dl>
-        ) : null}
+      {history.vehicle ? (
+        <>
+          <DetailField label="Marka">{history.vehicle.brand || "—"}</DetailField>
+          <DetailField label="Model">{history.vehicle.model || "—"}</DetailField>
+          <DetailField label="Araç Tipi">{vehicleTypeLabel(history.vehicle.vehicleType) || "—"}</DetailField>
+          <DetailField label="Model Yılı">
+            {history.vehicle.modelYear ? String(history.vehicle.modelYear) : "—"}
+          </DetailField>
+          <DetailField label="Renk">{history.vehicle.color || "—"}</DetailField>
+          <DetailField label="Yakıt">{fuelTypeLabel(history.vehicle.fuelType) || "—"}</DetailField>
+          <DetailField label="Şase No">
+            <span className="font-mono">{history.vehicle.vin || "—"}</span>
+          </DetailField>
+          <DetailField label="Motor No">
+            <span className="font-mono">{history.vehicle.engineNo || "—"}</span>
+          </DetailField>
+          <DetailField label="Son Bilinen KM">
+            {history.vehicle.lastKnownMileage
+              ? `${history.vehicle.lastKnownMileage.toLocaleString("tr-TR")} km`
+              : "—"}
+          </DetailField>
+        </>
+      ) : null}
 
-        {showOrders && history.orders.length > 0 ? (
-          <div>
-            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-              <Wrench className="size-3" />
+      {showOrders && history.orders.length > 0 ? (
+        <>
+          <DetailBlock>
+            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Wrench aria-hidden className="size-3" />
               Araç Kabul Geçmişi
             </p>
-            <div className="divide-y divide-border rounded-md border border-border">
-              {history.orders.map((o) => (
-                <div key={o.key} className="px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <WorkshopChip name={o.workshopName} city={o.workshopCity} />
-                    <StatusBadge status={o.status} />
-                    <span className="ml-auto text-[11px] text-muted-foreground">
-                      {formatDate(o.servicedAt)}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                    {o.complaint ? <span className="truncate">{o.complaint}</span> : null}
-                    {o.arrivalReason ? <span>{arrivalReasonLabel(o.arrivalReason)}</span> : null}
-                    {o.mileage ? <span>{o.mileage.toLocaleString("tr-TR")} km</span> : null}
-                  </div>
-                  {o.itemLabels.length > 0 ? (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {o.itemLabels.map((label, i) => (
-                        <span
-                          key={`${o.key}-i${i}`}
-                          className="inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 text-[11px] text-muted-foreground"
-                        >
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
+          </DetailBlock>
+          {history.orders.map((o) => (
+            <DetailItem
+              key={o.key}
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  <WorkshopChip name={o.workshopName} city={o.workshopCity} />
+                  <StatusBadge status={o.status} />
+                </span>
+              }
+              sub={[
+                o.complaint,
+                o.arrivalReason ? arrivalReasonLabel(o.arrivalReason) : null,
+                o.mileage ? `${o.mileage.toLocaleString("tr-TR")} km` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              meta={
+                o.itemLabels.length > 0 ? (
+                  <>
+                    <span className="block">{formatDate(o.servicedAt)}</span>
+                    <span className="block">Parçalar: {o.itemLabels.join(", ")}</span>
+                  </>
+                ) : (
+                  formatDate(o.servicedAt)
+                )
+              }
+            />
+          ))}
+        </>
+      ) : null}
 
-        {history.damageMarks.length > 0 ? (
-          <div>
-            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-              <AlertTriangle className="size-3" />
+      {history.damageMarks.length > 0 ? (
+        <>
+          <DetailBlock>
+            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <AlertTriangle aria-hidden className="size-3" />
               Diğer Servislerde Kaydedilen Hasarlar ({history.damageMarks.length})
             </p>
-            <div className="divide-y divide-border rounded-md border border-border">
-              {history.damageMarks.map((dm) => {
-                const dt = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]
-                const sev = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]
-                return (
-                  <div key={dm.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span className="text-xs font-semibold text-foreground">{dm.zone}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {dt?.label || dm.damageType} · {sev?.label || dm.severity}
-                    </span>
-                    <WorkshopChip name={dm.workshopName} />
-                    <span className="ml-auto text-[11px] text-muted-foreground">
-                      {formatDate(dm.markedAt)}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+          </DetailBlock>
+          {history.damageMarks.map((dm) => {
+            const dt = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]
+            const sev = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]
+            return (
+              <DetailItem
+                key={dm.key}
+                title={dm.zone}
+                sub={`${dt?.label || dm.damageType} · ${sev?.label || dm.severity}`}
+                meta={`${formatDate(dm.markedAt)} · ${dm.workshopName}`}
+              />
+            )
+          })}
+        </>
+      ) : null}
+      </EmbeddedBody>
+    </DetailPanel>
   )
+}
+
+/** Gömülü görünümde panel `bare`dir; içeriği soluk, kenarlı iç yüzey çizer. */
+function EmbeddedBody({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  if (!embedded) return <>{children}</>
+  return <div className="overflow-hidden rounded-md border border-border bg-muted/40">{children}</div>
 }
 
 /**
@@ -212,31 +218,14 @@ export function CrossWorkshopHistoryCard({
  */
 export function WorkshopChip({ name, city }: { name: string; city?: string | null }) {
   return (
-    <span className="inline-flex h-5 items-center gap-1 rounded-full border border-border bg-muted px-2 text-[11px] font-medium text-muted-foreground">
-      <Building2 className="size-3" />
-      {name}
-      {city ? <span className="text-muted-foreground">· {city}</span> : null}
-    </span>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border border-border bg-muted/50 px-3 py-2">
-      <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-sm font-semibold text-foreground">{value}</p>
-    </div>
-  )
-}
-
-function Field({ label, value, mono }: { label: string; value: string | null; mono?: boolean }) {
-  return (
-    <div className="rounded-md border border-border bg-muted/50 px-3 py-2">
-      <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
-      <dd className={mono ? "mt-0.5 font-mono text-xs text-foreground" : "mt-0.5 text-sm font-semibold text-foreground"}>
-        {value || "—"}
-      </dd>
-    </div>
+    <DetailPill tone="neutral">
+      <Building2 aria-hidden className="size-3 shrink-0" />
+      {/* Uzun servis adı satırı taşırmasın; tam ad DOM metninde durur (ekran okuyucu tamamını okur). */}
+      <span className="block max-w-[16rem] truncate">
+        {name}
+        {city ? ` · ${city}` : null}
+      </span>
+    </DetailPill>
   )
 }
 
@@ -285,5 +274,5 @@ export function CrossWorkshopHistoryLoader({
   }, [plate, vehicleId, refreshKey])
 
   if (!history || history.workshopCount === 0) return null
-  return <CrossWorkshopHistoryCard history={history} />
+  return <CrossWorkshopHistoryCard history={history} embedded />
 }

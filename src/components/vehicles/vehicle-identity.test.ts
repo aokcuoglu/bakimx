@@ -12,5 +12,8 @@ const read = (file: string) => readFileSync(join(import.meta.dir, file), "utf8")
  */
 test("araç detayı ve servis pasaportu başlığında plaka aynı boyda", () => {
   expect(read("vehicle-identity.tsx")).toContain('<Plate plate={plate} size="lg" />')
-  expect(read("vehicle-passport.tsx")).toContain('<Plate plate={vehicle.plate} size="lg" />')
+  // Pasaport başlığı paylaşılan `DetailHeader`'dan gelir (#1405); plakayı o `size="lg"` çizer.
+  expect(read("vehicle-passport.tsx")).toContain("<DetailHeader")
+  expect(read("vehicle-passport.tsx")).toContain("plate={vehicle.plate}")
+  expect(read("../shared/detail-header.tsx")).toContain('<Plate plate={plate} size="lg" />')
 })
