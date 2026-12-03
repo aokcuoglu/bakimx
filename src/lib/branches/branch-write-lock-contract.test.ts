@@ -67,4 +67,6 @@ test("projeksiyon, webhook ve süpürme kapalı şubede bilerek çalışmaya dev
   const path = "src/lib/external-procurement/service.ts"
   expect(body(path, "export async function applyExternalProcurementProjection(")).not.toContain("assertBranchOpen")
   expect(body(path, "export async function sweepExternalProcurements(")).not.toContain("assertBranchOpen")
+  // Kapalı şubenin açık BakımX depo siparişi admin tarafında ilerlemeye devam eder (#1200).
+  expect(read("src/app/admin/catalog/orders/actions.ts")).not.toContain("assertBranchOpen")
 })
