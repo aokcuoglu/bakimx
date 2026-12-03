@@ -97,6 +97,38 @@ test("teknisyen ekranı: toast varken Sheet'te Alt+T / Escape gidiş-dönüşü"
   await expect(sheet).toHaveCount(0)
 })
 
+type Box = { x: number; y: number; width: number; height: number }
+const intersects = (a: Box, b: Box) =>
+  !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
+
+test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez (#1333)", async ({ page }) => {
+  await login(page, `/technician/orders/${orderId}`, 390)
+  const noteSheet = page.getByRole("dialog", { name: "İç not ekle", exact: true })
+  await page.getByRole("button", { name: "Not", exact: true }).click()
+  await expect(noteSheet).toBeVisible()
+  await noteSheet.getByRole("textbox", { name: "Not" }).fill("Toast/alt sayfa e2e notu")
+  await noteSheet.getByRole("button", { name: "Notu ekle" }).click()
+  await expect(page.locator(TOAST).filter({ hasText: "Not eklendi." })).toBeVisible()
+
+  await page.getByRole("button", { name: "Parça Ekle", exact: true }).click()
+  const sheet = page.locator('[data-slot="sheet-content"][data-state="open"]')
+  await expect(sheet).toBeVisible()
+  await expectToast(page)
+  // Giriş animasyonu bitsin: kayarken `y` geçici olarak ekranın altından gelir.
+  await expect
+    .poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+    .toBe(true)
+
+  const toast = (await page.locator(TOAST).first().boundingBox())!
+  const title = (await sheet.locator('[data-slot="sheet-title"]').boundingBox())!
+  const close = (await sheet.locator('[data-slot="sheet-close"]').boundingBox())!
+  expect(intersects(toast, title)).toBe(false)
+  expect(intersects(toast, close)).toBe(false)
+  const sheetBox = (await sheet.boundingBox())!
+  expect(sheetBox.y).toBeGreaterThanOrEqual(toast.y + toast.height)
+  expect(Math.abs(sheetBox.y - 72)).toBeLessThanOrEqual(2)
+})
+
 const SEARCH_PLACEHOLDER = "Parça no, adı, marka veya OEM ara…"
 
 /** "Parça ekle" formunu açar, serbest bir kalem ekler: gerçek akıştan "eklendi" toast'ı. */
