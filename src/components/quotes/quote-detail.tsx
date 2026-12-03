@@ -1,19 +1,25 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import Link from "next/link"
 import { useState } from "react"
 import { QuoteStatusBadge } from "@/components/quotes/quote-status-badge"
 import { Plate } from "@/components/shared/plate"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailEmpty,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPanelLink,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { formatTRY, customerDisplayName } from "@/lib/format"
 import { bpsToPercent } from "@/lib/money"
 import { calculateOrderTotals } from "@/lib/totals"
 import { formatDate } from "@/lib/utils-client"
-import { cn } from "@/lib/utils"
 import { updateQuoteStatusAction, convertQuoteToWorkOrderAction } from "@/app/(app)/quotes/actions"
-import { Phone, Car, User, FileText, Printer, Share2, Loader2, ArrowRight, Info, Calendar } from "lucide-react"
+import { Printer, Share2, Loader2, ArrowRight, Info, Calendar } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { QUOTE_STATUS } from "@/lib/constants"
 import { getWhatsAppShareUrl } from "@/lib/share/whatsapp"
@@ -155,7 +161,7 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
         </Alert>
       )}
 
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
+      <header className="rounded-lg bg-card p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="min-w-0">
@@ -181,208 +187,122 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
         </div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <User className="size-4 text-muted-foreground" />
-                Müşteri
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <Link
-                    href={`/customers/${quote.customer.id}`}
-                    className="text-sm font-semibold text-foreground hover:text-primary"
-                  >
-                    {customerDisplayName(quote.customer)}
-                  </Link>
-                  <a
-                    href={`tel:${quote.customer.phone}`}
-                    className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mt-1"
-                  >
-                    <Phone className="size-3.5" />
-                    {quote.customer.phone}
-                  </a>
-                </div>
-                <Link
-                  href={`/customers/${quote.customer.id}`}
-                  className="text-xs text-primary hover:text-primary font-medium inline-flex items-center gap-1"
-                >
-                  Müşteri Detayı
-                  <ArrowRight className="size-3" />
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <DetailPanel
+            title="Müşteri"
+            aside={<DetailPanelLink href={`/customers/${quote.customer.id}`}>Müşteri Detayı</DetailPanelLink>}
+          >
+            <DetailField label="Ad">{customerDisplayName(quote.customer)}</DetailField>
+            <DetailField label="Telefon">
+              <Button asChild variant="link" size="inline">
+                <a href={`tel:${quote.customer.phone}`}>{quote.customer.phone}</a>
+              </Button>
+            </DetailField>
+          </DetailPanel>
 
           {quote.vehicle && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Car className="size-4 text-muted-foreground" />
-                  Araç
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Plate plate={quote.vehicle.plate} />
-                    <span className="text-sm font-medium text-foreground">
-                      {quote.vehicle.brand} {quote.vehicle.model}
-                    </span>
-                  </div>
-                  <Link
-                    href={`/vehicles/${quote.vehicle.id}`}
-                    className="text-xs text-primary hover:text-primary font-medium inline-flex items-center gap-1"
-                  >
-                    Araç Detayı
-                    <ArrowRight className="size-3" />
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Araç">
+              <DetailItem
+                href={`/vehicles/${quote.vehicle.id}`}
+                start={<Plate plate={quote.vehicle.plate} size="sm" />}
+                title={`${quote.vehicle.brand} ${quote.vehicle.model}`}
+              />
+            </DetailPanel>
           )}
 
           {quote.customerRequest && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <FileText className="size-4 text-muted-foreground" />
-                  Müşteri Talebi
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{quote.customerRequest}</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Müşteri Talebi">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{quote.customerRequest}</p>
+              </DetailBlock>
+            </DetailPanel>
           )}
 
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-semibold">Teklif Kalemleri</CardTitle>
-                <span className="text-xs text-muted-foreground">{quote.items.length} kalem</span>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {quote.items.length === 0 ? (
-                <div className="text-center py-6 text-sm text-muted-foreground">Henüz kalem eklenmemiş</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="text-xs text-muted-foreground uppercase tracking-wider border-b border-border">
-                      <tr>
-                        <th className="text-left pb-2 font-semibold pr-3">Tip</th>
-                        <th className="text-left pb-2 font-semibold pr-3">Ad</th>
-                        <th className="text-right pb-2 font-semibold pr-3">Miktar</th>
-                        <th className="text-right pb-2 font-semibold pr-3">Birim Fiyat</th>
-                        <th className="text-right pb-2 font-semibold pr-3">Tutar</th>
-                        <th className="text-left pb-2 font-semibold">Not</th>
+          <DetailPanel title="Teklif Kalemleri" count={quote.items.length}>
+            {quote.items.length === 0 ? (
+              <DetailEmpty>Henüz kalem eklenmemiş</DetailEmpty>
+            ) : (
+              <div className="overflow-x-auto px-4 py-3 sm:px-5">
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead className="text-xs text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="text-left pb-2 font-semibold pr-3">Tip</th>
+                      <th className="text-left pb-2 font-semibold pr-3">Ad</th>
+                      <th className="text-right pb-2 font-semibold pr-3">Miktar</th>
+                      <th className="text-right pb-2 font-semibold pr-3">Birim Fiyat</th>
+                      <th className="text-right pb-2 font-semibold pr-3">Tutar</th>
+                      <th className="text-left pb-2 font-semibold">Not</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {quote.items.map((item) => (
+                      <tr key={item.id} className="text-foreground">
+                        <td className="py-2 pr-3">
+                          <DetailPill tone={item.type === "part" ? "neutral" : "info"}>
+                            {item.type === "part" ? "Parça" : item.type === "external_labor" ? "Dış İşçilik" : "İşçilik"}
+                          </DetailPill>
+                        </td>
+                        <td className="py-2 pr-3 font-medium">{item.name}</td>
+                        <td className="py-2 pr-3 text-right text-muted-foreground">{item.quantity}</td>
+                        <td className="py-2 pr-3 text-right text-muted-foreground">
+                          {item.unitPrice != null ? formatTRY(item.unitPrice) : "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-medium">
+                          {item.totalPrice != null ? formatTRY(item.totalPrice) : "—"}
+                        </td>
+                        <td className="py-2 text-xs text-muted-foreground">{item.note || "—"}</td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {quote.items.map((item) => (
-                        <tr key={item.id} className="text-foreground">
-                          <td className="py-2 pr-3">
-                            <span className={cn(
-                              "inline-flex items-center h-5 px-1.5 rounded text-[10px] font-semibold uppercase tracking-wider",
-                              item.type === "part"
-                                ? "bg-muted text-muted-foreground"
-                                : "bg-primary/10 text-foreground"
-                            )}>
-                              {item.type === "part" ? "Parça" : item.type === "external_labor" ? "Dış İşçilik" : "İşçilik"}
-                            </span>
-                          </td>
-                          <td className="py-2 pr-3 font-medium">{item.name}</td>
-                          <td className="py-2 pr-3 text-right text-muted-foreground">{item.quantity}</td>
-                          <td className="py-2 pr-3 text-right text-muted-foreground">
-                            {item.unitPrice != null ? formatTRY(item.unitPrice) : "—"}
-                          </td>
-                          <td className="py-2 pr-3 text-right font-medium">
-                            {item.totalPrice != null ? formatTRY(item.totalPrice) : "—"}
-                          </td>
-                          <td className="py-2 text-xs text-muted-foreground">{item.note || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </DetailPanel>
 
           {quote.internalNote && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold">İç Not</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-foreground whitespace-pre-wrap">{quote.internalNote}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground italic">Bu not müşteri çıktısında gösterilmez</p>
-              </CardContent>
-            </Card>
+            <DetailPanel title="İç Not">
+              <DetailBlock>
+                <p className="whitespace-pre-wrap text-[15px] text-foreground">{quote.internalNote}</p>
+                <p className="mt-1 text-xs text-muted-foreground italic">Bu not müşteri çıktısında gösterilmez</p>
+              </DetailBlock>
+            </DetailPanel>
           )}
 
           {quote.convertedServiceOrder && (
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-sm">
-                    <Info className="size-4 text-primary" />
-                    <span className="font-medium text-foreground">Bu teklif araç kabulüne çevrildi</span>
-                    <Link
-                      href={`/orders/${quote.convertedServiceOrder.id}`}
-                      className="text-primary hover:text-primary font-medium inline-flex items-center gap-1"
-                    >
-                      {quote.convertedServiceOrder.workOrderNo || "Araç Kabul"}
-                      <ArrowRight className="size-3" />
-                    </Link>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <DetailPanel title="Araç Kabulü">
+              <DetailItem
+                href={`/orders/${quote.convertedServiceOrder.id}`}
+                title={quote.convertedServiceOrder.workOrderNo || "Araç Kabul"}
+                sub="Bu teklif araç kabulüne çevrildi"
+              />
+            </DetailPanel>
           )}
         </div>
 
-        <aside className="space-y-5">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold">Fiyatlandırma</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <SummaryRow label="Parça Toplamı" value={partsTotal > 0 ? formatTRY(partsTotal) : "—"} muted={partsTotal === 0} />
-              <SummaryRow label="İşçilik Toplamı" value={laborTotal > 0 ? formatTRY(laborTotal) : "—"} muted={laborTotal === 0} />
-              <div className="border-t pt-2 mt-2">
-                <SummaryRow label="Ara Toplam" value={subtotal > 0 ? formatTRY(subtotal) : "—"} bold={subtotal > 0} />
-              </div>
-              <SummaryRow label="İndirim" value={discount > 0 ? `-${formatTRY(discount)}` : "—"} muted={discount === 0} />
-              <SummaryRow
-                label={`KDV (%${bpsToPercent(effectiveTaxRate)})`}
-                value={taxAmount > 0 ? formatTRY(taxAmount) : "—"}
-                muted={taxAmount === 0}
-              />
-              <div className="border-t pt-2 mt-2">
-                <SummaryRow label="Genel Toplam" value={grandTotal > 0 ? formatTRY(grandTotal) : "—"} bold large />
-              </div>
-            </CardContent>
-          </Card>
+        <aside className="flex min-w-0 flex-col gap-7">
+          <DetailPanel title="Fiyatlandırma">
+            <DetailField label="Parça Toplamı">{partsTotal > 0 ? formatTRY(partsTotal) : "—"}</DetailField>
+            <DetailField label="İşçilik Toplamı">{laborTotal > 0 ? formatTRY(laborTotal) : "—"}</DetailField>
+            <DetailField label="Ara Toplam">{subtotal > 0 ? formatTRY(subtotal) : "—"}</DetailField>
+            <DetailField label="İndirim">{discount > 0 ? `-${formatTRY(discount)}` : "—"}</DetailField>
+            <DetailField label={`KDV (%${bpsToPercent(effectiveTaxRate)})`}>
+              {taxAmount > 0 ? formatTRY(taxAmount) : "—"}
+            </DetailField>
+            <DetailField label="Genel Toplam">
+              <span className="text-lg font-bold">{grandTotal > 0 ? formatTRY(grandTotal) : "—"}</span>
+            </DetailField>
+          </DetailPanel>
 
           {nextStatuses.length > 0 && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold">Durum Güncelle</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
+            <DetailPanel title="Durum Güncelle" bare>
+              <div className="space-y-2">
                 {nextStatuses.map((s) => {
                   const info = QUOTE_STATUS[s as keyof typeof QUOTE_STATUS]
                   return (
                     <Button
                       key={s}
                       type="button"
-                      size="sm"
                       variant={s === "cancelled" ? "destructive-outline" : "foreground"}
                       className="w-full gap-2"
                       disabled={statusLoading}
@@ -393,11 +313,12 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
                     </Button>
                   )
                 })}
-              </CardContent>
-            </Card>
+              </div>
+            </DetailPanel>
           )}
 
           {!isConvertedOrCancelled && (
+            <DetailPanel title="İşlemler" bare>
             <Button
               type="button"
               variant="outline"
@@ -408,56 +329,33 @@ export function QuoteDetail({ quote }: { quote: QuoteDetailData }) {
               {convertLoading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
               Araç Kabulüne Çevir
             </Button>
+          </DetailPanel>
           )}
 
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Paylaş</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              disabled
-              className="w-full justify-start text-muted-foreground"
-            >
-              <Printer className="size-4" />
-              Yazdır / PDF
-            </Button>
-            <Button
-              variant="whatsapp"
-              type="button"
-              size="lg"
-              className="w-full justify-start"
-              onClick={handleWhatsApp}
-            >
-              <Share2 className="size-4" />
-              WhatsApp ile Paylaş
-            </Button>
-          </div>
+          <DetailPanel title="Paylaş" bare>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+                className="w-full justify-start text-muted-foreground"
+              >
+                <Printer className="size-4" />
+                Yazdır / PDF
+              </Button>
+              <Button
+                variant="whatsapp"
+                type="button"
+                className="w-full justify-start"
+                onClick={handleWhatsApp}
+              >
+                <Share2 className="size-4" />
+                WhatsApp ile Paylaş
+              </Button>
+            </div>
+          </DetailPanel>
         </aside>
       </div>
-    </div>
-  )
-}
-
-function SummaryRow({
-  label,
-  value,
-  bold,
-  large,
-  muted,
-}: {
-  label: string
-  value: string
-  bold?: boolean
-  large?: boolean
-  muted?: boolean
-}) {
-  return (
-    <div className={cn("flex items-center justify-between text-sm", bold && "font-semibold")}>
-      <span className={cn("text-muted-foreground", bold && "text-foreground")}>{label}</span>
-      <span className={cn(muted ? "text-muted-foreground" : "text-foreground", large && "text-lg font-bold text-foreground")}>
-        {value}
-      </span>
     </div>
   )
 }
