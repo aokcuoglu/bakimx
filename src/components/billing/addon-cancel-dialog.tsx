@@ -1,9 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState, useTransition, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { cancelAddonAtPeriodEnd, resumeAddon } from "@/app/(app)/billing/addon-actions"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -12,11 +13,14 @@ import {
 import {
   addonName,
   addonResumeDescription,
+  addonResumeTarget,
   isSelfCancellableAddonKey,
   type AddonCancelState,
+  type AddonResumeTarget,
   type SelfCancellableAddonKey,
 } from "@/lib/billing/addon-cancellation"
 import type { AddonOrderKey } from "@/lib/billing/addon-pricing"
+import { addonRowId } from "@/lib/billing/addon-purchase"
 import { formatTrLongDate } from "@/lib/format-date"
 
 /** Dönem sonu iptali bekleyen satırın açıklaması (#1052). */
@@ -53,6 +57,22 @@ export function hasAddonCancelAction(state: AddonCancelState | undefined, key: s
  * "İptal et", iptali bekliyorsa (uygunsa) "İptali geri al". Durum rozeti
  * başlıkta (`addonCancelBadge`); çizilip çizilmeyeceğine `hasAddonCancelAction`
  * karar verir.
+ *
+ * "İptali geri al" tek tıkla yazmaz (#1219): ücret etkisini söyleyen
+ * `AddonResumeDialog` onayını açar. Hedef açılışta anlık görüntü olarak
+ * tutulur; bekleyen iptal yenilemeyle düşse de diyalog kapanış animasyonu
+ * boyunca takılı kalır.
+ *
+ * - Başarı: sayfa hemen yenilenir; yenileme bitene kadar tetikleyici devre
+ *   dışıdır (ikinci dokunuş zaten yapılmış bir geri almayı yeniden açmasın).
+ * - Ret (dönem uzadı, bekleyen ödeme …): diyalog açık kalır, sunucu iletisi
+ *   içinde kalıcı uyarı olarak görünür, tost basılmaz. Satır, diyalog
+ *   kapandıktan SONRA yenilenir: açıkken yenilemek satırı uygunsuz bırakır ve
+ *   eylemi (diyalogla birlikte) söker, ileti okunmadan kaybolurdu.
+ * - Odak: denenmiş bir geri almadan sonra tetikleyici yenilemeyle kalkabilir,
+ *   odak satıra (`tabIndex=-1`) gider. Satır eylemi yenilemeyle sökülse de
+ *   (ek şube) Radix `FocusScope` söküldüğünde `onCloseAutoFocus`u yine çağırır.
+ *   Yalnız "Vazgeç"te Radix varsayılanı (tetikleyiciye) geçerlidir.
  */
 export function AddonCancelRowAction({
   addonKey,
@@ -66,40 +86,75 @@ export function AddonCancelRowAction({
   onCancel?: (key: SelfCancellableAddonKey) => void
 }) {
   const router = useRouter()
-  const [busy, setBusy] = useState(false)
+  const [refreshing, startRefresh] = useTransition()
+  const [resumeTarget, setResumeTarget] = useState<AddonResumeTarget | null>(null)
+  const [resumeOpen, setResumeOpen] = useState(false)
+  const focusRowOnClose = useRef(false)
+  const refreshOnClose = useRef(false)
   const pending = addonKey === "multiBranch" ? state?.branchSlots.pending : state?.pending.find((p) => p.key === addonKey)
   const name = addonName(addonKey)
 
-  async function resume() {
-    setBusy(true)
-    try {
-      const result = await resumeAddon({ key: addonKey })
-      if (result.ok) {
-        toast.success(`İptal geri alındı. ${name} yenilemeye dahil.`)
-        router.refresh()
-      } else toast.error(result.error)
-    } catch {
-      toast.error("İptal geri alınamadı. Lütfen tekrar deneyin.")
-    } finally {
-      setBusy(false)
-    }
+  function openResume() {
+    if (refreshing) return
+    const target = addonResumeTarget(state, addonKey)
+    if (!target) return
+    setResumeTarget(target)
+    setResumeOpen(true)
   }
 
+  let trigger: ReactNode = null
   if (pending) {
-    if (!canManage || !pending.resumable) return null
-    return (
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void resume()}>
-        İptali geri al
+    if (canManage && pending.resumable) {
+      trigger = (
+        <Button type="button" variant="outline" disabled={refreshing} onClick={openResume}>
+          İptali geri al
+          <span className="sr-only"> {name}</span>
+        </Button>
+      )
+    }
+  } else if (onCancel && hasAddonCancelAction(state, addonKey, canManage) && isSelfCancellableAddonKey(addonKey)) {
+    trigger = (
+      <Button type="button" variant="outline" onClick={() => onCancel(addonKey)}>
+        İptal et
         <span className="sr-only"> {name}</span>
       </Button>
     )
   }
-  if (!onCancel || !hasAddonCancelAction(state, addonKey, canManage) || !isSelfCancellableAddonKey(addonKey)) return null
+
   return (
-    <Button type="button" variant="outline" onClick={() => onCancel(addonKey)}>
-      İptal et
-      <span className="sr-only"> {name}</span>
-    </Button>
+    <>
+      {trigger}
+      {resumeTarget && (
+        <AddonResumeDialog
+          addonKey={resumeTarget.key}
+          quantity={resumeTarget.quantity}
+          effectiveAt={resumeTarget.effectiveAt}
+          open={resumeOpen}
+          onOpenChange={setResumeOpen}
+          failureToast={false}
+          failureInline
+          onResumed={() => {
+            refreshOnClose.current = false
+            focusRowOnClose.current = true
+            startRefresh(() => router.refresh())
+          }}
+          onFailed={() => {
+            refreshOnClose.current = true
+            focusRowOnClose.current = true
+          }}
+          onCloseAutoFocus={(event) => {
+            const refresh = refreshOnClose.current
+            const focusRow = focusRowOnClose.current
+            refreshOnClose.current = false
+            focusRowOnClose.current = false
+            if (!focusRow) return
+            event.preventDefault()
+            document.getElementById(addonRowId(resumeTarget.key))?.focus()
+            if (refresh) startRefresh(() => router.refresh())
+          }}
+        />
+      )}
+    </>
   )
 }
 
@@ -161,11 +216,18 @@ export function AddonCancelDialog({
 }
 
 /**
- * "İptali geri al" onayı (#1180). Şube sihirbazı bekleyen ek şube iptalini
- * buradan yerinde geri alır; yazım `resumeAddon` üzerinden (yetki, kilit,
- * bekleyen ödeme kontrolü ve audit orada). Hatayı kalıcı gösteren çağıran
- * `failureToast={false}` ile ikinci (geçici) bildirimi kapatır; odak yönetimini
- * üstlenen çağıran `onCloseAutoFocus` verir.
+ * "İptali geri al" onayı (#1180, #1219). Geri almak hakkı yenilemeye ücretli
+ * olarak geri koyar, bu yüzden tek tıkla yazılmaz. İki çağıranı var: şube
+ * sihirbazı bekleyen ek şube iptalini buradan yerinde geri alır; Paketler
+ * sayfasındaki satır eylemi (`AddonCancelRowAction`) VIN / OCR / ek şube
+ * iptalini aynı onaydan geçirir.
+ *
+ * Yazım `resumeAddon` üzerinden (yetki, kilit, bekleyen ödeme kontrolü ve audit
+ * orada). Hatayı kalıcı gösteren çağıran `failureToast={false}` ile ikinci
+ * (geçici) bildirimi kapatır. `failureInline` verilirse ret diyaloğu kapatmaz;
+ * sunucu iletisi diyaloğun içinde kalıcı uyarı olarak görünür (yeniden açılışta
+ * ve yeni denemede silinir). Odak yönetimini üstlenen çağıran `onCloseAutoFocus`
+ * verir.
  */
 export function AddonResumeDialog({
   addonKey,
@@ -176,6 +238,7 @@ export function AddonResumeDialog({
   onResumed,
   onFailed,
   failureToast = true,
+  failureInline = false,
   onCloseAutoFocus,
 }: {
   addonKey: AddonOrderKey
@@ -186,29 +249,39 @@ export function AddonResumeDialog({
   onResumed: () => void
   onFailed: (error: string) => void
   failureToast?: boolean
+  failureInline?: boolean
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [inlineError, setInlineError] = useState<string | null>(null)
+  const [wasOpen, setWasOpen] = useState(open)
   const name = addonName(addonKey)
+
+  // Yeniden açılışta önceki denemenin iletisi gösterilmez.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setInlineError(null)
+  }
+
+  function fail(message: string) {
+    if (failureToast) toast.error(message)
+    if (failureInline) setInlineError(message)
+    else onOpenChange(false)
+    onFailed(message)
+  }
 
   async function confirm() {
     setBusy(true)
+    setInlineError(null)
     try {
       const result = await resumeAddon({ key: addonKey })
       if (result.ok) {
         toast.success(`İptal geri alındı. ${name} yenilemeye dahil.`)
         onOpenChange(false)
         onResumed()
-      } else {
-        if (failureToast) toast.error(result.error)
-        onOpenChange(false)
-        onFailed(result.error)
-      }
+      } else fail(result.error)
     } catch {
-      const message = "İptal geri alınamadı. Lütfen tekrar deneyin."
-      if (failureToast) toast.error(message)
-      onOpenChange(false)
-      onFailed(message)
+      fail("İptal geri alınamadı. Lütfen tekrar deneyin.")
     } finally {
       setBusy(false)
     }
@@ -225,6 +298,11 @@ export function AddonResumeDialog({
             {addonResumeDescription(addonKey, quantity, formatTrLongDate(effectiveAt))}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {inlineError && (
+          <Alert variant="destructive">
+            <AlertDescription>{inlineError}</AlertDescription>
+          </Alert>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Vazgeç</AlertDialogCancel>
           <AlertDialogAction
