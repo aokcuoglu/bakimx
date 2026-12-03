@@ -31,7 +31,8 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { cn } from "@/lib/utils"
-import { DetailPanel, detail, surface } from "@/components/orders/order-detail-surface"
+import { DetailPanel } from "@/components/shared/detail-surface"
+import { detail, surface } from "@/components/orders/order-detail-surface"
 import { formatKurus } from "@/lib/money"
 import { PARTS_REQUEST_STATUS } from "@/lib/constants"
 import { partsRequestPillTone } from "@/lib/orders/parts-request-pill"
