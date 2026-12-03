@@ -1,10 +1,16 @@
 import { z } from "zod/v4"
+import { parseIstanbulDate, parseIstanbulDateEnd } from "@/lib/istanbul-time"
+
+const passportLabelField = z.string().max(100, "Etiket en fazla 100 karakter olabilir")
+
+/** `YYYY-MM-DD` takvim günü ya da boş (`2026-02-31` reddedilir). */
+const passportExpiryDayField = z
+  .string()
+  .refine((v) => v === "" || parseIstanbulDate(v) !== null, "Geçerli bir tarih giriniz")
 
 export const passportLinkSchema = z.object({
-  label: z.string().max(100, "Etiket en fazla 100 karakter olabilir"),
-  expiresAt: z
-    .string()
-    .refine((v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v), "Geçerli bir tarih giriniz"),
+  label: passportLabelField,
+  expiresAt: passportExpiryDayField,
   showServiceHistory: z.boolean(),
   showWorkOrders: z.boolean(),
   showDamages: z.boolean(),
@@ -35,3 +41,61 @@ export function passportLinkPayload(values: PassportLinkValues) {
     ...visibility,
   }
 }
+
+const INVALID_BODY = "Geçersiz istek"
+const flag = (message: string) => z.boolean({ error: message }).optional()
+
+const flagFields = {
+  showServiceHistory: flag("Hizmet geçmişi seçeneği geçersiz"),
+  showWorkOrders: flag("İş emri seçeneği geçersiz"),
+  showDamages: flag("Hasar seçeneği geçersiz"),
+  showPhotos: flag("Fotoğraf seçeneği geçersiz"),
+  showReminders: flag("Hatırlatma seçeneği geçersiz"),
+  showPaymentStatus: flag("Ödeme durumu seçeneği geçersiz"),
+}
+
+const labelInput = z
+  .string({ error: "Etiket geçersiz" })
+  .max(100, "Etiket en fazla 100 karakter olabilir")
+  .transform((v) => v.trim() || null)
+
+const expiryInput = z
+  .string({ error: "Geçerli bir tarih giriniz" })
+  .transform((v, ctx) => {
+    if (v === "") return null
+    const end = parseIstanbulDateEnd(v)
+    if (!end) {
+      ctx.addIssue({ code: "custom", message: "Geçerli bir tarih giriniz" })
+      return z.NEVER
+    }
+    return end
+  })
+
+/** Sunucu: pasaport bağlantısı oluşturma gövdesi (istemciye güvenilmez). */
+export const passportTokenCreateSchema = z.object(
+  {
+    label: labelInput.nullable().optional().transform((v) => v ?? null),
+    expiresAt: expiryInput.nullable().optional().transform((v) => v ?? null),
+    ...flagFields,
+  },
+  { error: INVALID_BODY },
+).transform((v) => ({
+  ...v,
+  showServiceHistory: v.showServiceHistory ?? true,
+  showWorkOrders: v.showWorkOrders ?? true,
+  showDamages: v.showDamages ?? true,
+  showPhotos: v.showPhotos ?? true,
+  showReminders: v.showReminders ?? true,
+  showPaymentStatus: v.showPaymentStatus ?? false,
+}))
+
+/** Sunucu: pasaport bağlantısı güncelleme gövdesi; verilmeyen alan değişmez. */
+export const passportTokenUpdateSchema = z.object(
+  {
+    label: labelInput.nullable().optional(),
+    isActive: z.boolean({ error: "Durum geçersiz" }).optional(),
+    expiresAt: expiryInput.nullable().optional().transform((v) => (v === undefined ? undefined : (v ?? null))),
+    ...flagFields,
+  },
+  { error: INVALID_BODY },
+)

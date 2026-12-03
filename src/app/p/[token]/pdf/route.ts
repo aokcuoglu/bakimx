@@ -10,6 +10,7 @@ import { escapeHtml } from "@/lib/html-escape"
 import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { renderWorkshopContactHtml } from "@/lib/pdf/workshop-contact"
 import { WORKSHOP_PUBLIC_CONTACT_SELECT, pickWorkshopPublicContact, type WorkshopPublicContact } from "@/lib/workshop-contact"
+import { isPassportTokenExpired } from "@/lib/passport/expiry"
 import { getPlanState, hasWorkshopFeature } from "@/lib/plan"
 
 export const dynamic = "force-dynamic"
@@ -265,7 +266,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   if (
     !tokenAccess ||
     !tokenAccess.isActive ||
-    (tokenAccess.expiresAt && tokenAccess.expiresAt < new Date())
+    isPassportTokenExpired(tokenAccess.expiresAt)
   ) {
     return new Response(null, { status: 404 })
   }

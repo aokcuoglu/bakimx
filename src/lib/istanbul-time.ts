@@ -207,6 +207,12 @@ export function parseIstanbulDate(value: string): Date | null {
   return new Date(localMidnightAsUtc - ISTANBUL_UTC_OFFSET_MS)
 }
 
+/** `YYYY-MM-DD` gününün İstanbul'daki son anı (23:59:59.999); geçersiz gün `null`. */
+export function parseIstanbulDateEnd(value: string): Date | null {
+  const start = parseIstanbulDate(value)
+  return start ? new Date(start.getTime() + DAY_MS - 1) : null
+}
+
 /** `now`'ın düştüğü İstanbul haftasının Pazartesi 00:00'ı (UTC an olarak),
  * `offsetWeeks` hafta kaydırılmış: `-1` = geçen haftanın başı, `1` = gelecek
  * haftanın başı (#905). Hafta Pazartesi başlar. */

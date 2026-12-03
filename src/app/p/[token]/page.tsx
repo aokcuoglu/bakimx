@@ -5,6 +5,7 @@ import { PublicLinkState } from "@/components/shared/public-link-state"
 import { sanitizePassportForPublic } from "@/lib/passport/data-safety"
 import { VISIBLE_PHOTO } from "@/lib/intake/photo-visibility"
 import { WORKSHOP_PUBLIC_CONTACT_SELECT, pickWorkshopPublicContact } from "@/lib/workshop-contact"
+import { isPassportTokenExpired } from "@/lib/passport/expiry"
 import { getPlanState, hasWorkshopFeature } from "@/lib/plan"
 
 export const metadata = { title: "Araç Pasaportu" }
@@ -34,7 +35,7 @@ export default async function PublicPassportPage({ params }: { params: Promise<{
   })
   if (!tokenAccess) return <PublicLinkState problem="invalid" />
   if (!tokenAccess.isActive) return <PublicLinkState problem="inactive" />
-  if (tokenAccess.expiresAt && tokenAccess.expiresAt < new Date()) return <PublicLinkState problem="expired" />
+  if (isPassportTokenExpired(tokenAccess.expiresAt)) return <PublicLinkState problem="expired" />
   if (!getPlanState(tokenAccess.workshop).hasAccess || !hasWorkshopFeature(tokenAccess.workshop, "vehiclePassport")) {
     return <PublicLinkState problem="plan_locked" />
   }
