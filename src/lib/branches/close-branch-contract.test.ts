@@ -82,3 +82,21 @@ test("kapatma penceresi 'Çoklu şube' bağlantısını yalnız kapatma sonrası
   expect(section).toContain('behavior: "instant"')
   expect(section).toContain("if (pending) return")
 })
+
+test("açık GetirBakım / depo siparişi yalnız uyarıdır, kapatmayı engellemez (#1200)", () => {
+  const full = read("src/lib/branches/close-branch-db.ts")
+  const start = full.indexOf("evaluateBranchCloseEligibility({")
+  expect(start).toBeGreaterThan(-1)
+  const call = full.slice(start, full.indexOf("})", start))
+  expect(call).not.toContain("openProcurementOrders")
+  expect(call).not.toContain("openDepotOrders")
+
+  const section = read("src/components/billing/branch-close-section.tsx")
+  const fnStart = section.indexOf("function warningLines(")
+  expect(fnStart).toBeGreaterThan(-1)
+  const lines = section.slice(fnStart, section.indexOf("\n}\n", fnStart))
+  expect(lines).toContain(
+    "açık GetirBakım siparişi var; sipariş iptal edilmez ve teslim edilmeye devam eder, ancak şube kapanınca takip edemezsiniz",
+  )
+  expect(lines).toContain("açık BakımX siparişi var; sipariş iptal edilmez, ancak şube kapanınca takip edemezsiniz")
+})

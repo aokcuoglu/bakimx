@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -112,7 +112,11 @@ test("birleştirme onayı kapalı-şube reddinde tam sayfa kurtarma başlatır (
   expect(confirm).toContain("setRedirecting(true)")
   expect(src).toContain("<BranchClosedRedirectStatus stalled={stalled} />")
   // Takılınca odak tek çıkış yoluna taşınır (FullPageRecovery ile aynı).
-  const status = src.slice(src.indexOf("function BranchClosedRedirectStatus("), src.indexOf("export function MergePreviewSummary("))
+  // Durum bileşeni paylaşıldı (#1231); satın alma sihirbazı da aynısını kullanır.
+  expect(src).toContain('from "@/components/branches/branch-closed-redirect-status"')
+  const status = read("src/components/branches/branch-closed-redirect-status.tsx")
+  expect(status).toContain('role="status"')
+  expect(status).toContain("BRANCH_CLOSED_REDIRECT_MESSAGE")
   expect(status).toContain("if (stalled) linkRef.current?.focus()")
   expect(status).toContain('<a ref={linkRef} href="/">Ana sayfaya git</a>')
 })
@@ -145,6 +149,44 @@ test("Toaster tekil başlıklı toast'ları tekilleştirir (#1345)", () => {
   const src = read("src/components/ui/sonner.tsx")
   expect(src).toContain("duplicateToastIds(")
   expect(src).toContain("SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]")
+})
+
+describe("(app) dışı yüzeyler (#1231)", () => {
+  test("checkout getAppData'nın kapalı şube hatasını layout kurtarmasına devreder", () => {
+    expect(read("src/app/checkout/page.tsx")).toContain("getAppData().catch(redirectClosedBranchToRecovery)")
+  })
+
+  test("onboarding layout kapalı şubeyi pasif ve kurulum kontrollerinden ÖNCE devreder", () => {
+    const src = read("src/app/onboarding/layout.tsx")
+    expect(src).toContain("closedAt: true")
+    const first = src.indexOf("closedSessionNeedsLayoutRecovery(")
+    expect(first).toBeGreaterThan(-1)
+    expect(first).toBeLessThan(src.indexOf("!user.isActive"))
+    expect(first).toBeLessThan(src.indexOf("isOnboardingPending("))
+    expect(src.indexOf("closedSessionNeedsLayoutRecovery(user, workshop)")).toBeLessThan(
+      src.indexOf("isOnboardingPending("),
+    )
+  })
+
+  test("satın alma sihirbazı kapalı-şube reddinde tam sayfa kurtarma başlatır ve kilitli kalır", () => {
+    const src = read("src/components/billing/purchase-wizard.tsx")
+    expect(src).toContain("isBranchClosedDigestError(")
+    expect(src).toContain("useStalledRecovery(recoverFromBranchClosed, redirecting)")
+    // Yönlendirme hata değil: yıkıcı uyarı yerine paylaşılan durum, gönder düğmesinin altında.
+    const status = src.indexOf("<BranchClosedRedirectStatus stalled={stalled} />")
+    expect(status).toBeGreaterThan(src.indexOf("onClick={submit}"))
+    expect(src).not.toContain("BRANCH_CLOSED_REDIRECT_MESSAGE")
+    // Kurtarma yolunda finally kilidi açmaz; geri ve gönder kapalı kalır.
+    const fin = src.slice(src.indexOf("} finally {"), src.indexOf("} finally {") + 200)
+    expect(fin).toContain("if (!recovering)")
+    expect(src.match(/disabled=\{loading \|\| redirecting\}/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
+  })
+
+  test("TAMI geri çağrısı oturumsuz kalır", () => {
+    const src = read("src/app/api/payments/tami/callback/route.ts")
+    expect(src).not.toMatch(/from "@\/lib\/auth"/)
+    expect(src).not.toMatch(/from "@\/lib\/session"/)
+  })
 })
 
 test("parça arama kutusu TecDoc/stok/eşleşme reddini tek notta toplar (#1381)", () => {

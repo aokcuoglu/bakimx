@@ -6,6 +6,7 @@ import {
   bakimxBulkPriceSchema,
   bakimxBulkStockSchema,
   bakimxProductInputSchema,
+  vehicleTypeIdsForScope,
 } from "@/lib/validations/bakimx-product"
 
 function productInput(overrides: Record<string, unknown> = {}) {
@@ -89,5 +90,15 @@ describe("toplu işlem şemaları", () => {
     expect(bakimxBulkStockSchema.safeParse({ productIds: ids, mode: "reset", quantity: 5 }).success).toBe(false)
     expect(bakimxBulkStockSchema.safeParse({ productIds: ids, mode: "set", quantity: -1 }).success).toBe(false)
     expect(bakimxBulkStockSchema.safeParse({ productIds: ids, mode: "set", quantity: 1.5 }).success).toBe(false)
+  })
+})
+
+describe("vehicleTypeIdsForScope (#1344)", () => {
+  test("Tüm araçlar kapsamı kimlikleri temizler", () => {
+    expect(vehicleTypeIdsForScope("universal", [1, 2])).toEqual([])
+  })
+
+  test("Seçili araçlar kapsamı kimlikleri korur", () => {
+    expect(vehicleTypeIdsForScope("vehicle_linked", [1, 2])).toEqual([1, 2])
   })
 })

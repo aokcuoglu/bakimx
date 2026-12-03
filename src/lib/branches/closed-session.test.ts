@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { planClosedSessionRecovery } from "./closed-session"
+import { closedSessionNeedsLayoutRecovery, planClosedSessionRecovery } from "./closed-session"
 
 const base = {
   isActive: true,
@@ -78,5 +78,28 @@ describe("planClosedSessionRecovery (#1210)", () => {
     expect(
       planClosedSessionRecovery({ ...base, isActive: false, effectiveClosed: false, openMemberships: [] }),
     ).toEqual({ kind: "none" })
+  })
+})
+
+describe("closedSessionNeedsLayoutRecovery (#1231)", () => {
+  test("temiz, etkin oturum: devretme", () => {
+    expect(closedSessionNeedsLayoutRecovery({ isActive: true })).toBe(false)
+    expect(closedSessionNeedsLayoutRecovery({ isActive: true, homeWorkshopClosed: false }, { closedAt: null })).toBe(false)
+  })
+
+  test("bayat kapalı-şube çerezi: devret", () => {
+    expect(closedSessionNeedsLayoutRecovery({ isActive: true, staleClosedSession: true })).toBe(true)
+  })
+
+  test("pasif hesap + ev atölyesi kapalı: devret", () => {
+    expect(closedSessionNeedsLayoutRecovery({ isActive: false, homeWorkshopClosed: true })).toBe(true)
+  })
+
+  test("pasif hesap + ev atölyesi açık: devretme (çağıran çıkışa yollar)", () => {
+    expect(closedSessionNeedsLayoutRecovery({ isActive: false, homeWorkshopClosed: false })).toBe(false)
+  })
+
+  test("etkin oturum + etkin şube kapalı: devret", () => {
+    expect(closedSessionNeedsLayoutRecovery({ isActive: true }, { closedAt: new Date() })).toBe(true)
   })
 })

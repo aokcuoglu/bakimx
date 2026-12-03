@@ -5,6 +5,8 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { evaluateBranchSlots, pendingBranchSlotCancellation } from "@/lib/billing/branch-slots"
 import { IN_SERVICE_ORDER_STATUSES } from "@/lib/orders/status-filter"
+import { OPEN_BAKIMX_ORDER_STATUSES } from "@/lib/catalog/bakimx-order"
+import { OPEN_PROCUREMENT_PARTNER_STATUSES } from "@/lib/external-procurement/types"
 import {
   BRANCH_CLOSE_ERRORS,
   evaluateBranchCloseEligibility,
@@ -19,6 +21,10 @@ type BranchCloseCounts = {
   unpaidOrders: number
   stockItems: number
   lockedOutUsers: number
+  /** Açık GetirBakım siparişleri — kapatmayı engellemez, yalnız uyarır (#1200). */
+  openProcurementOrders: number
+  /** Açık BakımX depo siparişleri — kapatmayı engellemez, yalnız uyarır (#1200). */
+  openDepotOrders: number
 }
 
 const ZERO_COUNTS: BranchCloseCounts = {
@@ -27,6 +33,8 @@ const ZERO_COUNTS: BranchCloseCounts = {
   unpaidOrders: 0,
   stockItems: 0,
   lockedOutUsers: 0,
+  openProcurementOrders: 0,
+  openDepotOrders: 0,
 }
 
 type BranchCloseActor = { accountWorkshopId: string; actorUserId: string }
@@ -68,7 +76,11 @@ async function countLockedOutUsers(
   return result
 }
 
-/** Engeller (serviste iş emri, açık randevu) ve uyarılar, şube başına tek sorgu turunda. */
+/**
+ * Engeller (serviste iş emri, açık randevu) ve uyarılar, şube başına tek sorgu turunda.
+ * Açık GetirBakım / BakımX depo siparişleri yalnız uyarıdır (#1200): kapanış onları
+ * iptal etmez, gelen güncellemeler kapalı şubede de işlenmeye devam eder (#1192).
+ */
 async function countBranchCloseState(
   db: Prisma.TransactionClient,
   branchIds: string[],
@@ -78,7 +90,7 @@ async function countBranchCloseState(
   const result = new Map<string, BranchCloseCounts>()
   if (branchIds.length === 0) return result
   const inBranches = { workshopId: { in: branchIds } }
-  const [inService, appointments, unpaid, stock, lockedOut] = await Promise.all([
+  const [inService, appointments, unpaid, stock, lockedOut, procurement, depot] = await Promise.all([
     db.serviceOrder.groupBy({
       by: ["workshopId"],
       where: { ...inBranches, status: { in: IN_SERVICE_ORDER_STATUSES } },
@@ -100,6 +112,16 @@ async function countBranchCloseState(
       _count: { _all: true },
     }),
     countLockedOutUsers(db, branchIds, actor),
+    db.externalProcurementOrder.groupBy({
+      by: ["workshopId"],
+      where: { ...inBranches, partnerStatus: { in: [...OPEN_PROCUREMENT_PARTNER_STATUSES] } },
+      _count: { _all: true },
+    }),
+    db.bakimxOrder.groupBy({
+      by: ["workshopId"],
+      where: { ...inBranches, status: { in: OPEN_BAKIMX_ORDER_STATUSES } },
+      _count: { _all: true },
+    }),
   ])
   const add = (rows: { workshopId: string; _count: { _all: number } }[], key: keyof BranchCloseCounts) => {
     for (const row of rows) {
@@ -112,6 +134,8 @@ async function countBranchCloseState(
   add(appointments, "openAppointments")
   add(unpaid, "unpaidOrders")
   add(stock, "stockItems")
+  add(procurement, "openProcurementOrders")
+  add(depot, "openDepotOrders")
   for (const [branchId, n] of lockedOut) {
     if (n === 0) continue
     const counts = result.get(branchId) ?? { ...ZERO_COUNTS }
@@ -126,7 +150,13 @@ export type BranchCloseRow = {
   name: string
   city: string
   blockers: { inService: number; openAppointments: number }
-  warnings: { unpaidOrders: number; stockItems: number; lockedOutUsers: number }
+  warnings: {
+    unpaidOrders: number
+    stockItems: number
+    lockedOutUsers: number
+    openProcurementOrders: number
+    openDepotOrders: number
+  }
 }
 
 /**
@@ -167,7 +197,13 @@ export async function getBranchCloseOverview(
       name: branch.name,
       city: branch.city,
       blockers: { inService: c.inService, openAppointments: c.openAppointments },
-      warnings: { unpaidOrders: c.unpaidOrders, stockItems: c.stockItems, lockedOutUsers: c.lockedOutUsers },
+      warnings: {
+        unpaidOrders: c.unpaidOrders,
+        stockItems: c.stockItems,
+        lockedOutUsers: c.lockedOutUsers,
+        openProcurementOrders: c.openProcurementOrders,
+        openDepotOrders: c.openDepotOrders,
+      },
     }
   })
 }
@@ -322,6 +358,8 @@ export async function closeBranchTx(
           unpaidOrders: counts.unpaidOrders,
           stockItems: counts.stockItems,
           lockedOutUsers: counts.lockedOutUsers,
+          openProcurementOrders: counts.openProcurementOrders,
+          openDepotOrders: counts.openDepotOrders,
         },
       }),
     },

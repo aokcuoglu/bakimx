@@ -44,3 +44,29 @@ export function planClosedSessionRecovery(input: {
     ? { kind: "logout" }
     : { kind: "auto", workshopId: input.effectiveWorkshopId, role: input.effectiveRole }
 }
+
+/**
+ * Kurtarmanın yapıldığı adres (#1231). Oturumlu `/` istemi ana rotaya gider ve
+ * `(app)` layout'u `planClosedSessionRecovery` ile çıkış/geçiş/seçim kararını verir.
+ */
+export const CLOSED_SESSION_RECOVERY_PATH = "/"
+
+/**
+ * `(app)` layout'u dışındaki yüzeyler (`/checkout`, `/onboarding`) kapalı şube
+ * oturumunda KARAR VERMEZ (#1231): yalnız devretmek gerekip gerekmediğini sorar ve
+ * gerekiyorsa `CLOSED_SESSION_RECOVERY_PATH`e yönlendirir; çıkış/otomatik geçiş/seçim
+ * kararını layout planlayıcısı verir. Aksi hâlde bu sayfalar ya çıkmaz bir hata
+ * ekranında ya da "devre dışı" girişinde kalırdı.
+ *
+ * - bayat çerez (kapatılmış şubeyi gösteriyor) → devret
+ * - pasif hesap + ev atölyesi kapalı → devret (layout çıkışın nedenini doğru yazar)
+ * - etkin şube satırı kapalı → devret
+ */
+export function closedSessionNeedsLayoutRecovery(
+  user: { isActive: boolean; staleClosedSession?: boolean; homeWorkshopClosed?: boolean },
+  effectiveWorkshop?: { closedAt: Date | null } | null,
+): boolean {
+  if (user.staleClosedSession) return true
+  if (!user.isActive && user.homeWorkshopClosed) return true
+  return Boolean(effectiveWorkshop?.closedAt)
+}
