@@ -26,7 +26,8 @@ import {
   LEGACY_SEAT_OVERFLOW_TITLE,
   legacyPlanPeriodLine,
   legacySeatOverflow,
-  legacySeatOverflowMessage,
+  legacySeatOverflowOutcomeLine,
+  legacySeatOverflowUsageLine,
   type LegacyPlanManageInfo,
 } from "@/lib/billing/legacy-plan-notice"
 import { MANAGE_MEMBERS_HREF } from "@/components/billing/billing-usage-panel"
@@ -112,11 +113,11 @@ export function LegacyPlanInfoContent({ planName, info, referralDiscountBps = 0,
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>{LEGACY_SEAT_OVERFLOW_TITLE}</AlertTitle>
           <AlertDescription>
-            <p>{legacySeatOverflowMessage(seatOverflow)}</p>
-            <p>{LEGACY_SEAT_OVERFLOW_ARRANGE_NOTE}</p>
-            <Button asChild variant="link" size="inline">
-              <Link href={MANAGE_MEMBERS_HREF}>{LEGACY_SEAT_OVERFLOW_LINK_LABEL}</Link>
-            </Button>
+            <p>{legacySeatOverflowUsageLine(seatOverflow)}</p>
+            <p>{legacySeatOverflowOutcomeLine(seatOverflow)}</p>
+            <p>
+              {LEGACY_SEAT_OVERFLOW_ARRANGE_NOTE} <Link href={MANAGE_MEMBERS_HREF}>{LEGACY_SEAT_OVERFLOW_LINK_LABEL}</Link>
+            </p>
           </AlertDescription>
         </Alert>
       )}

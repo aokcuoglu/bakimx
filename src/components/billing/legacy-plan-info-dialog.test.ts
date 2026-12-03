@@ -77,8 +77,10 @@ test("koltuk kullanımı yeni hakkı aşıyorsa uyarı ve Kullanıcılar bağlan
     createElement(LegacyPlanInfoContent, { planName: "Paket", info, seatUsage: { activeUsers: 7, pendingInvites: 1 } }),
   ).replaceAll("&#x27;", "'")
   expect(html).toContain("Kullanıcı hakkı aşılıyor")
-  expect(html).toContain("Şu an 8 koltuk kullanılıyor; Servis Paketi 5 kullanıcıyla gelir.")
-  expect(html).toContain("2 kullanıcı pasifleşir, 1 bekleyen davet iptal edilir")
+  expect(html).toContain("Şu an 8 kullanıcı hakkı kullanılıyor (aktif kullanıcılar ve bekleyen davetler). Servis Paketi 5 kullanıcıyla gelir.")
+  expect(html).toContain("2 kullanıcı pasifleşir, en yeni 1 bekleyen davet iptal edilir")
+  expect(html).toContain("Kimin açık kalacağını satın almadan önce Üyeler sayfasından düzenleyebilirsiniz.")
+  expect(html).toContain("Üyeler sayfasına git")
   expect(html).toContain('href="/settings/members-and-teams/members"')
 })
 
