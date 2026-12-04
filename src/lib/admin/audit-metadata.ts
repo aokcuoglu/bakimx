@@ -42,6 +42,9 @@ const FIELD_LABELS: Record<string, string> = {
   // Üyeye e-posta ekleme (`member_email_added`, `workshop_user_email_added`, #1442, #1450).
   email: "E-posta",
   username: "Kullanıcı adı",
+  // Sahip bildirimi sonucu (`workshop_user_email_notice`, #1450).
+  recipients: "Alıcı sayısı",
+  sent: "Gönderilen",
   delivered: "Teslim edildi",
   extraSeats: "Ek kullanıcı sayısı",
   added: "Eklenen",

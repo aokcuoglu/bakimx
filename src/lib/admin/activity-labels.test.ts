@@ -29,5 +29,6 @@ test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", ()
 
 test("yönetim konsolundan e-posta ekleme denetim kaydı Türkçe etiketlenir (#1450)", () => {
   expect(auditActionLabel("workshop_user_email_added")).toBe("Kullanıcıya e-posta eklendi (yönetim konsolu)")
+  expect(auditActionLabel("workshop_user_email_notice")).toBe("E-posta ekleme sahip bildirimi gönderildi")
   expect(communicationSubjectLabel("email", "member_email_added_by_support")).toBe("E-posta · Kullanıcıya E-posta Eklendi")
 })

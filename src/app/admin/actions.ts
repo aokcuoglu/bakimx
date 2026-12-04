@@ -51,15 +51,10 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
-import { MEMBER_EMAIL_ALREADY_SET } from "@/lib/member-email-rules"
-import {
-  ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT,
-  adminMemberEmailConflictMessage,
-  evaluateAdminAddMemberEmail,
-} from "@/lib/admin/member-email"
-import { notifyOwnersMemberEmailAdded } from "@/lib/admin/member-email-notice"
+import { evaluateAdminAddMemberEmail } from "@/lib/admin/member-email"
+import { writeAdminMemberEmail } from "@/lib/admin/member-email-write"
+import { notifyOwnersMemberEmailAdded, type MemberEmailNoticeResult } from "@/lib/admin/member-email-notice"
 import { isInviteExpired } from "@/lib/invite"
-import { isUniqueConstraintError } from "@/lib/prisma-errors"
 
 type Result = { ok: true } | { ok: false; error: string }
 
@@ -942,7 +937,7 @@ export async function sendUserPasswordReset(workshopId: string, userId: string):
     return {
       ok: false,
       error: user.isActive
-        ? "Bu hesabın e-postası yok. Şifresini iş yeri sahibi Ayarlar → Ekip'ten sıfırlar ya da ⋯ → “E-posta ekle” ile adres ekleyin."
+        ? "Bu hesabın e-postası yok. Şifresini iş yeri sahibi Ayarlar → Ekip'ten sıfırlayabilir. Ya da bir kurucu yönetici kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyebilir."
         : "Hesap pasif; önce iş yeri sahibi koltuğu yeniden etkinleştirmeli.",
     }
   }
@@ -1028,8 +1023,10 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
  * Güvenlik sınırı (alpkaan kararı, 2026-12-05): yalnız founder
  * (`manageWorkshops`), adres DOĞRULANMADAN doğrudan yazılır. Eklenen adres
  * hesabı şifre sıfırlamaya ve e-posta gerektiren rollere açar; bu yüzden her
- * yazım `AuditLog`'a düşer ve iş yerinin etkin sahiplerine bilgi e-postası
- * gider (tespit kontrolü). Bildirim hatası yazımı geri almaz.
+ * yazım aynı işlemde `AuditLog`'a düşer (`writeAdminMemberEmail`) ve iş yerinin
+ * etkin sahiplerine bilgi e-postası gider (tespit kontrolü). Bildirim sonucu
+ * `workshop_user_email_notice` satırına yazılır; bildirim hatası yazımı geri
+ * almaz.
  */
 export async function addWorkshopUserEmail(workshopId: string, userId: string, email: string): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
@@ -1059,40 +1056,23 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   })
   if (reason) return { ok: false, error: reason }
 
-  try {
-    // `email: null` koşulu yarışı kapatır: iş yeri sahibi aynı anda eklerse
-    // ikinci yazım mevcut adresin üzerine yazmaz.
-    const { count } = await prisma.user.updateMany({
-      where: { id: userId, workshopId, email: null },
-      data: { email: normalizedEmail },
-    })
-    if (count === 0) return { ok: false, error: MEMBER_EMAIL_ALREADY_SET }
-  } catch (e) {
-    // Okuma ile yazma arasında adres başka bir hesaba bağlandıysa (P2002) ham
-    // kısıt metni değil anlamlı mesaj döner.
-    if (!isUniqueConstraintError(e, "email")) throw e
-    const owner = await prisma.user
-      .findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } })
-      .catch(() => null)
-    return {
-      ok: false,
-      error: owner ? adminMemberEmailConflictMessage(owner.workshopId, workshopId) : ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT,
-    }
-  }
-
-  await AuditLogAction(
+  const written = await writeAdminMemberEmail(prisma, {
     workshopId,
-    ctx.user.id,
-    "User",
     userId,
-    "workshop_user_email_added",
-    JSON.stringify({ targetUserId: userId, email: normalizedEmail, username: target.username }),
-  )
+    actorUserId: ctx.user.id,
+    email: normalizedEmail,
+    username: target.username,
+  })
+  if (!written.ok) return written
 
+  // Sahip bildirimi işlem DIŞINDA, kayıttan sonra: e-posta gönderimi geri
+  // alınamaz ve uzun sürebilir. Sonucu ayrı bir denetim satırına düşer —
+  // tespit kontrolü sessizce başarısız olmasın.
   const memberLabel =
     [target.firstName, target.lastName].filter(Boolean).join(" ") || target.username || "Kullanıcı"
+  let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
   try {
-    await notifyOwnersMemberEmailAdded(prisma, {
+    notice = await notifyOwnersMemberEmailAdded(prisma, {
       workshopId,
       targetUserId: userId,
       memberLabel,
@@ -1101,6 +1081,21 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   } catch (e) {
     // Bildirim en-iyi-çabadır; adres zaten yazıldı ve denetime düştü.
     console.error("[addWorkshopUserEmail] owner notice failed:", e instanceof Error ? e.message : e)
+  }
+  if (notice.recipients === 0 || notice.sent < notice.recipients) {
+    console.error("[addWorkshopUserEmail] owner notice not fully delivered", { workshopId, targetUserId: userId, ...notice })
+  }
+  try {
+    await AuditLogAction(
+      workshopId,
+      ctx.user.id,
+      "User",
+      userId,
+      "workshop_user_email_notice",
+      JSON.stringify({ targetUserId: userId, recipients: notice.recipients, sent: notice.sent }),
+    )
+  } catch (e) {
+    console.error("[addWorkshopUserEmail] notice audit failed:", e instanceof Error ? e.message : e)
   }
 
   revalidatePath(`/admin/workshops/${workshopId}`, "page")

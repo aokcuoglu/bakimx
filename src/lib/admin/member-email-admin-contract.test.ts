@@ -22,26 +22,29 @@ test("konsoldan e-posta ekleme: founder kapısı doğrulamadan önce, kiracı e�
   expect(fn).toContain("where: { id: userId, workshopId }")
   expect(fn).toContain("evaluateAdminAddMemberEmail(")
   expect(fn).toContain("isInviteExpired(")
+  expect(fn.indexOf("evaluateAdminAddMemberEmail(")).toBeLessThan(fn.indexOf("writeAdminMemberEmail("))
 })
 
-test("konsoldan e-posta ekleme: yalnız boş adrese yazar, çakışma anlamlı mesaja çevrilir (#1450)", () => {
+test("konsoldan e-posta ekleme: yazım+denetim tek işlemde, bildirim işlem sonrası try içinde (#1450)", () => {
   const fn = fnBody(actions(), "export async function addWorkshopUserEmail")
-  expect(fn).toContain("updateMany({")
-  expect(fn).toContain("where: { id: userId, workshopId, email: null }")
-  expect(fn).not.toContain("prisma.user.update(")
-  expect(fn).toContain('isUniqueConstraintError(e, "email")')
-})
-
-test("konsoldan e-posta ekleme: denetim kaydı yazılır, sahip bildirimi yazımı düşürmez (#1450)", () => {
-  const fn = fnBody(actions(), "export async function addWorkshopUserEmail")
-  expect(fn).toContain('"workshop_user_email_added"')
-  expect(fn.indexOf("updateMany(")).toBeLessThan(fn.indexOf('"workshop_user_email_added"'))
+  // Yazım ve denetim kaydı paylaşılan yardımcıda tek işlemde (davranışı member-email-write.test.ts).
+  expect(fn).toContain("writeAdminMemberEmail(prisma")
+  expect(fn).not.toContain("prisma.user.update")
+  const write = fn.indexOf("writeAdminMemberEmail(")
   const notify = fn.indexOf("notifyOwnersMemberEmailAdded(")
-  expect(notify).toBeGreaterThan(fn.indexOf('"workshop_user_email_added"'))
+  expect(notify).toBeGreaterThan(write)
   // Bildirim try/catch içinde: hata yöneticiye "başarısız" dönmez, yazım zaten kalıcı.
-  const tryBefore = fn.lastIndexOf("try {", notify)
-  expect(tryBefore).toBeGreaterThan(fn.indexOf('"workshop_user_email_added"'))
+  expect(fn.lastIndexOf("try {", notify)).toBeGreaterThan(write)
   expect(fn.indexOf("} catch", notify)).toBeGreaterThan(notify)
+  // Bildirim sonucu ayrı denetim satırına düşer; tespit kontrolü sessiz kalmaz.
+  const noticeAudit = fn.indexOf('"workshop_user_email_notice"')
+  expect(noticeAudit).toBeGreaterThan(notify)
+  expect(fn).toContain("console.error(")
+
+  const helper = read("src/lib/admin/member-email-write.ts")
+  expect(helper).toContain("$transaction(")
+  expect(helper).toContain("where: { id: i.userId, workshopId: i.workshopId, email: null }")
+  expect(helper).toContain('"workshop_user_email_added"')
 
   const notice = read("src/lib/admin/member-email-notice.ts")
   expect(notice).toContain('audience: "workshop"')
@@ -52,6 +55,8 @@ test("rol hatası konsoldaki E-posta ekle yolunu gösterir, kiracı ayarlarına 
   const fn = fnBody(actions(), "export async function updateWorkshopUserRole")
   expect(fn).toContain("E-posta ekle")
   expect(fn).not.toContain("Ayarlar → Üyeler")
+  // Şifre bağlantısı hatası e-posta eklemenin kurucuya özel olduğunu söyler (support o maddeyi görmez).
+  expect(fnBody(actions(), "export async function sendUserPasswordReset")).toContain("bir kurucu yönetici")
 })
 
 test("E-posta ekle menü maddesi yalnız yönetebilen ve e-postasız satırda (#1450)", () => {

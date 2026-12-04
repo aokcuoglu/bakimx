@@ -101,13 +101,28 @@ sıfırlama bağlantısı gönder.** Bağlantı konsola hiç dönmese de eklenen
 yöneticinin seçtiği adrestir; yani ele geçirilmiş bir `founder` hesabı bu üç
 adımla e-postasız bir kiracı hesabını devralabilir. Önleyici kontrol yetkinin
 `founder`'a kısıtlı olmasıdır (`support` e-posta ekleyemez, yalnız mevcut adrese
-bağlantı gönderebilir). **Tespit kontrolü** iki ayaklıdır: her yazım
-`workshop_user_email_added` eylemiyle `AuditLog`'a düşer (hedef kullanıcı,
-adres, kullanıcı adı) ve iş yerinin tüm etkin sahiplerine — hiçbirinin adresi
-yoksa iş yerinin kendi e-postasına — `member_email_added_by_support` şablonuyla
-bilgi e-postası gider (`src/lib/admin/member-email-notice.ts`). Bildirim
-en-iyi-çabadır: gönderilemezse yazım geri alınmaz, deneme kiracının İletişim
-Kayıtları'nda `failed` olarak görünür.
+bağlantı gönderebilir). **Tespit kontrolü** iki ayaklıdır: adres ve
+`workshop_user_email_added` denetim kaydı (hedef kullanıcı, adres, kullanıcı
+adı) **tek veritabanı işleminde** yazılır (`src/lib/admin/member-email-write.ts`)
+— izsiz yazılmış bir adres mümkün değildir; ve işlem bittikten sonra iş yerinin
+tüm etkin sahiplerine — hiçbirinin adresi yoksa iş yerinin kendi e-postasına —
+`member_email_added_by_support` şablonuyla bilgi e-postası gider
+(`src/lib/admin/member-email-notice.ts`).
+
+Bildirim en-iyi-çabadır, yazımı geri almaz; ama **sessizce başarısız olmaz**.
+Sonucu her seferinde ayrı bir `workshop_user_email_notice` denetim satırına
+`{ targetUserId, recipients, sent }` olarak yazılır ve sunucu loguna
+`console.error` düşer:
+
+- `recipients: 0` — iş yerinin ne e-postalı etkin sahibi ne de kendi e-postası
+  var (ya da tek adres eklenen adresin kendisi). Kimse haberdar edilmedi;
+  denetim sayfasında bu satırı gören yönetici sahibe başka kanaldan haber verir.
+- `sent < recipients` — en az bir gönderim başarısız oldu (sağlayıcı hatası).
+  Başarısız deneme kiracının İletişim Kayıtları'nda `failed` olarak da görünür.
+- Alıcı okuması fırlarsa satır `recipients: 0, sent: 0` ile yazılır.
+
+Ayrı bir iç yönetici e-postası bilinçli olarak yok: kayıt denetim sayfasında
+zaten okunabilir.
 
 Son iki satır bu dokümanın ilk hâlinde yoktu; uygulama sırasında iki kapısız
 mutasyon ortaya çıktı (talep durumu güncelleme ve yönetici yönetiminin kendisi)

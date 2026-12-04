@@ -83,20 +83,22 @@ export async function notifyOwnersMemberEmailAdded(
     memberLabel: i.memberLabel,
     email: i.email,
   })
-  let sent = 0
-  for (const to of recipients) {
-    const result = await sendSystemEmail(
-      {
-        to,
-        subject: built.subject,
-        html: built.html,
-        workshopId: i.workshopId,
-        templateKey: "member_email_added_by_support",
-        audience: "workshop",
-      },
-      deps,
-    )
-    if (result.ok) sent += 1
-  }
+  // `sendSystemEmail` fırlatmaz ({ ok } döner); paralel gönderim güvenli.
+  const results = await Promise.all(
+    [...recipients].map((to) =>
+      sendSystemEmail(
+        {
+          to,
+          subject: built.subject,
+          html: built.html,
+          workshopId: i.workshopId,
+          templateKey: "member_email_added_by_support",
+          audience: "workshop",
+        },
+        deps,
+      ),
+    ),
+  )
+  const sent = results.filter((r) => r.ok).length
   return { recipients: recipients.size, sent }
 }
