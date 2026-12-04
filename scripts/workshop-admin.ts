@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from "@prisma/client"
+import { PrismaClient } from "@prisma/client"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { ADDON_FEATURES, computeTrialEnd, normalizeAddons, TRIAL_BUSINESS_DAYS } from "../src/lib/plan"
@@ -18,6 +18,7 @@ import { addonCancellationsColumn } from "../src/lib/billing/addon-cancellations
 import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
 import { clearAddonCancellationTx, type ClearAddonCancellationResult } from "../src/lib/admin/clear-addon-cancellation"
 import {
+  PENDING_CANCELLATION_ACCOUNT_QUERY,
   listPendingAddonCancellations,
   type PendingCancellationAccountRows,
   type PendingCancellationFilter,
@@ -564,19 +565,7 @@ async function listAddons(idOrEmail?: string) {
 
 /** Bekleyen dönem sonu iptali olan hesaplar (#1213). SALT OKUNUR: hiçbir yazma yok; sınıflandırma admin panelindeki listeyle aynı yardımcıdan. */
 async function pendingCancellations(filter: PendingCancellationFilter) {
-  const accounts = await prisma.workshop.findMany({
-    where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
-    select: {
-      id: true,
-      name: true,
-      addonCancellations: true,
-      paidAddons: true,
-      addons: true,
-      extraBranchSlots: true,
-      paidBranchSlots: true,
-      currentPeriodEnd: true,
-    },
-  })
+  const accounts = await prisma.workshop.findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)
   console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
 }
 

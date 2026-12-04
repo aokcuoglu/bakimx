@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import {
+  PENDING_CANCELLATION_ACCOUNT_QUERY,
   listPendingAddonCancellations,
   parsePendingCancellationFilter,
   summarizePendingAddonCancellations,
@@ -116,7 +117,11 @@ test("parsePendingCancellationFilter: yalnız bilinen değer kabul edilir, geri 
 test("sorgu hesap atölyesine kısıtlı, süzgeç doğrulanır, kapı ve bağlantı yerinde (#1213)", () => {
   const data = readFileSync(new URL("../../app/admin/data.ts", import.meta.url), "utf8")
   const fn = data.slice(data.indexOf("export async function getPendingCancellationAccounts"))
-  expect(fn.slice(0, 700)).toContain('where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } }')
+  expect(fn).toContain("findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)")
+  expect(PENDING_CANCELLATION_ACCOUNT_QUERY.where.kind).toBe("customer")
+  expect(data.match(/findMany\(PENDING_CANCELLATION_ACCOUNT_QUERY\)/g)?.length).toBe(2)
+  const cli = readFileSync(new URL("../../../scripts/workshop-admin.ts", import.meta.url), "utf8")
+  expect(cli).toContain("findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)")
   const page = readFileSync(new URL("../../app/admin/billing/cancellations/page.tsx", import.meta.url), "utf8")
   expect(page).toContain("await getAdminContext()")
   expect(page).toContain("parsePendingCancellationFilter((await searchParams).durum)")

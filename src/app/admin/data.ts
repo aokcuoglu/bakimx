@@ -14,6 +14,7 @@ import { INTERNAL_OPERATIONS_WORKSHOP_ID } from "@/lib/workshop-kind"
 import { istanbulMonthStart } from "@/lib/istanbul-time"
 import { formatTrDate } from "@/lib/format-date"
 import {
+  PENDING_CANCELLATION_ACCOUNT_QUERY,
   listPendingAddonCancellations,
   summarizePendingAddonCancellations,
   type PendingCancellationAccountRows,
@@ -138,19 +139,7 @@ export async function getPendingCancellationAccounts(
   filter: PendingCancellationFilter,
   now: Date = new Date(),
 ): Promise<PendingCancellationAccountRows[]> {
-  const accounts = await prisma.workshop.findMany({
-    where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
-    select: {
-      id: true,
-      name: true,
-      addonCancellations: true,
-      paidAddons: true,
-      addons: true,
-      extraBranchSlots: true,
-      paidBranchSlots: true,
-      currentPeriodEnd: true,
-    },
-  })
+  const accounts = await prisma.workshop.findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)
   return listPendingAddonCancellations(accounts, now, filter)
 }
 
@@ -419,18 +408,8 @@ export async function getBillingData(): Promise<BillingData> {
         addonCancellations: true,
       },
     }),
-    // #1194: bekleyen dönem sonu iptali olan hesaplar (liste yalnız hesap atölyesinde yaşar).
-    prisma.workshop.findMany({
-      where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
-      select: {
-        addonCancellations: true,
-        paidAddons: true,
-        addons: true,
-        extraBranchSlots: true,
-        paidBranchSlots: true,
-        currentPeriodEnd: true,
-      },
-    }),
+    // #1194: bekleyen dönem sonu iptali olan hesaplar; liste sayfası ve CLI ile aynı sorgu (#1213).
+    prisma.workshop.findMany(PENDING_CANCELLATION_ACCOUNT_QUERY),
   ])
 
   const pendingCancellations = summarizePendingAddonCancellations(cancellationAccounts, new Date())

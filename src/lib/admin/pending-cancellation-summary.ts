@@ -1,7 +1,27 @@
+import { Prisma } from "@prisma/client"
 import {
   buildAdminAddonCancellationRows,
   type AdminAddonCancellationRow,
 } from "../billing/admin-addon-cancellations"
+
+/**
+ * Bekleyen iptal hesaplarının TEK sorgusu (#1213): billing özeti, liste sayfası
+ * ve CLI aynı `where`/`select`'i kullanır; sayı ile liste ayrışmaz. Liste yalnız
+ * hesap atölyesinde yaşar.
+ */
+export const PENDING_CANCELLATION_ACCOUNT_QUERY = {
+  where: { kind: "customer", addonCancellations: { not: Prisma.DbNull } },
+  select: {
+    id: true,
+    name: true,
+    addonCancellations: true,
+    paidAddons: true,
+    addons: true,
+    extraBranchSlots: true,
+    paidBranchSlots: true,
+    currentPeriodEnd: true,
+  },
+} satisfies Prisma.WorkshopFindManyArgs
 
 export type PendingCancellationAccount = {
   addonCancellations: unknown
