@@ -205,7 +205,7 @@ describe("sunucu taraflı model araması (#1308)", () => {
     expect(readFileSync("src/hooks/use-debounced-value.ts", "utf8")).toContain("clearTimeout(")
     const route = readFileSync(ADMIN_ROUTES[1], "utf8")
     expect(route).toContain("parseAdminModelSearchQuery")
-    expect(route).toContain("searchModels(")
+    expect(route).toContain("brandModelSearchArgs(")
     expect(route).not.toContain("limit: 200")
   })
 })
