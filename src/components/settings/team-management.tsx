@@ -187,8 +187,14 @@ export function TeamManagement({
   const [accountMissingId, setAccountMissingId] = useState<string | null>(null)
   /** Dolu olduğu sürece geçici şifre penceresi açık kalır — kapanınca kaybolur. */
   const [issued, setIssued] = useState<IssuedCredentials | null>(null)
-  /** E-posta eklenecek kullanıcı adıyla açılmış üye (#1442); doluyken pencere açık. */
+  /**
+   * E-posta eklenecek kullanıcı adıyla açılmış üye (#1442). Kapanınca da yerinde
+   * kalır (kapanış animasyonu içeriği boşaltmasın); açıklık `emailOpen`da, her
+   * açılışta artan `emailSession` pencereyi temiz formla yeniden kurar.
+   */
   const [emailTarget, setEmailTarget] = useState<AddMemberEmailTarget | null>(null)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const [emailSession, setEmailSession] = useState(0)
   const [lastInviteUrl, setLastInviteUrl] = useState("")
   const [copied, setCopied] = useState(false)
   const [query, setQuery] = useState("")
@@ -587,6 +593,8 @@ export function TeamManagement({
                         onClick={() => {
                           clearError()
                           setEmailTarget({ id: m.id, name: memberName(m), username: m.username })
+                          setEmailSession((n) => n + 1)
+                          setEmailOpen(true)
                         }}
                       >
                         <Mail className="size-3.5" /> E-posta ekle
@@ -701,11 +709,12 @@ export function TeamManagement({
           onClose={() => setIssued(null)}
         />
         <AddMemberEmailDialog
-          key={emailTarget?.id ?? "none"}
+          key={emailSession}
+          open={emailOpen}
           member={emailTarget}
-          onClose={() => setEmailTarget(null)}
+          onClose={() => setEmailOpen(false)}
           onAdded={() => {
-            setEmailTarget(null)
+            setEmailOpen(false)
             router.refresh()
           }}
         />
