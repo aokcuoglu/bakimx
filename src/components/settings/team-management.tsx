@@ -76,6 +76,10 @@ import {
   type IssuedCredentials,
 } from "@/components/settings/member-credentials-dialog"
 import { WorkshopEntryQR } from "@/components/settings/workshop-entry-qr"
+import {
+  AddMemberEmailDialog,
+  type AddMemberEmailTarget,
+} from "@/components/settings/add-member-email-dialog"
 
 /**
  * E-postasız yoldan açılabilen roller (BAK-37). `owner`/`manager` bilerek yok —
@@ -183,6 +187,8 @@ export function TeamManagement({
   const [accountMissingId, setAccountMissingId] = useState<string | null>(null)
   /** Dolu olduğu sürece geçici şifre penceresi açık kalır — kapanınca kaybolur. */
   const [issued, setIssued] = useState<IssuedCredentials | null>(null)
+  /** E-posta eklenecek kullanıcı adıyla açılmış üye (#1442); doluyken pencere açık. */
+  const [emailTarget, setEmailTarget] = useState<AddMemberEmailTarget | null>(null)
   const [lastInviteUrl, setLastInviteUrl] = useState("")
   const [copied, setCopied] = useState(false)
   const [query, setQuery] = useState("")
@@ -576,6 +582,16 @@ export function TeamManagement({
                       </DropdownMenuSub>
                     ) : null}
                     <DropdownMenuSeparator />
+                    {!m.email ? (
+                      <DropdownMenuItem
+                        onClick={() => {
+                          clearError()
+                          setEmailTarget({ id: m.id, name: memberName(m), username: m.username })
+                        }}
+                      >
+                        <Mail className="size-3.5" /> E-posta ekle
+                      </DropdownMenuItem>
+                    ) : null}
                     {isLocalMember(m) ? (
                       <DropdownMenuItem
                         onClick={() =>
@@ -683,6 +699,15 @@ export function TeamManagement({
           workshopName={workshopName}
           loginCode={loginCode}
           onClose={() => setIssued(null)}
+        />
+        <AddMemberEmailDialog
+          key={emailTarget?.id ?? "none"}
+          member={emailTarget}
+          onClose={() => setEmailTarget(null)}
+          onAdded={() => {
+            setEmailTarget(null)
+            router.refresh()
+          }}
         />
       </div>
     </div>

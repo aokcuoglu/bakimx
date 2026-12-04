@@ -29,7 +29,7 @@ import {
   resendCooldownRemainingMs,
 } from "@/lib/password-reset"
 import { canReceivePasswordReset } from "@/lib/user-identity"
-import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
+import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
@@ -981,7 +981,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
   if (!workshopId || !userId || !ASSIGNABLE_ROLES.includes(role)) return { ok: false, error: "Geçersiz kullanıcı veya rol." }
   const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
-  if (roleRequiresEmail(role) && !user.email) return { ok: false, error: "Yönetici ve servis danışmanı rolleri için e-posta zorunludur." }
+  if (roleRequiresEmail(role) && !user.email) return { ok: false, error: `${ROLE_LABELS[role]} rolü için e-posta adresi zorunludur. E-posta, iş yerinin Ayarlar → Üyeler ekranında kullanıcı satırındaki ⋯ menüsünden eklenir.` }
   if (user.role === "owner" && role !== "owner" && user.isActive) {
     const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
     if (owners <= 1) return { ok: false, error: "Son aktif yönetici farklı bir role alınamaz." }
