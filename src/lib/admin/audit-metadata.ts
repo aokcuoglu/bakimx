@@ -116,15 +116,21 @@ const WORKSHOP_ID_KEYS = new Set([
   "referredByWorkshopId",
 ])
 
-/** Kimlik → görünen ad sözlükleri; denetim sayfası sayfa başına iki toplu sorguyla doldurur. */
+/** Denetim metadata'sında satış temsilcisi (`SalesAdvisor`) kimliği taşıyan alanlar (#1213). */
+const ADVISOR_ID_KEYS = new Set(["acquisitionAdvisorId"])
+
+/** Kimlik → görünen ad sözlükleri; denetim sayfası sayfa başına birkaç toplu sorguyla doldurur. */
 export interface AuditNames {
   users: Record<string, string>
   workshops: Record<string, string>
+  /** `SalesAdvisor.id` → temsilcinin adı (#1213). */
+  advisors?: Record<string, string>
 }
 
 export interface AuditMetadataRefs {
   userIds: string[]
   workshopIds: string[]
+  advisorIds: string[]
 }
 
 const lastSegment = (key: string) => key.slice(key.lastIndexOf(".") + 1)
@@ -142,6 +148,7 @@ function idsOf(value: unknown): string[] {
 export function collectAuditMetadataRefs(metadataJson: string | null): AuditMetadataRefs {
   const users = new Set<string>()
   const workshops = new Set<string>()
+  const advisors = new Set<string>()
   if (metadataJson) {
     try {
       const parsed: unknown = JSON.parse(metadataJson)
@@ -150,13 +157,14 @@ export function collectAuditMetadataRefs(metadataJson: string | null): AuditMeta
           const key = lastSegment(path)
           if (USER_ID_KEYS.has(key)) idsOf(value).forEach((id) => users.add(id))
           else if (WORKSHOP_ID_KEYS.has(key)) idsOf(value).forEach((id) => workshops.add(id))
+          else if (ADVISOR_ID_KEYS.has(key)) idsOf(value).forEach((id) => advisors.add(id))
         }
       }
     } catch {
       // Ayrıştırılamayan metadata zaten ham gösterilir; çözülecek kimlik yok.
     }
   }
-  return { userIds: [...users], workshopIds: [...workshops] }
+  return { userIds: [...users], workshopIds: [...workshops], advisorIds: [...advisors] }
 }
 
 /** "Ad (kısa kimlik)"; ad bilinmiyorsa ham kimlik. */
@@ -167,7 +175,13 @@ function formatNamedId(id: string, names: Record<string, string> | undefined): s
 
 function formatIdValue(value: unknown, key: string, names: AuditNames | undefined): string | null {
   const segment = lastSegment(key)
-  const dictionary = USER_ID_KEYS.has(segment) ? names?.users : WORKSHOP_ID_KEYS.has(segment) ? names?.workshops : null
+  const dictionary = USER_ID_KEYS.has(segment)
+    ? names?.users
+    : WORKSHOP_ID_KEYS.has(segment)
+      ? names?.workshops
+      : ADVISOR_ID_KEYS.has(segment)
+        ? names?.advisors
+        : null
   if (!dictionary) return null
   const ids = idsOf(value)
   if (ids.length === 0 || (Array.isArray(value) && ids.length !== value.length)) return null

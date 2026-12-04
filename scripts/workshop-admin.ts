@@ -17,6 +17,12 @@ import { parseAddonCancellations } from "../src/lib/billing/addon-cancellation"
 import { addonCancellationsColumn } from "../src/lib/billing/addon-cancellations-column"
 import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
 import { clearAddonCancellationTx, type ClearAddonCancellationResult } from "../src/lib/admin/clear-addon-cancellation"
+import {
+  PENDING_CANCELLATION_ACCOUNT_QUERY,
+  listPendingAddonCancellations,
+  type PendingCancellationAccountRows,
+  type PendingCancellationFilter,
+} from "../src/lib/admin/pending-cancellation-summary"
 import { ADDON_ORDER_KEYS, isAddonOrderKey, type AddonOrderKey } from "../src/lib/billing/addon-pricing"
 import { ADMIN_ADDON_CANCELLATION_STATE_LABELS } from "../src/lib/billing/admin-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
@@ -40,6 +46,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
+ *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -166,6 +173,40 @@ export function parseClearCancellationArgs(
     else return { args: null, error: `Bilinmeyen seçenek: ${flag}` }
   }
   return { args: { key, apply }, error: null }
+}
+
+const PENDING_CANCELLATIONS_USAGE = "Kullanım: pending-cancellations [--due]"
+
+/** `pending-cancellations` argümanları: yalnız `--due` (vadesi geçmişler); konumsal argüman yok. */
+export function parsePendingCancellationsArgs(
+  positional: string[],
+  flags: string[]
+): { filter: PendingCancellationFilter; error: null } | { filter: null; error: string } {
+  if (positional.length > 0) return { filter: null, error: `Beklenmeyen argüman: ${positional[0]}\n${PENDING_CANCELLATIONS_USAGE}` }
+  let filter: PendingCancellationFilter = "all"
+  for (const flag of flags) {
+    if (flag === "--due") filter = "due"
+    else return { filter: null, error: `Bilinmeyen seçenek: ${flag}\n${PENDING_CANCELLATIONS_USAGE}` }
+  }
+  return { filter, error: null }
+}
+
+/** Bekleyen iptal çıktısı: hesap başına bir başlık, girdi başına bir satır; boşsa tek satır. */
+export function formatPendingCancellationLines(accounts: readonly PendingCancellationAccountRows[]): string[] {
+  if (accounts.length === 0) return ["Bekleyen iptal yok."]
+  const lines: string[] = []
+  let entries = 0
+  for (const account of accounts) {
+    lines.push(`${account.id}  | ${account.name}`)
+    for (const row of account.rows) {
+      entries += 1
+      lines.push(
+        `  ${row.name}${row.key === "multiBranch" ? ` (${row.effectiveQuantity} hak)` : ""} · ${ADMIN_ADDON_CANCELLATION_STATE_LABELS[row.state]} · kapanış ${istanbulDayKey(row.effectiveAt)}`
+      )
+    }
+  }
+  lines.push(`Toplam: ${accounts.length} hesap, ${entries} iptal.`)
+  return lines
 }
 
 /** Mevcut ve hedef listeden değişiklik planı; boş fark = yazılacak bir şey yok. */
@@ -522,6 +563,12 @@ async function listAddons(idOrEmail?: string) {
   }
 }
 
+/** Bekleyen dönem sonu iptali olan hesaplar (#1213). SALT OKUNUR: hiçbir yazma yok; sınıflandırma admin panelindeki listeyle aynı yardımcıdan. */
+async function pendingCancellations(filter: PendingCancellationFilter) {
+  const accounts = await prisma.workshop.findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)
+  console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
+}
+
 async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
@@ -661,6 +708,12 @@ async function main() {
       await clearCancellation(arg, parsed.args)
       break
     }
+    case "pending-cancellations": {
+      const parsed = parsePendingCancellationsArgs(positional.slice(1), flags)
+      if (parsed.filter === null) return fail(parsed.error)
+      await pendingCancellations(parsed.filter)
+      break
+    }
     default:
       console.log(
         [
@@ -680,6 +733,7 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
+          "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
           "Örnek: bun run workshop set-plan usta@atolye.com pro active --cycle yearly",
           "Örnek: bun run workshop set-addons usta@atolye.com vinLookup,eInvoice --apply",

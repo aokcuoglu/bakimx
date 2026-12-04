@@ -148,6 +148,7 @@ export function AdminBilling({
           label="Bekleyen iptal"
           value={String(revenue.pendingCancellations.entries)}
           hint={`${revenue.pendingCancellations.accounts} hesap · ${revenue.pendingCancellations.due} vadesi geçmiş`}
+          href="/admin/billing/cancellations"
         />
       </div>
 
@@ -190,13 +191,23 @@ export function AdminBilling({
   )
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="min-w-0 rounded-lg border bg-card p-4">
+function Stat({ label, value, hint, href }: { label: string; value: string; hint?: string; href?: string }) {
+  const body = (
+    <>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 min-w-0 text-xl font-bold text-foreground tabular-nums">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-    </div>
+    </>
+  )
+  if (!href) return <div className="min-w-0 rounded-lg border bg-card p-4">{body}</div>
+  // Sayı → süzülmüş liste (#1213): kutunun tamamı bağlantı.
+  return (
+    <Link
+      href={href}
+      className="block min-w-0 rounded-lg border bg-card p-4 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      {body}
+    </Link>
   )
 }
 

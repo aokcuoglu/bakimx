@@ -171,8 +171,8 @@ test("collectAuditMetadataRefs bilinen kimlik alanlarını toplar (iç içe ve d
 })
 
 test("collectAuditMetadataRefs boş ve bozuk metadata'da boş döner", () => {
-  expect(collectAuditMetadataRefs(null)).toEqual({ userIds: [], workshopIds: [] })
-  expect(collectAuditMetadataRefs("{bozuk")).toEqual({ userIds: [], workshopIds: [] })
+  expect(collectAuditMetadataRefs(null)).toEqual({ userIds: [], workshopIds: [], advisorIds: [] })
+  expect(collectAuditMetadataRefs("{bozuk")).toEqual({ userIds: [], workshopIds: [], advisorIds: [] })
 })
 
 test("kimlikler adla çözülür: 'Ad (kısa kimlik)'; bilinmeyen kimlik ham kalır", () => {
@@ -203,4 +203,24 @@ test("before/after içindeki kimlikler de çözülür", () => {
     NAMES,
   )
   expect(m.changes[0]).toMatchObject({ before: "—", after: "Ayşe Yılmaz (user-aaa)", changed: true })
+})
+
+test("acquisitionAdvisorId (before/after) temsilci adıyla çözülür; çözülemeyen ham kalır (#1213)", () => {
+  const json = JSON.stringify({
+    before: { acquisitionAdvisorId: null },
+    after: { acquisitionSource: "sales_advisor", acquisitionAdvisorId: "advisor-aaaa-1111" },
+  })
+  expect(collectAuditMetadataRefs(json).advisorIds).toEqual(["advisor-aaaa-1111"])
+  const named = parseAuditMetadata(json, {
+    users: {},
+    workshops: {},
+    advisors: { "advisor-aaaa-1111": "Ayşe Demir" },
+  })
+  expect(named.changes.find((c) => c.key === "acquisitionAdvisorId")).toMatchObject({
+    before: "—",
+    after: "Ayşe Demir (advisor-)",
+    changed: true,
+  })
+  const unresolved = parseAuditMetadata(json, { users: {}, workshops: {}, advisors: {} })
+  expect(unresolved.changes.find((c) => c.key === "acquisitionAdvisorId")?.after).toBe("advisor-aaaa-1111")
 })

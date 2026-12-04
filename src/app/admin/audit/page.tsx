@@ -104,7 +104,8 @@ export default async function AdminAuditPage({
   const userIds = [...new Set(refs.flatMap((r) => r.userIds))]
   const workshopNames = new Map(workshops.map((w) => [w.id, w.name]))
   const missingWorkshopIds = [...new Set(refs.flatMap((r) => r.workshopIds))].filter((id) => !workshopNames.has(id))
-  const [refUsers, refWorkshops] = await Promise.all([
+  const advisorIds = [...new Set(refs.flatMap((r) => r.advisorIds))]
+  const [refUsers, refWorkshops, refAdvisors] = await Promise.all([
     userIds.length > 0
       ? prisma.user.findMany({
           where: { id: { in: userIds } },
@@ -114,10 +115,23 @@ export default async function AdminAuditPage({
     missingWorkshopIds.length > 0
       ? prisma.workshop.findMany({ where: { id: { in: missingWorkshopIds } }, select: { id: true, name: true } })
       : [],
+    // #1213: satış temsilcisi kimliği → kullanıcı adı (temsilci kaydı silinmişse ham kimlik kalır).
+    advisorIds.length > 0
+      ? prisma.salesAdvisor.findMany({
+          where: { id: { in: advisorIds } },
+          select: { id: true, user: { select: { firstName: true, lastName: true, email: true, username: true } } },
+        })
+      : [],
   ])
   for (const w of refWorkshops) workshopNames.set(w.id, w.name)
   const userName = new Map(
     refUsers.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || u.username || u.id]),
+  )
+  const advisorName = new Map(
+    refAdvisors.map((a) => [
+      a.id,
+      [a.user.firstName, a.user.lastName].filter(Boolean).join(" ") || a.user.email || a.user.username || a.id,
+    ]),
   )
   // Her satıra yalnız kendi kimliklerinin adları gider (istemciye tüm sözlük serileştirilmez).
   const pick = (ids: string[], source: Map<string, string>): Record<string, string> => {
@@ -131,6 +145,7 @@ export default async function AdminAuditPage({
   const namesFor = (index: number): AuditNames => ({
     users: pick(refs[index].userIds, userName),
     workshops: pick(refs[index].workshopIds, workshopNames),
+    advisors: pick(refs[index].advisorIds, advisorName),
   })
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))

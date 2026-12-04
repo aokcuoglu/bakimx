@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { parseClearCancellationArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -173,5 +173,52 @@ describe("parseClearCancellationArgs (#1194)", () => {
 
   test("bilinmeyen bayrak reddedilir", () => {
     expect(parseClearCancellationArgs("vinLookup", ["--force"]).error).toBe("Bilinmeyen seçenek: --force")
+  })
+})
+
+describe("pending-cancellations (#1213)", () => {
+  test("argüman: bayraksız = tümü, --due = vadesi geçmişler", () => {
+    expect(parsePendingCancellationsArgs([], [])).toEqual({ filter: "all", error: null })
+    expect(parsePendingCancellationsArgs([], ["--due"])).toEqual({ filter: "due", error: null })
+  })
+
+  test("bilinmeyen bayrak ve konumsal argüman reddedilir", () => {
+    expect(parsePendingCancellationsArgs([], ["--apply"]).error).toContain("Bilinmeyen seçenek: --apply")
+    expect(parsePendingCancellationsArgs(["x"], []).error).toContain("Beklenmeyen argüman: x")
+  })
+
+  test("çıktı: boşsa tek satır; doluysa hesap başlığı, girdi satırı ve toplam", () => {
+    expect(formatPendingCancellationLines([])).toEqual(["Bekleyen iptal yok."])
+    const lines = formatPendingCancellationLines([
+      {
+        id: "w1",
+        name: "Usta Oto",
+        currentPeriodEnd: null,
+        rows: [
+          {
+            key: "multiBranch",
+            name: "Ek şube hakkı",
+            requestedQuantity: 2,
+            effectiveQuantity: 2,
+            effectiveAt: new Date("2026-12-01T09:00:00.000Z"),
+            requestedAt: new Date("2026-11-01T09:00:00.000Z"),
+            requestedByUserId: null,
+            state: "due",
+            periodExtended: false,
+          },
+        ],
+      },
+    ])
+    expect(lines[0]).toBe("w1  | Usta Oto")
+    expect(lines[1]).toBe("  Ek şube hakkı (2 hak) · Vadesi geçti, uygulanmamıştı · kapanış 2026-12-01")
+    expect(lines[2]).toBe("Toplam: 1 hesap, 1 iptal.")
+  })
+
+  test("komut salt-okunur: fonksiyon gövdesinde yazma çağrısı yok", () => {
+    const src = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+    const start = src.indexOf("async function pendingCancellations")
+    const body = src.slice(start, src.indexOf("\n}\n", start))
+    expect(body).toContain("findMany")
+    expect(body).not.toMatch(/\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw/)
   })
 })
