@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { apiErrorResponse } from "@/lib/api-errors"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
-import { brandModelScanArgs, searchModels } from "@/lib/catalog/model-search"
+import { brandModelSearchArgs, sliceModels } from "@/lib/catalog/model-search"
 import { parseAdminModelSearchQuery } from "@/lib/validations/vehicle-catalog"
 
 /**
@@ -23,8 +23,8 @@ export async function GET(request: Request) {
       )
     }
     const { brandId, q, limit } = parsed.data
-    const rows = await prisma.vehicleModel.findMany(brandModelScanArgs(brandId))
-    return NextResponse.json(searchModels(rows, q, limit))
+    const rows = await prisma.vehicleModel.findMany(brandModelSearchArgs(brandId, q, limit))
+    return NextResponse.json(sliceModels(rows, limit))
   } catch (error) {
     return apiErrorResponse(error)
   }
