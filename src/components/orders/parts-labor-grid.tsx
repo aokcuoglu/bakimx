@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Alert, AlertTitle } from "@/components/ui/alert"
@@ -32,7 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Plus, Minus, Trash2, Loader2, PackagePlus, PencilLine, Tags, PackageCheck, Wrench, ShoppingCart, ExternalLink, CheckCircle2, PackageSearch, Info, Check, Store, AlertTriangle, MoreHorizontal, ReceiptText, Truck } from "lucide-react"
+import { Plus, Minus, Trash2, Loader2, PackagePlus, PencilLine, Tags, PackageCheck, Wrench, ShoppingCart, ExternalLink, CheckCircle2, PackageSearch, Info, Check, Store, AlertTriangle, MoreHorizontal, ReceiptText, Truck, Search, ChevronDown } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,7 +44,14 @@ import { splitRowActions } from "@/lib/orders/row-actions"
 import { PRICE_NOT_ENTERED, compactRowDetail } from "@/lib/orders/compact-row"
 import { PurchaseDetailDialog } from "@/components/purchases/purchase-detail-dialog"
 import { PartAddForm, type PartAddLineOptions, type PartPurchaseContext } from "@/components/parts/part-add-form"
-import type { PartLineDraft } from "@/lib/parts/part-add-draft"
+import {
+  fillFromBakimx,
+  fillFromCatalogArticle,
+  fillFromStock,
+  type PartFill,
+  type PartLineDraft,
+} from "@/lib/parts/part-add-draft"
+import { canReplaceItemIdentity, type ReplacementSource } from "@/lib/orders/item-replace"
 import { cn } from "@/lib/utils"
 import { Label } from "@/components/ui/label"
 import { salePriceFollowsCost } from "@/lib/orders/external-labor-cost"
@@ -59,6 +66,7 @@ import {
   AutocompleteEmpty,
 } from "@/components/ui/autocomplete"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { formatTRY } from "@/lib/format"
 import { procurementCancelAction, procurementCanRefresh, procurementPillTone, procurementStatusLabel } from "@/lib/external-procurement/presentation"
 import { readCancellationResponse } from "@/lib/parts/supplier-price-responses"
@@ -90,7 +98,12 @@ import { TecdocPartPicker, type PickerVehicle } from "@/components/parts/tecdoc-
 import { CatalogUnlinkedCard, VinLinkPrompt } from "@/components/parts/vin-link-prompt"
 import { PartAttrOptionsProvider } from "@/components/parts/part-attr-options"
 import { SupplierPriceDialog } from "@/components/parts/supplier-price-dialog"
-import { shouldOpenSupplierPricesAfterAdd } from "@/lib/parts/getirbakim-source"
+import {
+  getirbakimReplacementStep,
+  shouldOpenSupplierPricesAfterAdd,
+  type GetirbakimSourceChoice,
+} from "@/lib/parts/getirbakim-source"
+import { GetirbakimSourceDialog } from "@/components/parts/getirbakim-source-dialog"
 import { ManualPartDialog, type ManualPartDraft } from "@/components/parts/manual-part-dialog"
 import { OrderItemUnitCombobox } from "@/components/orders/order-item-unit-combobox"
 import { PartDetailDialog, type PartDetailTarget } from "@/components/parts/part-detail-dialog"
@@ -102,6 +115,7 @@ import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
 import { createQuickPartAction } from "@/app/(app)/parts/actions"
 import { useVehiclePartsPrefetch } from "@/lib/parts/use-vehicle-parts-prefetch"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 type ItemType = "part" | "labor" | "external_labor"
 const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İşçilik", external_labor: "Dış İşçilik" }
@@ -111,7 +125,11 @@ const TYPE_LABELS: Record<ItemType, string> = { part: "Yedek Parça", labor: "İ
 // __partId: atölyenin kendi stok kartına bağ. Set edilirse sunucu stok düşümü
 // yapar ve stok yetmezse eklemeyi TÜMÜYLE reddeder — bilinçli. BakımX kaleminde
 // bu alan DAİMA boştur (bkz. lib/parts/bakimx-item.ts).
-type Row = OrderItem & { __draft?: boolean; __saving?: boolean; tempId?: string; brandSupplierId?: number | null; __partId?: string | null }
+// __replaced: "Kalemi düzenle" modalında arama önerisiyle parçanın kimliği
+// değiştirildi (#1339) — Kaydet kimliği (kaynak + bağlar + metin) birlikte yollar.
+// __getirbakimChoice: değişim GetirBakım ürününden "Parça nereden gelecek?" ile
+// seçildiyse seçilen yol (#1359); "order" Kaydet'ten sonra Tedarikçi fiyatlarını açar.
+type Row = OrderItem & { __draft?: boolean; __saving?: boolean; tempId?: string; brandSupplierId?: number | null; __partId?: string | null; __replaced?: boolean; __getirbakimChoice?: GetirbakimSourceChoice }
 
 // Satır-yerel arama filtresi (persist EDİLMEZ). Combobox seçimi buraya yazar;
 // parça seçilince senkronlanır; satır temizlenince sıfırlanır.
@@ -605,26 +623,24 @@ export function PartsLaborEditor({
                 ensureDocumentTax: () => {},
               }}
             >
-              <MobilePartRow
+              {/* Düz e-santral form yüzeyi (#1339): liste kartı (MobilePartRow)
+                  burada kart-içinde-kart ve aksan şeridi çiziyordu. */}
+              <EditItemFields
+                key={editingRow.id}
                 row={editingRow}
-                orderId={orderId}
-                locked={false}
                 vehicle={vehicle}
                 showAttributes={showAttributes}
                 onCell={editCell}
-                onRemove={() => {}}
                 onShowDetail={setDetail}
-                showActions={false}
+                hasOrder={orderId != null}
+                canProcure={purchase != null && orderId != null}
               />
-              {editingRow.type === "external_labor" && (
-                <CostPriceField key={editingRow.id} row={editingRow} onCell={editCell} />
-              )}
             </VatContext.Provider>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingRow(null)} disabled={savingRow}>İptal</Button>
             <Button variant="foreground" onClick={saveEditedRow} disabled={savingRow || !editingRow?.name.trim()}>
-              {savingRow ? <Loader2 className="size-4 animate-spin" /> : "Kaydet"}
+              {savingRow ? <><Loader2 className="size-4 animate-spin" />Kaydediliyor</> : "Kaydet"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -891,10 +907,27 @@ export function PartsLaborGrid({
       ? [...baseFields, "purchasePriceKurus" as const]
       : baseFields
     const changed = fields.filter((field) => (draft[field] ?? null) !== (original[field] ?? null))
-    if (changed.length === 0) return true
+    const replaced = draft.__replaced === true
+    if (changed.length === 0 && !replaced) return true
     const fd = new FormData()
     for (const field of changed) fd.set(field, String(draft[field] ?? ""))
     if (changed.includes("category") && !changed.includes("categoryId")) fd.set("categoryId", "")
+    // #1339 — parça arama önerisiyle değiştirildiyse kimlik TEK pakette gider:
+    // kaynak + tüm bağlar ("" = bağ yok) + metin. Sunucu eski stok kartını iade
+    // edip yenisini aynı transaction'da ayırır; yetersiz stokta tümü reddedilir.
+    if (replaced) {
+      for (const field of ["name", "sku", "unit", "brand", "category", "categoryId", "tecdocArticleId"] as const) {
+        fd.set(field, String(draft[field] ?? ""))
+      }
+      // Satış fiyatı da HER ZAMAN gider (özgünle aynı olsa bile): gönderilmezse
+      // sunucu BakımX/GetirBakım ürününün ön-fiyatını (alış maliyeti) yazar ve
+      // kullanıcının geri yazdığı satış fiyatı sessizce maliyete iner.
+      if (draft.unitPrice != null) fd.set("unitPrice", String(draft.unitPrice))
+      fd.set("source", draft.source ?? "manual")
+      fd.set("partId", draft.__partId ?? "")
+      fd.set("bakimxProductId", draft.bakimxProductId ?? "")
+      fd.set("getirbakimProductId", draft.getirbakimProductId ?? "")
+    }
     try {
       const res = await branchFetch(`/api/orders/items?id=${draft.id}&orderId=${orderId}`, { method: "PATCH", body: fd })
       const data = await res.json()
@@ -905,8 +938,17 @@ export function PartsLaborGrid({
         return false
       }
       if (draft.includeVat && original.includeVat === false && (taxRateBps ?? 0) <= 0) onApplyStandardTax?.()
-      setRows((prev) => prev.map((row) => row.id === draft.id ? draft : row))
+      const saved: Row = replaced
+        ? { ...draft, __replaced: undefined, __getirbakimChoice: undefined, hasStockLink: draft.__partId != null }
+        : draft
+      setRows((prev) => prev.map((row) => row.id === draft.id ? saved : row))
       flashRow(draft.id, "saved")
+      // #1359 — düzenlemede "GetirBakım'dan sipariş et": eklemedeki kuralla aynı,
+      // değişen kalemin "Tedarikçi fiyatları" penceresi açılır (sipariş orada onaylanır).
+      const choice = replaced ? draft.__getirbakimChoice : undefined
+      if (choice && shouldOpenSupplierPricesAfterAdd({ choice, hasOrder: true, canProcure: purchase != null })) {
+        setSupplierFollowUp({ id: draft.id, name: draft.name, sku: draft.sku, brand: draft.brand ?? null, quantity: draft.quantity })
+      }
       router.refresh()
       return true
     } catch (err) {
@@ -1739,7 +1781,14 @@ function PartIdentity({ row, oneLine, hint = "Araç kabulü kilitli — parça t
 }
 
 /** İş emri satırı görünen tanımı — katalog/stok kartını değiştirmez. */
-function PartNameField({ row, onCell, oneLine, appearance }: { row: Row; onCell: OnCell; oneLine?: boolean; appearance?: InputAppearance }) {
+function PartNameField({ row, onCell, size = "compact", id, oneLine, appearance }: {
+  row: Row; onCell: OnCell
+  /** Liste satırında compact; düzenleme modalında (etiketli form alanı) default. */
+  size?: "default" | "compact"
+  /** Modalda `Label htmlFor` bağı. */
+  id?: string
+  oneLine?: boolean; appearance?: InputAppearance
+}) {
   const [draft, setDraft] = useState(row.name)
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sunucudan doğrulanan tanımı taslağa taşır
@@ -1783,10 +1832,11 @@ function PartNameField({ row, onCell, oneLine, appearance }: { row: Row; onCell:
             event.currentTarget.blur()
           }
         }}
+        id={id}
         placeholder="Parça tanımı"
         aria-label="Parça tanımı"
         title={hint}
-        size="compact"
+        size={size}
         appearance={appearance}
         className="min-w-0 flex-1"
       />
@@ -1862,7 +1912,12 @@ function QtyStepper({ row, editable, onCell, size = "compact", ghost = false }: 
 }
 
 /** `fill`: mobil kartta kolonu doldurur; tablo hücresinde `w-24`. */
-function QuantityField({ row, editable, onCell, appearance, fill = false }: { row: Row; editable: boolean; onCell: OnCell; appearance?: InputAppearance; fill?: boolean }) {
+function QuantityField({ row, editable, onCell, appearance, fill = false, size = "compact", id }: {
+  row: Row; editable: boolean; onCell: OnCell; appearance?: InputAppearance; fill?: boolean
+  /** Düzenleme modalında default (#1339). */
+  size?: "default" | "compact"
+  id?: string
+}) {
   const unit = ORDER_ITEM_UNITS.find((candidate) => candidate === row.unit) ?? "adet"
   const [draft, setDraft] = useState(String(row.quantity))
   useEffect(() => {
@@ -1887,8 +1942,9 @@ function QuantityField({ row, editable, onCell, appearance, fill = false }: { ro
       type="text"
       inputMode="decimal"
       value={draft}
+      id={id}
       aria-label={`${row.name || "Satır"} miktarı`}
-      size="compact"
+      size={size}
       appearance={appearance}
       className={cn(fill ? "w-full" : "w-24", "text-center tabular-nums")}
       onChange={(event) => setDraft(event.target.value)}
@@ -1899,15 +1955,21 @@ function QuantityField({ row, editable, onCell, appearance, fill = false }: { ro
 }
 
 /** `fill`: mobil kartta Birim kolonunu doldurur; tablo hücresinde kompakt `w-24`. */
-function UnitField({ row, editable, onCell, fill = false, appearance }: { row: Row; editable: boolean; onCell: OnCell; fill?: boolean; appearance?: "default" | "ghost" }) {
+function UnitField({ row, editable, onCell, fill = false, appearance, size = "compact", id }: {
+  row: Row; editable: boolean; onCell: OnCell; fill?: boolean; appearance?: "default" | "ghost"
+  /** Düzenleme modalında default (#1339). */
+  size?: "default" | "compact"
+  id?: string
+}) {
   const unit = ORDER_ITEM_UNITS.find((candidate) => candidate === row.unit) ?? "adet"
   if (row.type !== "part") return <span className="text-xs text-muted-foreground">—</span>
   if (!editable) return <span className="text-sm">{ORDER_ITEM_UNIT_LABELS[unit]}</span>
   return (
     <OrderItemUnitCombobox
       value={unit}
+      id={id}
       ariaLabel={`${row.name || "Parça"} birimi`}
-      size="compact"
+      size={size}
       appearance={appearance}
       className={fill ? "w-full" : "w-24"}
       isOptionDisabled={(candidate) =>
@@ -1990,7 +2052,8 @@ function PriceField({ row, ed, wide, fill, size = "compact", appearance }: {
 
 // Modalda fiyat ham TL taslağı olarak kalır. Liste editörünün odakta biçim
 // değiştirmesi, dialog açıldıktan sonraki ilk yazıyı eski tutara ekleyebiliyor.
-function ModalPriceField({ row, onCell }: { row: Row; onCell: OnCell }) {
+// Etiketli form alanı olduğu için ölçü default'tur (#1339).
+function ModalPriceField({ row, onCell, id }: { row: Row; onCell: OnCell; id?: string }) {
   const [draft, setDraft] = useState(() => toPriceDraft(row.unitPrice))
   function commit() {
     const entered = /[+*/×÷()]/.test(draft) || /-(?!^)/.test(draft)
@@ -2009,8 +2072,8 @@ function ModalPriceField({ row, onCell }: { row: Row; onCell: OnCell }) {
       inputMode="decimal"
       autoComplete="off"
       placeholder="₺0,00"
+      id={id}
       aria-label="Birim fiyat"
-      size="compact"
       className="w-full text-right tabular-nums"
       value={draft}
       onFocus={(event) => event.currentTarget.select()}
@@ -2029,8 +2092,7 @@ function ModalPriceField({ row, onCell }: { row: Row; onCell: OnCell }) {
  * kuralı uygular (external-labor-cost.ts) — burada yalnız anında görünsün diye.
  * Boş bırakmak "değiştirme" demektir: alış silinip satış 0'a inmesin.
  */
-// size: composer'da (form alanı) default; düzenleme modalında yanındaki FİYAT
-// ile aynı compact.
+// size: composer'da ve düzenleme modalında (etiketli form alanı) default.
 function CostPriceInput({ row, onCell, id, size = "default" }: {
   row: Row; onCell: OnCell; id?: string; size?: "default" | "compact"
 }) {
@@ -2069,20 +2131,6 @@ function CostPriceInput({ row, onCell, id, size = "default" }: {
       onBlur={commit}
       onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur() }}
     />
-  )
-}
-
-/** Düzenleme modalında dış işçiliğin alış fiyatı satırı (etiket + girdi + açıklama). */
-function CostPriceField({ row, onCell }: { row: Row; onCell: OnCell }) {
-  const id = `cost-${row.id}`
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-border px-3 py-2">
-      <div className="min-w-0">
-        <Label htmlFor={id} className="text-sm font-medium">Alış fiyatı</Label>
-        <p className="text-xs text-muted-foreground">Dışarıya ödenen tutar, KDV hariç. Müşteri görmez.</p>
-      </div>
-      <CostPriceInput id={id} row={row} onCell={onCell} size="compact" />
-    </div>
   )
 }
 
@@ -2251,7 +2299,7 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
     try {
       const result = await readCancellationResponse(await post("cancel"))
       toast.success(result.cancellation === "CANCELLED" ? "GetirBakım siparişi iptal edildi." : "İptal talebi GetirBakım'a iletildi.")
-    } catch (error) { toast.error(error instanceof Error ? error.message : "İptal isteği iletilemedi.") }
+    } catch (error) { toast.error(userErrorMessage(error, "İptal isteği iletilemedi. Lütfen tekrar deneyin.")) }
     finally { setBusy(null); router.refresh() }
   }
   // Contract v2.0 has no webhooks: pull the current state from GetirBakım.
@@ -2261,10 +2309,10 @@ function ProcurementBadge({ procurement }: { procurement?: OrderItem["externalPr
       const response = await post("refresh")
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { error?: string } | null
-        throw new Error(data?.error || "Durum güncellenemedi.")
+        throw new UserFacingError(data?.error || "Durum güncellenemedi.")
       }
       router.refresh()
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Durum güncellenemedi.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Durum güncellenemedi. Lütfen tekrar deneyin.")) }
     finally { setBusy(null) }
   }
   return (
@@ -2592,9 +2640,12 @@ function AttrReadOnly({ value, oneLine, title }: { value: string | null; oneLine
 
 // Marka/Kategori hücresi (masaüstü + mobil + composer ortak). Düzenlenebilirken
 // katalog önerili + serbest-metin Autocomplete; kilitliyken salt-görünür etiket.
-function AttrCell({ kind, row, ed, onCell, bare, oneLine, appearance }: {
+function AttrCell({ kind, row, ed, onCell, bare, oneLine, appearance, size = "compact", id }: {
   kind: "brand" | "category"; row: Row; ed: RowEditor; vehicle?: PickerVehicle; onCell: OnCell; bare?: boolean
   appearance?: InputGroupAppearance
+  /** Düzenleme modalında default (#1339). */
+  size?: "default" | "compact"
+  id?: string
   /** Masaüstü satırı: kilitli emirde de tek satırda kalsın (uzun metin kısalır,
    *  tam hali title'da). Mobil kartta sarma korunur → tam metin görünür. */
   oneLine?: boolean
@@ -2622,7 +2673,8 @@ function AttrCell({ kind, row, ed, onCell, bare, oneLine, appearance }: {
   return (
     <PartAttributeField
       kind={kind}
-      size="compact"
+      id={id}
+      size={size}
       appearance={appearance}
       vehicleTypeId={ed.catalogTypeId}
       value={value ?? ""}
@@ -2890,14 +2942,13 @@ function CompactPartRow({ row, orderId, locked, readOnlyFields = false, onEdit, 
 }
 
 // ── Mobil satırı: kart (çarşaf liste) ────────────────────────────────────────
-function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, showActions = true, vehicle, showAttributes = true, onCell, onRemove, flash, removing = false, onShowDetail }: {
+function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, vehicle, showAttributes = true, onCell, onRemove, flash, removing = false, onShowDetail }: {
   row: Row
   /** Yalnız iş emrinde dolu — dış alım detay modalı orderId ister. */
   orderId?: string
   locked: boolean
   readOnlyFields?: boolean
   onEdit?: (row: Row) => void
-  showActions?: boolean
   vehicle?: PickerVehicle
   showAttributes?: boolean
   onCell: OnCell
@@ -2928,7 +2979,7 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
           <SourceBadge source={row.source} />
           <RowFlash kind={flash} />
         </div>
-        {showActions && <RowActions
+        <RowActions
           row={row}
           ed={ed}
           orderId={orderId}
@@ -2937,7 +2988,7 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
           onShowDetail={onShowDetail}
           onEdit={onEdit}
           canDelete={!locked && readOnlyFields}
-        />}
+        />
       </div>
 
       {/* Parça / İşçilik adı (öne çıkan) — hayalet: kenarlıksız, odakta belirir */}
@@ -2975,7 +3026,7 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
           </div>
           <div className="min-w-0 space-y-1">
             <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground" data-pl="label">Fiyat</span>
-            {showActions ? <PriceField row={row} ed={ed} fill /> : <ModalPriceField row={row} onCell={onCell} />}
+            <PriceField row={row} ed={ed} fill />
             <PurchaseCostHint row={row} ed={ed} />
           </div>
         </div>
@@ -3001,4 +3052,363 @@ function MobilePartRow({ row, orderId, locked, readOnlyFields = false, onEdit, s
       </div>
     </div>
   )
+}
+
+// ── "Kalemi düzenle" modalının gövdesi (#1339) ───────────────────────────────
+/**
+ * e-santral form yüzeyi: tek düz yüzey, etiketli alanlar, telefonda 44 / masaüstünde
+ * 36px kontrol. Önceden modal liste kartını (MobilePartRow) çiziyordu: kart içinde
+ * kart, tür aksan şeridi, büyük harfli mikro etiketler ve dar kolonlar.
+ *
+ * Parça kaleminde "Başka parça ara" önerisi (TecDoc kataloğu / stok / BakımX /
+ * GetirBakım) kalemin KİMLİĞİNİ yalnız taslakta değiştirir (`__replaced`): Kaydet
+ * uygular (sunucu eski stok kartını iade edip yenisini ayırır), İptal atar. Dış
+ * alım kaleminde arama kapalıdır — alış faturası/tedarikçisi o parçaya aittir.
+ * Teknisyenin tamamladığı kalem de değiştirilebilir; `completedAt` korunur.
+ */
+const EDIT_FIELDS_SLOT = "edit-item-fields"
+// Varsayılan 5px yatay boşluk listeyi girdiden dar yapar (#888 tam genişlik).
+const EDIT_SEARCH_COLLISION_PADDING = { top: 5, bottom: 5, left: 0, right: 0 }
+
+function EditItemFields({ row, vehicle, showAttributes = true, onCell, onShowDetail, hasOrder, canProcure }: {
+  row: Row
+  vehicle?: PickerVehicle
+  showAttributes?: boolean
+  onCell: OnCell
+  onShowDetail: OnShowDetail
+  /** "Parça nereden gelecek?" (#1359): Parça ekle formuna verilenle aynı bağlam. */
+  hasOrder: boolean
+  canProcure: boolean
+}) {
+  const ed = useRowEditor(row, vehicle, false, onCell)
+  const { perLine: vatPerLine } = useVat()
+  const type = row.type as ItemType
+  const baseId = useId()
+  const ids = {
+    name: `${baseId}-name`,
+    brand: `${baseId}-brand`,
+    category: `${baseId}-category`,
+    quantity: `${baseId}-quantity`,
+    unit: `${baseId}-unit`,
+    price: `${baseId}-price`,
+    cost: `${baseId}-cost`,
+    attrHint: `${baseId}-attr-hint`,
+    nameHint: `${baseId}-name-hint`,
+  }
+  // Yalnız parça kalemi aranır; dış alım kaleminde nedeni tek satırda söylenir.
+  const replace = ed.isPart
+    ? canReplaceItemIdentity({ type: row.type, source: row.source, hasExternalProcurement: row.externalProcurement != null })
+    : null
+  const [searchOpen, setSearchOpen] = useState(false)
+  // Son seçim: sayaç fiyat taslağını yeni parçaya tazeler; stok adedi ipucu besler.
+  const [pick, setPick] = useState<{ count: number; stockQty: number | null }>({ count: 0, stockQty: null })
+  // #157 — araca bağlı olmayan kendi stok kartı seçilmeden önce onay.
+  const [stockConfirm, setStockConfirm] = useState<StockPartLite | null>(null)
+  // #1359 — GetirBakım ürünü seçilince Parça ekle'deki kaynak sorusu; vazgeçilirse taslak aynen kalır.
+  const [sourcePick, setSourcePick] = useState<{ product: GetirbakimProduct; stockPart: StockPartLite | null } | null>(null)
+  const replaced = row.__replaced === true
+  // BakımX/GetirBakım kaleminde ad/kod/marka sunucuda ürün kaydından yazılır.
+  const nameLocked = replaced && (row.source === "bakimx" || row.source === "getirbakim")
+  const stockShort = pick.stockQty != null && pick.stockQty < row.quantity
+
+  function applyPick(fill: PartFill, getirbakimChoice?: GetirbakimSourceChoice) {
+    const { identity } = fill
+    const source: ReplacementSource = identity.kind === "stock" ? "manual" : identity.kind
+    // Stok bağlı ya da bölünemez birimde miktar tam sayı olmalı (sunucu kuralı).
+    const integerOnly = identity.partId != null || !isDivisibleOrderItemUnit(fill.unit)
+    onCell(row, {
+      name: fill.name,
+      sku: fill.sku || null,
+      brand: fill.brand || null,
+      unit: fill.unit,
+      ...(integerOnly && !Number.isInteger(row.quantity) ? { quantity: Math.max(1, Math.round(row.quantity)) } : {}),
+      ...(fill.unitPriceKurus != null ? { unitPrice: fill.unitPriceKurus } : {}),
+      category: identity.category,
+      categoryId: identity.categoryId,
+      tecdocArticleId: identity.tecdocArticleId,
+      bakimxProductId: identity.bakimxProductId,
+      getirbakimProductId: identity.getirbakimProductId,
+      purchasePriceKurus: identity.purchasePriceKurus,
+      brandSupplierId: null,
+      __partId: identity.partId,
+      hasStockLink: identity.partId != null,
+      source,
+      __replaced: true,
+      __getirbakimChoice: getirbakimChoice,
+    })
+    setPick((prev) => ({ count: prev.count + 1, stockQty: fill.stockQty }))
+    setSearchOpen(false)
+  }
+
+  return (
+    <div className="space-y-3" data-slot={EDIT_FIELDS_SLOT}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <TypeChip type={type} />
+        <SourceBadge source={row.source} />
+        <DoneBadge completedAt={row.completedAt} />
+      </div>
+      <ProcurementBadge procurement={row.externalProcurement} />
+
+      {replace?.ok ? (
+        <Collapsible open={searchOpen} onOpenChange={setSearchOpen}>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="outline" size="row" className="w-full justify-between">
+              <span className="flex items-center gap-2">
+                <Search className="size-4" />
+                Başka parça ara
+              </span>
+              <ChevronDown className={cn("size-4 transition-transform", searchOpen && "rotate-180")} />
+            </Button>
+          </CollapsibleTrigger>
+          {/* Kapalıyken söküldüğü için arama ve araç parça önbelleği yalnız açılınca çalışır. */}
+          <CollapsibleContent className="pt-2">
+            <EditItemSearch
+              vehicle={vehicle}
+              onPick={applyPick}
+              onStockPick={setStockConfirm}
+              onGetirbakimPick={(product, stockPart) => setSourcePick({ product, stockPart })}
+              onShowDetail={onShowDetail}
+            />
+          </CollapsibleContent>
+        </Collapsible>
+      ) : replace ? (
+        <p className="text-xs text-muted-foreground">{replace.reason}</p>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <Label htmlFor={ids.name}>{ed.isPart ? "Parça tanımı" : "Açıklama"}</Label>
+        {!ed.isPart ? (
+          <Input
+            id={ids.name}
+            value={row.name}
+            onChange={(event) => onCell(row, { name: event.target.value })}
+            placeholder="İşçilik adı"
+          />
+        ) : nameLocked ? (
+          <Input id={ids.name} value={row.name} readOnly aria-describedby={ids.nameHint} />
+        ) : (
+          <PartNameField row={row} onCell={onCell} size="default" id={ids.name} />
+        )}
+        {replaced && (
+          <p id={ids.nameHint} className="text-xs text-muted-foreground-strong">
+            {"Kaydet'e basınca parça değişecek"}
+            {pick.stockQty != null && (
+              <>
+                {" · "}
+                <span className={stockShort ? "font-medium text-warning-strong" : undefined}>
+                  Stokta: {pick.stockQty}
+                  {stockShort && " (yetersiz)"}
+                </span>
+              </>
+            )}
+            {nameLocked && " · ad katalog kaydından gelir"}
+          </p>
+        )}
+      </div>
+
+      {ed.isPart && showAttributes && (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={ids.brand}>Marka</Label>
+              <EditAttrField kind="brand" row={row} ed={ed} onCell={onCell} id={ids.brand} hintId={ids.attrHint} />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={ids.category}>Kategori</Label>
+              <EditAttrField kind="category" row={row} ed={ed} onCell={onCell} id={ids.category} hintId={ids.attrHint} />
+            </div>
+          </div>
+          {ed.identityLocked && (row.brand || row.category) && (
+            <p id={ids.attrHint} className="text-xs text-muted-foreground">
+              Katalogdan gelen marka ve kategori değiştirilemez.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Telefonda parça satırı Miktar + Birim, altında tam genişlikte Birim fiyat
+          (390 px'te üç sütun ~100 px'e iner ve "₺12.345,00" kırpılır). */}
+      <div className={cn("grid items-start gap-2", ed.isPart ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2")}>
+        <div className="min-w-0 space-y-1.5">
+          {ed.isPart ? (
+            <>
+              <Label htmlFor={ids.quantity}>Miktar</Label>
+              <QuantityField row={row} editable onCell={onCell} fill size="default" id={ids.quantity} />
+            </>
+          ) : (
+            <>
+              <Label id={ids.quantity}>Miktar</Label>
+              <div role="group" aria-labelledby={ids.quantity}>
+                <QtyStepper row={row} editable onCell={onCell} size="default" />
+              </div>
+            </>
+          )}
+        </div>
+        {ed.isPart && (
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor={ids.unit}>Birim</Label>
+            <UnitField row={row} editable onCell={onCell} fill size="default" id={ids.unit} />
+          </div>
+        )}
+        <div className={cn("min-w-0 space-y-1.5", ed.isPart && "col-span-2 sm:col-span-1")}>
+          <Label htmlFor={ids.price}>Birim fiyat</Label>
+          {/* Seçim ya da dış işçilik alışı satış fiyatını değiştirince taslak tazelenir. */}
+          <ModalPriceField
+            key={`${pick.count}:${row.purchasePriceKurus ?? ""}`}
+            row={row}
+            onCell={onCell}
+            id={ids.price}
+          />
+          <PurchaseCostHint row={row} ed={ed} />
+        </div>
+      </div>
+
+      {type === "external_labor" && (
+        <div className="space-y-1.5">
+          <Label htmlFor={ids.cost}>Alış fiyatı</Label>
+          <CostPriceInput id={ids.cost} row={row} onCell={onCell} size="default" />
+          <p className="text-xs text-muted-foreground">Dışarıya ödenen tutar, KDV hariç. Müşteri görmez.</p>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+        {vatPerLine ? (
+          <Label className="font-normal">
+            <VatCell row={row} ed={ed} onCell={onCell} />
+            KDV ekle
+          </Label>
+        ) : <span />}
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="shrink-0 text-sm text-muted-foreground">Toplam</span>
+          <div className="flex min-w-0 flex-col items-end gap-0.5">
+            <TotalField lineTotal={ed.grossLineTotal} strong />
+            {ed.vatKurus != null && ed.vatKurus > 0 && <VatHint vatKurus={ed.vatKurus} included />}
+          </div>
+        </div>
+      </div>
+
+      <AlertDialog open={stockConfirm != null} onOpenChange={(open) => { if (!open) setStockConfirm(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bu parça bu araca bağlı değil</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-medium text-foreground">{stockConfirm?.name}</span> kendi stok
+              kartlarınızdan geliyor; aracın katalog listesinde yer almıyor. Uygun olduğundan emin
+              misiniz?
+              {stockConfirm != null && (
+                <span className="mt-2 block">
+                  Mevcut stok: {stockConfirm.stockQty} {stockConfirm.unit}
+                  {stockConfirm.stockQty <= 0 && " — stok yok, kaydetme reddedilebilir."}
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Vazgeç</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const part = stockConfirm
+                setStockConfirm(null)
+                if (part) applyPick(fillFromStock(part))
+              }}
+            >
+              Yine de seç
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* #1359 — Parça ekle'deki "Parça nereden gelecek?" penceresinin AYNISI. Dış
+          alım seçeneği yok (`replacing`): mevcut kalem dış alıma çevrilemez (#1339). */}
+      {sourcePick && (
+        <GetirbakimSourceDialog
+          surface="dialog"
+          product={sourcePick.product}
+          stockPart={sourcePick.stockPart}
+          canStock
+          canPurchase={canProcure}
+          hasOrder={hasOrder}
+          replacing
+          onClose={() => setSourcePick(null)}
+          onChoose={(choice, stockPart) => {
+            const step = getirbakimReplacementStep(choice, sourcePick.product, stockPart)
+            setSourcePick(null)
+            if (step?.kind === "confirm_stock") setStockConfirm(step.part)
+            else if (step?.kind === "fill") applyPick(step.fill, step.choice)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * "Başka parça ara" girdisi — Collapsible açıkken bağlanır: araç parça önbelleği
+ * dolumu (`useVehiclePartsPrefetch`) modal her açıldığında değil, yalnız arama
+ * açılınca tetiklenir. GetirBakım ürünü Parça ekle'deki gibi önce "Parça nereden
+ * gelecek?" sorusunu açar (#1359).
+ */
+function EditItemSearch({ vehicle, onPick, onStockPick, onGetirbakimPick, onShowDetail }: {
+  vehicle?: PickerVehicle
+  onPick: (fill: PartFill) => void
+  onStockPick: (part: StockPartLite) => void
+  onGetirbakimPick: (product: GetirbakimProduct, stockPart: StockPartLite | null) => void
+  onShowDetail: OnShowDetail
+}) {
+  const [text, setText] = useState("")
+  // Parça kataloğu kapalıysa TecDoc kimliği uçlara verilmez (#853).
+  const tecdocTypeId = useTecdocTypeId(vehicle?.catalogVehicleTypeId)
+  const { refreshSignal, handleResultsCount } = useVehiclePartsPrefetch(tecdocTypeId != null, vehicle?.id)
+  // Liste alan sarmalayıcısının (EditItemFields) içinde kalsın: altbilgideki
+  // İptal/Kaydet'i örtmesin, girdiyle aynı genişlikte dursun (#1361).
+  const [boundary, setBoundary] = useState<Element | null>(null)
+  const anchorRef = useCallback((el: HTMLDivElement | null) => {
+    setBoundary(el?.closest(`[data-slot=${EDIT_FIELDS_SLOT}]`) ?? null)
+  }, [])
+  return (
+    <div ref={anchorRef}>
+    <PartSearchInput
+      value={text}
+      sku={null}
+      vehicleTypeId={tecdocTypeId}
+      placeholder="Parça no, adı, marka veya OEM ara…"
+      plain
+      collisionBoundary={boundary}
+      collisionPadding={EDIT_SEARCH_COLLISION_PADDING}
+      stayBelow
+      onNameChange={setText}
+      onSelectArticle={(article) => onPick(fillFromCatalogArticle(article))}
+      onSelectStockPart={onStockPick}
+      onSelectBakimxProduct={(product) => onPick(fillFromBakimx(product))}
+      askGetirbakimSource
+      onSelectGetirbakimProduct={onGetirbakimPick}
+      onShowDetail={(article) =>
+        onShowDetail({
+          target: toDetailTarget(article, vehicle),
+          onSelect: () => onPick(fillFromCatalogArticle(article)),
+        })
+      }
+      onClear={() => setText("")}
+      showClear={!!text}
+      refreshSignal={refreshSignal}
+      onResultsCount={handleResultsCount}
+    />
+    </div>
+  )
+}
+
+/**
+ * Modalda Marka / Kategori: katalog kimliğinin parçası olan dolu değer salt-okunur
+ * alan olarak görünür (liste satırındaki küçük metin yerine), boşsa ya da serbest
+ * kalemde öneri + serbest metin alanı (`AttrCell`).
+ */
+function EditAttrField({ kind, row, ed, onCell, id, hintId }: {
+  kind: "brand" | "category"; row: Row; ed: RowEditor; onCell: OnCell; id: string; hintId: string
+}) {
+  const value = kind === "brand" ? row.brand : row.category
+  if (ed.identityLocked && value) {
+    // Neden salt-okunur olduğu alanın altındaki görünür notta yazar (hintId).
+    return <Input id={id} value={value} readOnly aria-describedby={hintId} />
+  }
+  return <AttrCell kind={kind} row={row} ed={ed} onCell={onCell} bare size="default" id={id} />
 }

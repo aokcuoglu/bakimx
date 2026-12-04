@@ -62,7 +62,7 @@ test("Button çağrıları eylem rengini açıkça seçiyor ve mavi default'u be
         // These primary Attio actions intentionally use the app's blue primary variant.
         const attioPrimary = [
           "components/settings/referral-share.tsx",
-          "components/orders/detail-header.tsx",
+          "components/shared/detail-header.tsx",
           // e-santral kalıbı Dashboard prototipi (docs/design-pattern-esantral.md):
           // birincil eylem mavi hap. Kalıp onaylanınca kural DESIGN.md ile birlikte güncellenecek.
           "app/(app)/dashboard/page.tsx",
@@ -550,6 +550,19 @@ test("Button basılma efekti konum translate'ini ezmiyor", () => {
 
   expect(writesTranslate).toEqual([])
   expect(classTokens).toContain("active:not-aria-[haspopup]:[transform:translateY(1px)]")
+})
+
+/**
+ * Alert içi bağlantı stili düz `<a>` içindir (#1345): `[&_a]:underline` çerçeveli
+ * `<Button asChild><a>`'yı da yakalıyor, birleştirme önizlemesindeki "Ana sayfaya git"
+ * düğmesinin metni altı çizili görünüyordu. Seçici `data-slot="button"`ı dışlar
+ * (Button bunu `Slot` ile çocuğa basar).
+ */
+test("Alert bağlantı stili Button-bağlantıyı dışlar (#1345)", () => {
+  const source = readFileSync(join(SRC, "components", "ui", "alert.tsx"), "utf8")
+  expect(source).not.toMatch(/\[&_a\]:/)
+  expect(source).toContain("[&_a:not([data-slot=button])]:underline")
+  expect(readFileSync(join(SRC, "components", "ui", "button.tsx"), "utf8")).toContain('data-slot="button"')
 })
 
 /**

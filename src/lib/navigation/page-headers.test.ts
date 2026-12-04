@@ -157,6 +157,31 @@ describe("alt sayfa başlıkları (#855)", () => {
     expect(h.title).toBe("Aracı Düzenle")
     expect(h.back).toEqual({ label: "Araç Detayı", href: "/vehicles/v1" })
   })
+  test("pasaport: sabit başlık, yaprak Servis Pasaportu, geri araç detayına", () => {
+    const h = resolvePageHeader("/vehicles/v1/passport", ALL, { recordTitle: "34 ABC 123" })!
+    expect(h.crumbs).toEqual([
+      { label: "Servis" },
+      { label: "Araçlar", href: "/vehicles" },
+      { label: "34 ABC 123", href: "/vehicles/v1" },
+      { label: "Servis Pasaportu" },
+    ])
+    expect(h.title).toBe("Servis Pasaportu")
+    expect(h.titleMode).toBe("static")
+    expect(h.back).toEqual({ label: "Araç Detayı", href: "/vehicles/v1" })
+  })
+  test("parça, tedarikçi ve tahsilat detayı: kayıt başlığı, geri menü sayfasına", () => {
+    for (const [path, parent, label] of [
+      ["/parts/p1", "/parts", "Stok / Parçalar"],
+      ["/suppliers/s1", "/suppliers", "Tedarikçiler"],
+      ["/cashbox/payments/c1", "/cashbox/payments", "Tahsilatlar"],
+    ] as const) {
+      const h = resolvePageHeader(path, ALL, { recordTitle: "Kayıt" })!
+      expect(h.titleMode).toBe("record")
+      expect(h.title).toBe("Kayıt")
+      expect(h.back).toEqual({ label, href: parent })
+      expect(h.crumbs.at(-1)).toEqual({ label: "Kayıt" })
+    }
+  })
   test("hatırlatma düzenleme: menü başlığı üst halka, alt satır sayfadan", () => {
     const h = resolvePageHeader("/reminders/r1/edit", ALL, { recordTitle: "Yağ bakımı" })!
     expect(h.crumbs).toEqual([
@@ -240,9 +265,15 @@ describe("alt sayfa başlıkları (#855)", () => {
     expect(matchSubPage("/vehicles/new")).toEqual({ pattern: "/vehicles/new" })
     expect(matchSubPage("/vehicles/v1")).toEqual({ pattern: "/vehicles/[id]" })
     expect(matchSubPage("/vehicles/v1/edit")).toEqual({ pattern: "/vehicles/[id]/edit" })
+    expect(matchSubPage("/vehicles/v1/passport")).toEqual({ pattern: "/vehicles/[id]/passport" })
+    expect(matchSubPage("/parts/p1")).toEqual({ pattern: "/parts/[id]" })
+    expect(matchSubPage("/suppliers/s1")).toEqual({ pattern: "/suppliers/[id]" })
+    expect(matchSubPage("/cashbox/payments/c1")).toEqual({ pattern: "/cashbox/payments/[id]" })
     for (const p of [
       "/customers/balances",
-      "/vehicles/v1/passport",
+      "/parts/new",
+      "/suppliers/new",
+      "/cashbox/payments/new",
       "/orders/new",
       "/orders/o1",
       "/customers/a/b",

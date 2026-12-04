@@ -1,4 +1,6 @@
+import { z } from "zod"
 import { describe, expect, test } from "bun:test"
+import { modelHintText } from "@/lib/catalog/model-search"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -6,13 +8,16 @@ import {
   filterCatalogOption,
   filterTypeOption,
   modelStatusText,
-  modelHintText,
-  MODEL_LOAD_ERROR_TEXT,
   modelPlaceholder,
   typePlaceholder,
   modelsUrl,
   modelQueryForInputChange,
   modelLoadState,
+  nextFocusAfterRemove,
+  parseModelsResponse,
+  modelEmptyText,
+  readCatalogResponse,
+  typeRowLabel,
 } from "./vehicle-type-selector"
 
 /**
@@ -138,7 +143,9 @@ describe("vehicle-type-selector aranabilir seçici (#1306)", () => {
   test("ürün formu seçiciyi FormField'a bağlar", () => {
     const form = readFileSync(join(ROOT, "src/app/admin/catalog/product-form.tsx"), "utf8")
     expect(form).toContain('name="vehicleTypeIds"')
-    expect(form).not.toContain('setValue("vehicleTypeIds"')
+    // Tek izinli yazım: kapsam "Tüm araçlar"a dönünce temizleme (#1344).
+    expect(form.match(/setValue\("vehicleTypeIds"/g)).toHaveLength(1)
+    expect(form).toContain('setValue("vehicleTypeIds", []')
     expect(form).not.toContain("⚠️")
   })
 })
@@ -192,9 +199,10 @@ describe("sunucu taraflı model araması (#1308)", () => {
     expect(filterCatalogOption({ id: 2, name: "CITROËN" }, "citroen")).toBe(true)
   })
 
-  test("kaynak: filter={null}, clearTimeout ve route sunucuda arar", () => {
+  test("kaynak: filter={null}, ortak debounce kancası ve route sunucuda arar", () => {
     expect(readFileSync(SELECTOR, "utf8")).toContain("filter={onSearchChange ? null : filter}")
-    expect(readFileSync(SELECTOR, "utf8")).toContain("clearTimeout(")
+    expect(readFileSync(SELECTOR, "utf8")).toContain("useDebouncedValue(")
+    expect(readFileSync("src/hooks/use-debounced-value.ts", "utf8")).toContain("clearTimeout(")
     const route = readFileSync(ADMIN_ROUTES[1], "utf8")
     expect(route).toContain("parseAdminModelSearchQuery")
     expect(route).toContain("searchModels(")
@@ -212,9 +220,67 @@ describe("#1308 inceleme düzeltmeleri", () => {
     expect(modelStatusText("searching", false, 0, null)).toBe("Aranıyor…")
     expect(modelStatusText("ready", false, 3, null)).toBe("3 model bulundu")
     expect(modelStatusText("ready", false, 200, "İpucu")).toBe("200 model bulundu. İpucu")
-    expect(modelStatusText("ready", true, 0, null)).toBe(MODEL_LOAD_ERROR_TEXT)
-    expect(modelHintText(true, 0)).toBeNull()
-    expect(modelHintText(false, 5)).toBeNull()
-    expect(modelHintText(true, 5)).toContain("İlk 200 model")
+    expect(modelStatusText("ready", true, 0, null)).toBe("")
+    expect(modelHintText(true, 0, 200)).toBeNull()
+    expect(modelHintText(false, 5, 200)).toBeNull()
+    expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
+  })
+})
+
+describe("#1344 araç tipi seçici kusurları", () => {
+  test("nextFocusAfterRemove: ortadaki sonrakine, sondaki öncekine, tek kalan null", () => {
+    expect(nextFocusAfterRemove([1, 2, 3], 2)).toBe(3)
+    expect(nextFocusAfterRemove([1, 2, 3], 3)).toBe(2)
+    expect(nextFocusAfterRemove([1, 2, 3], 1)).toBe(2)
+    expect(nextFocusAfterRemove([7], 7)).toBeNull()
+    expect(nextFocusAfterRemove([1, 2], 9)).toBeNull()
+  })
+
+  test("parseModelsResponse JSON olmayan, hatalı ve şekilsiz yanıtta reddeder", async () => {
+    await expect(parseModelsResponse(new Response("<html>", { status: 200 }))).rejects.toThrow()
+    await expect(parseModelsResponse(new Response("<html>", { status: 502 }))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({}))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({ error: "x" }))).rejects.toThrow()
+    await expect(parseModelsResponse(Response.json({ models: "x" }))).rejects.toThrow()
+  })
+
+  test("parseModelsResponse geçerli yanıtı çözer", async () => {
+    const data = await parseModelsResponse(Response.json({ models: [], hasMore: true }))
+    expect(data).toEqual({ models: [], hasMore: true })
+    const noMore = await parseModelsResponse(Response.json({ models: [{ id: 1, name: "A" }] }))
+    expect(noMore.hasMore).toBe(false)
+  })
+
+  test("typeRowLabel adı, yüklenirken 'Yükleniyor…', sonra kimlikli yedeği verir", () => {
+    const types = [{ id: 5, name: "1.6 TDI" }]
+    expect(typeRowLabel(5, { 5: "Ad" }, types, false)).toBe("Ad")
+    expect(typeRowLabel(5, {}, types, false)).toBe("1.6 TDI")
+    expect(typeRowLabel(9, {}, types, false)).toBe("Yükleniyor…")
+    expect(typeRowLabel(9, {}, types, true)).toBe("Araç tipi #9")
+  })
+
+  test("tip alanı clearOnSelect ile verilir, model alanı vermez", () => {
+    const source = readFileSync(SELECTOR, "utf8")
+    expect(source.match(/^\s+clearOnSelect$/gm)).toHaveLength(1)
+    expect(source).toContain("inputValue: text")
+  })
+})
+
+describe("#1421 araç tipi seçici hata yolu", () => {
+  test("modelEmptyText: hata varken açılır liste nötr kalır (tek canlı bölge satır içi uyarı)", () => {
+    expect(modelEmptyText("ready", true)).toBe("")
+    expect(modelEmptyText("ready", false)).toBe("Model bulunamadı")
+    expect(modelEmptyText("loading", true)).toBe("Aranıyor…")
+    expect(modelEmptyText("searching", false)).toBe("Aranıyor…")
+  })
+
+  test("readCatalogResponse: 200 HTML (oturum düştü) ortak geçersiz-yanıt yoluna düşer", async () => {
+    const schema = z.object({ brands: z.array(z.object({ id: z.number(), name: z.string() })).optional() })
+    const html = new Response("<html>login</html>", { status: 200, headers: { "content-type": "text/html" } })
+    await expect(readCatalogResponse(html, schema, "/x")).rejects.toThrow("Sunucudan geçersiz yanıt")
+    await expect(readCatalogResponse(new Response("x", { status: 500 }), schema, "/x")).rejects.toThrow("500")
+    expect(await readCatalogResponse(Response.json({ brands: [{ id: 1, name: "A" }] }), schema, "/x")).toEqual({
+      brands: [{ id: 1, name: "A" }],
+    })
   })
 })

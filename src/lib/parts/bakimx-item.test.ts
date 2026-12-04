@@ -149,7 +149,12 @@ test("addOrderItemAction BakımX kaleminde partId bağlamaz ve stok düşmez", (
   )
   const start = source.indexOf("export async function addOrderItemAction(")
   expect(start, "addOrderItemAction bulunamadı").toBeGreaterThan(-1)
-  const body = source.slice(start).split("\nexport ")[0]
+  // Kimlik çözümü ekleme ile modalda yerinde değiştirmenin (#1339) ortak
+  // kapısında (`resolvePartIdentity`) durur; ikisi birlikte ekleme yoludur.
+  const helperStart = source.indexOf("async function resolvePartIdentity(")
+  expect(helperStart, "resolvePartIdentity bulunamadı").toBeGreaterThan(-1)
+  const body = source.slice(start).split("\nexport ")[0] + source.slice(helperStart).split("\nexport ")[0]
+  expect(source.slice(start).split("\nexport ")[0]).toContain("resolvePartIdentity(")
 
   // Kalem satırında partId, BakımX/GetirBakım alanları çözüldüyse null'a düşer.
   expect(body).toContain("partId: bakimxFields || getirbakimFields ? null : partId")

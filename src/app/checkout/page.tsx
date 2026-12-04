@@ -2,7 +2,9 @@ import { Clock } from "lucide-react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAppData } from "@/app/(app)/data"
+import { redirectClosedBranchToRecovery } from "@/lib/branches/closed-session-redirect"
 import { BranchCheckoutNotice } from "@/components/billing/branch-checkout-notice"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { PurchaseWizard } from "@/components/billing/purchase-wizard"
 import { formatMinor } from "@/lib/billing/pricing"
 import { getHavaleInstructions } from "@/lib/billing/provider"
@@ -39,7 +41,9 @@ export default async function CheckoutPage({
 }: {
   searchParams: Promise<{ tier?: string | string[]; cycle?: string | string[] }>
 }) {
-  const { user, workshop } = await getAppData()
+  // #1231: kapalı/bayat şube oturumu burada çıkmaz bir hata ekranında kalmaz;
+  // (app) layout'unun kurtarmasına (`planClosedSessionRecovery`) devredilir.
+  const { user, workshop } = await getAppData().catch(redirectClosedBranchToRecovery)
   const sp = await searchParams
   // Satışta tek paket var (#782): `?tier=` ne gelirse gelsin Servis Paketi
   // satılır; eski bağlantılar (`?tier=premium`) kırılmaz.
@@ -172,14 +176,17 @@ export default async function CheckoutPage({
                 </p>
               ) : (
                 <p className="text-muted-foreground mt-2">
-                  Havale açıklamasına{" "}
-                  <span className="font-semibold text-foreground">{pendingOrder.reference}</span>{" "}
-                  yazıp ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay beklerken
-                  yeni bir talep oluşturamazsınız.
+                  Ödemenizi yaptıysanız, teyit edilince {pendingOrderActivationSubject(pendingOrder)} aktifleşecek. Onay
+                  beklerken yeni bir talep oluşturamazsınız.
                 </p>
               )}
             </div>
           </div>
+          {!isCard && (
+            <div className="mt-4">
+              <HavaleDetails havale={HAVALE} reference={pendingOrder.reference} amountMinor={pendingOrder.amountMinor} />
+            </div>
+          )}
           {isCard && (
             <Button variant="foreground" asChild size="lg" className="mt-5 w-full">
               <Link href={`/payment/result?ref=${encodeURIComponent(pendingOrder.reference)}`}>
@@ -218,6 +225,7 @@ export default async function CheckoutPage({
         offerableAddonKeys={offerableAddonKeys}
         trialOpenAddonKeys={trialAddonKeys}
         maxBranchSlots={maxFirstPurchaseBranchSlots}
+        planLocked={planLocked}
       />
     </main>
   )

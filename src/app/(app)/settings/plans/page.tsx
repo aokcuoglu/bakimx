@@ -102,6 +102,7 @@ export default async function SettingsPlansPage({
           maxBranchSlots={maxFirstPurchaseBranchSlots}
           branchSlots={branchSlots}
           addonCancel={addonCancel}
+          workshopAddons={workshop.addons}
         />
         {closableBranches && <BranchCloseSection branches={closableBranches} slotCancelAfterClose={canCancelSlotAfterClose} />}
       </div>

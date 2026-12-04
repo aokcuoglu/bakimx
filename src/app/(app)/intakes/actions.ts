@@ -11,7 +11,8 @@ import { AuditLogAction } from "@/lib/audit"
 import { getStorageProvider, validateUploadFile, buildStoragePath } from "@/lib/storage"
 import { addTimelineEvent } from "@/lib/intake/timeline"
 import { isIntakeWriteLocked } from "@/lib/status-transitions"
-import { InvalidDamagePhotoError, DAMAGE_PHOTOS, damageDto, lockDamageIntake, validateDamagePhotos } from "@/lib/intake/damage"
+import { userErrorMessage } from "@/lib/user-error"
+import { DAMAGE_PHOTOS, damageDto, lockDamageIntake, validateDamagePhotos } from "@/lib/intake/damage"
 import { nanoid } from "nanoid"
 import { createServiceOrderForIntake } from "@/lib/orders/create-service-order"
 import { isArrivalReason, type ArrivalReasonKey } from "@/lib/constants"
@@ -304,7 +305,7 @@ export async function addDamageMarkAction(input: unknown) {
       await tx.auditLog.create({ data: { workshopId: user.workshopId, actorUserId: user.id, entityType: "DamageMark", entityId: mark.id, action: "damage_mark_added", metadataJson: JSON.stringify(parsed.data), orderId: intake.order?.id } })
       return { success: true, mark: damageDto(mark) }
     })
-  } catch (e) { return { error: e instanceof InvalidDamagePhotoError ? e.message : "Hasar kaydedilemedi" } }
+  } catch (e) { return { error: userErrorMessage(e, "Hasar kaydedilemedi") } }
 }
 
 export async function updateDamageMarkAction(input: unknown) {
@@ -324,7 +325,7 @@ export async function updateDamageMarkAction(input: unknown) {
       await tx.auditLog.create({ data: { workshopId: user.workshopId, actorUserId: user.id, entityType: "DamageMark", entityId: mark.id, action: "damage_mark_edited", metadataJson: JSON.stringify(parsed.data), orderId: mark.intakeForm.order?.id } })
       return { success: true, mark: damageDto(updated) }
     })
-  } catch (e) { return { error: e instanceof InvalidDamagePhotoError ? e.message : "Hasar kaydedilemedi" } }
+  } catch (e) { return { error: userErrorMessage(e, "Hasar kaydedilemedi") } }
 }
 
 export async function updateDamageInspectionAction(input: unknown) {
@@ -429,7 +430,7 @@ export async function addPhotoAction(formData: FormData) {
       sizeBytes = file.size
       storageProvider = process.env.STORAGE_PROVIDER || "mock"
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Dosya yükleme hatası"
+      const message = userErrorMessage(err, "Dosya yükleme hatası")
       await AuditLogAction(user.workshopId, user.id, "VehiclePhoto", photoId, "photo_upload_error", JSON.stringify({ error: message }))
       return { error: `Fotoğraf yüklenemedi: ${message}` }
     }

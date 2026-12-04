@@ -93,6 +93,7 @@ export default async function SettingsBillingPage({ searchParams }: {
             extraSeats={Math.max(0, workshop.extraSeats)}
             havale={getHavaleInstructions()}
             currentPeriodEnd={workshop.currentPeriodEnd}
+            workshopAddons={workshop.addons}
             referralDiscountBps={getReferralDiscountBps(workshop)}
             paidAddonKeys={paidAddonKeys}
             paidBranchSlots={paidBranchSlots}

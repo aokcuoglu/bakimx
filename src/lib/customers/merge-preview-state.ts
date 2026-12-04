@@ -1,4 +1,7 @@
-import { BRANCH_CLOSED_DIGEST } from "@/lib/branches/branch-open"
+import { isBranchClosedDigestError } from "@/lib/branches/branch-open"
+
+// #1231: tanım `branch-open`a taşındı; mevcut içe aktarmalar için yeniden dışa verilir.
+export { isBranchClosedDigestError }
 
 export const PREVIEW_FAILED_MESSAGE = "Önizleme yüklenemedi. Tekrar deneyin."
 
@@ -10,7 +13,6 @@ export const PREVIEW_FAILED_MESSAGE = "Önizleme yüklenemedi. Tekrar deneyin."
 export function mergePreviewFailureState(
   err: unknown,
 ): { status: "redirecting" } | { status: "error"; error: string } {
-  const digest = err instanceof Error ? (err as Error & { digest?: string }).digest : undefined
-  if (digest === BRANCH_CLOSED_DIGEST) return { status: "redirecting" }
+  if (isBranchClosedDigestError(err)) return { status: "redirecting" }
   return { status: "error", error: PREVIEW_FAILED_MESSAGE }
 }

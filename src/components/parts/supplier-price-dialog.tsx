@@ -12,12 +12,14 @@ import { formatTRY } from "@/lib/format"
 import type { GetirbakimExactProduct, GetirbakimOffer } from "@/lib/parts/getirbakim/types"
 import { formatDiscountPercent, GETIRBAKIM_SOURCE_LABEL } from "@/lib/parts/getirbakim/labels"
 import {
-  isQuoteExpired, readOfferResponse, readPurchaseResponse, readQuoteResponse, RELEASED_PURCHASE_CODES, SupplierResponseError,
+  isQuoteExpired, readOfferResponse, readPurchaseResponse, readQuoteResponse, RELEASED_PURCHASE_CODES, SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE, SupplierResponseError,
   type OfferResponse, type Quote,
 } from "@/lib/parts/supplier-price-responses"
 import { transactionalAvailability } from "./supplier-offer-availability"
 import { formatTrDateTime } from "@/lib/format-date"
-import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { userErrorMessage } from "@/lib/user-error"
+import { visibleOfferRequest, type OfferRequestState } from "@/lib/parts/supplier-offer-request"
 
 type PartInfo = { name: string; sku?: string | null; brand?: string | null }
 type SelectedOffer = { product: GetirbakimExactProduct; offer: GetirbakimOffer }
@@ -34,12 +36,25 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
   procurementExists?: boolean
 }) {
   const router = useRouter()
-  const [request, setRequest] = useState<{ partNo: string; result: OfferResponse; errorText?: string } | null>(null)
+  const [request, setRequest] = useState<OfferRequestState | null>(null)
+  const [session, setSession] = useState(0)
+  const [wasOpen, setWasOpen] = useState(false)
   const [selected, setSelected] = useState<SelectedOffer | null>(null)
   const [quote, setQuote] = useState<Quote | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmationChanged, setConfirmationChanged] = useState(false)
   const [refreshCount, setRefreshCount] = useState(0)
+  // Every open is a new session: derive it during render (no setState-in-effect).
+  // A reopen starts clean — no previous offer list, selected offer or quote panel.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setSession((value) => value + 1)
+      setSelected(null)
+      setQuote(null)
+      setConfirmationChanged(false)
+    }
+  }
   const idempotencyKey = useRef<string | null>(null)
   const partNo = part.sku?.trim() ?? ""
   const purchaseQuantity = quantity ?? 1
@@ -52,6 +67,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
         const data = await readOfferResponse(response)
         setRequest({
           partNo,
+          session,
           result: data,
         })
       })
@@ -59,12 +75,13 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
         if (error instanceof Error && error.name === "AbortError") return
         setRequest({
           partNo,
+          session,
           result: { status: "upstream_error", normalizedPartNo: partNo },
-          errorText: branchFetchErrorMessage(error, "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."),
+          errorText: userErrorMessage(error, SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE),
         })
       })
     return () => controller.abort()
-  }, [open, partNo, refreshCount])
+  }, [open, partNo, refreshCount, session])
 
   async function chooseOffer(product: GetirbakimExactProduct, offer: GetirbakimOffer) {
     idempotencyKey.current = null
@@ -72,7 +89,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
     try {
       const response = await branchFetch("/api/orders/external-procurements", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "quote", selectedOfferId: offer.selectedOfferId, quantity: purchaseQuantity }) })
       setQuote(await readQuoteResponse(response))
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Bağlayıcı fiyat alınamadı.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Bağlayıcı fiyat alınamadı. Lütfen tekrar deneyin.")) }
     finally { setPending(false) }
   }
 
@@ -127,15 +144,14 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
       idempotencyKey.current = null
       toast.success("Satın alma talebi oluşturuldu; tedarik bekleniyor.")
       onOpenChange(false); router.refresh()
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Satın alma talebi oluşturulamadı.") }
+    } catch (error) { toast.error(userErrorMessage(error, "Satın alma talebi oluşturulamadı. Siparişler listesini kontrol edip tekrar deneyin.")) }
     finally { setPending(false) }
   }
 
+  const current = visibleOfferRequest(request, partNo, session)
   const result: OfferResponse | null = !partNo
     ? { status: "no_match", normalizedPartNo: "" }
-    : request?.partNo === partNo
-      ? request.result
-      : null
+    : current?.result ?? null
   const loading = !!partNo && result == null
   const products = result?.status === "matched" ? result.products : []
   const offerCount = products.reduce((count, product) => count + product.offers.length, 0)
@@ -157,7 +173,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
           {!loading && result?.status === "no_match" ? <StateMessage>Bu parça numarasıyla eşleşen GetirBakım ürünü bulunamadı.</StateMessage> : null}
           {!loading && result?.status === "not_configured" ? <StateMessage>GetirBakım katalog bağlantısı bu ortamda etkin değil. Tedarikçi teklifleri sorgulanamadı.</StateMessage> : null}
           {!loading && result?.status === "no_offers" ? <StateMessage>Ürün eşleşti ancak aktif tedarikçi teklifi bulunmuyor.</StateMessage> : null}
-          {!loading && result?.status === "upstream_error" ? <StateMessage error>{request?.errorText ?? "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."}</StateMessage> : null}
+          {!loading && result?.status === "upstream_error" ? <StateMessage error>{current?.errorText ?? SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE}</StateMessage> : null}
           {products.map((product) => (
             <section key={product.sourceProductId} className="space-y-2" aria-label={`${product.brandName || "Markasız"} teklifleri`}>
               <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">

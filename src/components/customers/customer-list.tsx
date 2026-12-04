@@ -22,6 +22,7 @@ import { FilterSheet, type FilterField } from "@/components/shared/filter-sheet"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
 import { newIntakeHref } from "@/lib/intake/entry-links"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 export type CustomerRow = {
   id: string
@@ -53,6 +54,8 @@ type Filters = {
   tag: string
   source: string
 }
+
+const SEARCH_DEBOUNCE_MS = 400
 
 const CUSTOMER_FILTER_FIELDS: FilterField[] = [
   {
@@ -144,14 +147,15 @@ export function CustomerList({
   )
 
   // Otomatik tetikleme: aramada 400ms bekle, seçim (tip/etiket/kaynak) anında uygulansın.
+  const searchChanged = q !== initialFilters.q
+  const debouncedQ = useDebouncedValue(q, searchChanged ? SEARCH_DEBOUNCE_MS : 0)
   useEffect(() => {
-    const searchChanged = q !== initialFilters.q
     const selectionChanged =
       type !== initialFilters.type || tag !== initialFilters.tag || source !== initialFilters.source
     if (!searchChanged && !selectionChanged) return
-    const timer = setTimeout(() => syncUrl({ q, type, tag, source }), searchChanged ? 400 : 0)
-    return () => clearTimeout(timer)
-  }, [q, type, tag, source, initialFilters, syncUrl])
+    if (debouncedQ !== q) return
+    syncUrl({ q, type, tag, source })
+  }, [q, debouncedQ, searchChanged, type, tag, source, initialFilters, syncUrl])
 
   // Satırlar sunucunun süzdüğü geçerli sayfadır (#1250); istemcide yeniden
   // süzülmez. Filtre değişince URL güncellenir, yeni sayfa gelene kadar önceki

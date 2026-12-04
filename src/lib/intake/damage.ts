@@ -1,5 +1,6 @@
 import { VISIBLE_PHOTO } from "./photo-visibility"
 import type { Prisma } from "@prisma/client"
+import { UserFacingError } from "@/lib/user-error"
 
 export const VISIBLE_DAMAGE = { deletedAt: null } as const
 export const DAMAGE_PHOTOS = { photos: { where: { photo: { ...VISIBLE_PHOTO, serviceOrderItemId: null } }, select: { photoId: true } } } as const
@@ -18,4 +19,4 @@ export async function validateDamagePhotos(tx: Prisma.TransactionClient, ids: st
   return unique
 }
 
-export class InvalidDamagePhotoError extends Error {}
+export class InvalidDamagePhotoError extends UserFacingError {}

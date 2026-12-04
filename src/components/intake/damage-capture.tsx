@@ -20,6 +20,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { formatTrDateTime } from "@/lib/format-date"
 import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 
 type DamageMark = DamageRecord
 
@@ -95,14 +96,14 @@ export function DamageCapture({ intakeFormId, vehicle, readOnly = false, reloadK
     try {
       const response = await branchFetch("/api/intakes/damage", {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({intakeFormId,...values})})
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Kontrol kaydı kaydedilemedi")
+      if (!response.ok) throw new UserFacingError(data.error || "Kontrol kaydı kaydedilemedi")
       const current = await branchFetch(`/api/intakes/damage?intakeFormId=${encodeURIComponent(intakeFormId)}`)
-      if (!current.ok) throw new Error("Kontrol kaydedildi; güncel bilgileri görmek için sayfayı yenileyin.")
+      if (!current.ok) throw new UserFacingError("Kontrol kaydedildi; güncel bilgileri görmek için sayfayı yenileyin.")
       const saved = await current.json()
       setBodyType(saved.bodyType); setInspectionStatus(saved.inspectionStatus); setInspectedAt(saved.inspectedAt)
       setMetadataOpen(false)
       setInspectionConfirmOpen(false)
-    } catch(e) { toast.error(e instanceof Error ? e.message : "Kaydedilemedi") }
+    } catch(e) { toast.error(userErrorMessage(e, "Kontrol kaydedilemedi. Lütfen tekrar deneyin.")) }
     finally {setMetadataBusy(false)}
   }
   function refreshAvailablePhotos() {

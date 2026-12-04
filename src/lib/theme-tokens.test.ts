@@ -437,8 +437,6 @@ const OPACITY_EXCEPTIONS: OpacityException[] = [
   { file: "components/parts/part-number-match-alert.tsx", className: "text-muted-foreground/50", decorative: true, reason: IMAGE_PLACEHOLDER },
   { file: "components/parts/part-search-input.tsx", className: "text-muted-foreground/50", decorative: true, reason: IMAGE_PLACEHOLDER },
   { file: "components/parts/tecdoc-article-row.tsx", className: "text-muted-foreground/50", decorative: true, reason: IMAGE_PLACEHOLDER },
-  { file: "components/vehicles/vehicle-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: `${IMAGE_PLACEHOLDER} Ayrıca boş-durum ikonları.` },
-  { file: "components/vehicles/vehicle-passport.tsx", className: "text-muted-foreground/50", decorative: true, reason: `${IMAGE_PLACEHOLDER} Ayrıca boş-durum ikonları.` },
   { file: "components/vehicles/vehicle-photo-history.tsx", className: "text-muted-foreground/50", decorative: true, reason: IMAGE_PLACEHOLDER },
   { file: "components/intake/grouped-photo-gallery.tsx", className: "text-muted-foreground/30", decorative: true, reason: IMAGE_PLACEHOLDER },
   { file: "components/intake/photo-gallery-grid.tsx", className: "text-muted-foreground/30", decorative: true, reason: IMAGE_PLACEHOLDER },
@@ -453,18 +451,15 @@ const OPACITY_EXCEPTIONS: OpacityException[] = [
   { file: "app/(app)/quotes/page.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/appointments/calendar-view.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/cashbox/collection-create-form.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
-  { file: "components/customers/customer-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/labor/labor-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/orders/technician-assign.tsx", className: "text-muted-foreground/40", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/orders/parts-labor-grid.tsx", className: "text-muted-foreground/40", decorative: true, reason: EMPTY_STATE_ICON },
-  { file: "components/parts/part-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/part-detail-dialog.tsx", className: "text-muted-foreground/40", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/part-supplier-prices-field.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/parts-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/parts/tecdoc-search-results.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/reminders/reminder-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/shared/empty-state.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
-  { file: "components/suppliers/supplier-detail.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
   { file: "components/suppliers/suppliers-list.tsx", className: "text-muted-foreground/50", decorative: true, reason: EMPTY_STATE_ICON },
 ]
 
@@ -714,5 +709,54 @@ test("Badge tonlu varyantları her yüzeyde ve iki temada AA geçer", () => {
   }
 
   expect(measured).toBe(5 * 2 * 3)
+  expect(failures).toEqual([])
+})
+
+/** sRGB [0-1] iki rengi CSS `color-mix(in oklab, …)` ile karıştırır (`over` oranı `p`). */
+function mixOklab(over: [number, number, number], base: [number, number, number], p: number): [number, number, number] {
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+  const enc = (v: number) => {
+    const c = Math.max(0, Math.min(1, v))
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055
+  }
+  const toLab = (rgb: [number, number, number]) => {
+    const [r, g, b] = rgb.map(lin)
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ]
+  }
+  const a = toLab(over)
+  const c = toLab(base)
+  const [L, A, B] = a.map((v, i) => v * p + c[i] * (1 - p))
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3
+  return [
+    enc(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    enc(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    enc(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+  ]
+}
+
+// Ortak nötr hap rozeti (#1401): zemin opak `--card` karışımıdır, yani üzerinde durduğu yüzeyden
+// bağımsızdır; %6 tonda yazı 4.43:1 ölçülüyordu.
+test(".tone-neutral rozeti iki temada da AA (4.5:1)", () => {
+  const css = readFileSync(join(SRC, "components", "dashboard", "surface.module.css"), "utf8")
+  const rule = css.match(/\.tone-neutral\s*\{([^}]*)\}/)?.[1] ?? ""
+  const mix = /background:\s*color-mix\(in oklab,\s*var\(--foreground\)\s*(\d+)%,\s*var\(--card\)\)/.exec(rule)
+  expect(mix).not.toBeNull()
+  expect(rule).toMatch(/color:\s*var\(--muted-foreground\)/)
+  const failures: string[] = []
+  for (const which of ["root", "dark"] as const) {
+    const vars = themeBlock(which)
+    const ground = mixOklab(toRgb(vars.foreground), toRgb(vars.card), Number(mix![1]) / 100)
+    const ratio = contrastRgb(ground, toRgb(vars["muted-foreground"]))
+    if (ratio < 4.5) failures.push(`${which === "root" ? "açık" : "koyu"} ${ratio.toFixed(2)}:1`)
+  }
   expect(failures).toEqual([])
 })

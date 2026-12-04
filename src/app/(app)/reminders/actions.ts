@@ -7,7 +7,7 @@ import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import type { Permission } from "@/lib/roles"
-import { reminderCreateSchema } from "@/lib/validations/reminder"
+import { reminderCreateSchema, reminderPostponeSchema } from "@/lib/validations/reminder"
 import { getValidationError } from "@/lib/validations/shared"
 import { parseIstanbulDate } from "@/lib/istanbul-time"
 import { AuditLogAction } from "@/lib/audit"
@@ -244,23 +244,30 @@ export async function postponeReminderAction(formData: FormData) {
   const newDueMileage = formData.get("dueMileage") as string
 
   if (!id) throw new Error("Hatırlatma ID gerekli")
-  if (!newDueDate && !newDueMileage) throw new Error("Yeni tarih veya KM gerekli")
+  const parsedPostpone = reminderPostponeSchema.safeParse({
+    dueDate: (newDueDate ?? "").trim(),
+    dueMileage: (newDueMileage ?? "").trim(),
+  })
+  if (!parsedPostpone.success) {
+    return { error: getValidationError(parsedPostpone) ?? "Geçersiz bilgi" }
+  }
 
   assertWorkshopAccess(await prisma.maintenanceReminder.findFirst({
     where: { id, workshopId: user.workshopId },
   }), user.workshopId, "Hatırlatma")
 
   const updateData: Record<string, unknown> = { status: "postponed" as MaintenanceReminderStatus }
-  if (newDueDate) {
-    const parsedDueDate = parseIstanbulDate(newDueDate.trim())
+  const { dueDate: validDueDate, dueMileage: validDueMileage } = parsedPostpone.data
+  if (validDueDate) {
+    const parsedDueDate = parseIstanbulDate(validDueDate)
     if (!parsedDueDate) throw new Error("Geçersiz tarih")
     updateData.dueDate = parsedDueDate
   }
-  if (newDueMileage) updateData.dueMileage = Number(newDueMileage)
+  if (validDueMileage) updateData.dueMileage = Number(validDueMileage)
 
   await prisma.maintenanceReminder.update({ where: { id }, data: updateData })
 
-  await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "postponed", JSON.stringify({ newDueDate, newDueMileage }))
+  await AuditLogAction(user.workshopId, user.id, "MaintenanceReminder", id, "postponed", JSON.stringify({ newDueDate: validDueDate, newDueMileage: validDueMileage }))
 
   revalidatePath("/reminders")
   revalidatePath(`/reminders/${id}`)

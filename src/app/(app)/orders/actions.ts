@@ -3,6 +3,7 @@
 import { resolveGate } from "@/lib/action-gate-result"
 import { assertBranchOpenTx, BranchClosedError } from "@/lib/branches/branch-open"
 import { prisma } from "@/lib/db"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { AuditLogAction } from "@/lib/audit"
 import { addTimelineEvent } from "@/lib/intake/timeline"
 import { serviceOrderItemSchema, serviceOrderItemUpdateSchema, purchaseItemCreateSchema, purchaseItemUpdateSchema, orderInvoiceSchema } from "@/lib/validations/order"
@@ -25,14 +26,20 @@ import { bakimxLineItemFields, type BakimxLineItemFields } from "@/lib/parts/bak
 import { getirbakimLineItemFields, type GetirbakimLineItemFields, isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import { resolveGetirbakimProduct } from "@/lib/parts/getirbakim/search"
 import { validateBakimxProductFitment } from "@/lib/parts/bakimx-fitment"
-import { assertFeature, hasWorkshopFeature } from "@/lib/plan"
+import { assertFeature, hasWorkshopFeature, type WorkshopEntitlementFields } from "@/lib/plan"
 import { getStorageProvider, validateUploadFile, buildStoragePath } from "@/lib/storage"
 import { assertIntakePhotoQuota } from "@/lib/photos/quota"
 import { trDateToDate } from "@/lib/format"
 import { parseIstanbulLocalDateTime } from "@/lib/istanbul-time"
 import { closeOpenSessions, statusClosesLaborSessions } from "@/lib/technician/labor-session-close"
 import { nanoid } from "nanoid"
-import { computeStockDelta } from "@/lib/parts/stock-delta"
+import {
+  canReplaceItemIdentity,
+  replacementIdentityError,
+  replacementItemPatch,
+  replacementStockMoves,
+  type ReplacementSource,
+} from "@/lib/orders/item-replace"
 import { ORDER_ITEM_UNITS, quantityToNumber, validateQuantityForUnit } from "@/lib/orders/quantity"
 import { isOrderStatus, canTransitionOrder, isIntakeStatus, canTransitionIntake, isOrderLocked } from "@/lib/status-transitions"
 import type { OrderStatus, IntakeStatus } from "@prisma/client"
@@ -97,6 +104,96 @@ const orderItemCreateSchema = serviceOrderItemSchema.extend({
     .min(0, "Alış fiyatı negatif olamaz")
     .optional(),
 })
+
+type PartIdentityWorkshop = WorkshopEntitlementFields & { id: string }
+
+type ResolvedPartIdentity =
+  | { error: string }
+  | {
+      partId: string | null
+      bakimxFields: BakimxLineItemFields | null
+      getirbakimFields: GetirbakimLineItemFields | null
+      catalogFields: BakimxLineItemFields | GetirbakimLineItemFields | null
+    }
+
+/**
+ * Bir parça kaleminin kimliğini sunucuda doğrular ve çözer — kalem ekleme
+ * (`addOrderItemAction`) ve modalda parçayı yerinde değiştirme
+ * (`updateOrderItemAction`, #1339) aynı kapıdan geçer.
+ *
+ * - `partId`: atölyenin AKTİF stok kartı olmalı (paket kapısı `partsInventory`).
+ * - BakımX kalemi (BAK-35): ürün sunucuda okunur ve kalemin kimlik + fiyat
+ *   alanları ORADAN türetilir: istemcinin gönderdiği ad/fiyat yazılmaz,
+ *   pasifleşmiş ya da yayından kalkmış ürün eklenemez, kapı kapalı atölye bu
+ *   yoldan katalog kalemi yazamaz. Alan kuralları (partId/categoryId boş, fiyat
+ *   `purchasePriceKurus`'a) tek yerde: lib/parts/bakimx-item.ts.
+ * - GetirBakım kalemi: ürün atölyenin fiyatıyla çözülür (#1205), tedarik
+ *   edilemeyen ürün reddedilir (#1149).
+ * - Araç uyumluluğu (BAK-46): araç tipi kalem yazımından değil, siparişin
+ *   kabul formundan okunur.
+ */
+async function resolvePartIdentity(
+  workshop: PartIdentityWorkshop,
+  workshopId: string,
+  intakeFormId: string,
+  input: {
+    type: string
+    partId: string | null
+    bakimxProductId: string | null
+    getirbakimProductId: string | null
+    sku: string | undefined
+  },
+): Promise<ResolvedPartIdentity> {
+  const partId = input.partId
+  if (partId) {
+    assertFeature(workshop, "partsInventory")
+    const part = await getActiveWorkshopPart(workshopId, partId)
+    if (!part) return { error: "Parça bulunamadı veya pasif" }
+  }
+
+  let bakimxFields: BakimxLineItemFields | null = null
+  if (input.bakimxProductId) {
+    // Katalog ürünü yalnız PARÇA kalemi olabilir; işçiliğe ürün bağı takılırsa
+    // rozet ve raporlama anlamsızlaşır.
+    if (input.type !== "part") return { error: "BakımX ürünü yalnız parça kalemine eklenebilir" }
+    const gateOpen = hasWorkshopFeature(workshop, "bakimxCatalog")
+    if (!gateOpen) return { error: "BakımX ürün kataloğu bu çalışma alanında kapalı." }
+    // Araç süzgeci burada BİLEREK boş: araç uyumluluğu aşağıda siparişin kendi
+    // aracıyla ayrıca doğrulanır (BAK-46). `workshop.id` iskonto için gerekir
+    // (BAK-47) — fiyat atölye kaydından okunur, istemciden değil.
+    const product = await getVisibleBakimxProduct(input.bakimxProductId, null, workshop.id)
+    if (!product) return { error: "BakımX ürünü bulunamadı veya yayından kaldırılmış" }
+    bakimxFields = bakimxLineItemFields(product)
+  }
+
+  let getirbakimFields: GetirbakimLineItemFields | null = null
+  if (input.getirbakimProductId) {
+    if (input.type !== "part") return { error: "GetirBakım ürünü yalnız parça kalemine eklenebilir" }
+    if (bakimxFields) return { error: "Bir kalem hem BakımX hem GetirBakım kaynağı olamaz" }
+    const gateOpen = hasWorkshopFeature(workshop, "getirbakimCatalog")
+    if (!gateOpen) return { error: "GetirBakım kataloğu bu çalışma alanında kapalı." }
+    const product = await resolveGetirbakimProduct(
+      input.getirbakimProductId,
+      input.sku,
+      workshop.id,
+    )
+    if (!product) return { error: "GetirBakım ürünü bulunamadı veya şu anda doğrulanamadı" }
+    if (!isGetirbakimSelectable(product)) return { error: "Bu GetirBakım ürünü şu anda tedarik edilemiyor" }
+    getirbakimFields = getirbakimLineItemFields(product)
+  }
+
+  if (bakimxFields && input.bakimxProductId) {
+    const intake = await prisma.vehicleIntakeForm.findUnique({
+      where: { id: intakeFormId },
+      select: { vehicle: { select: { catalogVehicleTypeId: true } } },
+    })
+    const vehicleTypeId = intake?.vehicle.catalogVehicleTypeId ?? null
+    const fitmentValid = await validateBakimxProductFitment(input.bakimxProductId, vehicleTypeId)
+    if (!fitmentValid) return { error: "BakımX ürünü seçili araç ile uyumlu değildir" }
+  }
+
+  return { partId, bakimxFields, getirbakimFields, catalogFields: bakimxFields ?? getirbakimFields }
+}
 
 export async function addOrderItemAction(formData: FormData) {
   const { requireWritableWorkshop } = await import("@/lib/auth")
@@ -175,63 +272,17 @@ export async function addOrderItemAction(formData: FormData) {
   // grandTotal, so re-derive paidAmount/remainingAmount/paymentStatus in the
   // same transaction (server authority).
   // partId set edildiyse parça kendi stoğumuzdan seçilmiştir: workshopId scope
-  // doğrula, stok düş ve StockMovement (type=out) oluştur.
-  const partId = parsed.data.partId || null
-  if (partId) {
-    assertFeature(workshop, "partsInventory")
-    const part = await getActiveWorkshopPart(user.workshopId, partId)
-    if (!part) return { error: "Parça bulunamadı veya pasif" }
-  }
-
-  // BakımX katalog kalemi (BAK-35). Ürün sunucuda okunur ve kalemin kimlik +
-  // fiyat alanları ORADAN türetilir: istemcinin gönderdiği ad/fiyat yazılmaz,
-  // pasifleşmiş ya da yayından kalkmış ürün eklenemez, kapı kapalı atölye bu
-  // yoldan katalog kalemi yazamaz. Alan kuralları (partId/categoryId boş, fiyat
-  // `purchasePriceKurus`'a) tek yerde: lib/parts/bakimx-item.ts.
-  let bakimxFields: BakimxLineItemFields | null = null
-  if (parsed.data.bakimxProductId) {
-    // Katalog ürünü yalnız PARÇA kalemi olabilir; işçiliğe ürün bağı takılırsa
-    // rozet ve raporlama anlamsızlaşır.
-    if (parsed.data.type !== "part") return { error: "BakımX ürünü yalnız parça kalemine eklenebilir" }
-    const gateOpen = hasWorkshopFeature(workshop, "bakimxCatalog")
-    if (!gateOpen) return { error: "BakımX ürün kataloğu bu çalışma alanında kapalı." }
-    // Araç süzgeci burada BİLEREK boş: araç uyumluluğu aşağıda siparişin kendi
-    // aracıyla ayrıca doğrulanır (BAK-46). `workshop.id` iskonto için gerekir
-    // (BAK-47) — fiyat atölye kaydından okunur, istemciden değil.
-    const product = await getVisibleBakimxProduct(parsed.data.bakimxProductId, null, workshop.id)
-    if (!product) return { error: "BakımX ürünü bulunamadı veya yayından kaldırılmış" }
-    bakimxFields = bakimxLineItemFields(product)
-  }
-
-  let getirbakimFields: GetirbakimLineItemFields | null = null
-  if (parsed.data.getirbakimProductId) {
-    if (parsed.data.type !== "part") return { error: "GetirBakım ürünü yalnız parça kalemine eklenebilir" }
-    if (bakimxFields) return { error: "Bir kalem hem BakımX hem GetirBakım kaynağı olamaz" }
-    const gateOpen = hasWorkshopFeature(workshop, "getirbakimCatalog")
-    if (!gateOpen) return { error: "GetirBakım kataloğu bu çalışma alanında kapalı." }
-    const product = await resolveGetirbakimProduct(
-      parsed.data.getirbakimProductId,
-      parsed.data.sku,
-      workshop.id,
-    )
-    if (!product) return { error: "GetirBakım ürünü bulunamadı veya şu anda doğrulanamadı" }
-    if (!isGetirbakimSelectable(product)) return { error: "Bu GetirBakım ürünü şu anda tedarik edilemiyor" }
-    getirbakimFields = getirbakimLineItemFields(product)
-  }
-
-  const catalogFields = bakimxFields ?? getirbakimFields
-
-  // Araç uyumluluğu kontrolü (BAK-46): vehicle_linked ürünler sadece uyumlu araçlara
-  // eklenebilir. Sunucu otoritesi: araç tipi kalem yazımından değil, siparişten okunur.
-  if (bakimxFields) {
-    const intake = await prisma.vehicleIntakeForm.findUnique({
-      where: { id: order.intakeFormId },
-      select: { vehicle: { select: { catalogVehicleTypeId: true } } },
-    })
-    const vehicleTypeId = intake?.vehicle.catalogVehicleTypeId ?? null
-    const fitmentValid = await validateBakimxProductFitment(parsed.data.bakimxProductId!, vehicleTypeId)
-    if (!fitmentValid) return { error: "BakımX ürünü seçili araç ile uyumlu değildir" }
-  }
+  // doğrula, stok düş ve StockMovement (type=out) oluştur. BakımX/GetirBakım
+  // kimliği sunucuda üründen çözülür — kurallar `resolvePartIdentity`de.
+  const identity = await resolvePartIdentity(workshop, user.workshopId, order.intakeFormId, {
+    type: parsed.data.type,
+    partId: parsed.data.partId || null,
+    bakimxProductId: parsed.data.bakimxProductId || null,
+    getirbakimProductId: parsed.data.getirbakimProductId || null,
+    sku: parsed.data.sku,
+  })
+  if ("error" in identity) return { error: identity.error }
+  const { partId, bakimxFields, getirbakimFields, catalogFields } = identity
 
   let createdItemId: string | null = null
   try {
@@ -296,7 +347,7 @@ export async function addOrderItemAction(formData: FormData) {
     })
   } catch (err) {
     // Yetersiz stok / pasif parça hatalarını kullanıcıya döndür.
-    return { error: err instanceof Error ? err.message : "Kalem eklenemedi" }
+    return { error: userErrorMessage(err, "Kalem eklenemedi") }
   }
 
   await AuditLogAction(
@@ -407,7 +458,7 @@ export async function addPurchaseItemAction(formData: FormData) {
         storageProvider: process.env.STORAGE_PROVIDER || "mock",
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Dosya yükleme hatası"
+      const message = userErrorMessage(err, "Dosya yükleme hatası")
       return { error: `Fotoğraf yüklenemedi: ${message}` }
     }
   }
@@ -418,7 +469,7 @@ export async function addPurchaseItemAction(formData: FormData) {
       if (photoUpload) {
         await lockDamageIntake(tx, order.intakeFormId, user.workshopId)
         const lockedQuota = await assertIntakePhotoQuota(user.workshopId, order.intakeFormId, 1, tx)
-        if (!lockedQuota.ok) throw new Error(lockedQuota.error)
+        if (!lockedQuota.ok) throw new UserFacingError(lockedQuota.error)
       }
       const created = await tx.serviceOrderItem.create({
         data: {
@@ -475,7 +526,7 @@ export async function addPurchaseItemAction(formData: FormData) {
       return created.id
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem eklenemedi" }
+    return { error: userErrorMessage(err, "Kalem eklenemedi") }
   }
 
   await AuditLogAction(
@@ -616,7 +667,7 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
         storageProvider: process.env.STORAGE_PROVIDER || "mock",
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Dosya yükleme hatası"
+      const message = userErrorMessage(err, "Dosya yükleme hatası")
       return { error: `Fotoğraf yüklenemedi: ${message}` }
     }
   }
@@ -630,14 +681,14 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
       if (photoUpload) {
         await lockDamageIntake(tx, order.intakeFormId, user.workshopId)
         const lockedQuota = await assertIntakePhotoQuota(user.workshopId, order.intakeFormId, 1, tx)
-        if (!lockedQuota.ok) throw new Error(lockedQuota.error)
+        if (!lockedQuota.ok) throw new UserFacingError(lockedQuota.error)
       }
       if (Object.keys(data).length > 0) {
         const updRes = await tx.serviceOrderItem.updateMany({
           where: { id: itemId, workshopId: user.workshopId },
           data,
         })
-        if (updRes.count !== 1) throw new Error("Kalem bulunamadı")
+        if (updRes.count !== 1) throw new UserFacingError("Kalem bulunamadı")
         // Miktar satır toplamını değiştirir (totalPrice null → unitPrice×quantity),
         // dolayısıyla iş emri tahsilat durumunu da. Alış fiyatı/tedarikçi
         // düzenlemeleri toplama dokunmadığı için recalc YALNIZ burada gerekir.
@@ -667,7 +718,7 @@ export async function updatePurchaseItemAction(itemId: string, orderId: string, 
       }
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem güncellenemedi" }
+    return { error: userErrorMessage(err, "Kalem güncellenemedi") }
   }
 
   await AuditLogAction(
@@ -761,7 +812,7 @@ async function deleteOrderItemRecord(
         "VehiclePhoto",
         itemId,
         "photo_storage_delete_error",
-        JSON.stringify({ error: err instanceof Error ? err.message : "bilinmeyen", count: purchasePhotos.length }),
+        JSON.stringify({ error: err instanceof Error ? err.name : "bilinmeyen", count: purchasePhotos.length }),
         orderId,
       )
     }
@@ -849,6 +900,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
 
   const item = await prisma.serviceOrderItem.findFirst({
     where: { id: itemId, workshopId: user.workshopId },
+    include: { externalProcurementItem: { select: { id: true } } },
   })
   if (!item) return { error: "Kalem bulunamadı" }
   if (item.partId) assertFeature(workshop, "partsInventory")
@@ -879,6 +931,13 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
       ? ((formData.get("tecdocArticleId") as string) === "" ? null : Number(formData.get("tecdocArticleId")))
       : undefined,
     includeVat: has("includeVat") ? (formData.get("includeVat") as string) : undefined,
+    // Parçayı yerinde değiştirme (#1339): boş değer = bağ yok.
+    source: has("source") ? (formData.get("source") as string) : undefined,
+    partId: has("partId") ? (formData.get("partId") as string) || null : undefined,
+    bakimxProductId: has("bakimxProductId") ? (formData.get("bakimxProductId") as string) || null : undefined,
+    getirbakimProductId: has("getirbakimProductId")
+      ? (formData.get("getirbakimProductId") as string) || null
+      : undefined,
     // Boş değer "değiştirme" demektir: 0'a çevrilseydi alışı izleyen satış
     // fiyatı da sessizce 0'a inerdi.
     purchasePriceKurus:
@@ -902,10 +961,56 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
   if (parsed.data.purchasePriceKurus !== undefined && item.type !== "external_labor") {
     return { error: "Alış fiyatı yalnız dış işçilik kaleminde güncellenebilir" }
   }
+
+  // Parçayı arama önerisiyle YERİNDE değiştirme (#1339): `source` geldiyse
+  // kalemin kimliği komple yenilenir ve ekleme ile aynı kapıdan çözülür.
+  // `source` olmadan stok/BakımX/GetirBakım bağı değiştirilemez.
+  const replacing = parsed.data.source !== undefined
+  if (
+    !replacing &&
+    (parsed.data.partId !== undefined ||
+      parsed.data.bakimxProductId !== undefined ||
+      parsed.data.getirbakimProductId !== undefined)
+  ) {
+    return { error: "Parça bağı yalnız parça değiştirilirken güncellenebilir" }
+  }
+  let replacement: {
+    source: ReplacementSource
+    partId: string | null
+    bakimxFields: BakimxLineItemFields | null
+    getirbakimFields: GetirbakimLineItemFields | null
+    catalogFields: BakimxLineItemFields | GetirbakimLineItemFields | null
+  } | null = null
+  if (replacing) {
+    const allowed = canReplaceItemIdentity({
+      type: item.type,
+      source: item.source,
+      hasExternalProcurement: item.externalProcurementItem != null,
+    })
+    if (!allowed.ok) return { error: allowed.reason }
+    const identityError = replacementIdentityError(parsed.data.source!, {
+      partId: parsed.data.partId ?? null,
+      bakimxProductId: parsed.data.bakimxProductId ?? null,
+      getirbakimProductId: parsed.data.getirbakimProductId ?? null,
+      tecdocArticleId: parsed.data.tecdocArticleId ?? null,
+    })
+    if (identityError) return { error: identityError }
+    const identity = await resolvePartIdentity(workshop, user.workshopId, order.intakeFormId, {
+      type: item.type,
+      partId: parsed.data.partId ?? null,
+      bakimxProductId: parsed.data.bakimxProductId ?? null,
+      getirbakimProductId: parsed.data.getirbakimProductId ?? null,
+      sku: parsed.data.sku,
+    })
+    if ("error" in identity) return { error: identity.error }
+    replacement = { source: parsed.data.source!, ...identity }
+  }
+
   const currentQuantity = quantityToNumber(item.quantity)
   const effectiveQuantity = parsed.data.quantity ?? currentQuantity
-  const effectiveUnit = parsed.data.unit ?? item.unit
-  const quantityError = validateQuantityForUnit(effectiveQuantity, effectiveUnit, item.partId != null)
+  const effectiveUnit = replacement?.catalogFields?.unit ?? parsed.data.unit ?? item.unit
+  const effectivePartId = replacement ? replacement.partId : item.partId
+  const quantityError = validateQuantityForUnit(effectiveQuantity, effectiveUnit, effectivePartId != null)
   if (quantityError) return { error: quantityError }
 
   // Katalogdan (TecDoc) eklenen parçanın kimliği — parça no, marka, kategori —
@@ -931,7 +1036,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
       (parsed.data.categoryId !== undefined &&
         item.categoryId != null &&
         (parsed.data.categoryId ?? null) !== item.categoryId)
-    if (!replacingArticle && changesIdentity) {
+    if (!replacing && !replacingArticle && changesIdentity) {
       return { error: "Katalogdan eklenen parçanın kodu, markası ve kategorisi değiştirilemez" }
     }
   }
@@ -943,7 +1048,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
     unit?: string | null
     quantity?: number
     unitPrice?: number | null
-    purchasePriceKurus?: number
+    purchasePriceKurus?: number | null
     note?: string | null
     supplierName?: string | null
     purchasedAt?: Date
@@ -953,6 +1058,10 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
     tecdocArticleId?: number | null
     totalPrice?: number | null
     includeVat?: boolean
+    partId?: string | null
+    bakimxProductId?: string | null
+    getirbakimProductId?: string | null
+    source?: ReplacementSource
   } = {}
   if (parsed.data.name !== undefined) data.name = parsed.data.name
   if (parsed.data.sku !== undefined) data.sku = parsed.data.sku || null
@@ -983,6 +1092,25 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
   // zaten koşuyor (kalem güncellemesi her hâlükârda ödeme durumunu yeniler).
   if (parsed.data.includeVat !== undefined) data.includeVat = parsed.data.includeVat
 
+  // Yeni kimlik — ekleme ile aynı alan kuralları (addOrderItemAction): BakımX/
+  // GetirBakım kaleminde ad/kod/marka/kategori/birim ve alış fiyatı ÜRÜNDEN
+  // gelir, stok bağı ve TecDoc düğümü boştur. Satış fiyatı kullanıcı göndermediyse
+  // üründen ön-dolar. `completedAt` bilerek dokunulmaz (tamamlanan kalem de
+  // değiştirilebilir; değişiklik AuditLog'a yazılır).
+  if (replacement) {
+    Object.assign(
+      data,
+      replacementItemPatch({
+        source: replacement.source,
+        partId: replacement.partId,
+        catalogFields: replacement.catalogFields,
+        sentUnitPrice: parsed.data.unitPrice,
+        categoryId: parsed.data.categoryId,
+        tecdocArticleId: parsed.data.tecdocArticleId,
+      }),
+    )
+  }
+
   // Miktar veya birim fiyat değiştiyse, tekliften kopyalanmış olabilecek bayat
   // totalPrice satır totalini/genel toplamı yanlış gösterir — null'a çekip
   // unitPrice×quantity fallback'ine düşür (totals.ts ve recalc bunu kullanır).
@@ -990,36 +1118,52 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
     data.totalPrice = null
   }
 
-  // Miktar değiştiyse ve satır kendi stoğumuza bağlıysa (partId + type=part) stok farkını mutabık kıl.
+  // Satır kendi stoğumuza bağlıysa (partId + type=part) miktar farkını ya da
+  // kart değişimini (eski kart iade, yeni kart ayırma) mutabık kıl.
   const newQty = parsed.data.quantity
-  const stockNeedsSync =
-    newQty !== undefined && newQty !== currentQuantity && item.partId != null && item.type === "part"
+  const nextPartId = replacement ? (data.partId ?? null) : item.partId
+  const stockMoves =
+    item.type === "part"
+      ? replacementStockMoves({
+          oldPartId: item.partId,
+          newPartId: nextPartId,
+          oldQty: currentQuantity,
+          newQty: effectiveQuantity,
+        })
+      : []
+  const sameCard = item.partId != null && item.partId === nextPartId
 
   try {
     await prisma.$transaction(async (tx) => {
       // Miktar değişiyorsa optimistik kilit (CAS): satır hâlâ okuduğumuz miktarda mı?
       // Değilse (eşzamanlı düzenleme veya çift gönderim) stok deltası bayat kalır ve
       // envanteri sessizce bozardı — reddet.
-      const guardedWhere =
-        newQty !== undefined
+      // Parça değişiminde stok bağı da kilide girer: eşzamanlı başka bir değişim
+      // eski kartı çoktan iade ettiyse ikinci iade envanteri şişirirdi.
+      const guardedWhere = replacement
+        ? { id: itemId, workshopId: user.workshopId, quantity: item.quantity, partId: item.partId }
+        : newQty !== undefined
           ? { id: itemId, workshopId: user.workshopId, quantity: item.quantity }
           : { id: itemId, workshopId: user.workshopId }
       const updRes = await tx.serviceOrderItem.updateMany({ where: guardedWhere, data })
       if (updRes.count !== 1) {
-        throw new Error("Kalem bu sırada değişti, lütfen sayfayı yenileyip tekrar deneyin")
+        throw new UserFacingError("Kalem bu sırada değişti, lütfen sayfayı yenileyip tekrar deneyin")
       }
 
-      if (stockNeedsSync && item.partId) {
-        const delta = computeStockDelta(currentQuantity, newQty!)
-        if (delta.direction === "reserve") {
+      for (const move of stockMoves) {
+        if (move.direction === "reserve") {
           await reserveStockInTx(
-            tx, user.workshopId, item.partId, delta.amount, "work_order", itemId, user.id,
-            `Araç kabul ${order.workOrderNo || ""}: miktar güncellendi (${item.name})`,
+            tx, user.workshopId, move.partId, move.amount, "work_order", itemId, user.id,
+            sameCard
+              ? `Araç kabul ${order.workOrderNo || ""}: miktar güncellendi (${item.name})`
+              : `Araç kabul ${order.workOrderNo || ""}: parça değiştirildi (${item.name} → ${data.name ?? item.name})`,
           )
-        } else if (delta.direction === "return") {
+        } else {
           await returnStockInTx(
-            tx, user.workshopId, item.partId, delta.amount, "work_order", itemId, user.id,
-            `Araç kabul ${order.workOrderNo || ""}: miktar düşürüldü (${item.name})`,
+            tx, user.workshopId, move.partId, move.amount, "work_order", itemId, user.id,
+            sameCard
+              ? `Araç kabul ${order.workOrderNo || ""}: miktar düşürüldü (${item.name})`
+              : `Araç kabul ${order.workOrderNo || ""}: parça değiştirildi, eski kart iade (${item.name})`,
           )
         }
       }
@@ -1027,7 +1171,7 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
       await recalcOrderPayment(tx, orderId, user.workshopId)
     })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Kalem güncellenemedi" }
+    return { error: userErrorMessage(err, "Kalem güncellenemedi") }
   }
 
   await AuditLogAction(
@@ -1036,7 +1180,37 @@ export async function updateOrderItemAction(itemId: string, orderId: string, for
     "ServiceOrderItem",
     itemId,
     "order_item_updated",
-    JSON.stringify({ name: item.name, changes: data, previousQuantity: currentQuantity }),
+    JSON.stringify({
+      name: item.name,
+      changes: data,
+      previousQuantity: currentQuantity,
+      // #1339: parça arama önerisiyle değiştirildiyse eski → yeni kimlik.
+      ...(replacement
+        ? {
+            replaced: {
+              from: {
+                name: item.name,
+                sku: item.sku,
+                partId: item.partId,
+                source: item.source,
+                tecdocArticleId: item.tecdocArticleId,
+                bakimxProductId: item.bakimxProductId,
+                getirbakimProductId: item.getirbakimProductId,
+              },
+              to: {
+                name: data.name ?? item.name,
+                sku: data.sku !== undefined ? data.sku : item.sku,
+                partId: data.partId ?? null,
+                source: data.source,
+                tecdocArticleId: data.tecdocArticleId ?? null,
+                bakimxProductId: data.bakimxProductId ?? null,
+                getirbakimProductId: data.getirbakimProductId ?? null,
+              },
+              completedAt: item.completedAt,
+            },
+          }
+        : {}),
+    }),
     orderId,
   )
 

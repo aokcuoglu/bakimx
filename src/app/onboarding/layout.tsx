@@ -6,6 +6,7 @@ import { RegisterForm } from "@/components/auth/register-form"
 import { getCurrentUser } from "@/lib/auth"
 import { branchLapseRedirectTarget } from "@/lib/billing/branch-lapse"
 import { getBranchLapse, healBranchLapse } from "@/lib/billing/branch-lapse-context"
+import { CLOSED_SESSION_RECOVERY_PATH, closedSessionNeedsLayoutRecovery } from "@/lib/branches/closed-session"
 import { prisma } from "@/lib/db"
 import { FIRST_ONBOARDING_PATH } from "@/lib/onboarding-steps"
 import { getPlanState, isPlanExpiredLock } from "@/lib/plan"
@@ -20,7 +21,11 @@ export const metadata: Metadata = {
 
 export default async function OnboardingLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser()
-  if (!user || !user.isActive) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
+  if (!user) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
+  // #1231: kapalı/bayat şube oturumu "geçersiz oturum" çıkışına düşmez; karar
+  // (app) layout'undadır (çıkış, otomatik geçiş ya da şube seçimi).
+  if (closedSessionNeedsLayoutRecovery(user)) redirect(CLOSED_SESSION_RECOVERY_PATH)
+  if (!user.isActive) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
   if (user.role !== "owner" || user.impersonatorAdminId) redirect("/dashboard")
 
   const workshop = await prisma.workshop.findUnique({
@@ -28,6 +33,7 @@ export default async function OnboardingLayout({ children }: { children: React.R
     select: {
       name: true,
       kind: true,
+      closedAt: true,
       onboardingProfile: true,
       planTier: true,
       subscriptionStatus: true,
@@ -39,6 +45,7 @@ export default async function OnboardingLayout({ children }: { children: React.R
     },
   })
   if (!workshop) redirect(`/login?${LOGOUT_REASON_PARAM}=${SESSION_INVALID_REASON}`)
+  if (closedSessionNeedsLayoutRecovery(user, workshop)) redirect(CLOSED_SESSION_RECOVERY_PATH)
   if (workshop.kind === "internal") redirect("/admin/sales")
   if (!isOnboardingPending(workshop.onboardingProfile)) redirect("/dashboard")
 

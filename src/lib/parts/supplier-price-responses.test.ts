@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { UserFacingError } from "@/lib/user-error"
 import { contractQuote } from "@/lib/external-procurement/contract-v2.fixtures"
 import {
   isQuoteExpired, readCancellationResponse, readOfferResponse, readPurchaseResponse, readQuoteResponse, SupplierResponseError,
@@ -61,6 +62,7 @@ describe("supplier price endpoint responses", () => {
       .resolves.toEqual({ cancellation: "REQUESTED", procurement: { status: "CONFIRMED" } })
     const error = await readCancellationResponse(Response.json({ error: "Sipariş kargoya verildi; iptal edilemez.", code: "ORDER_ALREADY_SHIPPED" }, { status: 409 })).catch((caught) => caught)
     expect(error).toBeInstanceOf(SupplierResponseError)
+    expect(error).toBeInstanceOf(UserFacingError)
     expect(error).toMatchObject({ code: "ORDER_ALREADY_SHIPPED" })
   })
 
@@ -114,5 +116,17 @@ describe("supplier price endpoint responses", () => {
 
   test("fails closed for a malformed non-2xx envelope", async () => {
     await expect(readPurchaseResponse(Response.json({ error: 42 }, { status: 502 }))).rejects.toThrow("Sunucudan geçersiz yanıt alındı")
+  })
+})
+
+describe("readOfferResponse failures", () => {
+  test("502 upstream_error without error text keeps the full retry hint", async () => {
+    const error = await readOfferResponse(Response.json({ status: "upstream_error" }, { status: 502 })).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SupplierResponseError)
+    expect((error as Error).message).toBe("Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin.")
+  })
+
+  test("502 with a Turkish error text surfaces that text", async () => {
+    await expect(readOfferResponse(Response.json({ error: "Katalog geçici olarak kapalı" }, { status: 502 }))).rejects.toThrow("Katalog geçici olarak kapalı")
   })
 })

@@ -2,34 +2,29 @@
 
 import { StatusPill } from "@/components/shared/status-badge"
 import { useState } from "react"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
-  ArrowLeft,
-  Car,
-  User,
-  Wrench,
-  AlertTriangle,
-  Camera,
-  BellRing,
   Copy,
   CheckCircle2,
   Plus,
   ToggleLeft,
   ToggleRight,
   Trash2,
-  Calendar,
-  Gauge,
-  Phone,
-  FileText,
-  Clock,
-  ChevronRight,
   ExternalLink,
-  Share2,
 } from "lucide-react"
-import { Plate } from "@/components/shared/plate"
+import { DetailHeader } from "@/components/shared/detail-header"
 import { PassportQRCode } from "@/components/vehicles/passport-qr-code"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DetailBlock,
+  DetailEmpty,
+  DetailField,
+  DetailItem,
+  DetailPanel,
+  DetailPill,
+} from "@/components/shared/detail-surface"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 import {
   AlertDialog,
@@ -48,7 +43,16 @@ import { VehiclePhotoGrid } from "@/components/vehicles/vehicle-photo-history"
 import { formatDate, formatDateTime } from "@/lib/utils-client"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import {
+  passportLinkDefaults,
+  passportLinkPayload,
+  passportLinkSchema,
+  type PassportLinkValues,
+} from "@/lib/validations/vehicle-passport"
+import { toast } from "sonner"
+import { istanbulDayKey } from "@/lib/istanbul-time"
+import { branchFetch, branchFetchErrorMessage } from "@/lib/branches/branch-closed-fetch"
 
 type PassportData = {
   vehicle: {
@@ -152,6 +156,15 @@ type PassportData = {
   }
 }
 
+const VISIBILITY_OPTIONS = [
+  { name: "showServiceHistory", label: "Zaman Çizelgesi" },
+  { name: "showWorkOrders", label: "Araç Kabulleri" },
+  { name: "showDamages", label: "Hasarlar" },
+  { name: "showPhotos", label: "Fotoğraflar" },
+  { name: "showReminders", label: "Hatırlatmalar" },
+  { name: "showPaymentStatus", label: "Ödeme Durumu" },
+] as const satisfies readonly { name: keyof PassportLinkValues; label: string }[]
+
 export function VehiclePassport({ data }: { data: PassportData }) {
   const { vehicle, customer, intakes, reminders, tokens } = data
   const workOrders = intakes.filter((i) => i.order)
@@ -171,32 +184,23 @@ export function VehiclePassport({ data }: { data: PassportData }) {
   const [deleting, setDeleting] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
-  const [newLabel, setNewLabel] = useState("")
-  const [newExpiry, setNewExpiry] = useState("")
-  const [newVisibility, setNewVisibility] = useState({
-    showServiceHistory: true,
-    showWorkOrders: true,
-    showDamages: true,
-    showPhotos: true,
-    showReminders: true,
-    showPaymentStatus: false,
+  const form = useForm<PassportLinkValues>({
+    resolver: zodResolver(passportLinkSchema),
+    defaultValues: passportLinkDefaults,
   })
 
-  async function handleCreate() {
+  async function handleCreate(values: PassportLinkValues) {
     setCreating(true)
     try {
       const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: newLabel || undefined,
-          expiresAt: newExpiry || undefined,
-          ...newVisibility,
-        }),
+        body: JSON.stringify(passportLinkPayload(values)),
       })
-      if (res.ok) {
-        window.location.reload()
-      }
+      if (res.ok) window.location.reload()
+      else toast.error("Paylaşım bağlantısı oluşturulamadı.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Paylaşım bağlantısı oluşturulamadı."))
     } finally {
       setCreating(false)
     }
@@ -207,12 +211,15 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     try {
       const token = tokens.find((t) => t.id === tokenId)
       if (!token) return
-      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
+      const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport/${tokenId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !currentlyActive }),
       })
-      window.location.reload()
+      if (res.ok) window.location.reload()
+      else toast.error("Bağlantı durumu güncellenemedi.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı durumu güncellenemedi."))
     } finally {
       setToggling(null)
     }
@@ -222,11 +229,14 @@ export function VehiclePassport({ data }: { data: PassportData }) {
     if (!deleteToken) return
     setDeleting(true)
     try {
-      await branchFetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
+      const res = await branchFetch(`/api/vehicles/${vehicle.id}/passport/${deleteToken}`, {
         method: "DELETE",
       })
-      window.location.reload()
-    } catch {
+      if (res.ok) window.location.reload()
+      else toast.error("Bağlantı silinemedi.")
+    } catch (err) {
+      toast.error(branchFetchErrorMessage(err, "Bağlantı silinemedi."))
+    } finally {
       setDeleting(false)
     }
   }
@@ -242,330 +252,235 @@ export function VehiclePassport({ data }: { data: PassportData }) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href="/vehicles" className="hover:text-foreground inline-flex items-center gap-1">
-          <ArrowLeft className="size-4" />
-          Araçlar
-        </Link>
-        <span className="mx-1">/</span>
-        <Link href={`/vehicles/${vehicle.id}`} className="hover:text-foreground font-medium truncate">
-          {vehicle.plate}
-        </Link>
-        <span className="mx-1">/</span>
-        <span className="text-foreground font-medium">Servis Pasaportu</span>
-      </div>
-
       {/* Vehicle Header */}
-      <header className="rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="size-12 rounded-md bg-navy flex items-center justify-center text-navy-foreground shrink-0">
-              <Car className="size-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Plate plate={vehicle.plate} size="lg" />
-                <h2 className="text-lg sm:text-xl font-bold text-foreground truncate">
-                  {vehicle.brand} {vehicle.model}
-                </h2>
-              </div>
-              <div className="mt-1 flex items-center gap-2 text-xs sm:text-sm text-muted-foreground flex-wrap">
-                {vehicle.vehicleType ? <span>{vehicleTypeLabel(vehicle.vehicleType)}</span> : null}
-                {vehicle.modelYear ? <span>{vehicle.modelYear}</span> : null}
-                {vehicle.color ? <span>{vehicle.color}</span> : null}
-                {vehicle.mileage ? <span>{formatMileage(vehicle.mileage)}</span> : null}
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/vehicles/${vehicle.id}`}>
-                Araç Detayı
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </header>
+      <DetailHeader
+        surface="card"
+        plate={vehicle.plate}
+        title={`${vehicle.brand} ${vehicle.model}`}
+        titleAs="h2"
+        subline={[
+          vehicle.vehicleType ? vehicleTypeLabel(vehicle.vehicleType) : null,
+          vehicle.modelYear ? String(vehicle.modelYear) : null,
+          vehicle.color,
+          vehicle.mileage ? formatMileage(vehicle.mileage) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          {/* Service History Timeline */}
-          <SectionCard title="Servis Geçmişi" icon={Clock} count={allTimelineEvents.length}>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
+          <DetailPanel title="Servis Geçmişi" count={Math.min(allTimelineEvents.length, 20)}>
             {allTimelineEvents.length === 0 ? (
-              <EmptyState icon={Clock} text="Henüz servis geçmişi yok" />
+              <DetailEmpty>Henüz servis geçmişi yok.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {allTimelineEvents.slice(0, 20).map((e, idx) => (
-                  <div key={`${e.intakeId}-${idx}`} className="flex items-start gap-3 px-4 sm:px-5 py-2.5">
-                    <div className="size-2 rounded-full bg-primary mt-2 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm text-foreground">{e.description}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{formatDateTime(e.createdAt)}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              allTimelineEvents.slice(0, 20).map((e, idx) => (
+                <DetailItem key={`${e.intakeId}-${idx}`} title={e.description} meta={formatDateTime(e.createdAt)} />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          {/* Work Order History */}
-          <SectionCard title="Araç Kabul Geçmişi" icon={Wrench} count={workOrders.length}>
+          <DetailPanel title="Araç Kabul Geçmişi" count={workOrders.length}>
             {workOrders.length === 0 ? (
-              <EmptyState icon={Wrench} text="Araç kabulü bulunmuyor" />
+              <DetailEmpty>Araç kabulü bulunmuyor.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {workOrders.map((i) =>
-                  i.order ? (
-                    <Link
-                      key={i.order.id}
-                      href={`/orders/${i.order.id}`}
-                      className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-semibold text-muted-foreground">
-                            {i.order.workOrderNo || "—"}
-                          </span>
-                          <StatusBadge status={i.order.status} />
-                          <PaymentStatusBadge status={i.order.paymentStatus} />
-                        </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          {i.fuelLevelAtIntake != null && (
+              workOrders.map((i) =>
+                i.order ? (
+                  <DetailItem
+                    key={i.order.id}
+                    href={`/orders/${i.order.id}`}
+                    title={<span className="font-mono">{i.order.workOrderNo || "—"}</span>}
+                    sub={
+                      i.customerComplaint || i.fuelLevelAtIntake != null ? (
+                        <span className="flex items-center gap-2">
+                          {i.fuelLevelAtIntake != null ? (
                             <FuelGauge value={i.fuelLevelAtIntake} size="sm" showLabel={false} className="shrink-0" />
-                          )}
-                          <p className="text-xs text-muted-foreground truncate">{i.customerComplaint}</p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          {i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : <span className="text-muted-foreground font-normal">—</span>}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">{formatDate(i.createdAt)}</p>
-                      </div>
-                      <ChevronRight className="size-4 text-muted-foreground shrink-0" />
-                    </Link>
-                  ) : null
-                )}
-              </div>
+                          ) : null}
+                          <span className="min-w-0 truncate">{i.customerComplaint}</span>
+                        </span>
+                      ) : undefined
+                    }
+                    meta={
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <StatusBadge status={i.order.status} />
+                        <PaymentStatusBadge status={i.order.paymentStatus} />
+                        <span>{formatDate(i.createdAt)}</span>
+                      </span>
+                    }
+                    end={
+                      <span className="text-[15px] font-semibold tabular-nums text-foreground">
+                        {i.order.grandTotal > 0 ? formatTRY(i.order.grandTotal) : "—"}
+                      </span>
+                    }
+                  />
+                ) : null,
+              )
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          {/* Damage History */}
-          <SectionCard title="Hasar Geçmişi" icon={AlertTriangle} count={allDamageMarks.length}>
+          <DetailPanel title="Hasar Geçmişi" count={allDamageMarks.length}>
             {allDamageMarks.length === 0 ? (
-              <EmptyState icon={AlertTriangle} text="Hasar kaydı bulunmuyor" />
+              <DetailEmpty>Hasar kaydı bulunmuyor.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {allDamageMarks.map((dm) => {
-                  const dt = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]
-                  const sev = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]
-                  return (
-                    <div key={dm.id} className="px-4 sm:px-5 py-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-semibold text-foreground">{dm.zone}</span>
-                            <span className="inline-flex items-center h-4 px-1.5 rounded text-[10px] font-medium text-white" style={{ backgroundColor: dt?.color || "#6B7280" }}>
-                              {dt?.label || dm.damageType}
-                            </span>
-                            <span className="inline-flex items-center h-4 px-1.5 rounded text-[10px] font-medium text-white" style={{ backgroundColor: sev?.color || "#9CA3AF" }}>
-                              {sev?.label || dm.severity}
-                            </span>
-                          </div>
-                          {dm.note ? <p className="text-xs text-muted-foreground mt-0.5">{dm.note}</p> : null}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground shrink-0">{formatDate(dm.createdAt)}</span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+              allDamageMarks.map((dm) => {
+                const dt = DAMAGE_TYPES[dm.damageType as keyof typeof DAMAGE_TYPES]
+                const sev = DAMAGE_SEVERITY[dm.severity as keyof typeof DAMAGE_SEVERITY]
+                return (
+                  <DetailItem
+                    key={dm.id}
+                    title={dm.zone}
+                    sub={[`${dt?.label || dm.damageType} · ${sev?.label || dm.severity}`, dm.note].filter(Boolean).join(" — ")}
+                    meta={formatDate(dm.createdAt)}
+                  />
+                )
+              })
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          {/* Photo History */}
-          <SectionCard title="Fotoğraf Geçmişi" icon={Camera} count={allPhotos.length}>
+          <DetailPanel title="Fotoğraf Geçmişi" count={allPhotos.length}>
             {allPhotos.length === 0 ? (
-              <EmptyState icon={Camera} text="Fotoğraf bulunmuyor" />
+              <DetailEmpty>Fotoğraf bulunmuyor.</DetailEmpty>
             ) : (
-              <VehiclePhotoGrid photos={allPhotos} />
+              <DetailBlock>
+                <VehiclePhotoGrid photos={allPhotos} />
+              </DetailBlock>
             )}
-          </SectionCard>
+          </DetailPanel>
 
-          {/* Maintenance Reminders */}
-          <SectionCard title="Bakım Hatırlatmaları" icon={BellRing} count={reminders.length}>
+          <DetailPanel title="Bakım Hatırlatmaları" count={reminders.length}>
             {reminders.length === 0 ? (
-              <EmptyState icon={BellRing} text="Bakım hatırlatması bulunmuyor" />
+              <DetailEmpty>Bakım hatırlatması bulunmuyor.</DetailEmpty>
             ) : (
-              <div className="divide-y divide-border -mx-4 sm:-mx-5">
-                {reminders.map((r) => (
-                  <Link key={r.id} href={`/reminders/${r.id}`} className="flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-muted transition-colors">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-foreground">{r.title}</span>
-                        <ReminderStatusBadge status={r.status} />
-                        <ReminderTypeBadge type={r.type} />
-                      </div>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
-                        {r.dueDate ? (
-                          <span className="inline-flex items-center gap-1"><Calendar className="size-3" />{formatDate(r.dueDate)}</span>
-                        ) : null}
-                        {r.dueMileage ? (
-                          <span className="inline-flex items-center gap-1"><Gauge className="size-3" />{r.dueMileage.toLocaleString("tr-TR")} km</span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <ChevronRight className="size-4 text-muted-foreground shrink-0" />
-                  </Link>
-                ))}
-              </div>
+              reminders.map((r) => (
+                <DetailItem
+                  key={r.id}
+                  href={`/reminders/${r.id}`}
+                  title={r.title}
+                  sub={
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <ReminderStatusBadge status={r.status} />
+                      <ReminderTypeBadge type={r.type} />
+                    </span>
+                  }
+                  meta={[
+                    r.dueDate ? formatDate(r.dueDate) : null,
+                    r.dueMileage ? `${r.dueMileage.toLocaleString("tr-TR")} km` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              ))
             )}
-          </SectionCard>
+          </DetailPanel>
         </div>
 
-        <aside className="space-y-5">
-          {/* Customer Summary */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <User className="size-4 text-muted-foreground" />
-                Müşteri
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <Link href={`/customers/${customer.id}`} className="flex items-center gap-3 hover:bg-muted rounded-md p-2 -m-2 transition-colors">
-                <div className="size-10 rounded-sm bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold shrink-0">
-                  <User className="size-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{customerDisplayName(customer)}</p>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-                    <span className="inline-flex items-center gap-1"><Phone className="size-3" />{customer.phone}</span>
-                  </div>
-                </div>
-                <ChevronRight className="size-4 text-muted-foreground shrink-0 ml-auto" />
-              </Link>
-            </CardContent>
-          </Card>
+        <aside className="flex min-w-0 flex-col gap-7">
+          <DetailPanel title="Müşteri">
+            <DetailItem href={`/customers/${customer.id}`} title={customerDisplayName(customer)} sub={customer.phone} />
+          </DetailPanel>
 
-          {/* Quick Stats */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <FileText className="size-4 text-muted-foreground" />
-                Özet
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 space-y-2">
-              <QuickStat label="Toplam Kabul" value={`${intakes.length}`} />
-              <QuickStat label="Araç Kabul" value={`${workOrders.length}`} />
-              <QuickStat label="Hasar Kaydı" value={`${allDamageMarks.length}`} />
-              <QuickStat label="Fotoğraf" value={`${allPhotos.length}`} />
-              <QuickStat label="Hatırlatma" value={`${reminders.length}`} />
-            </CardContent>
-          </Card>
+          <DetailPanel title="Özet">
+            <DetailField label="Toplam Kabul">{intakes.length}</DetailField>
+            <DetailField label="Araç Kabul">{workOrders.length}</DetailField>
+            <DetailField label="Hasar Kaydı">{allDamageMarks.length}</DetailField>
+            <DetailField label="Fotoğraf">{allPhotos.length}</DetailField>
+            <DetailField label="Hatırlatma">{reminders.length}</DetailField>
+          </DetailPanel>
 
-          {/* Share & QR Section */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Share2 className="size-4 text-muted-foreground" />
-                Paylaşım & QR Kod
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 space-y-4">
-              {tokens.length > 0 && (
-                <div className="space-y-3">
-                  {tokens.map((t) => (
-                    <div key={t.id} className="border border-border rounded-md p-3 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            {t.label || "Pasaport Linki"}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground font-mono truncate mt-0.5">
-                            /p/{t.token.slice(0, 16)}...
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleToggle(t.id, t.isActive)}
-                                disabled={toggling === t.id}
-                              >
-                                {t.isActive ? (
-                                  <ToggleRight className="size-5 text-success-strong" />
-                                ) : (
-                                  <ToggleLeft className="size-5 text-muted-foreground" />
-                                )}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">{t.isActive ? "Deaktif et" : "Aktif et"}</TooltipContent>
-                          </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => setDeleteToken(t.id)}
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Sil</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1">
-                        {t.showWorkOrders && <VisibilityBadge label="Araç Kabulleri" />}
-                        {t.showDamages && <VisibilityBadge label="Hasarlar" />}
-                        {t.showPhotos && <VisibilityBadge label="Fotoğraflar" />}
-                        {t.showReminders && <VisibilityBadge label="Hatırlatmalar" />}
-                        {t.showServiceHistory && <VisibilityBadge label="Zaman Çizelgesi" />}
-                        {t.showPaymentStatus && <VisibilityBadge label="Ödeme" />}
-                      </div>
-
-                      {t.expiresAt && (
-                        <p className="text-[11px] text-warning-strong">
-                          Son kullanma: {formatDate(t.expiresAt)}
-                          {new Date(t.expiresAt) < new Date() ? " (Süresi dolmuş)" : ""}
-                        </p>
-                      )}
-
-                      {t.isActive && (!t.expiresAt || new Date(t.expiresAt) > new Date()) && (
-                        <>
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="compact"
-                              onClick={() => handleCopy(t.token)}
-                              className="flex-1"
-                            >
-                              {copied === t.token ? <CheckCircle2 className="size-3.5 text-success-strong" /> : <Copy className="size-3.5" />}
-                              {copied === t.token ? "Kopyalandı!" : "Linki Kopyala"}
-                            </Button>
-                            <Button variant="outline" asChild>
-                              <Link href={`/p/${t.token}`} target="_blank">
-                                <ExternalLink className="size-3.5" />
-                                Önizle
-                              </Link>
-                            </Button>
-                          </div>
-                          <div className="flex justify-center mt-2">
-                            <PassportQRCode url={`${typeof window !== "undefined" ? window.location.origin : ""}/p/${t.token}`} size={160} />
-                          </div>
-                        </>
-                      )}
+          <DetailPanel title="Paylaşım & QR Kod">
+            {tokens.map((t) => {
+              const expired = t.expiresAt ? new Date(t.expiresAt) < new Date() : false
+              return (
+                <DetailBlock key={t.id} className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-medium leading-5 text-foreground">
+                        {t.label || "Pasaport Linki"}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                        /p/{t.token.slice(0, 16)}...
+                      </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t.isActive ? "Deaktif et" : "Aktif et"}
+                            onClick={() => handleToggle(t.id, t.isActive)}
+                            disabled={toggling === t.id}
+                          >
+                            {t.isActive ? (
+                              <ToggleRight className="size-5 text-success-strong" />
+                            ) : (
+                              <ToggleLeft className="size-5 text-muted-foreground" />
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t.isActive ? "Deaktif et" : "Aktif et"}</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Sil"
+                            onClick={() => setDeleteToken(t.id)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">Sil</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </div>
 
+                  <div className="flex flex-wrap gap-1.5">
+                    {t.showWorkOrders && <DetailPill tone="info">Araç Kabulleri</DetailPill>}
+                    {t.showDamages && <DetailPill tone="info">Hasarlar</DetailPill>}
+                    {t.showPhotos && <DetailPill tone="info">Fotoğraflar</DetailPill>}
+                    {t.showReminders && <DetailPill tone="info">Hatırlatmalar</DetailPill>}
+                    {t.showServiceHistory && <DetailPill tone="info">Zaman Çizelgesi</DetailPill>}
+                    {t.showPaymentStatus && <DetailPill tone="info">Ödeme</DetailPill>}
+                  </div>
+
+                  {t.expiresAt && (
+                    <p className="text-xs text-warning-strong">
+                      Son kullanma: {formatDate(t.expiresAt)}
+                      {expired ? " (Süresi dolmuş)" : ""}
+                    </p>
+                  )}
+
+                  {t.isActive && !expired && (
+                    <>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleCopy(t.token)}
+                          className="flex-1"
+                        >
+                          {copied === t.token ? <CheckCircle2 className="size-3.5 text-success-strong" /> : <Copy className="size-3.5" />}
+                          {copied === t.token ? "Kopyalandı!" : "Linki Kopyala"}
+                        </Button>
+                        <Button variant="outline" asChild>
+                          <Link href={`/p/${t.token}`} target="_blank">
+                            <ExternalLink className="size-3.5" />
+                            Önizle
+                          </Link>
+                        </Button>
+                      </div>
+                      <div className="flex justify-center">
+                        <PassportQRCode url={`${typeof window !== "undefined" ? window.location.origin : ""}/p/${t.token}`} size={160} />
+                      </div>
+                    </>
+                  )}
+                </DetailBlock>
+              )
+            })}
+
+            <DetailBlock>
               {!showCreateForm ? (
                 <Button
                   variant="navy"
@@ -576,55 +491,77 @@ export function VehiclePassport({ data }: { data: PassportData }) {
                   Yeni Pasaport Linki Oluştur
                 </Button>
               ) : (
-                <div className="border border-border rounded-md p-3 space-y-3">
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground mb-1 block">Etiket (opsiyonel)</label>
-                    <Input
-                      type="text"
-                      value={newLabel}
-                      onChange={(e) => setNewLabel(e.target.value)}
-                      placeholder="örn: Müşteri paylaşımı"
+                <Form {...form}>
+                  <form noValidate onSubmit={form.handleSubmit(handleCreate)} className="space-y-3">
+                    <FormField
+                      control={form.control}
+                      name="label"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs text-muted-foreground">Etiket (opsiyonel)</FormLabel>
+                          <FormControl>
+                            <Input type="text" placeholder="örn: Müşteri paylaşımı" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground mb-1 block">Son kullanma tarihi (opsiyonel)</label>
-                    <Input
-                      type="date"
-                      value={newExpiry}
-                      onChange={(e) => setNewExpiry(e.target.value)}
+                    <FormField
+                      control={form.control}
+                      name="expiresAt"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs text-muted-foreground">Son kullanma tarihi (opsiyonel)</FormLabel>
+                          <FormControl>
+                            <Input type="date" min={istanbulDayKey(new Date())} {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground mb-2">Görünürlük</p>
-                    <div className="space-y-1.5">
-                      <VisibilityToggle label="Zaman Çizelgesi" checked={newVisibility.showServiceHistory} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showServiceHistory: v }))} />
-                      <VisibilityToggle label="Araç Kabulleri" checked={newVisibility.showWorkOrders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showWorkOrders: v }))} />
-                      <VisibilityToggle label="Hasarlar" checked={newVisibility.showDamages} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showDamages: v }))} />
-                      <VisibilityToggle label="Fotoğraflar" checked={newVisibility.showPhotos} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showPhotos: v }))} />
-                      <VisibilityToggle label="Hatırlatmalar" checked={newVisibility.showReminders} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showReminders: v }))} />
-                      <VisibilityToggle label="Ödeme Durumu" checked={newVisibility.showPaymentStatus} onChange={(v) => setNewVisibility((prev) => ({ ...prev, showPaymentStatus: v }))} />
+                    <fieldset className="space-y-1.5">
+                      <legend className="text-xs font-medium text-muted-foreground mb-2">Görünürlük</legend>
+                      {VISIBILITY_OPTIONS.map(({ name, label }) => (
+                        <FormField
+                          key={name}
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => (
+                            <FormItem className="flex items-center justify-between gap-2">
+                              <FormLabel className="flex-1 min-h-(--control-h) text-sm font-normal text-foreground cursor-pointer touch-manipulation">
+                                {label}
+                              </FormLabel>
+                              <FormControl>
+                                <Checkbox
+                                  checked={field.value}
+                                  onCheckedChange={(c) => field.onChange(c === true)}
+                                />
+                              </FormControl>
+                            </FormItem>
+                          )}
+                        />
+                      ))}
+                    </fieldset>
+                    <div className="flex gap-2">
+                      <Button type="submit" variant="navy" className="flex-1" disabled={creating}>
+                        {creating ? "Oluşturuluyor..." : "Oluştur"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setShowCreateForm(false)
+                          form.reset(passportLinkDefaults)
+                        }}
+                      >
+                        İptal
+                      </Button>
                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="navy"
-                      className="flex-1"
-                      onClick={handleCreate}
-                      disabled={creating}
-                    >
-                      {creating ? "Oluşturuluyor..." : "Oluştur"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => { setShowCreateForm(false); setNewLabel(""); setNewExpiry(""); }}
-                    >
-                      İptal
-                    </Button>
-                  </div>
-                </div>
+                  </form>
+                </Form>
               )}
-            </CardContent>
-          </Card>
+            </DetailBlock>
+          </DetailPanel>
         </aside>
       </div>
 
@@ -660,40 +597,6 @@ export function VehiclePassport({ data }: { data: PassportData }) {
   )
 }
 
-function SectionCard({
-  title,
-  icon: Icon,
-  count,
-  children,
-}: {
-  title: string
-  icon: React.ComponentType<{ className?: string }>
-  count?: number
-  children: React.ReactNode
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Icon className="size-4 text-muted-foreground" />
-          {title}
-          {typeof count === "number" ? <span className="text-xs text-muted-foreground font-normal">({count})</span> : null}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="pt-0">{children}</CardContent>
-    </Card>
-  )
-}
-
-function EmptyState({ icon: Icon, text }: { icon: React.ComponentType<{ className?: string }>; text: string }) {
-  return (
-    <div className="text-center py-6 text-muted-foreground">
-      <Icon className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-      <p className="text-sm">{text}</p>
-    </div>
-  )
-}
-
 function StatusBadge({ status }: { status: string }) {
   const info = ORDER_STATUS[status as keyof typeof ORDER_STATUS]
   return (
@@ -719,34 +622,5 @@ function ReminderTypeBadge({ type }: { type: string }) {
   const info = MAINTENANCE_REMINDER_TYPES[type as keyof typeof MAINTENANCE_REMINDER_TYPES]
   return (
     <StatusPill label={info?.label || type} tone="primary" />
-  )
-}
-
-function QuickStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-semibold text-foreground">{value}</span>
-    </div>
-  )
-}
-
-function VisibilityBadge({ label }: { label: string }) {
-  return (
-    <span className="inline-flex items-center h-5 px-1.5 rounded text-[10px] font-medium bg-primary/10 text-primary-strong border border-primary/20">
-      {label}
-    </span>
-  )
-}
-
-function VisibilityToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-2 cursor-pointer">
-      <span className="text-sm text-foreground">{label}</span>
-      <Checkbox
-        checked={checked}
-        onCheckedChange={(c) => onChange(c === true)}
-      />
-    </label>
   )
 }

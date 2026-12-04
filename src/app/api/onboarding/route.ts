@@ -2,11 +2,15 @@ import { NextResponse } from "next/server"
 import { getCurrentUser, requireWritableWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { apiErrorResponse } from "@/lib/api-errors"
+import { BranchClosedError } from "@/lib/branches/branch-open"
 import { onboardingSchema } from "@/lib/validations/onboarding"
 
 export async function POST(request: Request) {
   try {
     const identity = await getCurrentUser()
+    // #1231: ev atölyesi kapatılmış pasif hesap 401 değil 403 `branch_closed` alır;
+    // istemcinin `branchFetch`'i tam sayfa kurtarmayı başlatır.
+    if (identity && !identity.isActive && identity.homeWorkshopClosed) throw new BranchClosedError()
     if (!identity || !identity.isActive) {
       return NextResponse.json({ error: "Oturum açmanız gerekiyor." }, { status: 401 })
     }

@@ -1,10 +1,10 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { cloneElement, useId, useRef, useState, type ReactElement } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { useForm } from "react-hook-form"
 import Link from "next/link"
-import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, Copy, CreditCard } from "lucide-react"
+import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Landmark, CreditCard } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -22,10 +22,15 @@ import {
 import { ADDON_CATALOG, SERVICE_PACKAGE } from "@/lib/plans-catalog"
 import { getPlanPriceMinor, formatMinor } from "@/lib/billing/pricing"
 import { createBillingOrder } from "@/app/(app)/billing/actions"
+import { isBranchClosedDigestError } from "@/lib/branches/branch-open"
+import { recoverFromBranchClosed } from "@/lib/branches/branch-closed-fetch"
+import { useStalledRecovery } from "@/hooks/use-stalled-recovery"
+import { BranchClosedRedirectStatus } from "@/components/branches/branch-closed-redirect-status"
 import { getSeatLimit, type PlanTier } from "@/lib/plan"
 import type { HavaleInfo } from "@/lib/billing/provider"
 import { BrandRail } from "@/components/billing/brand-rail"
 import { OrderSummaryLines } from "@/components/billing/order-summary-lines"
+import { HavaleDetails } from "@/components/billing/havale-details"
 import { CardPaymentPanel } from "@/components/billing/card-payment-panel"
 import { ADDON_SELECT_DESCRIPTION, ADDON_SELECT_HEADING, AddonSelect, BranchSlotSelect } from "@/components/billing/addon-select"
 import { priceRenewalOrderAddonLines, type AddonOrderKey } from "@/lib/billing/addon-pricing"
@@ -52,6 +57,7 @@ export function PurchaseWizard({
   offerableAddonKeys = [],
   trialOpenAddonKeys = [],
   maxBranchSlots = 0,
+  planLocked = false,
 }: {
   initialCycle?: Cycle
   initialStep?: number
@@ -71,6 +77,8 @@ export function PurchaseWizard({
   trialOpenAddonKeys?: readonly AddonOrderKey[]
   /** İlk satın almada eklenebilecek en çok ek şube hakkı (#1121); açık dönemde ve şubede 0. */
   maxBranchSlots?: number
+  /** Plan süresi dolmuş (#1325): (app) grubuna bağlantı verilemez, oturum kapanır. */
+  planLocked?: boolean
 }) {
   const [step, setStep] = useState(initialStep)
   // Satışta tek paket var (#782); sihirbaz yalnız dönemi seçtirir.
@@ -78,6 +86,7 @@ export function PurchaseWizard({
   const tier = pkg.tier
   const [cycle, setCycle] = useState<Cycle>(initialCycle)
   const [method, setMethod] = useState<PayMethod>("card")
+  const methodLabelId = useId()
   // #1053: hiçbiri önceden seçili değil; seçilenler paket tutarına canlı eklenir.
   const [selectedAddons, setSelectedAddons] = useState<AddonOrderKey[]>([])
   // #1121: seçilen ek şube adedi yenilenen ücretli hakla tek kalemde toplanır (sunucuyla aynı).
@@ -97,6 +106,10 @@ export function PurchaseWizard({
     method: PayMethod
   } | null>(null)
   const submitRef = useRef(false)
+  // #1231: kapalı/bayat şube reddinde tam sayfa kurtarma başlar (`/` → (app) layout'u).
+  // Gezinme sürerken sihirbaz kilitli kalır; ikinci dokunuş siparişi yeniden göndermez.
+  const [redirecting, setRedirecting] = useState(false)
+  const stalled = useStalledRecovery(recoverFromBranchClosed, redirecting)
 
   const form = useForm<CheckoutInAppValues>({
     resolver: typedResolver(checkoutInAppSchema),
@@ -128,6 +141,7 @@ export function PurchaseWizard({
     submitRef.current = true
     setError("")
     setLoading(true)
+    let recovering = false
     try {
       const effectiveMethod: PayMethod = method
       const values = getValues()
@@ -145,11 +159,21 @@ export function PurchaseWizard({
         trackMarketingEvent("purchase_submitted", { plan_tier: tier, billing_cycle: cycle, payment_method: res.method })
         setDone({ reference: res.reference, amountMinor: res.amountMinor, method: res.method })
       } else setError(res.error)
-    } catch {
-      setError("Bir hata oluştu. Lütfen tekrar deneyin.")
+    } catch (err) {
+      // #1231: kapalı/bayat şube oturumunda action BranchClosedError fırlatır; hata
+      // değil, süren bir yönlendirme gösterilir (kurtarmayı useStalledRecovery başlatır).
+      if (isBranchClosedDigestError(err)) {
+        recovering = true
+        setRedirecting(true)
+      } else {
+        setError("Bir hata oluştu. Lütfen tekrar deneyin.")
+      }
     } finally {
-      submitRef.current = false
-      setLoading(false)
+      // Kurtarma yolunda kilit açılmaz: sayfa gidene kadar gönderim ve geri dönüş kapalı.
+      if (!recovering) {
+        submitRef.current = false
+        setLoading(false)
+      }
     }
   }
 
@@ -158,7 +182,7 @@ export function PurchaseWizard({
 
   return (
     <div className={frameClass}>
-      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} />
+      <BrandRail tier={tier} cycle={cycle} step={done ? 2 : step} referralDiscountBps={referralDiscountBps} addonLines={orderAddonLines} planLocked={planLocked} />
 
       <div className={cn("flex flex-col bg-background", formColClass)}>
         {/* my-auto: boş alan varsa dikey ortalar, içerik taşarsa kırpmadan üstten başlar */}
@@ -171,7 +195,7 @@ export function PurchaseWizard({
                 planLabel={planLabelFor(tier, cycle, hasAddonLines)}
               />
             ) : (
-              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} />
+              <DonePanel done={done} havale={havale} withAddons={hasAddonLines} planLocked={planLocked} />
             )
           ) : (
             <>
@@ -347,14 +371,15 @@ export function PurchaseWizard({
 
                       {/* Ödeme yöntemi seçimi — kart görünümlü iki seçenek */}
                       <div>
-                        <Label className="text-xs">Ödeme yöntemi</Label>
+                        <Label id={methodLabelId} className="text-xs">Ödeme yöntemi</Label>
                         <ToggleGroup
                           type="single"
                           variant="outline"
                           size="control"
                           value={method}
+                          disabled={loading || redirecting}
                           onValueChange={(value) => { if (value) setMethod(value as PayMethod) }}
-                          aria-label="Ödeme yöntemi"
+                          aria-labelledby={methodLabelId}
                           className="mt-1.5 grid w-full gap-2 sm:grid-cols-2"
                         >
                           {(
@@ -393,16 +418,22 @@ export function PurchaseWizard({
                         </Alert>
                       )}
                       <div className="flex justify-between pt-1">
-                        <Button type="button" variant="outline" size="lg" onClick={() => setStep(1)}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="lg"
+                          disabled={loading || redirecting}
+                          onClick={() => setStep(1)}
+                        >
                           <ChevronLeft className="size-4" /> Geri
                         </Button>
                         <Button variant="foreground"
                           type="button"
                           size="lg"
-                          disabled={loading}
+                          disabled={loading || redirecting}
                           onClick={submit}
                         >
-                          {loading ? (
+                          {loading && !redirecting ? (
                             <>
                               <BrandSpinner size={20} /> Gönderiliyor…
                             </>
@@ -413,6 +444,8 @@ export function PurchaseWizard({
                           )}
                         </Button>
                       </div>
+                      {/* Gönder düğmesinin hemen altında: telefonda kullanıcının baktığı yer. */}
+                      {redirecting ? <BranchClosedRedirectStatus stalled={stalled} /> : null}
                     </div>
                   )}
                 </motion.div>
@@ -430,10 +463,12 @@ function DonePanel({
   done,
   havale,
   withAddons = false,
+  planLocked = false,
 }: {
   done: { reference: string; amountMinor: number }
   havale: HavaleInfo
   withAddons?: boolean
+  planLocked?: boolean
 }) {
   return (
     <div className="space-y-4 text-center">
@@ -441,51 +476,39 @@ function DonePanel({
         <CheckCircle2 className="size-7 text-primary" />
       </div>
       <div>
-        <h2 className="text-lg font-bold text-foreground">Hesabınız hazır</h2>
+        <h2 className="text-lg font-bold text-foreground">Siparişiniz alındı</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {withAddons
-            ? "Havale teyidinden sonra paketiniz ve ek özellikleriniz aktifleşecek."
-            : "Havale teyidinden sonra paketiniz aktifleşecek."}
+            ? "Havaleyi aşağıdaki referans koduyla yapın; ödemeniz onaylanınca paketiniz ve ek özellikleriniz aktifleşecek."
+            : "Havaleyi aşağıdaki referans koduyla yapın; ödemeniz onaylanınca paketiniz aktifleşecek."}
         </p>
       </div>
-      <div className="space-y-1.5 rounded-lg border bg-muted/40 p-4 text-left text-sm">
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <Landmark className="size-4 text-primary" /> Havale / EFT ile ödeme
+      <HavaleDetails havale={havale} reference={done.reference} amountMinor={done.amountMinor} />
+      {planLocked ? (
+        // Kilitli plan /settings/billing'e gidemez: (app) layout oturumu kapatır (#1325).
+        // Yenileme /checkout'ta kalır ve kilitli bekleyen sipariş kartını çizer.
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Havaleniz onaylandığında erişiminiz açılır.</p>
+          <Button variant="foreground" size="lg" className="w-full" onClick={() => window.location.reload()}>
+            Bekleyen ödememi gör
+          </Button>
         </div>
-        <p className="text-muted-foreground">
-          Tutar: <span className="font-semibold text-foreground">{formatMinor(done.amountMinor)}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Alıcı: <span className="text-foreground">{havale.accountTitle}</span>
-        </p>
-        <p className="text-muted-foreground">
-          IBAN: <span className="font-mono text-foreground">{havale.iban}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Banka: <span className="text-foreground">{havale.bank}</span>
-        </p>
-        <p className="text-muted-foreground">
-          Açıklama:{" "}
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-            {done.reference} <Copy className="size-3" />
-          </span>
-        </p>
-        <p className="pt-1 text-xs text-muted-foreground">
-          Lütfen açıklama kısmına <span className="font-semibold">{done.reference}</span> referansını yazın.
-        </p>
-      </div>
-      <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
-        Paket sayfasına dön
-      </Link>
+      ) : (
+        <Link href="/settings/billing" className="inline-block text-sm text-primary hover:underline">
+          Paket sayfasına dön
+        </Link>
+      )}
     </div>
   )
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+function Field({ label, error, children }: { label: string; error?: string; children: ReactElement<{ id?: string }> }) {
+  const generatedId = useId()
+  const fieldId = children.props.id ?? generatedId
   return (
     <div className="space-y-1">
-      {label && <Label className="text-xs">{label}</Label>}
-      {children}
+      {label && <Label htmlFor={fieldId} className="text-xs">{label}</Label>}
+      {cloneElement(children, { id: fieldId })}
       {/* Sabit yükseklikli validation slotu — mesaj gelince/gidince layout kaymaz */}
       <p className="min-h-[16px] text-xs leading-4 text-destructive-strong">{error ?? ""}</p>
     </div>

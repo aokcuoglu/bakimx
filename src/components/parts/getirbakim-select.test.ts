@@ -38,7 +38,7 @@ test("picker ve satır içi arama GetirBakım kalemini ekler", () => {
   expect(grid).toContain('source: "getirbakim"')
 })
 
-test("askGetirbakimSource yalnız part-add-form.tsx'ten verilir (#1149)", () => {
+test("askGetirbakimSource yalnız kaynak sorusunu soranlardan verilir (#1149, #1359)", () => {
   expect(input).toContain("askGetirbakimSource = false")
   const holders: string[] = []
   const walk = (dir: string) => {
@@ -51,5 +51,19 @@ test("askGetirbakimSource yalnız part-add-form.tsx'ten verilir (#1149)", () => 
     }
   }
   walk(root)
-  expect(holders.sort()).toEqual(["part-add-form.tsx", "part-search-input.tsx"])
+  expect(holders.sort()).toEqual(["part-add-form.tsx", "part-search-input.tsx", "parts-labor-grid.tsx"])
+  // Izgarada yalnız "Kalemi düzenle" araması sorar (#1359); satırı doğrudan
+  // GetirBakım kalemi yazan composer vermez (UNAVAILABLE satır seçilemez kalır).
+  const askIndex = grid.indexOf("askGetirbakimSource")
+  expect(grid.indexOf("askGetirbakimSource", askIndex + 1)).toBe(-1)
+  expect(askIndex).toBeGreaterThan(grid.indexOf("function EditItemSearch("))
+  expect(grid.indexOf("function EditItemSearch(")).toBeGreaterThan(-1)
+})
+
+test("GetirBakım seçimi kaynak sorusunu açarken arama listesini kapatır (#1359)", () => {
+  // Liste denetimli; açık kalırsa (telefon alt sayfası) ilk Escape kaynak
+  // penceresini değil listeyi kapatır.
+  expect(input).toContain("open={listOpen}")
+  expect(input).toContain("onOpenChange={setListOpen}")
+  expect(input).toMatch(/onSelectGetirbakimProduct\?\.\(s\.product, s\.stockPart\)\s*\n\s*if \(askGetirbakimSource\) setListOpen\(false\)/)
 })

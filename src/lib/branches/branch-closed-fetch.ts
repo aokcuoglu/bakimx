@@ -19,7 +19,9 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * Gezinme iptal edilebilir (beforeunload korumaları: kullanıcı "Kal" derse sayfa
  * yaşar). Bu yüzden kurtarma kilidi `BRANCH_CLOSED_REARM_MS` sonra yeniden kurulur
  * ve o sürede bekletilen çağrılar `BRANCH_CLOSED_SESSION_MESSAGE` ile reddedilir:
- * çağıranın mevcut catch/finally'si çalışır, düğmeler sonsuza dek dönmez.
+ * çağıranın mevcut catch/finally'si çalışır, düğmeler sonsuza dek dönmez. Aynı anda
+ * reddedilen çağrıların her biri aynı metni toast'larsa `Toaster` yalnız ilkini
+ * bırakır (`duplicateToastIds`, #1345).
  *
  * Sunucuda (`window` yok) `branchFetch` düz `fetch`tir: yanıtı olduğu gibi döner,
  * kilide dokunmaz (#1294).
@@ -32,6 +34,10 @@ import { BRANCH_CLOSED_CODE, BRANCH_CLOSED_SESSION_MESSAGE } from "@/lib/branche
  * kural (#1322): `branchFetch(…).then(…).catch(() => setX("sabit metin"))` yerine
  * `.catch((err) => setX(branchFetchErrorMessage(err, "…")))`; metin basmayan (bayrak
  * yazan, sessiz) zincirler serbesttir.
+ *
+ * Catch'i bilinçli sunucu mesajını da göstermeliyse (`UserFacingError`, `ScanError`,
+ * `SupplierResponseError`) `userErrorMessage(err, "yedek")` (`@/lib/user-error`, #1354) kullan:
+ * kurtarma metnini korur, yabancı `err.message`'ı yedek metne çevirir.
  *
  * Test: `createBranchClosedRecovery` ile (`isServer: () => false` vererek); tekil
  * `branchFetch`e bun test içinde branch_closed yanıtı VERME.

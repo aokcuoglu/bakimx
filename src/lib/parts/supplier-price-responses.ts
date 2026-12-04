@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { UserFacingError } from "@/lib/user-error"
 import { readJsonObject } from "@/lib/http/json-response"
 import { PROCUREMENT_STATUSES } from "@/lib/external-procurement/types"
 
@@ -73,7 +74,7 @@ export type OfferResponse = z.infer<typeof offerResponseSchema>
 export type Quote = z.infer<typeof quoteSchema>
 export type CancellationResponse = z.infer<typeof cancellationResponseSchema>
 
-export class SupplierResponseError extends Error {
+export class SupplierResponseError extends UserFacingError {
   constructor(message: string, readonly code?: string) { super(message) }
 }
 
@@ -83,13 +84,15 @@ export const RELEASED_PURCHASE_CODES = new Set([
   "QUANTITY_UNAVAILABLE", "CREDIT_LIMIT_EXCEEDED", "VALIDATION_ERROR", "UNAUTHORIZED",
 ])
 
+export const SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE = "Teklifler şu anda alınamıyor. Daha sonra yeniden deneyin."
+
 async function readFailure(response: Response, fallback: string): Promise<never> {
   const data = await readJsonObject(response, errorResponseSchema)
   throw new SupplierResponseError(data.error ?? fallback, data.code)
 }
 
 export async function readOfferResponse(response: Response): Promise<OfferResponse> {
-  if (!response.ok) return readFailure(response, "Teklifler şu anda alınamıyor.")
+  if (!response.ok) return readFailure(response, SUPPLIER_OFFERS_UNAVAILABLE_MESSAGE)
   return readJsonObject(response, offerResponseSchema)
 }
 

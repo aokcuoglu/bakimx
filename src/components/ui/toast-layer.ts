@@ -158,7 +158,7 @@ export function yieldEscapeToToastFocus<E extends EscapeLike>(
 export const MODAL_CONTENT_SELECTOR =
   '[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="alert-dialog-content"]'
 
-const OPEN_MODAL_CONTENT_SELECTOR = MODAL_CONTENT_SELECTOR.split(",")
+export const OPEN_MODAL_CONTENT_SELECTOR = MODAL_CONTENT_SELECTOR.split(",")
   .map((selector) => `${selector}[data-state="open"]`)
   .join(",")
 
@@ -227,4 +227,28 @@ export function createScopeHandoff() {
       return pending && shouldReturnFocusFromToast(target, null, doc)
     },
   }
+}
+
+type ToastLike = { id: string | number; title?: unknown }
+
+/**
+ * Tekil toast'lar (#1345): kurtarma kilidi yeniden kurulunca bekletilen her çağrı
+ * aynı anda reddedilir ve her biri aynı metni basardı. Başlığı `singletonTitles`
+ * içinde olan toast'lardan her başlık için EN ESKİSİ kalır, diğerlerinin kimliği
+ * döner. sonner `useSonner().toasts` listesini yeniden eskiye tutar (yeni öne eklenir),
+ * yani en eski dizinin sonundadır.
+ */
+export function duplicateToastIds(
+  toasts: readonly ToastLike[],
+  singletonTitles: readonly unknown[]
+): Array<string | number> {
+  const kept = new Set<unknown>()
+  const duplicates: Array<string | number> = []
+  for (let i = toasts.length - 1; i >= 0; i--) {
+    const { id, title } = toasts[i]
+    if (!singletonTitles.includes(title)) continue
+    if (kept.has(title)) duplicates.push(id)
+    else kept.add(title)
+  }
+  return duplicates
 }

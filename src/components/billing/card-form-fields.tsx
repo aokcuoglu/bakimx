@@ -64,6 +64,12 @@ export function CardFormFields({
   const [errors, setErrors] = useState<Errors>({})
   const [submitting, setSubmitting] = useState(false)
   const cardErrorId = useId()
+  const captionId = useId()
+  const nameId = useId()
+  const numberId = useId()
+  const monthId = useId()
+  const yearId = useId()
+  const cvvId = useId()
 
   const cardDigits = stripNonDigits(cardDisplay)
   const expiryDigits = stripNonDigits(expiryDisplay)
@@ -120,8 +126,8 @@ export function CardFormFields({
               <span className="flex size-7 items-center justify-center rounded-md border bg-muted/30"><CreditCard className="size-4" aria-hidden="true" /></span>
               <h3>Ödeme bilgileri</h3>
             </div>
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">Ödeme bilgileri (zorunlu)</Label>
+            <div role="group" aria-labelledby={captionId} className="space-y-2">
+              <Label id={captionId} className="text-xs text-muted-foreground">Ödeme bilgileri (zorunlu)</Label>
               <Input
                 aria-label="Kart üzerindeki isim"
                 autoComplete="cc-name"
@@ -186,8 +192,9 @@ export function CardFormFields({
         </>
       ) : (
       <>
-      <Field label="Kart üzerindeki isim" error={errors.holderName}>
+      <Field label="Kart üzerindeki isim" id={nameId} error={errors.holderName}>
         <Input
+          id={nameId}
           autoComplete="cc-name"
           value={holderName}
           onChange={(ev) => setHolderName(ev.target.value)}
@@ -196,8 +203,9 @@ export function CardFormFields({
         />
       </Field>
 
-      <Field label="Kart numarası" error={errors.number}>
+      <Field label="Kart numarası" id={numberId} error={errors.number}>
         <Input
+          id={numberId}
           inputMode="numeric"
           autoComplete="cc-number"
           value={cardDisplay}
@@ -208,9 +216,9 @@ export function CardFormFields({
       </Field>
 
       <div className="grid grid-cols-[1fr_1fr_1fr] gap-3">
-        <Field label="Ay" error={undefined}>
+        <Field label="Ay" id={monthId} error={undefined}>
           <Select value={month} onValueChange={(v) => setMonth(v)} disabled={submitting}>
-            <SelectTrigger className="w-full" aria-label="Son kullanma ayı">
+            <SelectTrigger id={monthId} className="w-full" aria-label="Son kullanma ayı">
               <SelectValue placeholder="AA" />
             </SelectTrigger>
             <SelectContent>
@@ -222,9 +230,9 @@ export function CardFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Yıl" error={undefined}>
+        <Field label="Yıl" id={yearId} error={undefined}>
           <Select value={year} onValueChange={(v) => setYear(v)} disabled={submitting}>
-            <SelectTrigger className="w-full" aria-label="Son kullanma yılı">
+            <SelectTrigger id={yearId} className="w-full" aria-label="Son kullanma yılı">
               <SelectValue placeholder="YYYY" />
             </SelectTrigger>
             <SelectContent>
@@ -236,8 +244,9 @@ export function CardFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="CVV" error={undefined}>
+        <Field label="CVV" id={cvvId} error={undefined}>
           <Input
+            id={cvvId}
             inputMode="numeric"
             autoComplete="cc-csc"
             maxLength={4}
@@ -270,16 +279,18 @@ export function CardFormFields({
 
 function Field({
   label,
+  id,
   error,
   children,
 }: {
   label: string
+  id: string
   error?: string
   children: React.ReactNode
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <Label htmlFor={id} className="text-xs">{label}</Label>
       {children}
       {error && <p className="min-h-[16px] text-xs leading-4 text-destructive-strong">{error}</p>}
     </div>

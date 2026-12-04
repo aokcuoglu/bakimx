@@ -97,7 +97,12 @@ test("addOrderItemAction GetirBakım kaleminde partId bağlamaz ve fiyatı sağl
   )
   const start = source.indexOf("export async function addOrderItemAction(")
   expect(start, "addOrderItemAction bulunamadı").toBeGreaterThan(-1)
-  const body = source.slice(start).split("\nexport ")[0]
+  // Kimlik çözümü ekleme ile modalda yerinde değiştirmenin (#1339) ortak
+  // kapısında (`resolvePartIdentity`) durur; ikisi birlikte ekleme yoludur.
+  const helperStart = source.indexOf("async function resolvePartIdentity(")
+  expect(helperStart, "resolvePartIdentity bulunamadı").toBeGreaterThan(-1)
+  const body = source.slice(start).split("\nexport ")[0] + source.slice(helperStart).split("\nexport ")[0]
+  expect(source.slice(start).split("\nexport ")[0]).toContain("resolvePartIdentity(")
 
   expect(body).toContain("resolveGetirbakimProduct(")
   // #1205: ürün, oturumun atölyesinin fiyatıyla çözülür — istemciden gelen kimlikle değil.
@@ -114,6 +119,11 @@ test("addOrderItemAction UNAVAILABLE GetirBakım ürününü hâlâ reddeder (#1
     "utf8",
   )
   const start = source.indexOf("export async function addOrderItemAction(")
-  const body = source.slice(start).split("\nexport ")[0]
+  // Kimlik çözümü ekleme ile modalda yerinde değiştirmenin (#1339) ortak
+  // kapısında (`resolvePartIdentity`) durur; ikisi birlikte ekleme yoludur.
+  const helperStart = source.indexOf("async function resolvePartIdentity(")
+  expect(helperStart, "resolvePartIdentity bulunamadı").toBeGreaterThan(-1)
+  const body = source.slice(start).split("\nexport ")[0] + source.slice(helperStart).split("\nexport ")[0]
+  expect(source.slice(start).split("\nexport ")[0]).toContain("resolvePartIdentity(")
   expect(body).toContain("isGetirbakimSelectable(product)")
 })

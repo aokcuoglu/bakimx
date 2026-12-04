@@ -28,6 +28,7 @@ import { BAKIMX_SUGGESTION_LIMIT, useBakimxProductSearch } from "@/lib/parts/bak
 import { useGetirbakimSearch } from "@/lib/parts/getirbakim/client"
 import { GETIRBAKIM_SUGGESTION_LIMIT } from "@/lib/parts/getirbakim/types"
 import { GetirbakimUnavailableNote } from "@/components/parts/getirbakim-unavailable-note"
+import { BranchClosedSessionNote } from "@/components/branches/branch-closed-session-note"
 import { GetirbakimProductRow } from "@/components/parts/getirbakim-product-row"
 import { isGetirbakimSelectable } from "@/lib/parts/getirbakim-item"
 import type { GetirbakimProduct } from "@/lib/parts/getirbakim/types"
@@ -41,7 +42,13 @@ import {
   type PartSuggestion,
   type StockPartLite,
 } from "@/lib/parts/suggestions"
-import { branchFetch } from "@/lib/branches/branch-closed-fetch"
+import { branchFetch, isBranchClosedSessionError } from "@/lib/branches/branch-closed-fetch"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const TECDOC_SEARCH_DEBOUNCE_MS = 300
+const STOCK_SEARCH_DEBOUNCE_MS = 300
+/** TecDoc/stok aramasının en az karakter eşiği (filtre varsa TecDoc'ta aşılır). */
+const MIN_QUERY_LEN = 2
 
 /** Alt sayfa içinde liste girdinin altında kalır; yalnız yatayda kaydırılır. */
 export const SHEET_COLLISION = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
@@ -87,7 +94,20 @@ export function PartSearchInput({
   onSelectBakimxProduct,
   onSelectGetirbakimProduct,
   askGetirbakimSource = false,
+  collisionBoundary,
+  collisionPadding,
+  stayBelow,
+  sessionClosed,
 }: {
+  /** Boundary verildiğinde yatay iç boşluk (varsayılan 5px listeyi girdiden dar yapar). */
+  collisionPadding?: { top?: number; right?: number; bottom?: number; left?: number }
+  /** Liste girdinin altında kalır (üste çevrilmez); yalnız `collisionBoundary` ile anlamlı. */
+  stayBelow?: boolean
+  /**
+   * Önerilen listenin sığması gereken alan (varsayılan: görünüm penceresi).
+   * Diyalogda gövde öğesi verilirse liste altbilgi düğmelerinin üstünde kalır.
+   */
+  collisionBoundary?: Element | null
   value: string
   /** Seçili parçanın numarası — input içinde öndeki mono çip olarak gösterilir. */
   sku?: string | null
@@ -130,7 +150,8 @@ export function PartSearchInput({
    * Stokta olmayan (`UNAVAILABLE`) GetirBakım satırları da seçilebilsin (#1149):
    * atölyenin kendi stoğunda olabilir. Varsayılan KAPALI — satırı doğrudan
    * GetirBakım kalemi olarak yazan çağıranlar (composer, parça formu) bunu
-   * vermez; kaynak sorusunu soran yalnız `PartAddForm`.
+   * vermez; kaynak sorusunu soran yalnız `PartAddForm` ve "Kalemi düzenle"
+   * araması (#1359).
    */
   askGetirbakimSource?: boolean
   /** Serbest-metin adı kalıcılaştır (yalnız katalogsuz modda blur'da; katalogda seçim kalıcılaştırır). */
@@ -157,6 +178,8 @@ export function PartSearchInput({
   onResultsCount?: (count: number) => void
   /** Verilirse sonuç satırında ⓘ çıkar → parça detay modalını açar (satırı SEÇMEDEN). */
   onShowDetail?: (a: ArticleSearchResult) => void
+  /** Üst bileşenin kendi kataloğu aramasında kapalı-şube oturum reddi gördüğünü bildirir (#1381); tek not burada çizilir. */
+  sessionClosed?: boolean
 }) {
   // Composer'da dropdown/altında her zaman görünen Odoo-tarzı create aksiyonları.
   // bare (liste satırı) kullanımında showCreate geçilmez → hiç render edilmez.
@@ -235,11 +258,16 @@ export function PartSearchInput({
     </InputGroupAddon>
   ) : null
   const [query, setQuery] = useState(value)
+  // Liste açık/kapalı durumu denetimli: GetirBakım seçimi kaynak penceresini açarken
+  // liste kapatılır (telefon alt sayfasında açık kalıp ilk Escape'i yutuyordu, #1359).
+  const [listOpen, setListOpen] = useState(false)
   const [results, setResults] = useState<ArticleSearchResult[]>([])
   const [stockResults, setStockResults] = useState<StockPartLite[]>([])
+  const [tecdocSessionClosed, setTecdocSessionClosed] = useState(false)
+  const [stockSessionClosed, setStockSessionClosed] = useState(false)
   // Dış `value` (kayıtlı ad / otomatik-doldur / seçim) query'yi güncellesin ama
   // arama TETİKLEMESİN — yoksa doldurulan ad tekrar aranıp liste geri açılır.
-  const skipNextSearch = useRef(false)
+  const skipKey = useRef<string | null>(null)
   // onResultsCount'u ref'te tut: arama effect'inin deps'ini kirletmesin (çağıran
   // memoize etmese bile her render'da yeniden-fetch tetiklenmesin). Ref render'da
   // değil effect'te güncellenir (React Compiler render'da ref yazmayı yasaklar).
@@ -248,10 +276,21 @@ export function PartSearchInput({
     onResultsCountRef.current = onResultsCount
   }, [onResultsCount])
 
+  const trimmedQuery = query.trim()
+  const hasFilter = supplierId != null || categoryId != null
+  // Süzgeç/yenileme sinyali de anahtarda: eskiden hepsi aynı 300 ms'yi bekliyordu.
+  const tecdocKeyOf = (q: string) => `${q}|${supplierId ?? ""}|${categoryId ?? ""}|${refreshSignal ?? ""}`
+  const tecdocKey = tecdocKeyOf(trimmedQuery)
+  const tecdocEligible = vehicleTypeId != null && (trimmedQuery.length >= MIN_QUERY_LEN || hasFilter)
+  const debouncedTecdocKey = useDebouncedValue(tecdocKey, tecdocEligible ? TECDOC_SEARCH_DEBOUNCE_MS : 0)
+  const stockEnabled = !!onSelectStockPart
+  const stockEligible = stockEnabled && trimmedQuery.length >= MIN_QUERY_LEN
+  const debouncedStockQuery = useDebouncedValue(trimmedQuery, stockEligible ? STOCK_SEARCH_DEBOUNCE_MS : 0)
+
   useEffect(() => {
     // Dış value'yu iç query'ye senkronla (React↔prop senkronu; kaçınılmaz setState).
     if (value !== query) {
-      skipNextSearch.current = true
+      skipKey.current = tecdocKeyOf(value.trim())
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setQuery(value)
     }
@@ -260,76 +299,90 @@ export function PartSearchInput({
   }, [value])
 
   useEffect(() => {
-    if (skipNextSearch.current) {
-      skipNextSearch.current = false
+    if (skipKey.current !== null) {
+      // Dış değerden gelen query aranmaz; gecikmeli anahtar yetişince de atlanır.
+      if (skipKey.current === tecdocKey) return
+      skipKey.current = null
+    }
+    if (vehicleTypeId == null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTecdocSessionClosed(false)
       return
     }
-    if (vehicleTypeId == null) return
-    const q = query.trim()
-    const hasFilter = supplierId != null || categoryId != null
-    if (q.length < 2 && !hasFilter) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!tecdocEligible) {
       setResults([])
+      setTecdocSessionClosed(false)
       onResultsCountRef.current?.(0)
       return
     }
-    let active = true
-    const t = setTimeout(async () => {
+    // Yazarken önceki cleanup isteği iptal eder; yalnız canlı ve gecikmeli anahtar eşitken ara.
+    if (debouncedTecdocKey !== tecdocKey) return
+    const controller = new AbortController()
+    void (async () => {
       try {
         const qs = new URLSearchParams({ vehicleId: String(vehicleTypeId) })
-        if (q.length >= 2) qs.set("q", q)
+        if (trimmedQuery.length >= MIN_QUERY_LEN) qs.set("q", trimmedQuery)
         if (supplierId != null) qs.set("supplierId", String(supplierId))
         if (categoryId != null) qs.set("categoryId", String(categoryId))
-        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`)
+        const res = await branchFetch(`/api/tecdoc/articles/search?${qs.toString()}`, {
+          signal: controller.signal,
+        })
         const data = await res.json()
-        if (active && res.ok) {
+        if (controller.signal.aborted) return
+        setTecdocSessionClosed(false)
+        if (res.ok) {
           const arr = Array.isArray(data.articles) ? data.articles : []
           setResults(arr)
           onResultsCountRef.current?.(arr.length)
         }
-      } catch {
-        /* arama hatası sessiz — serbest metin girişi çalışmaya devam eder */
+      } catch (err) {
+        /* arama hatası sessiz — yalnız kapalı-şube oturum reddi not olur (#1381) */
+        if (!controller.signal.aborted && isBranchClosedSessionError(err)) setTecdocSessionClosed(true)
       }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(t)
-    }
-    // refreshSignal: prefetch dolarken dışarıdan tetiklenen yeniden-arama sinyali.
-  }, [query, vehicleTypeId, supplierId, categoryId, refreshSignal])
+    })()
+    return () => controller.abort()
+    // Tetikleyici yalnız anahtar çifti; trimmedQuery/süzgeçler anahtarın parçasıdır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tecdocKey, debouncedTecdocKey, tecdocEligible, vehicleTypeId])
 
   // Atölyenin kendi stok kartlarında arama (#181). TecDoc aramasından BAĞIMSIZ:
   // araç kataloğa bağlı olmasa da stok kartları aranabilir olmalı — iş emri
   // araması bugüne dek kendi stoğumuzu hiç sorgulamıyordu.
   useEffect(() => {
-    if (!onSelectStockPart) return
-    const q = query.trim()
-    if (q.length < 2) {
+    if (!stockEnabled) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setStockResults([])
+      setStockSessionClosed(false)
       return
     }
-    let active = true
-    const t = setTimeout(async () => {
-      try {
-        const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(q)}`)
-        const data = await res.json()
-        if (active && res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
-      } catch {
-        /* stok araması sessizce boş kalır — katalog araması ve serbest metin çalışır */
-      }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(t)
+    if (trimmedQuery.length < MIN_QUERY_LEN) {
+      setStockResults([])
+      setStockSessionClosed(false)
+      return
     }
-  }, [query, onSelectStockPart])
+    if (debouncedStockQuery !== trimmedQuery) return
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const res = await branchFetch(`/api/parts/search?q=${encodeURIComponent(trimmedQuery)}`, {
+          signal: controller.signal,
+        })
+        const data = await res.json()
+        if (controller.signal.aborted) return
+        setStockSessionClosed(false)
+        if (res.ok) setStockResults(Array.isArray(data.parts) ? data.parts : [])
+      } catch (err) {
+        /* stok araması sessizce boş kalır; yalnız kapalı-şube oturum reddi not olur (#1381) */
+        if (!controller.signal.aborted && isBranchClosedSessionError(err)) setStockSessionClosed(true)
+      }
+    })()
+    return () => controller.abort()
+  }, [trimmedQuery, debouncedStockQuery, stockEnabled])
 
   // BakımX ürün kataloğu (BAK-35). TecDoc'tan BAĞIMSIZ: ürünler araçtan bağımsız
   // olduğu için araç kataloğa bağlı olmasa da aranır. Kapı kapalıysa hook boş
   // liste döner ve satırlar hiç render edilmez — hata gösterilmez (bkz.
   // bakimx-client.ts).
-  const { products: bakimxResults } = useBakimxProductSearch({
+  const { products: bakimxResults, sessionClosed: bakimxSessionClosed } = useBakimxProductSearch({
     enabled: !!onSelectBakimxProduct,
     q: query,
     limit: BAKIMX_SUGGESTION_LIMIT,
@@ -343,12 +396,15 @@ export function PartSearchInput({
     locked: getirbakimLocked,
     searching: getirbakimSearching,
     unavailable: getirbakimUnavailable,
+    sessionClosed: getirbakimSessionClosed,
   } = useGetirbakimSearch({
     enabled: !!onSelectBakimxProduct || !!onSelectGetirbakimProduct,
     q: query,
     limit: GETIRBAKIM_SUGGESTION_LIMIT,
     vehicleTypeId,
   })
+  const catalogSessionClosed =
+    getirbakimSessionClosed || bakimxSessionClosed || tecdocSessionClosed || stockSessionClosed || !!sessionClosed
 
   // "Yalnız bu araca uyanlar" (#755): istemci tarafı süzgeç, yeni sorgu atmaz.
   // Varsayılan kapalı — her parça aranabilir kalır. Araç kataloğa bağlı
@@ -465,6 +521,8 @@ export function PartSearchInput({
       value={query}
       filter={null}
       autoHighlight
+      open={listOpen}
+      onOpenChange={setListOpen}
       openOnInputClick={supplierId != null || categoryId != null}
       itemToStringValue={suggestionLabel}
       onValueChange={(v: string) => {
@@ -504,11 +562,17 @@ export function PartSearchInput({
         {trailing}
       </AutocompleteInputGroup>
       )}
+      {/* Kapalı-şube oturum reddi (#1345): girdinin altında, `sessionClosed` sürdükçe
+          bağlı kalır — tuş vuruşunda yeniden duyurulmaz; popup portal'da olduğundan
+          bağlantıya girdiden Tab ile ulaşılır. */}
+      {catalogSessionClosed && <BranchClosedSessionNote className="mt-1.5" />}
       {((showCreate ? query.trim().length >= 1 : query.trim().length >= 2) ||
         supplierId != null ||
         categoryId != null) && (
         <AutocompleteContent
-          collisionAvoidance={inBottomSheet ? SHEET_COLLISION : undefined}
+          collisionAvoidance={inBottomSheet || stayBelow ? SHEET_COLLISION : undefined}
+          collisionBoundary={collisionBoundary ?? undefined}
+          collisionPadding={collisionPadding}
           // Alt sayfada yer dar: liste esner, "Oluştur" eylemleri altta kırpılmadan kalır.
           className={inBottomSheet ? "flex flex-col" : undefined}
         >
@@ -523,21 +587,24 @@ export function PartSearchInput({
               className="px-2 py-1.5"
             />
           )}
-          <AutocompleteEmpty className="flex-col gap-1.5">
-            <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
-            {onSearchClick && !searchDisabled && (
-              <InputGroupButton
-                size="sm"
-                variant="outline"
-                // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onSearchClick}
-              >
-                <Search />
-                Katalogdan getir
-              </InputGroupButton>
-            )}
-          </AutocompleteEmpty>
+          {/* Kapalı oturumda "sonuç yok" yanıltır: aşağıdaki şube notu tek açıklamadır (#1355). */}
+          {!catalogSessionClosed && (
+            <AutocompleteEmpty className="flex-col gap-1.5">
+              <span>{fitFilterActive ? "Bu araca uyan parça yok" : "Eşleşen parça yok"}</span>
+              {onSearchClick && !searchDisabled && (
+                <InputGroupButton
+                  size="sm"
+                  variant="outline"
+                  // Input blur'ı popup'ı onClick'ten önce kapatmasın diye focus'u koru.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onSearchClick}
+                >
+                  <Search />
+                  Katalogdan getir
+                </InputGroupButton>
+              )}
+            </AutocompleteEmpty>
+          )}
           <AutocompleteList className={inBottomSheet ? "min-h-0 flex-1" : undefined}>
             {(s: PartSuggestion) => (s.kind === "getirbakim" ? (
               <AutocompleteItem
@@ -547,6 +614,7 @@ export function PartSearchInput({
                 onClick={() => {
                   if (askGetirbakimSource || isGetirbakimSelectable(s.product)) {
                     onSelectGetirbakimProduct?.(s.product, s.stockPart)
+                    if (askGetirbakimSource) setListOpen(false)
                   }
                 }}
                 className="block p-0 data-disabled:opacity-70"
@@ -672,6 +740,14 @@ export function PartSearchInput({
           </AutocompleteList>
           {getirbakimUnavailable && !getirbakimLocked && !getirbakimSearching && (
             <GetirbakimUnavailableNote className="border-t border-border" />
+          )}
+          {catalogSessionClosed && (
+            // Görsel kopya (popup girdinin altındaki notu örter); duyuru ve klavye yolu
+            // girdinin altındaki nottadır. mousedown input'u blur edip popup'ı kapatır ve
+            // bağlantı tıklaması kaybolurdu; varsayılanı engellemek odağı inputta tutar.
+            <div onMouseDown={(e) => e.preventDefault()}>
+              <BranchClosedSessionNote announce={false} className="border-t border-border px-3 py-2" />
+            </div>
           )}
           {renderCreateActions(query)}
         </AutocompleteContent>

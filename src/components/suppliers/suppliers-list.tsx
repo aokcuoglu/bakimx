@@ -12,6 +12,9 @@ import type { SupplierKPIs } from "@/lib/suppliers/queries"
 import { Search, X, Truck, Users, Eye, Edit3, Archive, Trash2, RotateCcw, AlertCircle } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
+
+const SEARCH_DEBOUNCE_MS = 400
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Aktif",
@@ -66,11 +69,12 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
   )
 
   // Yazdıkça otomatik ara (400ms). "Ara" butonu anında tetikleyen kısayol olarak kalır.
+  const searchChanged = search !== currentFilters.q
+  const debouncedSearch = useDebouncedValue(search, searchChanged ? SEARCH_DEBOUNCE_MS : 0)
   useEffect(() => {
-    if (search === currentFilters.q) return
-    const timer = setTimeout(() => applyFilter("q", search), 400)
-    return () => clearTimeout(timer)
-  }, [search, currentFilters.q, applyFilter])
+    if (!searchChanged || debouncedSearch !== search) return
+    applyFilter("q", search)
+  }, [search, debouncedSearch, searchChanged, applyFilter])
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault()
@@ -115,7 +119,7 @@ export function SuppliersList({ suppliers, kpis, currentFilters }: SuppliersList
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-24 lg:pb-6">
+    <div className="space-y-5 sm:space-y-6">
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KpiStat label="Toplam Tedarikçi" value={kpis.total} icon={Truck} accent="text-primary-strong" accentBg="bg-primary/10" />
