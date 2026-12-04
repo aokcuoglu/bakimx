@@ -163,7 +163,7 @@ export function WorkshopAddonCancellations({
                   }}
                 >
                   <AlertDialogTrigger asChild>
-                    <Button variant="outline" size="sm" aria-label={`${row.name} iptalini kaldır`}>
+                    <Button variant="outline" aria-label={`${row.name} iptalini kaldır`}>
                       İptali kaldır
                     </Button>
                   </AlertDialogTrigger>

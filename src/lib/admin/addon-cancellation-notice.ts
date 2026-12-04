@@ -1,17 +1,10 @@
 import { addonCancellationClearedEmail } from "@/lib/emails/system-emails"
 import { sendSystemEmail, type SystemEmailDeps } from "@/lib/emails/send-system-email"
+import { resolveOwnerRecipient, type OwnerRecipientDb } from "@/lib/billing/owner-recipient"
 import type { AdminAddonCancellationRow } from "@/lib/billing/admin-addon-cancellations"
 
 /** Alıcıyı bulmak için gereken en küçük veritabanı yüzeyi (testte sahtelenir). */
-export type CancellationNoticeDb = {
-  workshopMembership: {
-    findMany(args: {
-      where: { workshopId: string; role: "owner"; isActive: true; user: { isActive: true; email: { not: null } } }
-      select: { user: { select: { email: true } } }
-      orderBy: [{ createdAt: "asc" }, { user: { createdAt: "asc" } }, { id: "asc" }]
-      take: number
-    }): Promise<{ user: { email: string | null } }[]>
-  }
+export type CancellationNoticeDb = OwnerRecipientDb & {
   workshop: {
     findUnique(args: {
       where: { id: string }
@@ -31,9 +24,8 @@ export const CANCELLATION_NOTICE_REASONS: Record<"no_recipient" | "send_failed",
 
 /**
  * Admin geçerli (planlı ya da vadesi geçmiş) bir dönem sonu iptalini kaldırınca
- * hesap atölyesinin sahibine bilgi e-postası gider (#1194). Alıcı: e-postası olan
- * ilk etkin sahip (en eski üyelik; eşitlikte kullanıcı kaydı, sonra üyelik kimliği); yoksa atölyenin kendi e-postası; ikisi de
- * yoksa gönderilmez. En-iyi-çaba: hata fırlatmaz, sonucu döner — işlem zaten
+ * hesap atölyesinin sahibine bilgi e-postası gider (#1194). Alıcı kuralı
+ * `resolveOwnerRecipient`'ta (#1213); alıcı yoksa gönderilmez. En-iyi-çaba: hata fırlatmaz, sonucu döner — işlem zaten
  * kaydedilmiştir.
  */
 export async function notifyAddonCancellationCleared(
@@ -41,16 +33,8 @@ export async function notifyAddonCancellationCleared(
   i: { accountWorkshopId: string; row: Pick<AdminAddonCancellationRow, "key" | "name" | "effectiveQuantity" | "effectiveAt"> },
   deps?: SystemEmailDeps,
 ): Promise<CancellationNoticeResult> {
-  const [owners, workshop] = await Promise.all([
-    db.workshopMembership.findMany({
-      where: { workshopId: i.accountWorkshopId, role: "owner", isActive: true, user: { isActive: true, email: { not: null } } },
-      select: { user: { select: { email: true } } },
-      orderBy: [{ createdAt: "asc" }, { user: { createdAt: "asc" } }, { id: "asc" }],
-      take: 1,
-    }),
-    db.workshop.findUnique({ where: { id: i.accountWorkshopId }, select: { name: true, email: true } }),
-  ])
-  const to = owners[0]?.user.email || workshop?.email || null
+  const workshop = await db.workshop.findUnique({ where: { id: i.accountWorkshopId }, select: { name: true, email: true } })
+  const to = workshop ? (await resolveOwnerRecipient(db, i.accountWorkshopId, workshop.email)).email : null
   if (!workshop || !to) return { notified: false, reason: "no_recipient" }
   const built = addonCancellationClearedEmail({
     workshopName: workshop.name,
