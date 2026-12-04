@@ -34,6 +34,13 @@ import {
 } from "@/lib/user-identity"
 import { generateTempPassword } from "@/lib/temp-password"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
+import { addMemberEmailSchema } from "@/lib/validations/member-email"
+import {
+  evaluateAddMemberEmail,
+  memberEmailConflictMessage,
+  MEMBER_EMAIL_ALREADY_SET,
+  MEMBER_EMAIL_OTHER_ACCOUNT,
+} from "@/lib/member-email-rules"
 
 function requireWritableWorkshop(permission: Permission) {
   return requireWritableFeatureWorkshop(permission, "team")
@@ -139,13 +146,7 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
       where: { email },
       select: { workshopId: true },
     })
-    if (existing) {
-      return fail(
-        existing.workshopId === user.workshopId
-          ? "Bu e-posta zaten ekibinizde kayıtlı."
-          : "Bu e-posta başka bir hesaba bağlı. Farklı bir e-posta deneyin."
-      )
-    }
+    if (existing) return fail(memberEmailConflictMessage(existing.workshopId, user.workshopId))
 
     const ws = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
@@ -331,7 +332,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     // burası kullanıcıya ham kısıt hatası yerine anlaşılır bir cevap verir.
     if (!roleAllowedForUser(newRole, target!)) {
       return fail(
-        `${ROLE_LABELS[newRole]} rolü için e-posta adresi zorunludur. Önce kullanıcıya e-posta ekleyin.`
+        `${ROLE_LABELS[newRole]} rolü için e-posta adresi zorunludur. Kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile e-posta ekleyip tekrar deneyin.`
       )
     }
 
@@ -370,6 +371,79 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     return { ok: true }
   } catch (e) {
     return toErr(e)
+  }
+}
+
+/**
+ * Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekler (#1442).
+ *
+ * Böylece üye Servis Danışmanı/Yönetici rolüne yükseltilebilir (BAK-40 kuralı)
+ * ve şifresini "Şifremi unuttum" ile kendisi sıfırlar. Kullanıcı adı ve şifre
+ * DOKUNULMAZ: atölye kodu + kullanıcı adıyla giriş çalışmaya devam eder.
+ * Kapsam yalnız ekleme — mevcut e-postayı değiştirmek/silmek ayrı bir akış.
+ */
+export async function addMemberEmailAction(userId: string, email: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  let normalizedEmail = ""
+  try {
+    assertCanManageTeam(user)
+    const parsed = addMemberEmailSchema.safeParse({ email })
+    if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Geçersiz e-posta")
+    normalizedEmail = parsed.data.email
+
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, workshopId: true, role: true, email: true, username: true },
+    })
+    assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
+
+    const [emailOwner, invite] = await Promise.all([
+      prisma.user.findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } }),
+      prisma.invite.findUnique({
+        where: { workshopId_email: { workshopId: user.workshopId, email: normalizedEmail } },
+        select: { status: true, expiresAt: true },
+      }),
+    ])
+    const reason = evaluateAddMemberEmail({
+      actor: { id: user.id, role: user.role, workshopId: user.workshopId },
+      target: { id: target!.id, role: target!.role, email: target!.email },
+      emailOwner,
+      hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+    })
+    if (reason) return fail(reason)
+
+    // `email: null` koşulu yarışı kapatır: iki sekme aynı anda eklerse ikincisi
+    // mevcut adresin üzerine yazmaz.
+    const { count } = await prisma.user.updateMany({
+      where: { id: userId, workshopId: user.workshopId, email: null },
+      data: { email: normalizedEmail },
+    })
+    if (count === 0) return fail(MEMBER_EMAIL_ALREADY_SET)
+
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      userId,
+      "member_email_added",
+      JSON.stringify({ email: normalizedEmail, username: target!.username })
+    )
+    revalidateMembers()
+    return { ok: true }
+  } catch (e) {
+    // Okuma ile yazma arasında adres başka bir hesaba bağlandıysa (P2002) aynı
+    // anlamlı mesaj döner, ham kısıt metni değil.
+    if (normalizedEmail && isUniqueConstraintError(e, "email")) {
+      const owner = await prisma.user
+        .findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } })
+        .catch(() => null)
+      return fail(
+        owner ? memberEmailConflictMessage(owner.workshopId, user.workshopId) : MEMBER_EMAIL_OTHER_ACCOUNT
+      )
+    }
+    return toErr(e, "E-posta eklenemedi")
   }
 }
 

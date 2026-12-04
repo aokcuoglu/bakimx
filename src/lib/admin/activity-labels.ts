@@ -41,6 +41,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   password_reset_sent: "Şifre sıfırlama bağlantısı gönderildi",
   email_verified_trial_started: "E-posta doğrulandı ve deneme başlatıldı",
   member_created_local: "Ekip üyesi oluşturuldu",
+  member_email_added: "Ekip üyesine e-posta eklendi",
   member_password_reset: "Ekip üyesine şifre sıfırlama bağlantısı gönderildi",
   order_item_added: "Araç kabulüne kalem eklendi",
   order_item_updated: "Araç kabul kalemi güncellendi",
