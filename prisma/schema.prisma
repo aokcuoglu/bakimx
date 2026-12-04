@@ -2803,6 +2803,9 @@ model VehicleModel {
   brandId  Int           @map("brand_id")
   brand    VehicleBrand  @relation(fields: [brandId], references: [id])
   types    VehicleType[]
+  /// Katlanmış arama anahtarı (#1343). Uygulama YAZMAZ: `vehicle_models_set_search_key`
+  /// tetikleyicisi her INSERT/UPDATE'te `name`den hesaplar.
+  searchKey String       @default("") @map("search_key")
 
   @@index([brandId])
   @@index([brandId, name])
