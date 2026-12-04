@@ -8,6 +8,7 @@ import {
   subscriptionExpiryWarningEmail,
   paymentReceiptEmail,
   addonCancellationClearedEmail,
+  memberEmailAddedBySupportEmail,
   passwordResetEmail,
   verifyEmailEmail,
 } from "./system-emails"
@@ -226,4 +227,19 @@ test("addonCancellationClearedEmail: kalemi, tarihi ve plan bağlantısını iç
   expect(built.html).toContain("yenilenir")
   expect(built.html).toContain("Usta &lt;Oto&gt;")
   expect(built.html).not.toContain("Usta <Oto>")
+})
+
+test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML kaçırılır (#1450)", () => {
+  const built = memberEmailAddedBySupportEmail({
+    workshopName: "Usta <Oto>",
+    memberLabel: "Ali <b>Usta</b>",
+    email: "ali@x.com",
+  })
+  expect(built.subject).toBe("Ekibinizdeki bir kullanıcıya e-posta eklendi")
+  expect(built.html).toContain("ali@x.com")
+  expect(built.html).toContain("/settings/team")
+  expect(built.html).toContain("BakimX destek ekibi")
+  expect(built.html).toContain("Usta &lt;Oto&gt;")
+  expect(built.html).toContain("Ali &lt;b&gt;Usta&lt;/b&gt;")
+  expect(built.html).not.toContain("<b>Usta</b>")
 })

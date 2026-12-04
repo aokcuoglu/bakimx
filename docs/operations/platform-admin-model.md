@@ -87,6 +87,28 @@ bir yönetici hesabı tek tıkla herhangi bir kiracı hesabına girebilirdi. Ayn
 kullanıcıya tekrar gönderim 5 dakika kilitlidir ve sayaç DB'deki son token'ın
 yaşıdır (`src/lib/password-reset.ts`), süreç-içi bir sayaç değil.
 
+**"E-posta ekle" (#1450, yalnız `founder` — `manageWorkshops`).** İş yeri
+detayındaki ekip satırının `⋯` menüsü, kullanıcı adıyla açılmış (e-postasız)
+kullanıcıya e-posta ekler (`addWorkshopUserEmail`, `src/app/admin/actions.ts`).
+Adres **doğrulanmadan doğrudan yazılır** (alpkaan kararı, 2026-12-05); kurallar
+kiracı tarafındaki ekleme (#1442) ile aynıdır: yalnız boş adrese yazılır
+(`updateMany … email: null`), adres global tekildir ve bekleyen davetle
+çakışamaz (`src/lib/admin/member-email.ts`). Kullanıcı adı ve şifre değişmez.
+
+Bu bilinçli bir güvenlik sınırı genişlemesidir ve zinciri açıkça yazılmalı:
+**e-posta ekle → (gerekirse) e-posta isteyen role al → `sendPasswordReset` ile
+sıfırlama bağlantısı gönder.** Bağlantı konsola hiç dönmese de eklenen adres
+yöneticinin seçtiği adrestir; yani ele geçirilmiş bir `founder` hesabı bu üç
+adımla e-postasız bir kiracı hesabını devralabilir. Önleyici kontrol yetkinin
+`founder`'a kısıtlı olmasıdır (`support` e-posta ekleyemez, yalnız mevcut adrese
+bağlantı gönderebilir). **Tespit kontrolü** iki ayaklıdır: her yazım
+`workshop_user_email_added` eylemiyle `AuditLog`'a düşer (hedef kullanıcı,
+adres, kullanıcı adı) ve iş yerinin tüm etkin sahiplerine — hiçbirinin adresi
+yoksa iş yerinin kendi e-postasına — `member_email_added_by_support` şablonuyla
+bilgi e-postası gider (`src/lib/admin/member-email-notice.ts`). Bildirim
+en-iyi-çabadır: gönderilemezse yazım geri alınmaz, deneme kiracının İletişim
+Kayıtları'nda `failed` olarak görünür.
+
 Son iki satır bu dokümanın ilk hâlinde yoktu; uygulama sırasında iki kapısız
 mutasyon ortaya çıktı (talep durumu güncelleme ve yönetici yönetiminin kendisi)
 ve tabloya eklendi. Kapsam `src/lib/admin-gate-coverage.test.ts` ile korunuyor:
