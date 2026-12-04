@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { AccountDeactivatedError, UnauthenticatedError } from "@/lib/auth-errors"
 import { BRANCH_CLOSED_SESSION_MESSAGE, BranchClosedError } from "@/lib/branches/branch-open"
-import { MODEL_SCAN_CAP } from "@/lib/catalog/model-search"
+import { modelSearchKey } from "@/lib/catalog/model-search"
 
 let authError: Error | null
 let findManyArgs: unknown[]
@@ -17,9 +17,14 @@ await installTransparentMock(mock, "@/lib/auth", {
 mock.module("@/lib/db", () => ({
   prisma: {
     vehicleModel: {
-      findMany: async (args: unknown) => {
+      // Veritabanını taklit eder: marka + searchKey LIKE + ad sırası + take.
+      findMany: async (args: {
+        where: { searchKey?: { contains: string } }
+        take: number
+      }) => {
         findManyArgs.push(args)
-        return fixtures
+        const key = args.where.searchKey?.contains
+        return fixtures.filter((m) => !key || modelSearchKey(m.name).includes(key)).slice(0, args.take)
       },
     },
   },
@@ -83,11 +88,18 @@ describe("GET /api/vehicle-catalog/models (#1342)", () => {
     expect((await (await get("brandId=1")).json()).hasMore).toBe(true)
   })
 
-  test("response shape is { models, hasMore } and the read is brand-scoped and capped", async () => {
+  test("a brand far beyond the old 2000-row scan cap is fully searchable (#1343)", async () => {
+    fixtures = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, name: `MODEL ${String(i).padStart(4, "0")}` }))
+    fixtures.push({ id: 9999, name: "ÇIKIŞ ÖZEL" })
+    expect(await names("brandId=1&q=cikis%20ozel")).toEqual(["ÇIKIŞ ÖZEL"])
+    expect(await names("brandId=1&q=model%204999")).toEqual(["MODEL 4999"])
+  })
+
+  test("response shape is { models, hasMore } and the read is brand-scoped, limit + 1, no scan cap", async () => {
     const body = await (await get("brandId=5")).json()
     expect(Object.keys(body)).toEqual(["models", "hasMore"])
     expect(findManyArgs).toHaveLength(1)
-    expect(findManyArgs[0]).toMatchObject({ where: { brandId: 5 }, take: MODEL_SCAN_CAP })
+    expect(findManyArgs[0]).toMatchObject({ where: { brandId: 5 }, take: 101 })
   })
 
   test("overlong q is truncated, not rejected", async () => {

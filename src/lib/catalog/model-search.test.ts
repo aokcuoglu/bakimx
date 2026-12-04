@@ -1,58 +1,109 @@
-import { test, expect } from "bun:test"
-import { brandModelScanArgs, MODEL_SCAN_CAP, modelHintText, searchModels, WORKSHOP_MODEL_LIMIT } from "./model-search"
-
-test("brandModelScanArgs reads one brand ordered by name under the scan cap", () => {
-  expect(brandModelScanArgs(2)).toEqual({
-    where: { brandId: 2 },
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-    take: MODEL_SCAN_CAP,
-  })
-})
+import { describe, expect, test } from "bun:test"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import {
+  brandModelSearchArgs,
+  MODEL_FOLD_FROM,
+  MODEL_FOLD_TO,
+  modelHintText,
+  modelSearchKey,
+  sliceModels,
+  WORKSHOP_MODEL_LIMIT,
+} from "./model-search"
+import { FOLD_FROM, normalizePartSearchTerm } from "@/lib/tr-search"
 
 test("workshop limit stays 100 (#1342)", () => {
   expect(WORKSHOP_MODEL_LIMIT).toBe(100)
 })
 
-const sample = [
-  { id: 1, name: "C3 (FC_)" },
-  { id: 2, name: "IBIZA" },
-  { id: 3, name: "SANTA FÉ I (SM)" },
-  { id: 4, name: "SCÉNIC II (JM0/1_)" },
-]
-const names = (q: string | undefined, limit = 200) => searchModels(sample, q, limit).models.map((m) => m.name)
-
-test("searchModels folds accents and Turkish dotless i (#1308)", () => {
-  expect(names("scenic")).toEqual(["SCÉNIC II (JM0/1_)"])
-  expect(names("santa fe")).toEqual(["SANTA FÉ I (SM)"])
-  expect(names("ibiza")).toEqual(["IBIZA"])
-  expect(names("ıbıza")).toEqual(["IBIZA"])
+test("modelHintText only when truncated", () => {
+  expect(modelHintText(true, 100, 100)).toContain("İlk 100")
+  expect(modelHintText(false, 100, 100)).toBeNull()
 })
 
-test("searchModels ignores separators", () => {
-  expect(names("c3")).toEqual(["C3 (FC_)"])
-  expect(names("c 3")).toEqual(["C3 (FC_)"])
+describe("brandModelSearchArgs (#1343)", () => {
+  test("no q -> brand-scoped, ordered, limit + 1, no scan cap", () => {
+    expect(brandModelSearchArgs(2, undefined, 100)).toEqual({
+      where: { brandId: 2 },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 101,
+    })
+  })
+
+  test("q is folded to the stored key and searched in the DB", () => {
+    expect(brandModelSearchArgs(2, "Santa Fé", 100).where).toEqual({ brandId: 2, searchKey: { contains: "santafe" } })
+    expect(brandModelSearchArgs(2, "ıbıza", 100).where).toEqual({ brandId: 2, searchKey: { contains: "ibiza" } })
+    expect(modelSearchKey("  - . ")).toBe("")
+  })
+
+  test("a separator-only q does not filter", () => {
+    expect(brandModelSearchArgs(2, "-", 5).where).toEqual({ brandId: 2 })
+  })
 })
 
-test("searchModels keeps order, slices to limit, reports hasMore", () => {
-  expect(names(undefined)).toEqual(sample.map((m) => m.name))
-  const r = searchModels(sample, undefined, 2)
-  expect(r.models.map((m) => m.id)).toEqual([1, 2])
-  expect(r.hasMore).toBe(true)
-  expect(searchModels(sample, undefined, 4).hasMore).toBe(false)
+test("sliceModels slices to limit and reports hasMore from the extra row", () => {
+  const rows = Array.from({ length: 4 }, (_, i) => ({ id: i, name: `M${i}` }))
+  expect(sliceModels(rows, 3)).toEqual({ models: rows.slice(0, 3), hasMore: true })
+  expect(sliceModels(rows, 4).hasMore).toBe(false)
 })
 
-test("searchModels reaches the 252nd model of a large brand", () => {
-  const big = Array.from({ length: 252 }, (_, i) => ({ id: i, name: `MODEL ${String(i).padStart(3, "0")}` }))
-  const all = searchModels(big, "", 200)
-  expect(all.models).toHaveLength(200)
-  expect(all.hasMore).toBe(true)
-  expect(searchModels(big, "model 251", 200).models.map((m) => m.id)).toEqual([251])
+/** SQL katlamasının JS ikizi: translate → lower → harf/rakam dışını sil. */
+function sqlFold(value: string): string {
+  let out = ""
+  for (const ch of value) {
+    const i = MODEL_FOLD_FROM.indexOf(ch)
+    out += i === -1 ? ch : MODEL_FOLD_TO[i]
+  }
+  return out.toLowerCase().replace(/[^a-z0-9]/g, "")
+}
+
+describe("katlama tablosu", () => {
+  test("aynı uzunlukta ve kaynak harfler tekrarsız (Postgres translate 1:1)", () => {
+    expect([...MODEL_FOLD_FROM]).toHaveLength([...MODEL_FOLD_TO].length)
+    expect(new Set(MODEL_FOLD_FROM).size).toBe([...MODEL_FOLD_FROM].length)
+  })
+
+  test("Türkçe/aksanlı alfabenin her harfi, küçük ve büyük, normalizePartSearchTerm ile aynı", () => {
+    for (const ch of [...FOLD_FROM, ...MODEL_FOLD_FROM, "I", "i", "İ", "ı"]) {
+      expect(sqlFold(`ab${ch}`)).toBe(normalizePartSearchTerm(`ab${ch}`))
+    }
+  })
+
+  test("örnek model adlarında SQL ve JS anahtarı aynı", () => {
+    for (const name of ["SANTA FÉ I (SM)", "SCÉNIC II (JM0/1_)", "IBIZA", "İBİZA", "ışık", "ÇAĞRI Ş-Ü", "C3 (FC_)"]) {
+      expect(sqlFold(name)).toBe(normalizePartSearchTerm(name))
+    }
+  })
 })
 
-test("modelHintText names the limit and only shows when truncated (#1342)", () => {
-  expect(modelHintText(true, 5, 100)).toBe("İlk 100 model gösteriliyor. Daraltmak için yazın.")
-  expect(modelHintText(true, 5, 200)).toContain("İlk 200 model")
-  expect(modelHintText(false, 5, 100)).toBeNull()
-  expect(modelHintText(true, 0, 100)).toBeNull()
+describe("vehicle_model_search_key migration'ı (#1343)", () => {
+  const migrationsDir = join(import.meta.dir, "..", "..", "..", "prisma", "migrations")
+  const dir = readdirSync(migrationsDir).find((name) => name.endsWith("_vehicle_model_search_key"))
+  const sql = dir ? readFileSync(join(migrationsDir, dir, "migration.sql"), "utf8") : ""
+
+  test("migration var", () => {
+    expect(dir).toBeDefined()
+  })
+
+  test("katlama tablosu model-search.ts sabitleriyle aynı", () => {
+    expect(sql).toContain(`'${MODEL_FOLD_FROM}', '${MODEL_FOLD_TO}'`)
+  })
+
+  test("tetikleyici her INSERT ve UPDATE'te koşar ve mevcut satırları doldurur", () => {
+    const trigger = sql.match(/CREATE TRIGGER[^;]*;/)?.[0] ?? ""
+    expect(trigger).toContain(`BEFORE INSERT OR UPDATE ON "vehicle_models"`)
+    expect(trigger).not.toMatch(/UPDATE OF/i)
+    expect(sql).toContain(`UPDATE "vehicle_models" SET "search_key" = ''`)
+  })
+
+  test("kolon NOT NULL DEFAULT '' (eski kod yazımı kırılmaz)", () => {
+    expect(sql).toContain(`ADD COLUMN "search_key" TEXT NOT NULL DEFAULT ''`)
+  })
+})
+
+test("hiçbir yazar searchKey'i elle yazmaz: katalog yazarları ham createMany kullanır, anahtar tetikleyicide", () => {
+  const importer = readFileSync(join(import.meta.dir, "..", "..", "..", "scripts", "migrate-vehicle-catalog.ts"), "utf8")
+  expect(importer).toContain("createMany")
+  expect(importer).not.toContain("searchKey")
 })
