@@ -6,7 +6,7 @@ const row = { key: "vinLookup" as const, name: "Şaseden parça", effectiveQuant
 
 function db(owner: string | null, workshopEmail: string | null): CancellationNoticeDb {
   return {
-    workshopMembership: { findMany: async () => (owner ? [{ user: { email: owner } }] : []) },
+    workshopMembership: { findMany: async () => (owner ? [{ user: { email: owner, firstName: null } }] : []) },
     workshop: { findUnique: async () => ({ name: "Usta Oto", email: workshopEmail }) },
   }
 }
@@ -62,7 +62,7 @@ test("ilk sahip seçimi belirleyici sıralar: üyelik, kullanıcı kaydı, üyel
     workshopMembership: {
       findMany: async (args) => {
         orderBy = args.orderBy
-        return [{ user: { email: "sahip@x.com" } }]
+        return [{ user: { email: "sahip@x.com", firstName: null } }]
       },
     },
     workshop: { findUnique: async () => ({ name: "Usta Oto", email: null }) },
