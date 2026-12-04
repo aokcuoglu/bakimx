@@ -26,7 +26,7 @@ describe("brandModelSearchArgs (#1343)", () => {
     expect(brandModelSearchArgs(2, undefined, 100)).toEqual({
       where: { brandId: 2 },
       select: { id: true, name: true },
-      orderBy: { name: "asc" },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       take: 101,
     })
   })

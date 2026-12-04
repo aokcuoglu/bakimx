@@ -13,10 +13,10 @@ ALTER TABLE "vehicle_models" ADD COLUMN "search_key" TEXT NOT NULL DEFAULT '';
 -- `normalizePartSearchTerm` ile aynı sonuç. `translate` `lower`dan ÖNCE gelir:
 -- `lower('İ')` / `lower('É')` veritabanı locale'ine bağlıdır (C locale'de ASCII
 -- dışını küçültmez), tablo ise bağlı değildir. Büyük harfli karşılıklar tabloda
--- bu yüzden ayrıca yazılı; ASCII `I` → `lower` zaten `i` yapar.
+-- bu yüzden ayrıca yazılı; ASCII `I` de açık (tr_TR ctype'ta `lower('I')` = `ı`).
 CREATE FUNCTION "vehicle_model_fold"(v text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT regexp_replace(lower(translate(coalesce(v, ''), 'çğıöşüâîûêôáéíóúàèìòùäëïÿñÇĞÖŞÜÂÎÛÊÔÁÉÍÓÚÀÈÌÒÙÄËÏŸÑİ', 'cgiosuaiueoaeiouaeiouaeiyncgosuaiueoaeiouaeiouaeiyni')), '[^a-z0-9]', '', 'g')
+  SELECT regexp_replace(lower(translate(coalesce(v, ''), 'çğıöşüâîûêôáéíóúàèìòùäëïÿñÇĞÖŞÜÂÎÛÊÔÁÉÍÓÚÀÈÌÒÙÄËÏŸÑİI', 'cgiosuaiueoaeiouaeiouaeiyncgosuaiueoaeiouaeiouaeiynii')), '[^a-z0-9]', '', 'g')
 $$;
 
 CREATE FUNCTION "vehicle_models_set_search_key"() RETURNS trigger AS $$

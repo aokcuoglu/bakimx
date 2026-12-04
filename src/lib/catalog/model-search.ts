@@ -14,14 +14,14 @@ export const MODEL_SEARCH_DEBOUNCE_MS = 250
 
 /**
  * `VehicleModel.searchKey` katlama tablosu (#1343): `tr-search` tablosu + büyük
- * harfli karşılıkları + `İ`. Migration'daki `vehicle_model_fold` bu iki dizeyi
+ * harfli karşılıkları + `İ`/`I` (ASCII `I` de açık: tr_TR ctype'ta `lower('I')` = `ı`). Migration'daki `vehicle_model_fold` bu iki dizeyi
  * birebir taşır (model-search.test.ts karşılaştırır). Büyük harfler ayrı yazılır
  * çünkü SQL `lower()` veritabanı locale'ine bağlıdır; `translate` `lower`dan önce
  * koşar. Anahtarı `vehicle_models_set_search_key` tetikleyicisi her yazımda doldurur.
  */
 const upperPairs = [...FOLD_FROM].flatMap((ch, i) => (ch === "ı" ? [] : [[ch.toUpperCase(), FOLD_TO[i]] as const]))
-export const MODEL_FOLD_FROM = FOLD_FROM + upperPairs.map(([from]) => from).join("") + "İ"
-export const MODEL_FOLD_TO = FOLD_TO + upperPairs.map(([, to]) => to).join("") + "i"
+export const MODEL_FOLD_FROM = FOLD_FROM + upperPairs.map(([from]) => from).join("") + "İI"
+export const MODEL_FOLD_TO = FOLD_TO + upperPairs.map(([, to]) => to).join("") + "ii"
 
 /** Sorguyu `searchKey` ile aynı katlamaya indirir (boş = süzme yok). */
 export function modelSearchKey(q: string | undefined): string {
@@ -39,7 +39,7 @@ export function brandModelSearchArgs(brandId: number, q: string | undefined, lim
   return {
     where,
     select: { id: true as const, name: true as const },
-    orderBy: { name: "asc" as const },
+    orderBy: [{ name: "asc" as const }, { id: "asc" as const }],
     take: limit + 1,
   }
 }
