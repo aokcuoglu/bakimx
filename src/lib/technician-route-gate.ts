@@ -8,10 +8,17 @@ import {
 
 /**
  * Middleware, istek yolunu sunucu bileşenlerine bu başlıkla iletir (#1490).
- * Middleware gelen değeri HER ZAMAN üzerine yazar; istemcinin gönderdiği başlık
- * hiçbir koşulda layout'a ulaşmaz.
+ * Middleware sayfa isteklerinde gelen değeri HER ZAMAN üzerine yazar, `/api` isteklerinde
+ * siler; istemcinin gönderdiği başlık hiçbir koşulda sunucu koduna ulaşmaz.
  */
 export const PATHNAME_HEADER = "x-bakimx-pathname"
+
+/** `/api` istekleri için: istemcinin gönderdiği yol başlığını atar. */
+export function requestHeadersWithoutPathname(incoming: Headers): Headers {
+  const headers = new Headers(incoming)
+  headers.delete(PATHNAME_HEADER)
+  return headers
+}
 
 /** Gelen başlıkları kopyalar, yol başlığını middleware'in bildiği değerle ezer. */
 export function forwardedRequestHeaders(incoming: Headers, pathname: string): Headers {

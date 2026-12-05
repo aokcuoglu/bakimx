@@ -17,7 +17,7 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
-import { forwardedRequestHeaders } from "@/lib/technician-route-gate"
+import { forwardedRequestHeaders, requestHeadersWithoutPathname } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
 // Two subdomains, one container (nginx preserves Host):
@@ -118,6 +118,11 @@ function nextWithPathname(request: NextRequest): NextResponse {
   })
 }
 
+/** `/api` istekleri: istemci kaynaklı yol başlığı route handler'lara ulaşmaz. */
+function nextWithoutPathname(request: NextRequest): NextResponse {
+  return NextResponse.next({ request: { headers: requestHeadersWithoutPathname(request.headers) } })
+}
+
 function continueToApp(request: NextRequest): NextResponse {
   return clearBounceIfPresent(request, nextWithPathname(request))
 }
@@ -133,7 +138,7 @@ export async function middleware(request: NextRequest) {
 
   // ---- API: host-agnostic ----
   if (pathname.startsWith("/api/")) {
-    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return NextResponse.next()
+    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return nextWithoutPathname(request)
     if (PROTECTED_API_PREFIX.some((p) => pathname.startsWith(p))) {
       const session = await getSession()
       if (!session?.userId) return NextResponse.json({ error: "Yetkisiz erişim" }, { status: 401 })
@@ -141,7 +146,7 @@ export async function middleware(request: NextRequest) {
         return NextResponse.json({ error: "Satış hesabı iş yeri API'lerine erişemez" }, { status: 403 })
       }
     }
-    return NextResponse.next()
+    return nextWithoutPathname(request)
   }
 
   // ---- SINGLE-HOST (local dev + app-dev): path-based auth, clean URLs, no host split ----

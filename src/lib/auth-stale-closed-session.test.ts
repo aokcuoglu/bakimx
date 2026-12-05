@@ -325,7 +325,7 @@ test("rolü düşürülmüş kullanıcı layout'suz (yumuşak gezinme) render'da
   expect(await redirectTargetOf(getCurrentUser())).toBe("/technician")
 })
 
-test("kapı: yükseltilmiş kullanıcı, teknisyen yolu, başlıksız istek, server action ve istek dışı geçer (#1490)", async () => {
+test("kapı: yükseltilmiş kullanıcı, teknisyen yolu, başlıksız istek ve istek dışı geçer (#1490)", async () => {
   resetStale()
   sessionWorkshopId = "home"
   const { getCurrentUser } = await import("./auth")
@@ -340,9 +340,6 @@ test("kapı: yükseltilmiş kullanıcı, teknisyen yolu, başlıksız istek, ser
   expect(await redirectTargetOf(getCurrentUser())).toBeNull()
 
   requestHeaders = new Headers() // route handler: yol başlığı yok
-  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
-
-  requestHeaders = new Headers({ [PATH]: "/customers", "next-action": "abc" })
   expect(await redirectTargetOf(getCurrentUser())).toBeNull()
 
   requestHeaders = null // istek kapsamı dışı
@@ -398,4 +395,14 @@ test("çerez yazılamayan kapsamda rol eşitlemesi atlanır, kimlik yine çözü
   failSave = false
   expect(user?.role).toBe("manager")
   expect(saves).toBe(0)
+})
+
+test("istemcinin gönderdiği next-action başlığı ofis yolunu muaf TUTMAZ (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "manager"
+  dbRole = "usta"
+  requestHeaders = new Headers({ [PATH]: "/customers", "next-action": "x", RSC: "1" })
+  const { getCurrentUser } = await import("./auth")
+  expect(await redirectTargetOf(getCurrentUser())).toBe("/technician")
 })

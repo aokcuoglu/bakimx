@@ -288,10 +288,13 @@ const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<Au
  * burada da uygular. `redirect()` fırlatır — çağrı `try` dışındadır.
  *
  * Bilinçli kararlar:
- * - Server Action isteklerinde (`next-action` başlığı) karar verilmez: action'lar sayfa
- *   yoluna POST eder ama kendi `requireWritableWorkshop(permission)` rol kapısından geçer;
- *   `redirect` fırlatması `resolveGate`/`catch` sarmalayıcılarında yutulurdu.
- * - Route Handler'larda yol başlığı yoktur (middleware `/api` dalında yazmaz) → karar yok.
+ * - Server Action'larda da UYGULANIR; `next-action` başlığına güvenilmez: Next onu yalnız
+ *   POST'ta action sayar, ama başlığı istemci her istekte gönderebilir (soft-nav GET'e
+ *   eklenip kapıyı atlatırdı) ve revalidate eden bir action sayfayı aynı istekte yeniden
+ *   render eder. Action içinde `redirect()` Next'te yerel desteklenir; `resolveGate`
+ *   tanınmayan hatayı yeniden fırlatır, yani yönlendirme toast'a çevrilmez. Hatayı
+ *   yutan bir `try/catch` action'ı düşürür — kapalı-başarısızlık, kabul edilmiş.
+ * - Route Handler'larda yol başlığı yoktur (middleware `/api` dalında başlığı siler) → karar yok.
  * - Taklit ve iç atölye (satış danışmanı/yönetici) oturumları muaftır.
  */
 async function enforceTechnicianPageGate(user: AuthUser | null) {
@@ -300,7 +303,6 @@ async function enforceTechnicianPageGate(user: AuthUser | null) {
   let pathname: string | null = null
   try {
     const requestHeaders = await headers()
-    if (requestHeaders.has("next-action")) return
     pathname = requestHeaders.get(PATHNAME_HEADER)
   } catch {
     return // istek kapsamı dışı (cron, betik, test): karar yok

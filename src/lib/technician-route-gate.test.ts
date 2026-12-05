@@ -4,6 +4,7 @@ import path from "node:path"
 import {
   PATHNAME_HEADER,
   forwardedRequestHeaders,
+  requestHeadersWithoutPathname,
   technicianGateRedirect,
 } from "./technician-route-gate"
 
@@ -76,19 +77,24 @@ describe("forwardedRequestHeaders", () => {
 describe("kablolama", () => {
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), "utf8")
 
-  test("middleware: çıplak NextResponse.next() yalnız /api dalında kalır, sayfa yanıtları yol başlığı yazar", () => {
+  test("middleware: çıplak NextResponse.next() yok; sayfa dalı yol başlığını yazar, /api dalı siler", () => {
     const middleware = read("../middleware.ts")
     expect(middleware).toContain("forwardedRequestHeaders(request.headers, request.nextUrl.pathname)")
-    // Yapısal: `request` ayarlı next() tek yerde (nextWithPathname); argümansız next() yalnız
-    // `pathname.startsWith("/api/")` bloğunun içinde.
-    expect(middleware.match(/NextResponse\.next\(\{/g)).toHaveLength(1)
+    expect(middleware).toContain("requestHeadersWithoutPathname(request.headers)")
+    // Yapısal: her next() çağrısı `request` seçeneği taşır (yalnız iki yardımcıda).
+    expect(middleware.match(/NextResponse\.next\(\)/g)).toBeNull()
+    expect(middleware.match(/NextResponse\.next\(\{/g)).toHaveLength(2)
     const apiBlock = middleware.slice(
       middleware.indexOf('if (pathname.startsWith("/api/")) {'),
       middleware.indexOf("isSingleHost) {"),
     )
-    const bare = middleware.match(/NextResponse\.next\(\)/g) ?? []
-    expect(bare.length).toBe((apiBlock.match(/NextResponse\.next\(\)/g) ?? []).length)
-    expect(bare.length).toBeGreaterThan(0)
+    expect(apiBlock).not.toContain("nextWithPathname(")
+  })
+
+  test("requestHeadersWithoutPathname sahte başlığı atar", () => {
+    const stripped = requestHeadersWithoutPathname(new Headers({ [PATHNAME_HEADER]: "/technician", a: "b" }))
+    expect(stripped.has(PATHNAME_HEADER)).toBe(false)
+    expect(stripped.get("a")).toBe("b")
   })
 
   test("kapı sayfa render yolunda (getCurrentUser) ve layout'ta uygulanır", () => {
