@@ -78,6 +78,12 @@ export type MemberEmailVerificationTx = {
       data: { email: string }
     }): Promise<{ count: number }>
   }
+  passwordResetToken: {
+    updateMany(args: {
+      where: { userId: string; usedAt: null }
+      data: { usedAt: Date }
+    }): Promise<{ count: number }>
+  }
   auditLog: {
     create(args: {
       data: {
@@ -163,12 +169,20 @@ function appUrl(): string {
 
 async function deliverVerificationEmail(
   d: Resolved,
-  opts: { to: string; token: string; firstName: string | null; workshopName: string; workshopId: string }
+  opts: {
+    to: string
+    token: string
+    firstName: string | null
+    workshopName: string
+    workshopId: string
+    replacesEmail: boolean
+  }
 ): Promise<boolean> {
   const mail = memberEmailVerificationEmail({
     verifyUrl: buildMemberEmailVerificationUrl(appUrl(), opts.token),
     firstName: opts.firstName ?? undefined,
     workshopName: opts.workshopName,
+    replacesEmail: opts.replacesEmail,
   })
   try {
     const result = await d.send({
@@ -254,6 +268,7 @@ export async function requestMemberEmailVerification(
     firstName: opts.user.firstName,
     workshopName: opts.workshopName,
     workshopId: opts.user.workshopId,
+    replacesEmail: opts.user.email !== null,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
   return { status: "sent", delivered }
@@ -308,6 +323,7 @@ export async function resendMemberEmailVerification(
     firstName: row.user.firstName,
     workshopName,
     workshopId: row.user.workshopId,
+    replacesEmail: row.previousEmail !== null,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
   return { status: "sent", delivered, email: row.email }
@@ -333,6 +349,8 @@ export type MemberEmailVerificationView =
       workshopName: string
       username: string | null
       firstName: string | null
+      /** Hesabın mevcut adresi bu adresle değişecek mi? (Eski adres açıklanmaz, #1448.) */
+      replacesExisting: boolean
     }
 
 /** Doğrulama sayfası için: bağlantı onaylanabilir mi, kime ait? (Yazmaz.) */
@@ -363,6 +381,7 @@ export async function loadMemberEmailVerificationByToken(
     workshopName: row.user.workshop.name,
     username: row.user.username,
     firstName: row.user.firstName,
+    replacesExisting: row.previousEmail !== null,
   }
 }
 
@@ -420,6 +439,14 @@ export async function confirmMemberEmailVerification(
         data: { email: row.email },
       })
       if (updated.count === 0) return "stale"
+      // #1448: adres DEĞİŞTİYSE eski adrese gitmiş, kullanılmamış şifre
+      // sıfırlama bağlantıları ölür. İlk eklemede öldürülecek bağlantı yoktur.
+      if (row.previousEmail !== null) {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: row.userId, usedAt: null },
+          data: { usedAt: d.now() },
+        })
+      }
       await tx.memberEmailVerification.deleteMany({ where: { email: row.email } })
       await tx.auditLog.create({
         data: {
@@ -428,7 +455,11 @@ export async function confirmMemberEmailVerification(
           entityType: "User",
           entityId: row.userId,
           action: "member_email_verified",
-          metadataJson: JSON.stringify({ email: row.email, username: row.user.username }),
+          metadataJson: JSON.stringify(
+            row.previousEmail !== null
+              ? { email: row.email, previousEmail: row.previousEmail, username: row.user.username }
+              : { email: row.email, username: row.user.username }
+          ),
         },
       })
       return "verified"

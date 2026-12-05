@@ -339,17 +339,25 @@ export function memberEmailVerificationEmail(p: {
   verifyUrl: string
   firstName?: string
   workshopName: string
+  /** Hesapta zaten bir adres var ve bu adresle değişecek (#1448). */
+  replacesEmail?: boolean
 }): BuiltEmail {
   const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
   const ws = escapeHtml(p.workshopName)
+  const intro = p.replacesEmail
+    ? `<strong>${ws}</strong> BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor. Adresin size ait olduğunu doğrulamak için aşağıdaki butona tıklayın.`
+    : `<strong>${ws}</strong> bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor. Adresin size ait olduğunu doğrulamak için aşağıdaki butona tıklayın.`
+  const effect = p.replacesEmail
+    ? "Doğruladığınızda girişte ve şifre yenilemede bu adres kullanılır; eski adresiniz hesaptan çıkar."
+    : `Doğrulamadan sonra şifrenizi unutursanız "Şifremi unuttum" ile bu adrese yenileme bağlantısı alabilirsiniz. Kullanıcı adınızla girişiniz aynen devam eder.`
   return {
     subject: "BakimX — e-posta adresinizi doğrulayın",
     html: renderEmailLayout({
       heading: "E-posta adresinizi doğrulayın",
       bodyHtml:
         `<p style="margin:0 0 12px;">${greeting}</p>` +
-        `<p style="margin:0 0 12px;"><strong>${ws}</strong> bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor. Adresin size ait olduğunu doğrulamak için aşağıdaki butona tıklayın.</p>` +
-        `<p style="margin:0 0 12px;">Doğrulamadan sonra şifrenizi unutursanız "Şifremi unuttum" ile bu adrese yenileme bağlantısı alabilirsiniz. Kullanıcı adınızla girişiniz aynen devam eder.</p>` +
+        `<p style="margin:0 0 12px;">${intro}</p>` +
+        `<p style="margin:0 0 12px;">${effect}</p>` +
         `<p style="margin:0 0 12px;">Bu bağlantı <strong>7 gün</strong> geçerlidir.</p>` +
         `<p style="margin:0 0 12px;color:#64748b;">Bu talebi siz yapmadıysanız bu e-postayı yok sayabilirsiniz; adres hesaba bağlanmaz.</p>`,
       cta: { label: "E-postamı Doğrula", url: p.verifyUrl },

@@ -252,6 +252,26 @@ test("memberEmailVerificationEmail: ad yoksa düz selamlama kullanılır", () =>
   expect(built.html).toContain("Merhaba,")
 })
 
+test("memberEmailVerificationEmail: değişiklikte adresin değişeceği söylenir, kullanıcı adı cümlesi düşer (#1448)", () => {
+  const built = memberEmailVerificationEmail({
+    verifyUrl: "https://bakimx.com/confirm-email/tok123",
+    workshopName: "Usta Oto",
+    replacesEmail: true,
+  })
+  expect(built.html).toContain("BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor")
+  expect(built.html).toContain("eski adresiniz hesaptan çıkar")
+  expect(built.html).not.toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+  expect(built.html).not.toContain("hesabınıza eklemek istiyor")
+  expect(built.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+})
+
+test("memberEmailVerificationEmail: replacesEmail verilmezse çıktı ekleme diliyle aynı kalır", () => {
+  const base = { verifyUrl: "https://x/y", firstName: "Ali", workshopName: "Usta Oto" }
+  const plain = memberEmailVerificationEmail(base)
+  expect(memberEmailVerificationEmail({ ...base, replacesEmail: false })).toEqual(plain)
+  expect(plain.html).toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+})
+
 test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML kaçırılır (#1450)", () => {
   const built = memberEmailAddedBySupportEmail({
     workshopName: "Usta <Oto>",

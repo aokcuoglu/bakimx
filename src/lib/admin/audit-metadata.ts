@@ -43,6 +43,9 @@ const FIELD_LABELS: Record<string, string> = {
   // ve doğrulaması (`member_email_verification_*`, `member_email_verified`, #1447).
   email: "E-posta",
   username: "Kullanıcı adı",
+  // E-posta değişikliği ve kaldırma (`member_email_change_requested`,
+  // `member_email_removed`, onayda `member_email_verified`, #1448).
+  previousEmail: "Önceki e-posta",
   // Sahip bildirimi sonucu (`workshop_user_email_notice`, #1450).
   recipients: "Alıcı sayısı",
   sent: "Gönderilen",

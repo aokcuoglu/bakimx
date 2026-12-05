@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test"
 import {
   evaluateAddMemberEmail,
+  evaluateChangeMemberEmail,
+  evaluateRemoveMemberEmail,
   memberEmailConflictMessage,
+  memberEmailRemoveRoleMessage,
   MEMBER_EDIT_FORBIDDEN,
   MEMBER_EMAIL_ALREADY_SET,
+  MEMBER_EMAIL_NOT_SET,
   MEMBER_EMAIL_OTHER_ACCOUNT,
   MEMBER_EMAIL_PENDING_INVITE,
+  MEMBER_EMAIL_REMOVE_NEEDS_USERNAME,
   MEMBER_EMAIL_SAME_WORKSHOP,
   MEMBER_EMAIL_SELF,
+  MEMBER_EMAIL_UNCHANGED,
   type AddMemberEmailInput,
+  type ChangeMemberEmailInput,
+  type RemoveMemberEmailInput,
 } from "@/lib/member-email-rules"
 
 const base: AddMemberEmailInput = {
@@ -83,5 +91,138 @@ describe("memberEmailConflictMessage (#1442)", () => {
 
   test("başka atölye", () => {
     expect(memberEmailConflictMessage("ws-2", "ws-1")).toBe(MEMBER_EMAIL_OTHER_ACCOUNT)
+  })
+})
+
+const changeBase: ChangeMemberEmailInput = {
+  actor: { id: "owner-1", role: "owner", workshopId: "ws-1" },
+  target: { id: "usta-1", role: "usta", email: "eski@atolye.com" },
+  newEmail: "yeni@atolye.com",
+  emailOwner: null,
+  hasLiveInvite: false,
+}
+
+function evaluateChange(patch: Partial<ChangeMemberEmailInput>) {
+  return evaluateChangeMemberEmail({ ...changeBase, ...patch })
+}
+
+describe("evaluateChangeMemberEmail (#1448)", () => {
+  test("engel yoksa null döner", () => {
+    expect(evaluateChange({})).toBeNull()
+  })
+
+  test("kişi kendi e-postasını buradan değiştiremez", () => {
+    expect(evaluateChange({ target: { id: "owner-1", role: "owner", email: "o@atolye.com" } })).toBe(
+      MEMBER_EMAIL_SELF
+    )
+  })
+
+  test("üst rütbeli üye düzenlenemez (müdür → yönetici)", () => {
+    expect(
+      evaluateChange({
+        actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
+        target: { id: "o-1", role: "owner", email: "o@atolye.com" },
+      })
+    ).toBe(MEMBER_EDIT_FORBIDDEN)
+  })
+
+  test("eşit rütbe değiştirilebilir; davetle gelen (kullanıcı adsız) müdür de", () => {
+    expect(
+      evaluateChange({
+        actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
+        target: { id: "m-2", role: "manager", email: "m2@atolye.com" },
+      })
+    ).toBeNull()
+  })
+
+  test("e-postası olmayan üyede değiştirme yok — önce ekleme", () => {
+    expect(evaluateChange({ target: { id: "usta-1", role: "usta", email: null } })).toBe(MEMBER_EMAIL_NOT_SET)
+  })
+
+  test("yeni adres mevcut adresle aynıysa reddedilir", () => {
+    expect(evaluateChange({ newEmail: "eski@atolye.com" })).toBe(MEMBER_EMAIL_UNCHANGED)
+  })
+
+  test("adres aynı atölyede başka üyedeyse ekip mesajı", () => {
+    expect(evaluateChange({ emailOwner: { id: "u-9", workshopId: "ws-1" } })).toBe(MEMBER_EMAIL_SAME_WORKSHOP)
+  })
+
+  test("adres başka hesaptaysa atölye sızdırmayan mesaj", () => {
+    expect(evaluateChange({ emailOwner: { id: "u-9", workshopId: "ws-2" } })).toBe(MEMBER_EMAIL_OTHER_ACCOUNT)
+  })
+
+  test("canlı davet varsa reddedilir; tekillik davetten önce gelir", () => {
+    expect(evaluateChange({ hasLiveInvite: true })).toBe(MEMBER_EMAIL_PENDING_INVITE)
+    expect(evaluateChange({ emailOwner: { id: "u-9", workshopId: "ws-2" }, hasLiveInvite: true })).toBe(
+      MEMBER_EMAIL_OTHER_ACCOUNT
+    )
+  })
+
+  test("sıra: kendi hesabı rütbeden, rütbe 'e-posta yok'tan, o da 'aynı adres'ten önce", () => {
+    expect(
+      evaluateChange({
+        actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
+        target: { id: "m-1", role: "owner", email: null },
+      })
+    ).toBe(MEMBER_EMAIL_SELF)
+    expect(
+      evaluateChange({
+        actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
+        target: { id: "o-1", role: "owner", email: null },
+      })
+    ).toBe(MEMBER_EDIT_FORBIDDEN)
+    expect(
+      evaluateChange({ target: { id: "usta-1", role: "usta", email: null }, newEmail: "eski@atolye.com" })
+    ).toBe(MEMBER_EMAIL_NOT_SET)
+    expect(
+      evaluateChange({ newEmail: "eski@atolye.com", emailOwner: { id: "usta-1", workshopId: "ws-1" } })
+    ).toBe(MEMBER_EMAIL_UNCHANGED)
+  })
+})
+
+const removeBase: RemoveMemberEmailInput = {
+  actor: { id: "owner-1", role: "owner", workshopId: "ws-1" },
+  target: { id: "usta-1", role: "usta", email: "usta@atolye.com", username: "usta" },
+}
+
+function evaluateRemove(target: Partial<RemoveMemberEmailInput["target"]>, actor = removeBase.actor) {
+  return evaluateRemoveMemberEmail({ actor, target: { ...removeBase.target, ...target } })
+}
+
+describe("evaluateRemoveMemberEmail (#1448)", () => {
+  test("kullanıcı adı olan usta/çırakta engel yok", () => {
+    expect(evaluateRemove({})).toBeNull()
+    expect(evaluateRemove({ role: "cirak" })).toBeNull()
+  })
+
+  test("kişi kendi e-postasını buradan kaldıramaz", () => {
+    expect(evaluateRemove({ id: "owner-1", role: "owner" })).toBe(MEMBER_EMAIL_SELF)
+  })
+
+  test("üst rütbeli üye düzenlenemez (müdür → yönetici)", () => {
+    expect(evaluateRemove({ id: "o-1", role: "owner" }, { id: "m-1", role: "manager", workshopId: "ws-1" })).toBe(
+      MEMBER_EDIT_FORBIDDEN
+    )
+  })
+
+  test("e-postası olmayan üyede kaldırılacak bir şey yok", () => {
+    expect(evaluateRemove({ email: null })).toBe(MEMBER_EMAIL_NOT_SET)
+  })
+
+  test("davetle gelen (kullanıcı adsız) üyede kaldırma yok", () => {
+    expect(evaluateRemove({ username: null })).toBe(MEMBER_EMAIL_REMOVE_NEEDS_USERNAME)
+  })
+
+  test("e-posta zorunlu rolde (müdür, yönetici) rol mesajı", () => {
+    expect(evaluateRemove({ role: "manager" })).toBe(memberEmailRemoveRoleMessage("manager"))
+    expect(memberEmailRemoveRoleMessage("manager")).toBe(
+      "Servis Danışmanı rolü için e-posta zorunludur. Önce rolü Usta ya da Çırak yapın."
+    )
+    expect(evaluateRemove({ id: "o-2", role: "owner" })).toBe(memberEmailRemoveRoleMessage("owner"))
+  })
+
+  test("sıra: e-posta yok → kullanıcı adı yok → rol", () => {
+    expect(evaluateRemove({ email: null, username: null, role: "manager" })).toBe(MEMBER_EMAIL_NOT_SET)
+    expect(evaluateRemove({ username: null, role: "manager" })).toBe(MEMBER_EMAIL_REMOVE_NEEDS_USERNAME)
   })
 })

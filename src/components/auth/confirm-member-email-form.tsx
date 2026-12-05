@@ -19,11 +19,14 @@ export function ConfirmMemberEmailForm({
   email,
   workshopName,
   username,
+  replacesExisting,
 }: {
   token: string
   email: string
   workshopName: string
   username: string | null
+  /** Hesabın mevcut adresi bu adresle değişecek (#1448). */
+  replacesExisting: boolean
 }) {
   const [loading, setLoading] = useState(false)
   const [verified, setVerified] = useState(false)
@@ -75,8 +78,9 @@ export function ConfirmMemberEmailForm({
         <Alert variant="success">
           <CheckCircle2 />
           <AlertDescription>
-            Kullanıcı adınızla girişiniz aynen devam eder; şifrenizi unutursanız “Şifremi unuttum” ile
-            yenileyebilirsiniz.
+            {replacesExisting
+              ? "Girişte ve şifre yenilemede artık bu adres kullanılır."
+              : "Kullanıcı adınızla girişiniz aynen devam eder; şifrenizi unutursanız “Şifremi unuttum” ile yenileyebilirsiniz."}
           </AlertDescription>
         </Alert>
         <Button asChild variant="foreground" size="xl" className="w-full">
@@ -99,6 +103,9 @@ export function ConfirmMemberEmailForm({
             </>
           ) : null}{" "}
           bağlamak üzeresiniz.
+          {replacesExisting
+            ? " Onayladığınızda hesabınızın mevcut e-posta adresi bu adresle değiştirilir."
+            : null}
         </p>
       </div>
 
