@@ -8,8 +8,9 @@ import {
 
 /**
  * Middleware, istek yolunu sunucu bileşenlerine bu başlıkla iletir (#1490).
- * Middleware sayfa isteklerinde gelen değeri HER ZAMAN üzerine yazar, `/api` isteklerinde
- * siler; istemcinin gönderdiği başlık hiçbir koşulda sunucu koduna ulaşmaz.
+ * Middleware'in çalıştığı her istekte gelen değer sayfa isteklerinde üzerine yazılır, `/api`
+ * isteklerinde silinir. `config.matcher` dışında kalan yollar middleware'den geçmez, ama o
+ * yollarda sayfa ya da route handler yoktur.
  */
 export const PATHNAME_HEADER = "x-bakimx-pathname"
 
