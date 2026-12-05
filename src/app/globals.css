@@ -625,17 +625,27 @@
   @apply text-sm leading-relaxed text-current;
 }
 
-/* Üste taşınan toast telefonda paletin arama kutusunu örtmesin (#1334). Üstteki
-   toast <1024px'te yalnız modal açıkken olur; palet <640px'te `TOAST_TOP_LANE_PX`
-   (100px) şeridinin altından başlar, toast bu şeride sığacak kadar kırpılır:
-   azami yükseklik `TOAST_TOP_MAX_HEIGHT_PX` (84px), başlık 2, açıklama 1 satır.
-   Metnin tamamı DOM'da kalır (ekran okuyucu okur). */
-@media (max-width: 639px) {
+/* Üste taşınan toast paletin arama kutusunu örtmesin (#1334). Üstteki toast
+   <1024px'te (`TOAST_TOP_WHEN_MODAL_QUERY`) yalnız modal açıkken olur; palet ve
+   tam boy alt sayfa `TOAST_TOP_LANE_PX` (100px) şeridinin altından başlar, toast
+   bu şeride sığacak kadar kırpılır: başlık 2, açıklama 1 satır, `[data-content]`
+   azami `TOAST_TOP_MAX_HEIGHT_PX` (84px) − padding/kenarlık = 70px. Kırpma
+   `overflow: hidden`ı toast'a DEĞİL içeriğe koyar: kapatma düğmesi toast'ın sol
+   üst köşesine taşar (absolute, translate -35%) ve toast'ta `overflow: hidden`
+   düğmeyi ve 44px dokunma alanını keserdi (#1289). Metnin tamamı DOM'da kalır
+   (ekran okuyucu). Okumak için kırpma kaldırılır: odak toast'ın içindeyse (Alt+T
+   ile klavye) ya da `data-expanded="true"` (dokunma/fare ile açılan sonner yığını)
+   ise tam metin görünür — bu açık bir kullanıcı eylemidir, toast'ın arama kutusunu
+   kısa süre örtmesi kabul edilir. */
+@media (max-width: 1023px) {
   [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast] {
-    max-height: 84px;
-    overflow: hidden;
     padding-block: 6px;
     gap: 4px;
+  }
+
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast] [data-content] {
+    max-height: 70px;
+    overflow: hidden;
   }
 
   [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-styled="true"] [data-title] {
@@ -652,6 +662,21 @@
     -webkit-line-clamp: 1;
     overflow: hidden;
     line-height: 20px;
+  }
+
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast]:focus-within [data-content],
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-expanded="true"] [data-content] {
+    max-height: none;
+    overflow: visible;
+  }
+
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast]:focus-within [data-title],
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-expanded="true"] [data-title],
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast]:focus-within [data-description],
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-expanded="true"] [data-description] {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
   }
 }
 

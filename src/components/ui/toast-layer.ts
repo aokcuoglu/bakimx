@@ -105,6 +105,13 @@ export const TOAST_TOP_LANE_PX = 100
  */
 export const TOAST_TOP_MAX_HEIGHT_PX = 84
 
+/**
+ * Üstteki toast'ın üst payı (#1334). sonner `mobileOffset`i yalnız <600px'te,
+ * `offset`i ≥600px'te okur; `sonner.tsx` ikisine de aynı payı verir, yani
+ * <1024px'lik tüm bantta pay 12px'tir ve şerit (12 + 84 + 4) tutar.
+ */
+export const TOAST_TOP_OFFSET_PX = 12
+
 /** sonner kenar boşluğu ve genişliği: `Toaster` aynı değerleri `--width` ve ipucu konumuna verir. */
 export const TOAST_EDGE_PX = 24
 export const TOAST_WIDTH_PX = 356

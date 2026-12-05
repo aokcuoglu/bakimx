@@ -18,6 +18,7 @@ import {
   toastHintAnchor,
   TOAST_TOP_LANE_PX,
   TOAST_TOP_MAX_HEIGHT_PX,
+  TOAST_TOP_OFFSET_PX,
   TOASTER_SELECTOR,
   toastFocusRestoreTarget,
   topmostOpenModal,
@@ -326,20 +327,43 @@ describe("toastHintAnchor (#1318)", () => {
     expect(toastHintAnchor("top-center")).toEqual({ left: "calc(50% + 178px + 8px)", top: "24px" })
   })
 
-  test("telefon üst şeridi 100px, toast azami 84px (12 üst pay + 84 + 4 nefes)", () => {
+  test("telefon üst şeridi 100px = üst pay + toast azami 84px + 4px nefes", () => {
     expect(TOAST_TOP_LANE_PX).toBe(100)
     expect(TOAST_TOP_MAX_HEIGHT_PX).toBe(84)
-    expect(12 + TOAST_TOP_MAX_HEIGHT_PX + 4).toBe(TOAST_TOP_LANE_PX)
+    expect(TOAST_TOP_OFFSET_PX + TOAST_TOP_MAX_HEIGHT_PX + 4).toBe(TOAST_TOP_LANE_PX)
   })
 
-  test("CSS aynı sayıları kullanır: palet şeridin altından başlar, üst toast kırpılır (#1334)", () => {
+  test("sonner üst payı hem mobileOffset (<600) hem offset (≥600) ile aynı sabitten gelir (#1334)", () => {
+    const sonner = readFileSync("src/components/ui/sonner.tsx", "utf8")
+    expect(sonner).toContain("${TOAST_TOP_OFFSET_PX}px + env(safe-area-inset-top)")
+    expect(sonner).toContain("mobileOffset={TOASTER_MOBILE_OFFSET}")
+    expect(sonner).toContain("offset={TOASTER_TOP_OFFSET}")
+  })
+
+  test("CSS aynı sayıları kullanır: palet şeridin altından başlar, üst toast kırpılır, odakta açılır (#1334)", () => {
     const palette = readFileSync("src/components/layout/global-search-box.module.css", "utf8")
     expect(palette).toContain(`env(safe-area-inset-top) + ${TOAST_TOP_LANE_PX}px`)
     const globals = readFileSync("src/app/globals.css", "utf8")
-    const rule = globals.slice(globals.indexOf('[data-sonner-toaster][data-y-position="top"] .cn-toast'))
-    expect(rule).toContain(`max-height: ${TOAST_TOP_MAX_HEIGHT_PX}px`)
-    expect(rule).toContain("-webkit-line-clamp: 2")
-    expect(rule).toContain("-webkit-line-clamp: 1")
+    const start = globals.indexOf(`@media ${TOAST_TOP_WHEN_MODAL_QUERY} {\n  [data-sonner-toaster][data-y-position="top"]`)
+    expect(start).toBeGreaterThan(-1)
+    let depth = 0
+    let end = start
+    for (let i = globals.indexOf("{", start); i < globals.length; i++) {
+      if (globals[i] === "{") depth++
+      if (globals[i] === "}" && --depth === 0) {
+        end = i
+        break
+      }
+    }
+    const block = globals.slice(start, end)
+    // Kırpma `[data-content]`te: toast'ta `overflow: hidden` kapatma düğmesini keser.
+    expect(block).toMatch(/\[data-content\] \{\s*max-height: 70px;\s*overflow: hidden;/)
+    expect(70 + 14).toBe(TOAST_TOP_MAX_HEIGHT_PX)
+    expect(block).toContain("-webkit-line-clamp: 2")
+    expect(block).toContain("-webkit-line-clamp: 1")
+    expect(block).toContain(":focus-within [data-content]")
+    expect(block).toContain('[data-expanded="true"] [data-content]')
+    expect(block).not.toMatch(/\.cn-toast\[data-sonner-toast\] \{[^}]*overflow: hidden/)
   })
 })
 

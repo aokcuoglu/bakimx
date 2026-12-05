@@ -227,5 +227,18 @@ for (const height of [844, 667]) {
     await expect(dialog).toBeVisible()
     expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(searchBox.y)
     expect(intersects(toastBox, searchBox)).toBe(false)
+    // Kırpma kapatma düğmesini ve 44px dokunma alanını kesmemeli (#1289).
+    const closeBox = await box(page, "[data-sonner-toast] [data-close-button]")
+    const cx = closeBox.x + closeBox.width / 2
+    const cy = closeBox.y + closeBox.height / 2
+    expect(closeBox.x).toBeGreaterThanOrEqual(0)
+    expect(closeBox.y).toBeGreaterThanOrEqual(0)
+    for (const [dx, dy] of [[0, 0], [-8, -8], [8, 8], [-8, 8], [8, -8]]) {
+      const hit = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest("[data-close-button]") != null,
+        [cx + dx, cy + dy]
+      )
+      expect(hit).toBe(true)
+    }
   })
 }
