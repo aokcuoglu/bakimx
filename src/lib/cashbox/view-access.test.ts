@@ -42,8 +42,10 @@ describe("kasa kapıları kaynakta (#1488)", () => {
       expect(app, rel).toBeGreaterThan(paywall)
       expect(gate, rel).toBeGreaterThan(app)
       // İlk veri sorgusu (prisma / lib/cashbox/queries çağrısı) kapıdan sonra gelir.
-      const queries = [...src.matchAll(/await (prisma\.|(?:get(?:Cashbox|Recent|Open|PaymentMethod|Collections|ReceivableAging)\w*)\()/g)]
-      for (const q of queries) expect(q.index!, `${rel}: ${q[0]}`).toBeGreaterThan(gate)
+      // `await Promise.all([` ve `await prisma.` biçimleri dahil ilk veri erişimi kapıdan sonra gelir.
+      const firstQuery = src.search(/Promise\.all\(|prisma\.|await get(?:Cashbox|Recent|Open|PaymentMethod|Collections|ReceivableAging)\w*\(/)
+      expect(firstQuery, `${rel}: sorgu bulunamadı`).toBeGreaterThan(-1)
+      expect(firstQuery, rel).toBeGreaterThan(gate)
     }
   })
 
@@ -58,5 +60,14 @@ describe("kasa kapıları kaynakta (#1488)", () => {
   test("pano kasa kartını izinsiz kullanıcıya göstermez", () => {
     const src = readFileSync(join(import.meta.dir, "../../app/(app)/dashboard/page.tsx"), "utf8")
     expect(src).toContain('hasFeature(accessTier, "cashbox") && actorCan(user, "cashbox.manage")')
+  })
+
+  test("tahsilat bağlantıları kasa iznine bağlı", () => {
+    const customer = readFileSync(join(import.meta.dir, "../../components/customers/customer-detail.tsx"), "utf8")
+    expect(customer).toContain("canCashbox ? (")
+    const page = readFileSync(join(import.meta.dir, "../../app/(app)/customers/[id]/page.tsx"), "utf8")
+    expect(page).toContain('canCashbox={actorCan(user, "cashbox.manage")}')
+    const panel = readFileSync(join(import.meta.dir, "../../components/orders/order-management-panel.tsx"), "utf8")
+    expect(panel).toContain("href={canSendReminder ? `/cashbox/payments/${c.id}` : undefined}")
   })
 })
