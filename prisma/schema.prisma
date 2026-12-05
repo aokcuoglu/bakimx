@@ -434,6 +434,8 @@ model User {
   passwordResets                PasswordResetToken[]
   /// #1447: Sahibin eklediği, henüz doğrulanmamış e-posta (en fazla bir tane).
   emailVerification             MemberEmailVerification?
+  /// #1484: Bu kullanıcının BAŞKASI için açtığı bekleyen e-posta doğrulamaları.
+  requestedEmailVerifications   MemberEmailVerification[]   @relation("MemberEmailVerificationRequestedBy")
   deletedPhotos                 VehiclePhoto[]              @relation("VehiclePhotoDeletedBy")
   deletedChecklistItems         ChecklistItem[]             @relation("ChecklistItemDeletedBy")
   platformAdmin                 PlatformAdmin?              @relation("PlatformAdminUser")
@@ -545,10 +547,15 @@ model MemberEmailVerification {
   lastSentAt    DateTime?
   /// İstek kullanıcının kendi profilinden geldi (#1449); onayda sahip bildirimi (#1458).
   selfInitiated Boolean   @default(false)
+  /// #1484: İsteği açan kişi. Onayda rütbe/yetki yeniden denetlenir; NULL (eski
+  /// satır ya da silinmiş kullanıcı) kendi başlattığı olmayan satırda fail-closed.
+  requestedById String?
+  requestedBy   User?     @relation("MemberEmailVerificationRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   @@index([email])
+  @@index([requestedById])
 }
 
 model PasswordResetToken {

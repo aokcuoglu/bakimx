@@ -1,5 +1,6 @@
 "use server"
 
+import { dropForeignPendingEmailVerification } from "@/lib/member-email-verification-cleanup"
 import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
@@ -1010,6 +1011,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
     return { ok: true }
   }
   await prisma.$transaction(async (tx) => {
+    await dropForeignPendingEmailVerification(tx, user.id)
     await tx.user.update({ where: { id: user.id }, data: { role } })
     await syncMembershipRole(tx, { userId: user.id, workshopId, role })
   })
@@ -1033,6 +1035,7 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
     return { ok: true }
   }
   await prisma.$transaction(async (tx) => {
+    await dropForeignPendingEmailVerification(tx, user.id)
     await tx.user.update({ where: { id: user.id }, data: { isActive } })
     await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
   })

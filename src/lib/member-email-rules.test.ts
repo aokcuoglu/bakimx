@@ -263,6 +263,11 @@ describe("canEditMemberEmail (#1448)", () => {
     expect(canEditMemberEmail("owner", "manager")).toBe(true)
     expect(canEditMemberEmail("owner", "owner")).toBe(true)
   })
+
+  test("bekleyen doğrulamayı yeniden gönderme/iptal (loadVerificationTarget, #1484): müdür emsal müdür için yapamaz, sahip yapar", () => {
+    expect(canEditMemberEmail("manager", "manager")).toBe(false)
+    expect(canEditMemberEmail("owner", "manager")).toBe(true)
+  })
 })
 
 describe("evaluateAddOwnEmail (#1449)", () => {

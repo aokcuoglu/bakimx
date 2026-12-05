@@ -14,7 +14,7 @@ import {
   MEMBER_EMAIL_OWN_ALREADY_SET,
   WRONG_CURRENT_PASSWORD,
 } from "@/lib/member-email-rules"
-import { MEMBER_EMAIL_VERIFICATION_NOT_FOUND } from "@/lib/member-email-verification"
+import { MEMBER_EMAIL_REQUEST_REVOKED, MEMBER_EMAIL_VERIFICATION_NOT_FOUND } from "@/lib/member-email-verification"
 import {
   cancelMemberEmailVerification,
   requestMemberEmailVerification,
@@ -196,6 +196,7 @@ export async function addOwnEmailAction(email: string, currentPassword: string):
     email: normalizedEmail,
     workshopName: ws?.name ?? "BakimX",
     initiatedBy: "self",
+    requestedById: user.id,
   })
   if (requested.status === "cooldown") {
     return { ok: false, error: `Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.` }
@@ -248,6 +249,10 @@ export async function resendOwnEmailVerificationAction(): Promise<EmailResult> {
   if (result.status === "email_taken") {
     revalidateOwnEmail()
     return { ok: false, error: memberEmailConflictMessage(result.ownerWorkshopId, record.workshopId) }
+  }
+  if (result.status === "revoked") {
+    revalidateOwnEmail()
+    return { ok: false, error: MEMBER_EMAIL_REQUEST_REVOKED }
   }
 
   await AuditLogAction(
