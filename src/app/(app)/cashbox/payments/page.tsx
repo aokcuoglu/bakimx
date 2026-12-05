@@ -9,6 +9,7 @@ import {
   resolveCollectionRange,
 } from "@/lib/cashbox/period"
 import { PaymentMethodBadge, CollectionStatusBadge } from "@/components/shared/status-badge"
+import { actorCan } from "@/lib/roles"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
 import Link from "next/link"
@@ -28,6 +29,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  const canExport = actorCan(user, "cashbox.manage")
   const params = await searchParams
   const q = (params.q || "").trim()
   const method = params.method || ""
@@ -83,12 +85,14 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
     <AppShell workshopName={workshop?.name} subtitle={`${total} kayıt bulundu`}>
       <div className="space-y-5 sm:space-y-6 max-w-full">
         <div className="flex justify-end gap-2">
-          <Button variant="outline" className="print:hidden" asChild>
-            <a href={`/api/cashbox/export?type=collections&${exportParams.toString()}`} download>
-              <Download className="size-4" />
-              CSV
-            </a>
-          </Button>
+          {canExport && (
+            <Button variant="outline" className="print:hidden" asChild>
+              <a href={`/api/cashbox/export?type=collections&${exportParams.toString()}`} download>
+                <Download className="size-4" />
+                CSV
+              </a>
+            </Button>
+          )}
           <PrintButton className="print:hidden" />
         </div>
 
