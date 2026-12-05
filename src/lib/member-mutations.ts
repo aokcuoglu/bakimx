@@ -1,0 +1,144 @@
+import type { Prisma, UserRole } from "@prisma/client"
+import { technicianRoleForUser } from "@/lib/personnel"
+import { assertSeatAvailableTx } from "@/lib/rbac"
+
+/**
+ * Üye rolü / aktifliği değiştiren işlemlerin ortak değişmezleri (#1491).
+ * Atölye tarafı (`settings/team/actions.ts`) ve yönetim konsolu
+ * (`admin/actions.ts`) aynı yardımcıları çağırır; ikisi ayrışırsa konsol
+ * Technician eşitlemesini, koltuk sınırını ve sahip kilidini sessizce atlar.
+ * Hepsi bir `$transaction` İÇİNDE çağrılır.
+ */
+
+type LockTx = Pick<Prisma.TransactionClient, "$queryRaw">
+type TargetRow = { role: UserRole; isActive: boolean; technicianId: string | null; teamId: string | null }
+type MemberTx = LockTx & {
+  user: {
+    count(args: { where: { workshopId: string; role: "owner"; isActive: true } }): Promise<number>
+    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true; teamId: true } }): Promise<TargetRow | null>
+  }
+}
+type TechnicianTx = {
+  technician: {
+    updateMany(args: {
+      where: { id: string; workshopId: string }
+      data: { role: ReturnType<typeof technicianRoleForUser> } | { isActive: boolean }
+    }): Promise<unknown>
+  }
+}
+
+/** Son aktif sahibi düşürme/pasifleştirme girişimi. Mesaj atölye tarafı içindir; konsol kendi dilini `kind`dan kurar. */
+export class LastActiveOwnerError extends Error {
+  readonly kind: "demote" | "deactivate"
+  constructor(kind: "demote" | "deactivate") {
+    super(kind === "demote" ? "Son sahibi düşüremezsiniz. Önce başka bir sahip atayın." : "Son aktif sahibi devre dışı bırakamazsınız.")
+    this.name = "LastActiveOwnerError"
+    this.kind = kind
+  }
+}
+
+/** Hedef kullanıcı kilit altında bu atölyede bulunamadı (silinmiş ya da şube geçişiyle taşınmış). */
+export class MemberTargetMissingError extends Error {
+  constructor() {
+    super("Kullanıcı bulunamadı.")
+    this.name = "MemberTargetMissingError"
+  }
+}
+
+/** Sahip/koltuk değişikliklerini tek kaynakta (Workshop satırı) sıraya dizer. */
+export async function lockWorkshopTx(tx: LockTx, workshopId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
+}
+
+async function assertNotLastActiveOwnerTx(tx: MemberTx, workshopId: string, kind: "demote" | "deactivate"): Promise<void> {
+  const activeOwners = await tx.user.count({ where: { workshopId, role: "owner", isActive: true } })
+  if (activeOwners <= 1) throw new LastActiveOwnerError(kind)
+}
+
+/**
+ * Kilit ALTINDA hedefin güncel halini okur: karar bayat okumaya dayanmaz.
+ * `User.workshopId` şube geçişinde taşınır; okuma atölyeyle kapsanır. Atölye kilidi
+ * yalnız BU atölyedeki eşzamanlı değişiklikleri sıraya dizer; şube geçişi hedef
+ * atölyeyi kilitler, yani okuma ile yazma arasında kullanıcı taşınabilir. Bu yüzden
+ * yazım `writeMemberTx` ile (`where: { id, workshopId }`) yapılır.
+ */
+async function readTargetTx(tx: MemberTx, workshopId: string, userId: string): Promise<TargetRow> {
+  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true, teamId: true } })
+  if (!row) throw new MemberTargetMissingError()
+  return row
+}
+
+/**
+ * Kilit altındaki okumadan sonra kullanıcı satırını atölye süzgeciyle yazar;
+ * satır bu arada başka atölyeye taşındıysa (eşleşme 0) `MemberTargetMissingError`.
+ */
+export async function writeMemberTx(
+  tx: { user: { updateMany(args: { where: { id: string; workshopId: string }; data: Prisma.UserUncheckedUpdateManyInput }): Promise<{ count: number }> } },
+  args: { workshopId: string; userId: string; data: Prisma.UserUncheckedUpdateManyInput }
+): Promise<void> {
+  const { count } = await tx.user.updateMany({ where: { id: args.userId, workshopId: args.workshopId }, data: args.data })
+  if (count === 0) throw new MemberTargetMissingError()
+}
+
+/**
+ * Rol değişimi kapısı: atölye satırını kilitler, hedefi kilit altında yeniden
+ * okur, sahibi düşürüyorsa son aktif sahip olmadığını işlem içinde doğrular.
+ * Zaten pasif (sayılmayan) sahip için sayım atlanır. Güncel satırı döner.
+ */
+export async function guardMemberRoleChangeTx(
+  tx: MemberTx,
+  args: { workshopId: string; userId: string; newRole: UserRole }
+): Promise<TargetRow> {
+  await lockWorkshopTx(tx, args.workshopId)
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
+  if (target.role === "owner" && args.newRole !== "owner" && target.isActive) {
+    await assertNotLastActiveOwnerTx(tx, args.workshopId, "demote")
+  }
+  return target
+}
+
+/**
+ * Aktiflik değişimi kapısı: atölye satırını kilitler, hedefi yeniden okur;
+ * pasifleştirmede son aktif sahibi korur, yeniden aktifleştirmede koltuk
+ * sınırını uygular (`SeatLimitError`). Güncel satırı döner.
+ */
+export async function guardMemberActiveChangeTx(
+  tx: MemberTx & Parameters<typeof assertSeatAvailableTx>[0],
+  args: { workshopId: string; userId: string; isActive: boolean }
+): Promise<TargetRow> {
+  await lockWorkshopTx(tx, args.workshopId)
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
+  if (!args.isActive && target.role === "owner" && target.isActive) {
+    await assertNotLastActiveOwnerTx(tx, args.workshopId, "deactivate")
+  }
+  if (args.isActive && !target.isActive) await assertSeatAvailableTx(tx, args.workshopId)
+  return target
+}
+
+/**
+ * Bağlı Technician satırının rolünü kullanıcı rolüyle eşitler (yoksa no-op).
+ * `User.technicianId` şube geçişinde de kalır; satır başka atölyeye aitse
+ * `workshopId` filtresi yüzünden dokunulmaz.
+ */
+export async function syncTechnicianRoleTx(
+  tx: TechnicianTx,
+  args: { workshopId: string; technicianId: string | null; role: UserRole }
+): Promise<void> {
+  if (!args.technicianId) return
+  await tx.technician.updateMany({
+    where: { id: args.technicianId, workshopId: args.workshopId },
+    data: { role: technicianRoleForUser(args.role) },
+  })
+}
+
+/** Bağlı Technician satırının aktifliğini kullanıcıyla eşitler (yoksa/başka atölyeyse no-op). */
+export async function syncTechnicianActiveTx(
+  tx: TechnicianTx,
+  args: { workshopId: string; technicianId: string | null; isActive: boolean }
+): Promise<void> {
+  if (!args.technicianId) return
+  await tx.technician.updateMany({
+    where: { id: args.technicianId, workshopId: args.workshopId },
+    data: { isActive: args.isActive },
+  })
+}

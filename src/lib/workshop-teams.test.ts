@@ -424,7 +424,10 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
   })
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")
-    expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("tx.user.findFirst("))
+    // Kilit + taze okuma ortak kapıda (#1491); karar o taze satırdan kurulur.
+    expect(body).toContain("guardMemberRoleChangeTx(tx")
+    expect(body.indexOf("guardMemberRoleChangeTx(tx")).toBeLessThan(body.indexOf("resolveRoleDestination("))
+    expect(body).toContain("from = { role: fresh.role, teamId: fresh.teamId }")
     expect(body).toContain("from.role !== newRole")
     expect(body).toContain("teamFrom: from.teamId")
   })

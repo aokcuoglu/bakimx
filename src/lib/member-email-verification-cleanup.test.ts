@@ -23,16 +23,16 @@ describe("dropForeignPendingEmailVerification (#1484)", () => {
 
 /**
  * Çağrı yeri kapısı (#1484): rol/aktiflik değiştiren dört action temizliği
- * `tx.user.update`ten ÖNCE çağırmalı (onayla aynı kilit sırası: satır sil →
+ * `writeMemberTx`ten ÖNCE çağırmalı (onayla aynı kilit sırası: satır sil →
  * kullanıcı yaz). Çağrıyı silen biri bu testi kırar. Kör nokta: kaynak taraması,
  * davranış değil.
  */
 describe("temizlik çağrı yerleri (#1484)", () => {
   const SITES = [
-    { file: "src/app/(app)/settings/team/actions.ts", fn: "updateMemberRoleAction", write: "tx.user.update(" },
-    { file: "src/app/(app)/settings/team/actions.ts", fn: "setMemberActiveAction", write: "tx.user.update(" },
-    { file: "src/app/admin/actions.ts", fn: "updateWorkshopUserRole", write: "tx.user.update(" },
-    { file: "src/app/admin/actions.ts", fn: "setWorkshopUserActive", write: "tx.user.update(" },
+    { file: "src/app/(app)/settings/team/actions.ts", fn: "updateMemberRoleAction", write: "writeMemberTx(tx," },
+    { file: "src/app/(app)/settings/team/actions.ts", fn: "setMemberActiveAction", write: "writeMemberTx(tx," },
+    { file: "src/app/admin/actions.ts", fn: "updateWorkshopUserRole", write: "writeMemberTx(tx," },
+    { file: "src/app/admin/actions.ts", fn: "setWorkshopUserActive", write: "writeMemberTx(tx," },
   ]
 
   for (const { file, fn, write } of SITES) {
