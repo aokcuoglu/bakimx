@@ -20,6 +20,7 @@ import {
   toastHintAnchor,
   toastHotkeyHint,
   toastPosition,
+  toastVisibleCount,
   type HintPhase,
 } from "@/components/ui/toast-layer"
 import { useMediaQuery } from "@/hooks/use-media-query"
@@ -72,6 +73,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         // bantta durur (#1208, #1289): modal açıkken toast'lar üste taşınır;
         // ≥1024px'te Sheet kenarına göre köşe (#1318, #1332).
         position={position}
+        // Üst şeritte tek toast (#1454): yığın şeridi aşardı.
+        visibleToasts={toastVisibleCount({ modalOpen, belowDesktop })}
         mobileOffset={TOASTER_MOBILE_OFFSET}
         offset={TOASTER_TOP_OFFSET}
         hotkey={TOASTER_HOTKEY}

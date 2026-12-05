@@ -89,6 +89,19 @@ export function toastPosition(state: {
   return "bottom-right"
 }
 
+/** sonner'ın varsayılan görünür toast sayısı (`VISIBLE_TOASTS_AMOUNT`); `Toaster` bunu açıkça verir. */
+export const TOAST_VISIBLE_DEFAULT = 3
+
+/**
+ * Aynı anda görünen toast sayısı (#1454): üst şeritte (<1024px + modal açık)
+ * yalnız BİR toast görünür. Yeni toast öncekinin yerine geçer, yığın oluşmaz;
+ * böylece `TOAST_TOP_LANE_PX` şeridi hem toplanmış hem genişletilmiş
+ * (`data-expanded="true"`) yığında aşılmaz. Diğer durumlar sonner varsayılanı.
+ */
+export function toastVisibleCount(state: { modalOpen: boolean; belowDesktop: boolean }): number {
+  return state.modalOpen && state.belowDesktop ? 1 : TOAST_VISIBLE_DEFAULT
+}
+
 /** Duyuru evresi: modal oturumu başına en çok bir kez `announcing` (#1318). */
 export type HintPhase = "idle" | "announcing" | "spent"
 

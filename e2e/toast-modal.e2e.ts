@@ -275,3 +275,40 @@ for (const height of [844, 667]) {
     }
   })
 }
+
+test("390px: üç toast, palet açık — tek toast görünür, şerit toplanmış ve genişletilmiş hâlde tutar (#1454)", async ({ page }) => {
+  await openAccount(page, 390)
+  // Modal kapalıyken üç toast: palet açılınca üst şeride taşınıp teke inmeli.
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Kopyala", exact: true }).click()
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(3, { timeout: 1500 })
+  const dialog = await openPalette(page)
+  const toasts = page.locator("[data-sonner-toast]")
+  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1, { timeout: 1500 })
+  await expect(page.locator('[data-sonner-toast][data-visible="false"]')).toHaveCount(2, { timeout: 1500 })
+  // Fare toast'ın üstünde değil (#1457): önce toplanmış hâl. Giriş/yerleşim animasyonları bitsin.
+  await expect
+    .poll(() => toasts.evaluateAll((els) => els.every((el) => el.getAnimations().every((a) => a.playState === "finished"))))
+    .toBe(true)
+  const visible = page.locator('[data-sonner-toast][data-visible="true"]')
+  await expect(visible).toHaveAttribute("data-expanded", "false")
+  const search = (await dialog.getByRole("combobox").boundingBox())!
+  const collapsed = (await visible.boundingBox())!
+  expect(collapsed.y + collapsed.height).toBeLessThanOrEqual(100)
+  expect(collapsed.y + collapsed.height).toBeLessThanOrEqual(search.y)
+  expect(intersects(collapsed, search)).toBe(false)
+  // Genişletilmiş hâl (fare/odak): görünür toast yine şeridi aşmamalı.
+  await visible.hover()
+  await expect(visible).toHaveAttribute("data-expanded", "true")
+  // Genişletilmiş yığında `transform` geçişi bitmeyebilir; bu yüzden yerleşim ~1 sn boyunca
+  // örneklenir: her örnekte alt kenar şeritte, arama kutusuyla kesişme yok.
+  for (let i = 0; i < 10; i++) {
+    const expanded = (await visible.boundingBox())!
+    expect(expanded.y + expanded.height).toBeLessThanOrEqual(100)
+    expect(intersects(expanded, search)).toBe(false)
+    await page.waitForTimeout(100)
+  }
+  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1, { timeout: 1500 })
+  // Alt+T köprüsü tek görünür toast'la da odağı toast'a götürür.
+  await page.keyboard.press("Alt+KeyT")
+  await expect.poll(() => page.evaluate((sel) => document.activeElement?.closest(sel) != null, TOASTER)).toBe(true)
+})
