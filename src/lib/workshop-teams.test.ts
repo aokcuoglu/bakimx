@@ -298,9 +298,9 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
     return {
       ...base,
       user: {
-        findFirst: async () => {
-          if (!inviter) return null
-          if (!(inviter.isActive ?? true)) return null
+        findFirst: async ({ where }: { where: { id: string; isActive: boolean } }) => {
+          if (!inviter || where.id !== "u-own" && where.id !== "u-mgr" && where.id !== "u-x") return null
+          if (!(inviter.isActive ?? true) || where.isActive !== true) return null
           return {
             role: inviter.role,
             workshopId: inviter.workshopId ?? "w1",
@@ -311,8 +311,10 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
         },
       },
       workshopMembership: {
-        findFirst: async ({ where }: { where: { isActive: boolean } }) =>
-          membership && membership.isActive === where.isActive ? { role: membership.role } : null,
+        findFirst: async ({ where }: { where: { userId: string; workshopId: string; isActive: boolean } }) =>
+          membership && where.userId.startsWith("u-") && where.workshopId === "w1" && membership.isActive === where.isActive
+            ? { role: membership.role }
+            : null,
       },
     } as unknown as Parameters<typeof assertInviterCanStillGrant>[0]
   }
@@ -369,6 +371,17 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
     )
   })
 
+  test("yansıma başka şubede, ekip bu atölyenin ve kısıtlıysa ekip izinleri sınanır", async () => {
+    const tx = inviteTx(
+      [restrictedTeam("Başka ad")],
+      { role: "manager", workshopId: "w2", teamPermissions: restrictedPerms },
+      { role: "manager", isActive: true },
+    )
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
   test("etkin üyelik yoksa (pasif ya da hiç) reddedilir", async () => {
     for (const membership of [{ role: "owner", isActive: false }, null]) {
       const tx = inviteTx(TEAMS, { role: "owner", workshopId: "w2" }, membership)
@@ -400,6 +413,14 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
     expect(body).toContain('"team_deleted"')
     expect(body).toContain("$transaction(")
     expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("tx.workshopTeam.delete("))
+  })
+  test("ekip atama yolları teamId yazmadan önce Workshop kilidini alır", () => {
+    const add = functionBody(teamsActions, "addTeamMembersAction")
+    expect(add.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
+    expect(add.indexOf("FOR UPDATE")).toBeLessThan(add.indexOf("tx.user.updateMany("))
+    const assign = functionBody(teamActions, "assignMemberTeamAction")
+    expect(assign.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
+    expect(assign.indexOf("FOR UPDATE")).toBeLessThan(assign.indexOf("tx.user.update("))
   })
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")

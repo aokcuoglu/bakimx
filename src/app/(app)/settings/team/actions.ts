@@ -10,6 +10,7 @@ import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import { parsePermissions, type Permission } from "@/lib/roles"
 import { assertCanGrantRole, assertCanGrantTeam, defaultTeamIdForRole, resolveRoleDestination } from "@/lib/workshop-teams"
+import { UserFacingError } from "@/lib/user-error"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import {
@@ -1102,7 +1103,16 @@ export async function assignMemberTeamAction(userId: string, teamId: string): Pr
     if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
       return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
     }
-    await prisma.user.update({ where: { id: userId }, data: { teamId: team.id } })
+    await prisma.$transaction(async (tx) => {
+      // Ekip silme ile serileşir (#1489): kilit altında ekibin varlığı yeniden sınanır.
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const stillThere = await tx.workshopTeam.findFirst({
+        where: { id: team.id, workshopId: user.workshopId },
+        select: { id: true },
+      })
+      if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
+      await tx.user.update({ where: { id: userId }, data: { teamId: team.id } })
+    })
     await AuditLogAction(
       user.workshopId,
       user.id,

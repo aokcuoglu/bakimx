@@ -7,7 +7,7 @@ import { z } from "zod/v4"
 import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
-import { userErrorMessage } from "@/lib/user-error"
+import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam } from "@/lib/rbac"
 import { PERMISSIONS, ROLE_PERMISSIONS, ROLE_RANK, parsePermissions } from "@/lib/roles"
 import { assertCanEditTeam, assertCanGrantTeam } from "@/lib/workshop-teams"
@@ -93,8 +93,9 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
   const { user } = gate.value
   try {
     assertCanManageTeam(user)
-    // Kabul/rol değişimi ile aynı Workshop kilidi: eşzamanlı bir atama, onDelete
-    // SetNull yüzünden yeni teamId'sini kaybetmesin; sayım kilit altında yinelenir.
+    // Kabul/rol değişimi/ekip atama ile aynı Workshop kilidi: atama yolları da
+    // kilidi alıp ekibin varlığını yeniden sınar, böylece silme ile atama
+    // serileşir ve onDelete SetNull yeni teamId'yi silemez; sayım kilit altında yinelenir.
     const outcome = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
       const team = await tx.workshopTeam.findFirst({
@@ -154,6 +155,12 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     }
     if (targets.length === 0) return { ok: false, error: "Eklenecek üye bulunamadı." }
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const stillThere = await tx.workshopTeam.findFirst({
+        where: { id: team.id, workshopId: user.workshopId },
+        select: { id: true },
+      })
+      if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
       await tx.user.updateMany({
         where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId },
         data: { teamId: team.id },

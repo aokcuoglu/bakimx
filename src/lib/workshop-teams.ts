@@ -114,7 +114,15 @@ export async function assertInviterCanStillGrant(
       select: { role: true },
     })
     if (!membership) throw new UserFacingError(INVITE_NO_LONGER_VALID)
-    actor = { role: membership.role, teamPermissions: null }
+    // Ekip ev atölyesine bağlı kalır ve şube geçişinde silinmez; bu atölyenin
+    // ekibiyse etkin yetki oradan gelir, değilse statik matris.
+    actor = {
+      role: membership.role,
+      teamPermissions:
+        inviter.team && inviter.team.workshopId === workshopId
+          ? parsePermissions(inviter.team.permissions)
+          : null,
+    }
   }
   const destination = await resolveRoleDestination(tx, workshopId, role)
   if (destination.permissions.some((permission) => !actorCan(actor, permission))) {
