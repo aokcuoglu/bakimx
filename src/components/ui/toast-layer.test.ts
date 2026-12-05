@@ -278,21 +278,45 @@ describe("toast kısayol ipucu ve yerleşim sorgusu (#1289)", () => {
   })
 })
 
-describe("toastPosition (#1318)", () => {
-  const cases: Array<[boolean, boolean, boolean, string]> = [
-    [false, false, false, "bottom-right"],
-    [false, true, false, "bottom-right"],
-    [false, false, true, "bottom-right"],
-    [true, true, false, "top-center"],
-    [true, true, true, "top-center"],
-    [true, false, false, "bottom-right"],
-    [true, false, true, "bottom-left"],
+const TOP = `calc(${TOAST_TOP_OFFSET_PX}px + env(safe-area-inset-top))`
+
+describe("toastPosition (#1318, #1332)", () => {
+  const cases: Array<[boolean, boolean, boolean, boolean, string]> = [
+    // modalOpen, belowDesktop, rightSheetOpen, bottomSheetOpen
+    [false, false, false, false, "bottom-right"],
+    [false, true, false, false, "bottom-right"],
+    [false, false, true, false, "bottom-right"],
+    [false, false, false, true, "bottom-right"],
+    [true, true, false, false, "top-center"],
+    [true, true, true, false, "top-center"],
+    [true, true, false, true, "top-center"],
+    [true, true, true, true, "top-center"],
+    [true, false, false, false, "bottom-right"],
+    [true, false, true, false, "bottom-left"],
+    [true, false, false, true, "top-right"],
+    [true, false, true, true, "top-left"],
   ]
-  for (const [modalOpen, belowDesktop, rightSheetOpen, expected] of cases) {
-    test(`modal=${modalOpen} küçük=${belowDesktop} sağSheet=${rightSheetOpen} → ${expected}`, () => {
-      expect(toastPosition({ modalOpen, belowDesktop, rightSheetOpen })).toBe(expected)
+  for (const [modalOpen, belowDesktop, rightSheetOpen, bottomSheetOpen, expected] of cases) {
+    test(`modal=${modalOpen} küçük=${belowDesktop} sağSheet=${rightSheetOpen} altSheet=${bottomSheetOpen} → ${expected}`, () => {
+      expect(toastPosition({ modalOpen, belowDesktop, rightSheetOpen, bottomSheetOpen })).toBe(expected)
     })
   }
+
+  test("alt Sheet bildirimi verilmezse eski davranış", () => {
+    expect(toastPosition({ modalOpen: true, belowDesktop: false, rightSheetOpen: true })).toBe("bottom-left")
+  })
+
+  test("ipucu hapı seçilen köşenin yanında, aynı kenarda", () => {
+    expect(toastHintAnchor("top-right")).toEqual({ right: "calc(24px + 356px + 8px)", top: TOP })
+    expect(toastHintAnchor("top-left")).toEqual({ left: "calc(24px + 356px + 8px)", top: TOP })
+  })
+
+  test("üst köşelerde ipucunun üst payı sonner'a verilen TOAST_TOP_OFFSET_PX'i izler", () => {
+    expect(TOP).toBe(`calc(${TOAST_TOP_OFFSET_PX}px + env(safe-area-inset-top))`)
+    for (const position of ["top-left", "top-right", "top-center"] as const) {
+      expect(toastHintAnchor(position).top).toBe(TOP)
+    }
+  })
 })
 
 describe("nextHintPhase (#1318)", () => {
@@ -324,7 +348,7 @@ describe("toastHintAnchor (#1318)", () => {
   test("ipucu ön toast'ın yanında: sağ altta solunda, sol altta sağında, üstte sağında", () => {
     expect(toastHintAnchor("bottom-right")).toEqual({ right: "calc(24px + 356px + 8px)", bottom: "24px" })
     expect(toastHintAnchor("bottom-left")).toEqual({ left: "calc(24px + 356px + 8px)", bottom: "24px" })
-    expect(toastHintAnchor("top-center")).toEqual({ left: "calc(50% + 178px + 8px)", top: "24px" })
+    expect(toastHintAnchor("top-center")).toEqual({ left: "calc(50% + 178px + 8px)", top: TOP })
   })
 
   test("telefon üst şeridi 100px = üst pay + toast azami 84px + 4px nefes", () => {

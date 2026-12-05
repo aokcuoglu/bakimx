@@ -46,11 +46,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
   const modalOpen = useModalOpen()
   const rightSheetOpen = useModalSideOpen("right")
+  const bottomSheetOpen = useModalSideOpen("bottom")
   const belowDesktop = useMediaQuery(TOAST_TOP_WHEN_MODAL_QUERY)
   const finePointer = useMediaQuery(TOAST_HINT_POINTER_QUERY)
   const wideEnough = useMediaQuery(TOAST_HINT_MIN_WIDTH_QUERY)
   const { toasts } = useSonner()
-  const position = toastPosition({ modalOpen, belowDesktop, rightSheetOpen })
+  const position = toastPosition({ modalOpen, belowDesktop, rightSheetOpen, bottomSheetOpen })
 
   // Toast patlaması yok (#1345): tekil başlıklı toast'ın yalnız ilki kalır.
   React.useEffect(() => {
@@ -69,7 +70,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         theme={theme as ToasterProps["theme"]}
         // <1024px'te açık Dialog/Sheet'in alt çubuğu ve alt nav toast'la aynı
         // bantta durur (#1208, #1289): modal açıkken toast'lar üste taşınır;
-        // ≥1024px'te sağ Sheet'in alt çubuğu için sola (#1318).
+        // ≥1024px'te Sheet kenarına göre köşe (#1318, #1332).
         position={position}
         mobileOffset={TOASTER_MOBILE_OFFSET}
         offset={TOASTER_TOP_OFFSET}
