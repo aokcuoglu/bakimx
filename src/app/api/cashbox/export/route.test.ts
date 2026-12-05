@@ -1,14 +1,20 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
 import { installTransparentMock } from "@/lib/testing/transparent-mock"
+import { UnauthenticatedError } from "@/lib/auth-errors"
+import { PermissionError } from "@/lib/rbac"
 
 /** `/api/cashbox/export` sözleşmesi (#1476): bilinmeyen tür 400, no-store, kesilme uyarısı. */
 
 let collectionRows: unknown[] = []
 let receivableRows: unknown[] = []
 const requestedLimits: number[] = []
+let authFailure: Error | null = null
 
 await installTransparentMock(mock, "@/lib/cashbox/feature-auth", {
-  requireAuth: async () => ({ workshopId: "ws-1" }),
+  requireAuth: async () => {
+    if (authFailure) throw authFailure
+    return { workshopId: "ws-1" }
+  },
 }, { beforeEach, afterAll })
 
 await installTransparentMock(mock, "@/lib/cashbox/queries", {
@@ -48,6 +54,7 @@ beforeEach(() => {
   collectionRows = []
   receivableRows = []
   requestedLimits.length = 0
+  authFailure = null
 })
 
 describe("GET /api/cashbox/export", () => {
@@ -97,5 +104,17 @@ describe("GET /api/cashbox/export", () => {
     const lines = (await res.text()).split("\r\n").filter(Boolean)
     expect(lines).toHaveLength(1 + 5000 + 1)
     expect(lines.at(-1)).toBe(NOTE)
+  })
+
+  it("kimlik kapısı tür doğrulamasından önce çalışır: oturumsuz + geçersiz type 401", async () => {
+    authFailure = new UnauthenticatedError()
+    const res = await call("?type=foo")
+    expect(res.status).toBe(401)
+  })
+
+  it("yetki kapısı tür doğrulamasından önce çalışır: yetkisiz + geçersiz type 403", async () => {
+    authFailure = new PermissionError("billing.manage")
+    const res = await call("?type=foo")
+    expect(res.status).toBe(403)
   })
 })
