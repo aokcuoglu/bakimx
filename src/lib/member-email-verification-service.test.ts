@@ -308,6 +308,7 @@ describe("onay", () => {
       workshopId: "w1",
       email: "ali@ornek.com",
       previousEmail: null,
+      selfInitiated: false,
     })
     expect(state.users.find((u) => u.id === "u1")!.email).toBe("ali@ornek.com")
     expect(state.rows).toHaveLength(0)
@@ -349,6 +350,7 @@ describe("onay", () => {
       tokenHash: "h-veli",
       expiresAt: memberEmailVerificationExpiry(),
       lastSentAt: null,
+      selfInitiated: false,
     })
     state.rows.push({
       id: "v-baska",
@@ -358,6 +360,7 @@ describe("onay", () => {
       tokenHash: "h-baska",
       expiresAt: memberEmailVerificationExpiry(),
       lastSentAt: null,
+      selfInitiated: false,
     })
     expect((await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).status).toBe("verified")
     expect(state.rows.map((r) => r.id)).toEqual(["v-baska"])
@@ -573,5 +576,48 @@ describe("başlatan tarafa göre e-posta metni (#1449)", () => {
     expect(mail.sent).toHaveLength(2)
     expect(mail.sent[1].html).toContain(SELF_INTRO)
     expect(mail.sent[1].html).not.toContain(WORKSHOP_INTRO)
+  })
+})
+
+describe("sahip bildirimi için selfInitiated (#1458)", () => {
+  const selfReq = { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" }
+
+  test("kendi isteği: onay selfInitiated döner ve denetim self: true taşır", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, initiatedBy: "self" }, deps)
+    expect(fake.state.rows[0].selfInitiated).toBe(true)
+    expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).toMatchObject({
+      status: "verified",
+      selfInitiated: true,
+    })
+    expect(fake.state.audits[0].metadataJson).toBe(
+      JSON.stringify({ email: "ali@ornek.com", username: "ali", self: true })
+    )
+  })
+
+  test("ekip paneli isteği kendi satırının üzerine yazarsa bayrak false olur", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, initiatedBy: "self" }, deps)
+    await requestMemberEmailVerification({ ...selfReq, email: "baska@ornek.com" }, deps)
+    expect(fake.state.rows[0].selfInitiated).toBe(false)
+    expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[1]), deps)).toMatchObject({
+      status: "verified",
+      selfInitiated: false,
+    })
+    expect(fake.state.audits[0].metadataJson).not.toContain("self")
+  })
+
+  test("yeniden gönderim bayrağı değiştirmez", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, initiatedBy: "self" }, deps)
+    fake.state.rows[0].lastSentAt = null
+    await resendMemberEmailVerification("u1", "Usta Oto", deps)
+    expect(fake.state.rows[0].selfInitiated).toBe(true)
   })
 })

@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { clientIpFromHeaders } from "@/lib/auth-login"
 import { CONFIRM_MEMBER_EMAIL_MESSAGES } from "@/lib/member-email-verification"
 import { confirmMemberEmailVerification } from "@/lib/member-email-verification-service"
+import { ownerNoticeAfterVerified, sendMemberEmailSelfAddedNotice } from "@/lib/member-email-self-added-notice"
 import { changeNoticeAfterVerified, sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 
 const bodySchema = z.object({ token: z.string().min(20).max(200) })
@@ -19,6 +20,7 @@ const bodySchema = z.object({ token: z.string().min(20).max(200) })
  *
  * #1448: onay bir DEĞİŞİKLİKSE eski adrese bildirim gider — kayıttan sonra,
  * en-iyi-çaba; gönderim hatası onayı geri almaz (fonksiyon fırlatmaz).
+ * #1458: adres üyenin kendi profilinden eklendiyse iş yeri sahiplerine bildirim gider (aynı ilke).
  */
 export async function POST(request: Request) {
   const ip = clientIpFromHeaders(request.headers)
@@ -48,6 +50,8 @@ export async function POST(request: Request) {
 
   const notice = changeNoticeAfterVerified(result)
   if (notice) await sendMemberEmailChangeNotice(notice)
+  const ownerNotice = ownerNoticeAfterVerified(result)
+  if (ownerNotice) await sendMemberEmailSelfAddedNotice(ownerNotice)
 
   revalidatePath("/settings/members-and-teams/members")
   // #1449: profilden eklenen adres onaylanınca profil sayfası da güncel görünsün.

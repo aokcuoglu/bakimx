@@ -33,6 +33,7 @@ test("üye e-postası doğrulama kayıtları Türkçe etiketlenir (#1447)", () =
 test("üye e-postası değiştirme ve kaldırma kayıtları Türkçe etiketlenir (#1448)", () => {
   expect(auditActionLabel("member_email_change_requested")).toBe("Ekip üyesi için e-posta değişikliği istendi")
   expect(auditActionLabel("member_email_removed")).toBe("Ekip üyesinin e-postası kaldırıldı")
+  expect(auditActionLabel("member_email_self_added_notice")).toBe("Kendi eklediği e-posta için sahip bildirimi gönderildi")
   expect(auditActionLabel("member_email_change_notice")).toBe("Üyenin eski e-posta adresine bildirim gönderildi")
   expect(communicationSubjectLabel("email", "member_email_change_notice")).toBe("E-posta · Üye E-posta Değişikliği Bildirimi")
 })

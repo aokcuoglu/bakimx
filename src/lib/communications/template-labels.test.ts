@@ -34,5 +34,6 @@ test("destekten üyeye e-posta eklendi bildirimi Türkçe etiketlenir (#1450)", 
 })
 
 test("üyenin eski adresine giden değişiklik bildirimi Türkçe etiketlenir (#1448)", () => {
+  expect(communicationTemplateLabel("member_email_self_added")).toBe("Üye Kendi E-postasını Ekledi")
   expect(communicationTemplateLabel("member_email_change_notice")).toBe("Üye E-posta Değişikliği Bildirimi")
 })

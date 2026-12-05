@@ -121,6 +121,12 @@ Sonucu her seferinde ayrı bir `workshop_user_email_notice` denetim satırına
   Başarısız deneme kiracının İletişim Kayıtları'nda `failed` olarak da görünür.
 - Alıcı okuması fırlarsa satır `recipients: 0, sent: 0` ile yazılır.
 
+Üyenin KENDİ profilinden eklediği adres doğrulanınca da (#1458) aynı sahip
+kümesine `member_email_self_added` şablonuyla bildirim gider
+(`src/lib/member-email-self-added-notice.ts`, sonuç `member_email_self_added_notice`
+denetim satırı); alıcı çözümü ve gönderim `member-email-notice.ts`'teki ortak
+`sendOwnerMemberEmailNotice` yardımcısındadır (#1459 aynısını kullanır).
+
 Ayrı bir iç yönetici e-postası bilinçli olarak yok: kayıt denetim sayfasında
 zaten okunabilir.
 

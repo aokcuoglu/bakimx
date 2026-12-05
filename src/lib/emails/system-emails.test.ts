@@ -10,6 +10,7 @@ import {
   addonCancellationClearedEmail,
   branchReopenedEmail,
   memberEmailAddedBySupportEmail,
+  memberEmailSelfAddedOwnerNoticeEmail,
   passwordResetEmail,
   verifyEmailEmail,
   memberEmailVerificationEmail,
@@ -343,6 +344,21 @@ test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML ka
   expect(built.html).toContain("Usta &lt;Oto&gt;")
   expect(built.html).toContain("Ali &lt;b&gt;Usta&lt;/b&gt;")
   expect(built.html).not.toContain("<b>Usta</b>")
+})
+
+test("memberEmailSelfAddedOwnerNoticeEmail: konu, kaçırma, ekip bağlantısı, destek ekibi ifadesi yok (#1458)", () => {
+  const built = memberEmailSelfAddedOwnerNoticeEmail({
+    workshopName: "Usta <Oto>",
+    memberLabel: "Ali <b>Usta</b>",
+    email: "ali@x.com",
+  })
+  expect(built.subject).toBe("Ekibinizdeki bir kullanıcı hesabına e-posta ekledi")
+  expect(built.html).toContain("kendi hesabına")
+  expect(built.html).toContain("/settings/members-and-teams/members")
+  expect(built.html).toContain("Usta &lt;Oto&gt;")
+  expect(built.html).toContain("Ali &lt;b&gt;Usta&lt;/b&gt;")
+  expect(built.html).not.toContain("<b>Usta</b>")
+  expect(built.html).not.toContain("destek ekibi tarafından")
 })
 
 test("branchReopenedEmail: konu, kaçırılmış adlar ve plan bağlantısı (#1216)", () => {
