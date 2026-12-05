@@ -387,11 +387,11 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
 
     // Kilit, son-sahip koruması ve Technician eşitlemesi konsolla ortak (#1491).
     await prisma.$transaction(async (tx) => {
-      await guardMemberRoleChangeTx(tx, { workshopId: user.workshopId, currentRole: target!.role, newRole })
+      const fresh = await guardMemberRoleChangeTx(tx, { workshopId: user.workshopId, userId, newRole })
       await dropForeignPendingEmailVerification(tx, userId)
       await tx.user.update({ where: { id: userId }, data: { role: newRole } })
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
-      await syncTechnicianRoleTx(tx, target!.technicianId, newRole)
+      await syncTechnicianRoleTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, role: newRole })
     })
     await AuditLogAction(
       user.workshopId,
@@ -699,11 +699,11 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
     }
 
     await prisma.$transaction(async (tx) => {
-      await guardMemberActiveChangeTx(tx, { workshopId: user.workshopId, role: target!.role, isActive })
+      const fresh = await guardMemberActiveChangeTx(tx, { workshopId: user.workshopId, userId, isActive })
       await dropForeignPendingEmailVerification(tx, userId)
       await tx.user.update({ where: { id: userId }, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
-      await syncTechnicianActiveTx(tx, target!.technicianId, isActive)
+      await syncTechnicianActiveTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, isActive })
     })
     await AuditLogAction(
       user.workshopId,

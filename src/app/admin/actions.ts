@@ -32,7 +32,7 @@ import {
 import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
-import { Prisma, type AcquisitionSource } from "@prisma/client"
+import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { clampPaidBranchSlots, currentPaidBranchSlots } from "@/lib/billing/branch-slots"
@@ -51,9 +51,11 @@ import {
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
+import { SeatLimitError } from "@/lib/rbac"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import {
   guardMemberActiveChangeTx,
+  LastActiveOwnerError,
   guardMemberRoleChangeTx,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
@@ -999,20 +1001,30 @@ export async function sendUserPasswordReset(workshopId: string, userId: string):
   return { ok: true }
 }
 
-/** Ortak kapıların fırlattığı iş kuralı hatalarını (son sahip, koltuk) sonuca çevirir; beklenmeyenler yeniden fırlar. */
+/** Ortak kapıların tipli iş kuralı hatalarını konsol diliyle sonuca çevirir (konsolda sahip "Yönetici"); diğer her hata yeniden fırlar. */
 function memberMutationFailure(e: unknown): Result {
-  if (e instanceof Error && !(e instanceof Prisma.PrismaClientKnownRequestError)) {
-    return { ok: false, error: e.message }
+  if (e instanceof LastActiveOwnerError) {
+    return {
+      ok: false,
+      error:
+        e.kind === "demote"
+          ? "İş yerinin son aktif yöneticisi düşürülemez."
+          : "İş yerinin son aktif yöneticisi devre dışı bırakılamaz.",
+    }
+  }
+  if (e instanceof SeatLimitError) {
+    return { ok: false, error: `İş yerinin koltuk limiti dolu (${e.used}/${e.limit}); önce ek koltuk tanımlayın.` }
   }
   throw e
 }
 
-/** Yönetim konsolundaki ekip satırı aksiyonları. Son aktif yönetici korunur;
- * tenant ve e-posta gereksinimleri sunucuda yeniden doğrulanır. */
+/** Yönetim konsolundaki ekip satırı aksiyonları. Kilit, son aktif yönetici
+ * koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortaktır
+ * (`@/lib/member-mutations`, #1491); e-posta gereksinimleri sunucuda yeniden doğrulanır. */
 export async function updateWorkshopUserRole(workshopId: string, userId: string, role: UserRole): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId || !userId || !ASSIGNABLE_ROLES.includes(role)) return { ok: false, error: "Geçersiz kullanıcı veya rol." }
-  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true, technicianId: true } })
+  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
   if (roleRequiresEmail(role) && !user.email) return { ok: false, error: `${ROLE_LABELS[role]} rolü için e-posta adresi zorunludur. Önce kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyin.` }
   if (user.role === role) {
@@ -1023,11 +1035,11 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
   try {
     await prisma.$transaction(async (tx) => {
       // Kilit, son-sahip koruması ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
-      await guardMemberRoleChangeTx(tx, { workshopId, currentRole: user.role, newRole: role, targetIsActive: user.isActive })
+      const fresh = await guardMemberRoleChangeTx(tx, { workshopId, userId: user.id, newRole: role })
       await dropForeignPendingEmailVerification(tx, user.id)
       await tx.user.update({ where: { id: user.id }, data: { role } })
       await syncMembershipRole(tx, { userId: user.id, workshopId, role })
-      await syncTechnicianRoleTx(tx, user.technicianId, role)
+      await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, role })
     })
   } catch (e) {
     return memberMutationFailure(e)
@@ -1040,7 +1052,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
 export async function setWorkshopUserActive(workshopId: string, userId: string, isActive: boolean): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
-  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true, technicianId: true } })
+  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
   if (user.isActive === isActive) {
     // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
@@ -1050,11 +1062,11 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
   try {
     await prisma.$transaction(async (tx) => {
       // Kilit, son-sahip koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
-      await guardMemberActiveChangeTx(tx, { workshopId, role: user.role, isActive })
+      const fresh = await guardMemberActiveChangeTx(tx, { workshopId, userId: user.id, isActive })
       await dropForeignPendingEmailVerification(tx, user.id)
       await tx.user.update({ where: { id: user.id }, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
-      await syncTechnicianActiveTx(tx, user.technicianId, isActive)
+      await syncTechnicianActiveTx(tx, { workshopId, technicianId: fresh.technicianId, isActive })
     })
   } catch (e) {
     return memberMutationFailure(e)

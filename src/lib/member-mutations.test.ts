@@ -6,10 +6,17 @@ import {
   syncTechnicianRoleTx,
 } from "./member-mutations"
 import { SeatLimitError } from "./rbac"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { LastActiveOwnerError } from "./member-mutations"
+
+const OWNER = { role: "owner", isActive: true, technicianId: null }
 
 type Calls = { locked: string[]; techUpdates: unknown[] }
 
-function fakeTx(opts: { activeOwners?: number; activeUsers?: number; seatLimit?: number } = {}) {
+function fakeTx(
+  opts: { activeOwners?: number; activeUsers?: number; seatLimit?: number; target?: { role: string; isActive: boolean; technicianId: string | null } } = {}
+) {
   const calls: Calls = { locked: [], techUpdates: [] }
   const tx = {
     $queryRaw: async (_s: TemplateStringsArray, ...v: unknown[]) => {
@@ -17,6 +24,8 @@ function fakeTx(opts: { activeOwners?: number; activeUsers?: number; seatLimit?:
       return []
     },
     user: {
+      findUnique: async (args: { where: { id: string } }) =>
+        args.where.id === "u2" ? { role: "usta", isActive: true, technicianId: null } : (opts.target ?? { role: "usta", isActive: true, technicianId: "t1" }),
       count: async (args: { where: { role?: string } }) =>
         args.where.role === "owner" ? (opts.activeOwners ?? 2) : (opts.activeUsers ?? 1),
     },
@@ -34,7 +43,7 @@ function fakeTx(opts: { activeOwners?: number; activeUsers?: number; seatLimit?:
       }),
     },
     technician: {
-      update: async (args: unknown) => {
+      updateMany: async (args: unknown) => {
         calls.techUpdates.push(args)
         return {}
       },
@@ -47,32 +56,31 @@ describe("guardMemberRoleChangeTx (#1491)", () => {
   test("atölye satırını kilitler", async () => {
     const { tx, calls } = fakeTx()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-    await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", currentRole: "manager", newRole: "usta" })
+    await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "usta" })
     expect(calls.locked).toEqual(["w1"])
   })
 
   test("son aktif sahibi düşürmeyi reddeder", async () => {
-    const { tx } = fakeTx({ activeOwners: 1 })
+    const { tx } = fakeTx({ activeOwners: 1, target: OWNER })
     await expect(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-      guardMemberRoleChangeTx(tx as any, { workshopId: "w1", currentRole: "owner", newRole: "manager" })
-    ).rejects.toThrow("Son sahibi")
+      guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "manager" })
+    ).rejects.toBeInstanceOf(LastActiveOwnerError)
   })
 
   test("birden çok sahip varken düşürmeye izin verir", async () => {
-    const { tx } = fakeTx({ activeOwners: 2 })
+    const { tx } = fakeTx({ activeOwners: 2, target: OWNER })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-    await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", currentRole: "owner", newRole: "manager" })
+    await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "manager" })
   })
 
   test("zaten pasif sahip için sayım atlanır", async () => {
-    const { tx } = fakeTx({ activeOwners: 1 })
+    const { tx } = fakeTx({ activeOwners: 1, target: { ...OWNER, isActive: false } })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
     await guardMemberRoleChangeTx(tx as any, {
       workshopId: "w1",
-      currentRole: "owner",
+      userId: "u1",
       newRole: "manager",
-      targetIsActive: false,
     })
   })
 })
@@ -82,44 +90,90 @@ describe("guardMemberActiveChangeTx (#1491)", () => {
     const { tx } = fakeTx({ activeUsers: 1, seatLimit: 1 })
     await expect(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", role: "usta", isActive: true })
+      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: true })
     ).rejects.toBeInstanceOf(SeatLimitError)
   })
 
   test("koltuk varken yeniden aktifleştirmeye izin verir", async () => {
     const { tx } = fakeTx({ activeUsers: 1, seatLimit: 3 })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-    await guardMemberActiveChangeTx(tx as any, { workshopId: "w1", role: "usta", isActive: true })
+    await guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: true })
   })
 
   test("son aktif sahibi pasifleştirmeyi reddeder; pasifleştirme koltuk istemez", async () => {
-    const { tx } = fakeTx({ activeOwners: 1, activeUsers: 5, seatLimit: 1 })
+    const { tx } = fakeTx({ activeOwners: 1, activeUsers: 5, seatLimit: 1, target: OWNER })
     await expect(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", role: "owner", isActive: false })
-    ).rejects.toThrow("Son aktif sahibi")
+      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: false })
+    ).rejects.toBeInstanceOf(LastActiveOwnerError)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
-    await guardMemberActiveChangeTx(tx as any, { workshopId: "w1", role: "usta", isActive: false })
+    await guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u2", isActive: false })
   })
 })
 
 describe("Technician eşitlemesi (#1491)", () => {
-  test("pasifleştirme bağlı Technician'ı pasifleştirir", async () => {
+  test("pasifleştirme bağlı Technician'ı atölye filtresiyle pasifleştirir", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianActiveTx(tx, "t1", false)
-    expect(calls.techUpdates).toEqual([{ where: { id: "t1" }, data: { isActive: false } }])
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", isActive: false })
+    expect(calls.techUpdates).toEqual([{ where: { id: "t1", workshopId: "w1" }, data: { isActive: false } }])
   })
 
   test("rol değişimi Technician.role alanını eşitler", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianRoleTx(tx, "t1", "manager")
-    expect(calls.techUpdates).toEqual([{ where: { id: "t1" }, data: { role: "servis_danismani" } }])
+    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: "t1", role: "manager" })
+    expect(calls.techUpdates).toEqual([
+      { where: { id: "t1", workshopId: "w1" }, data: { role: "servis_danismani" } },
+    ])
   })
 
   test("bağlı Technician yoksa dokunmaz", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianActiveTx(tx, null, false)
-    await syncTechnicianRoleTx(tx, null, "usta")
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: null, isActive: false })
+    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: null, role: "usta" })
     expect(calls.techUpdates).toEqual([])
   })
+
+  test("başka atölyenin Technician satırı yazılmaz (workshopId süzgeci)", async () => {
+    // Gerçek süzgeç DB'de; burada sözleşme: yazım HER ZAMAN çağıranın workshopId'siyle sınırlı.
+    const rows = [{ id: "t1", workshopId: "wA", isActive: true }]
+    const tx = {
+      technician: {
+        updateMany: async (a: { where: { id: string; workshopId: string }; data: { isActive?: boolean } }) => {
+          for (const r of rows) {
+            if (r.id === a.where.id && r.workshopId === a.where.workshopId) Object.assign(r, a.data)
+          }
+        },
+      },
+    }
+    await syncTechnicianActiveTx(tx, { workshopId: "wB", technicianId: "t1", isActive: false })
+    expect(rows[0].isActive).toBe(true)
+  })
+})
+
+/**
+ * Çağrı yeri kapısı (#1491): dört action da kapıyı `tx.user.update`ten ÖNCE
+ * çağırmalı ve Technician eşitlemesini içermeli. Kör nokta: kaynak taraması.
+ */
+describe("çağrı yeri bağlantıları (#1491)", () => {
+  const SITES = [
+    { file: "src/app/(app)/settings/team/actions.ts", fn: "updateMemberRoleAction", guard: "guardMemberRoleChangeTx(tx,", sync: "syncTechnicianRoleTx(tx," },
+    { file: "src/app/(app)/settings/team/actions.ts", fn: "setMemberActiveAction", guard: "guardMemberActiveChangeTx(tx,", sync: "syncTechnicianActiveTx(tx," },
+    { file: "src/app/admin/actions.ts", fn: "updateWorkshopUserRole", guard: "guardMemberRoleChangeTx(tx,", sync: "syncTechnicianRoleTx(tx," },
+    { file: "src/app/admin/actions.ts", fn: "setWorkshopUserActive", guard: "guardMemberActiveChangeTx(tx,", sync: "syncTechnicianActiveTx(tx," },
+  ]
+  for (const { file, fn, guard, sync } of SITES) {
+    test(`${fn} kapıyı kullanıcı yazımından önce çağırır ve Technician'ı eşitler`, () => {
+      const src = readFileSync(join(process.cwd(), file), "utf8")
+      const start = src.indexOf(`export async function ${fn}(`)
+      expect(start).toBeGreaterThan(-1)
+      const next = src.indexOf("\nexport ", start + 1)
+      const body = src.slice(start, next === -1 ? undefined : next)
+      const g = body.indexOf(guard)
+      const u = body.indexOf("tx.user.update(")
+      expect(g).toBeGreaterThan(-1)
+      expect(u).toBeGreaterThan(-1)
+      expect(g).toBeLessThan(u)
+      expect(body).toContain(sync)
+    })
+  }
 })
