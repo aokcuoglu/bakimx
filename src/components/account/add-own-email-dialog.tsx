@@ -12,6 +12,7 @@ import {
   type AddOwnEmailFormValues,
 } from "@/lib/validations/member-email"
 import { addOwnEmailAction } from "@/app/(app)/account/actions"
+import { WRONG_CURRENT_PASSWORD } from "@/lib/member-email-rules"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -55,9 +56,15 @@ export function AddOwnEmailDialog({
       try {
         const res = await addOwnEmailAction(values.email, values.currentPassword)
         if (!res.ok) {
-          setError(res.error || GENERIC_ACTION_ERROR)
-          // Yanlış şifre tekrar yazılmalı; adres yerinde kalır.
+          // Şifre her hatada temizlenir ve yeniden yazılmak üzere odaklanır; adres yerinde kalır.
           form.setValue("currentPassword", "")
+          if (res.error === WRONG_CURRENT_PASSWORD) {
+            // Alana bağlı hata: FormMessage aria-describedby ile duyurulur.
+            form.setError("currentPassword", { message: res.error })
+          } else {
+            setError(res.error || GENERIC_ACTION_ERROR)
+          }
+          form.setFocus("currentPassword")
           return
         }
         if (res.emailDelivered === false) {
@@ -87,7 +94,8 @@ export function AddOwnEmailDialog({
           <DialogTitle>E-posta ekle</DialogTitle>
           <DialogDescription>
             Girdiğiniz adrese doğrulama bağlantısı gönderilir; tıkladığınızda adres hesabınıza
-            bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir.
+            bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir. Güvenlik için
+            mevcut şifrenizi girmeniz gerekir.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -109,7 +117,7 @@ export function AddOwnEmailDialog({
                       autoFocus
                       type="email"
                       inputMode="email"
-                      autoComplete="email"
+                      autoComplete="off"
                       placeholder="ornek@eposta.com"
                     />
                   </FormControl>

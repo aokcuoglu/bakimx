@@ -73,3 +73,36 @@ export function evaluateAddOwnEmail({ user, emailOwner, hasLiveInvite }: AddOwnE
   if (hasLiveInvite) return MEMBER_EMAIL_OWN_PENDING_INVITE
   return null
 }
+
+export const MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION = "Destek oturumunda e-posta işlemi yapılamaz."
+export const MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE = "Önce şifrenizi değiştirin."
+
+export type OwnEmailSelfServiceSession = {
+  /** Destek (impersonation) oturumunda gerçek yöneticinin kimliği. */
+  impersonatorAdminId?: string | null
+  mustChangePassword: boolean
+  /** Oturum kullanıcısının ŞU ANKİ `User.email`'i. */
+  email: string | null
+}
+
+/**
+ * Profildeki e-posta işlemleri (ekle / yeniden gönder / iptal) bu oturumda
+ * yapılabilir mi? (#1449) Engel varsa Türkçe mesaj, yoksa `null`.
+ *
+ * - Destek oturumu: adres kullanıcının kimliğidir; destek personeli onun yerine
+ *   hesaba adres bağlayamaz.
+ * - Geçici şifreli hesap: `requireIdentity()` `mustChangePassword`'u denetlemez,
+ *   layout yalnız şifre formunu gösterse de action doğrudan çağrılabilir.
+ * - E-postası olan hesap: profil akışı yalnız EKLEMEdir. Sahibin başlattığı
+ *   adres değişikliği (#1448) bekliyorsa onu kullanıcı buradan yeniden
+ *   gönderemez ya da iptal edemez.
+ */
+export function evaluateOwnEmailSelfServiceBlock(session: OwnEmailSelfServiceSession): string | null {
+  if (session.impersonatorAdminId) return MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION
+  if (session.mustChangePassword) return MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE
+  if (session.email) return MEMBER_EMAIL_OWN_ALREADY_SET
+  return null
+}
+
+/** Profilden e-posta eklerken mevcut şifre yanlışsa; diyalog bu metni şifre alanına bağlar (#1449). */
+export const WRONG_CURRENT_PASSWORD = "Mevcut şifreniz hatalı."

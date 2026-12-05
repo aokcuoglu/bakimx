@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   evaluateAddMemberEmail,
   evaluateAddOwnEmail,
+  evaluateOwnEmailSelfServiceBlock,
   memberEmailConflictMessage,
   MEMBER_EDIT_FORBIDDEN,
   MEMBER_EMAIL_ALREADY_SET,
@@ -11,8 +12,11 @@ import {
   MEMBER_EMAIL_OWN_ALREADY_SET,
   MEMBER_EMAIL_OWN_PENDING_INVITE,
   MEMBER_EMAIL_SELF,
+  MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION,
+  MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE,
   type AddMemberEmailInput,
   type AddOwnEmailInput,
+  type OwnEmailSelfServiceSession,
 } from "@/lib/member-email-rules"
 
 const base: AddMemberEmailInput = {
@@ -124,5 +128,34 @@ describe("evaluateAddOwnEmail (#1449)", () => {
 
   test("iş yerinde aynı adrese canlı davet varsa yöneticiye yönlendirir", () => {
     expect(evaluateOwn({ hasLiveInvite: true })).toBe(MEMBER_EMAIL_OWN_PENDING_INVITE)
+  })
+})
+
+describe("evaluateOwnEmailSelfServiceBlock (#1449)", () => {
+  const session: OwnEmailSelfServiceSession = { impersonatorAdminId: undefined, mustChangePassword: false, email: null }
+
+  test("e-postasız, kendi oturumundaki kullanıcı engellenmez", () => {
+    expect(evaluateOwnEmailSelfServiceBlock(session)).toBeNull()
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, impersonatorAdminId: null })).toBeNull()
+  })
+
+  test("destek oturumu reddedilir (diğer engellerden önce)", () => {
+    expect(
+      evaluateOwnEmailSelfServiceBlock({
+        impersonatorAdminId: "admin-1",
+        mustChangePassword: true,
+        email: "ali@ornek.com",
+      })
+    ).toBe(MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION)
+  })
+
+  test("geçici şifreli hesap önce şifresini değiştirmeli", () => {
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, mustChangePassword: true, email: "ali@ornek.com" })).toBe(
+      MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE
+    )
+  })
+
+  test("e-postası olan hesap profil akışını kullanamaz (yalnız ekleme; sahibin değişikliği korunur)", () => {
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, email: "ali@ornek.com" })).toBe(MEMBER_EMAIL_OWN_ALREADY_SET)
   })
 })

@@ -3,14 +3,16 @@
 import bcrypt from "bcryptjs"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { requireIdentity, type AuthUser } from "@/lib/auth"
+import { requireIdentity } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { isInviteExpired } from "@/lib/invite"
 import {
   evaluateAddOwnEmail,
+  evaluateOwnEmailSelfServiceBlock,
   memberEmailConflictMessage,
   MEMBER_EMAIL_OWN_ALREADY_SET,
+  WRONG_CURRENT_PASSWORD,
 } from "@/lib/member-email-rules"
 import { MEMBER_EMAIL_VERIFICATION_NOT_FOUND } from "@/lib/member-email-verification"
 import {
@@ -126,20 +128,6 @@ const SELF_EMAIL_MAX_SENDS = 5
 const SELF_EMAIL_WINDOW_MS = 15 * 60_000
 const SELF_EMAIL_TOO_MANY = "Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin."
 
-/**
- * Kendi e-postasını ekleme/doğrulama hangi oturumda yapılamaz? (#1449)
- *
- * - Destek (impersonation) oturumu: adres kullanıcının kimliğidir; destek
- *   personeli onun yerine hesaba adres bağlayamaz.
- * - Geçici şifreli hesap: `requireIdentity()` `mustChangePassword`'u denetlemez,
- *   layout yalnız şifre formunu gösterse de action doğrudan çağrılabilir.
- */
-function emailSelfServiceBlock(user: AuthUser): string | null {
-  if (user.impersonatorAdminId) return "Destek oturumunda e-posta işlemi yapılamaz."
-  if (user.mustChangePassword) return "Önce şifrenizi değiştirin."
-  return null
-}
-
 function revalidateOwnEmail() {
   revalidatePath("/settings/account")
   revalidatePath("/settings/members-and-teams/members")
@@ -161,7 +149,8 @@ function revalidateOwnEmail() {
  */
 export async function addOwnEmailAction(email: string, currentPassword: string): Promise<EmailResult> {
   const user = await requireIdentity()
-  const blocked = emailSelfServiceBlock(user)
+  // Destek oturumu, geçici şifre ve e-postası olan hesap reddedilir (bkz. kural).
+  const blocked = evaluateOwnEmailSelfServiceBlock(user)
   if (blocked) return { ok: false, error: blocked }
 
   const parsed = addOwnEmailSchema.safeParse({ email, currentPassword })
@@ -180,7 +169,7 @@ export async function addOwnEmailAction(email: string, currentPassword: string):
   })
   if (!record) return { ok: false, error: "Hesabınız bulunamadı." }
   if (!(await bcrypt.compare(parsed.data.currentPassword, record.password))) {
-    return { ok: false, error: "Mevcut şifreniz hatalı." }
+    return { ok: false, error: WRONG_CURRENT_PASSWORD }
   }
 
   if (!(await rateLimit(`member-email-self:${user.id}`, SELF_EMAIL_MAX_SENDS, SELF_EMAIL_WINDOW_MS)).allowed) {
@@ -228,7 +217,8 @@ export async function addOwnEmailAction(email: string, currentPassword: string):
 /** Profilden eklenen, bekleyen e-posta doğrulaması için yeni bağlantı (#1449). */
 export async function resendOwnEmailVerificationAction(): Promise<EmailResult> {
   const user = await requireIdentity()
-  const blocked = emailSelfServiceBlock(user)
+  // Destek oturumu, geçici şifre ve e-postası olan hesap reddedilir (bkz. kural).
+  const blocked = evaluateOwnEmailSelfServiceBlock(user)
   if (blocked) return { ok: false, error: blocked }
 
   if (!(await rateLimit(`member-email-self:${user.id}`, SELF_EMAIL_MAX_SENDS, SELF_EMAIL_WINDOW_MS)).allowed) {
@@ -275,7 +265,8 @@ export async function resendOwnEmailVerificationAction(): Promise<EmailResult> {
 /** Profilden eklenen, bekleyen e-posta doğrulamasını iptal eder; bağlantı hemen ölür (#1449). */
 export async function cancelOwnEmailVerificationAction(): Promise<EmailResult> {
   const user = await requireIdentity()
-  const blocked = emailSelfServiceBlock(user)
+  // Destek oturumu, geçici şifre ve e-postası olan hesap reddedilir (bkz. kural).
+  const blocked = evaluateOwnEmailSelfServiceBlock(user)
   if (blocked) return { ok: false, error: blocked }
 
   const { email } = await cancelMemberEmailVerification(user.id)
