@@ -12,6 +12,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   branch_plan_healed: "Şube paketi hesaptan eşitlendi",
   branch_closed: "Şube kapatıldı",
   branch_reopened: "Şube yeniden açıldı",
+  branch_data_exported: "Şube verisi dışa aktarıldı",
   admin_extra_vin_quota_set: "Ek katalog kotası ayarlandı",
   admin_ocr_extra_scans_set: "Ek ruhsat okuma hakkı ayarlandı",
   admin_support_request_status: "Destek talebi durumu güncellendi",

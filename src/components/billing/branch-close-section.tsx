@@ -2,12 +2,14 @@
 
 import { useId, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { Download } from "lucide-react"
 import { toast } from "sonner"
 import { closeBranchAction } from "@/app/(app)/settings/plans/actions"
 import Link from "next/link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { addonRowId } from "@/lib/billing/addon-purchase"
+import { BRANCH_EXPORT_DATASETS, type BranchExportDataset } from "@/lib/validations/branch"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -24,6 +26,13 @@ export type BranchCloseSectionRow = {
     openProcurementOrders: number
     openDepotOrders: number
   }
+}
+
+const EXPORT_LABELS: Record<BranchExportDataset, string> = {
+  customers: "Müşteriler",
+  vehicles: "Araçlar",
+  orders: "İş emirleri",
+  cashbox: "Kasa hareketleri",
 }
 
 function blockerLines(row: BranchCloseSectionRow): string[] {
@@ -182,7 +191,8 @@ export function BranchCloseSection({
 
           <div className="space-y-2 text-sm text-muted-foreground">
             <p>
-              Şubenin kayıtları (iş emirleri, müşteriler, stok) silinmez ama şube kapalıyken görüntülenemez.
+              Şubenin kayıtları (iş emirleri, müşteriler, stok) silinmez ama şube kapalıyken görüntülenemez;
+              ihtiyacınız olan verileri kapatmadan önce indirin.
             </p>
             <p>
               Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
@@ -209,6 +219,26 @@ export function BranchCloseSection({
               <p>Ek şube hakkınız ücretlendirilmeye devam eder; boşalan hakla yeni şube açabilirsiniz.</p>
             )}
           </div>
+
+          {selected && !pending && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-foreground">Kapatmadan önce verileri indirin</p>
+              <p className="text-sm text-muted-foreground">
+                Her dosya yalnız bu şubenin kayıtlarını içerir. Dosyalar Excel’de açılır (CSV).
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {BRANCH_EXPORT_DATASETS.map((dataset) => (
+                  <Button key={dataset} asChild variant="outline">
+                    <a href={`/api/branches/${selected.id}/export?type=${dataset}`} download>
+                      <Download aria-hidden="true" />
+                      {EXPORT_LABELS[dataset]}
+                      <span className="sr-only"> CSV indir</span>
+                    </a>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {blocked && (
             <Alert variant="warning">
