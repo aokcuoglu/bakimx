@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { agingCustomerEntry } from "@/lib/cashbox/aging-customer"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { istanbulDayKey, istanbulDayStart, istanbulMonthStart, istanbulRecentDays } from "@/lib/istanbul-time"
 
@@ -27,6 +28,7 @@ export type RecentCollection = {
     lastName: string | null
     fullName: string | null
     companyName: string | null
+    contactName: string | null
     phone: string
   }
   serviceOrder: {
@@ -53,6 +55,7 @@ export type OpenReceivable = {
     lastName: string | null
     fullName: string | null
     companyName: string | null
+    contactName: string | null
     phone: string
   }
   vehicle: { plate: string; brand: string; model: string }
@@ -165,7 +168,7 @@ export async function getRecentCollections(
     where: { workshopId },
     include: {
       customer: {
-        select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true },
+        select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, contactName: true, phone: true },
       },
       serviceOrder: {
         select: {
@@ -195,6 +198,7 @@ export async function getRecentCollections(
       lastName: c.customer.lastName,
       fullName: c.customer.fullName,
       companyName: c.customer.companyName,
+      contactName: c.customer.contactName,
       phone: c.customer.phone,
     },
     serviceOrder: c.serviceOrder
@@ -218,7 +222,7 @@ export async function getOpenReceivables(workshopId: string, limit = 50): Promis
       items: { select: ORDER_TOTALS_ITEM_SELECT },
       intakeForm: {
         select: {
-          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true } },
+          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, contactName: true, phone: true } },
           vehicle: { select: { plate: true, brand: true, model: true } },
         },
       },
@@ -264,6 +268,7 @@ export async function getOpenReceivables(workshopId: string, limit = 50): Promis
         lastName: o.intakeForm.customer.lastName,
         fullName: o.intakeForm.customer.fullName,
         companyName: o.intakeForm.customer.companyName,
+        contactName: o.intakeForm.customer.contactName,
         phone: o.intakeForm.customer.phone,
       },
       vehicle: o.intakeForm.vehicle,
@@ -310,6 +315,7 @@ export type CollectionListRow = {
     lastName: string | null
     fullName: string | null
     companyName: string | null
+    contactName: string | null
     phone: string
   }
   serviceOrder: {
@@ -366,7 +372,7 @@ export async function getCollections(
     prisma.collectionPayment.findMany({
       where,
       include: {
-        customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true } },
+        customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, contactName: true, phone: true } },
         serviceOrder: {
           select: {
             id: true,
@@ -400,6 +406,7 @@ export async function getCollections(
         lastName: r.customer.lastName,
         fullName: r.customer.fullName,
         companyName: r.customer.companyName,
+        contactName: r.customer.contactName,
         phone: r.customer.phone,
       },
       serviceOrder: r.serviceOrder
@@ -422,6 +429,7 @@ export type CustomerBalanceRow = {
     lastName: string | null
     fullName: string | null
     companyName: string | null
+    contactName: string | null
     phone: string
   }
   ordersCount: number
@@ -484,6 +492,7 @@ export async function getCustomerBalances(workshopId: string): Promise<CustomerB
         lastName: c.lastName,
         fullName: c.fullName,
         companyName: c.companyName,
+        contactName: c.contactName,
         phone: c.phone,
       },
       ordersCount: orders.length,
@@ -555,7 +564,7 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
       items: { select: ORDER_TOTALS_ITEM_SELECT },
       intakeForm: {
         select: {
-          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true } },
+          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, contactName: true, phone: true } },
           vehicle: { select: { plate: true } },
         },
       },
@@ -582,9 +591,6 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
     "60+": { total: 0, customers: new Map() },
   }
 
-  const nameFor = (c: { type: string; firstName: string | null; lastName: string | null; fullName: string | null; companyName: string | null }) =>
-    c.type === "corporate" ? c.companyName || "—" : c.fullName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
-
   for (const order of orders) {
     const totals = calculateOrderTotalsFromMinimal(order.items, {
       discountAmount: order.discountAmount,
@@ -609,7 +615,7 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
     if (existing) {
       existing.amount += remaining
     } else {
-      buckets[bucket].customers.set(custId, { id: custId, name: nameFor(cust), phone: cust.phone, amount: remaining })
+      buckets[bucket].customers.set(custId, agingCustomerEntry(cust, remaining))
     }
   }
 
