@@ -271,6 +271,32 @@ export function addonCancellationClearedEmail(p: {
   }
 }
 
+/** Yönetim konsolundan bir üyeye e-posta eklendiğinde iş yeri sahiplerine giden
+ *  bilgi e-postası (#1450). Bu, doğrudan yazımın tespit kontrolüdür: e-posta
+ *  eklenen hesap şifre sıfırlamaya açılır, sahip haberdar olmalı. */
+export function memberEmailAddedBySupportEmail(p: {
+  workshopName: string
+  memberLabel: string
+  email: string
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const email = escapeHtml(p.email)
+  return {
+    subject: "Ekibinizdeki bir kullanıcıya e-posta eklendi",
+    html: renderEmailLayout({
+      heading: "Kullanıcıya e-posta eklendi",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının hesabına BakimX destek ekibi tarafından <strong>${email}</strong> e-posta adresi eklendi.</p>` +
+        `<p style="margin:0 0 12px;">Kullanıcı adıyla giriş aynen devam eder. Bu adres artık şifre sıfırlama bağlantısı alabilir ve e-posta gerektiren rollere atanabilir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/team` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
 export function passwordResetEmail(p: { resetUrl: string; firstName?: string }): BuiltEmail {
   const name = escapeHtml(p.firstName || "Yetkili")
   return {

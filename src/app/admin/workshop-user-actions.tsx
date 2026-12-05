@@ -1,13 +1,14 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { Check, Copy, KeyRound, Loader2, MoreHorizontal, ShieldCheck, UserRoundCheck, UserRoundX } from "lucide-react"
+import { Check, Copy, KeyRound, Loader2, MailPlus, MoreHorizontal, ShieldCheck, UserRoundCheck, UserRoundX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { UserRole } from "@prisma/client"
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/roles"
 import { sendUserPasswordReset, setWorkshopUserActive, updateWorkshopUserRole } from "@/app/admin/actions"
 import { toast } from "sonner"
+import { AddWorkshopUserEmailDialog } from "@/app/admin/add-workshop-user-email-dialog"
 
 /**
  * Destek müdahalesi (BAK-97): iş yeri detayında kullanıcı başına
@@ -67,11 +68,15 @@ export function WorkshopUserActions({
   workshopId, user, canManage, canSendReset,
 }: {
   workshopId: string
-  user: { id: string; email: string | null; isActive: boolean; role: UserRole }
+  user: { id: string; label: string; email: string | null; isActive: boolean; role: UserRole }
   canManage: boolean
   canSendReset: boolean
 }) {
   const [pending, startTransition] = useTransition()
+  // E-posta ekleme penceresi (#1450): her açılışta yeni `key` → form temiz
+  // başlar; kapanışta değişmez → kapanış animasyonu bozulmaz.
+  const [emailOpen, setEmailOpen] = useState(false)
+  const [emailDialogKey, setEmailDialogKey] = useState(0)
   const canReset = Boolean(canSendReset && user.email && user.isActive)
   const run = (work: () => Promise<{ ok: boolean; error?: string }>, success: string) => {
     startTransition(async () => {
@@ -82,6 +87,7 @@ export function WorkshopUserActions({
   }
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label="Kullanıcı işlemleri" disabled={pending}>
@@ -95,7 +101,8 @@ export function WorkshopUserActions({
         </DropdownMenuItem>
         {user.email && <DropdownMenuItem onSelect={() => { navigator.clipboard.writeText(user.email!); toast.success("E-posta kopyalandı") }}><Copy /> E-postayı kopyala</DropdownMenuItem>}
         <DropdownMenuSeparator />
-        {canManage && <><DropdownMenuSub>
+        {canManage && <>{!user.email && <DropdownMenuItem onSelect={() => { setEmailDialogKey((k) => k + 1); setEmailOpen(true) }}><MailPlus /> E-posta ekle</DropdownMenuItem>}
+        <DropdownMenuSub>
           <DropdownMenuSubTrigger><ShieldCheck /> Rolü değiştir</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-52">
             {ASSIGNABLE_ROLES.map((role) => <DropdownMenuItem key={role} disabled={role === user.role} onSelect={() => run(() => updateWorkshopUserRole(workshopId, user.id, role), `Rol “${ROLE_LABELS[role]}” olarak güncellendi`)}>{ROLE_LABELS[role]}</DropdownMenuItem>)}
@@ -106,5 +113,16 @@ export function WorkshopUserActions({
         </DropdownMenuItem></>}
       </DropdownMenuContent>
     </DropdownMenu>
+    {/* E-posta yazılınca da monte kalır: yenilenen satır pencereyi kapanış animasyonu ortasında sökmesin. */}
+    {canManage && (
+      <AddWorkshopUserEmailDialog
+        key={emailDialogKey}
+        open={emailOpen}
+        workshopId={workshopId}
+        user={{ id: user.id, label: user.label }}
+        onClose={() => setEmailOpen(false)}
+      />
+    )}
+    </>
   )
 }
