@@ -210,7 +210,10 @@ for (const height of [844, 667]) {
     const dialog = await openPalette(page)
     // `toast` API'si pencerede yok: kopyalama toast'ının başlığı uzatılıp açıklama eklenir;
     // kırpma kuralı DOM'daki metin uzunluğundan bağımsız olarak yüksekliği sınırlamalı.
-    await holdToast(page)
+    // Fare toast'ın üstünde OLMAMALI (#1457): üstündeyken sonner yığını açar
+    // (`data-expanded="true"`), kırpma kalkar ve yükseklik ilk ölçülen 34px'e sabitlenir;
+    // enjekte metin ölçüme hiç yansımaz. Toast 4 sn yaşar, ölçüm bu pencerede biter.
+    await page.mouse.move(195, height - 20)
     await page.evaluate(() => {
       const el = document.querySelector<HTMLElement>("[data-sonner-toast] [data-title]")
       if (el) el.textContent = "Uzun bir hata metni ".repeat(12)
@@ -228,9 +231,33 @@ for (const height of [844, 667]) {
     await expect
       .poll(() => page.locator("[data-sonner-toast]").first().evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
       .toBe(true)
+    const toastLoc = page.locator("[data-sonner-toast]").first()
+    await expect(toastLoc).toHaveAttribute("data-expanded", "false")
     const toastBox = await box(page, "[data-sonner-toast]")
     const searchBox = (await dialog.getByRole("combobox").boundingBox())!
     await expect(dialog).toBeVisible()
+    // Enjeksiyon sessizce etkisiz kalırsa (tek satırlık toast) test düşmeli (#1457):
+    // metin gerçekten uzun (kırpılmamış ≥ 3 satır) ve toast tek satırdan yüksek olmalı.
+    const measured = await toastLoc.evaluate((el) => {
+      const content = el.querySelector<HTMLElement>("[data-content]")!
+      const title = el.querySelector<HTMLElement>("[data-title]")!
+      const desc = el.querySelector<HTMLElement>("[data-description]")!
+      return {
+        titleClient: title.clientHeight,
+        titleScroll: title.scrollHeight,
+        descClient: desc.clientHeight,
+        descScroll: desc.scrollHeight,
+        contentClient: content.clientHeight,
+        lineClamp: getComputedStyle(title).webkitLineClamp,
+      }
+    })
+    expect(measured.titleScroll).toBeGreaterThan(40) // kırpılmamış başlık ≥ 3 satır
+    expect(toastBox.height).toBeGreaterThan(50) // tek satırlık toast ≈ 34px
+    // Kırpma tutuyor: başlık ≤ 2 satır, açıklama 1 satır, içerik ≤ 70px.
+    expect(measured.lineClamp).toBe("2")
+    expect(measured.titleClient).toBeLessThanOrEqual(40)
+    expect(measured.descClient).toBeLessThanOrEqual(20)
+    expect(measured.contentClient).toBeLessThanOrEqual(70)
     expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(searchBox.y)
     expect(intersects(toastBox, searchBox)).toBe(false)
     // Kırpma kapatma düğmesini ve 44px dokunma alanını kesmemeli (#1289).
