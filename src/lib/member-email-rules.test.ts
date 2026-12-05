@@ -58,11 +58,17 @@ describe("evaluateAddMemberEmail (#1442)", () => {
     ).toBe(MEMBER_EDIT_FORBIDDEN)
   })
 
-  test("eşit rütbe düzenlenebilir", () => {
+  test("eşit rütbe düzenlenemez (#1498); yönetici eşitine ekleyebilir", () => {
     expect(
       evaluate({
         actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
         target: { id: "m-2", role: "manager", email: null },
+      })
+    ).toBe(MEMBER_EDIT_FORBIDDEN)
+    expect(
+      evaluate({
+        actor: { id: "owner-1", role: "owner", workshopId: "ws-1" },
+        target: { id: "o-2", role: "owner", email: null },
       })
     ).toBeNull()
   })
