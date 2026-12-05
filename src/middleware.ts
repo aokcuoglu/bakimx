@@ -17,6 +17,7 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
+import { forwardedRequestHeaders } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
 // Two subdomains, one container (nginx preserves Host):
@@ -106,8 +107,19 @@ function clearBounceIfPresent(request: NextRequest, response: NextResponse): Nex
   return response
 }
 
+/**
+ * İstek yolunu sunucu bileşenlerine iletir (#1490): `(app)/layout.tsx` çerezdeki
+ * bayat rol yerine veritabanı rolüyle teknisyen kapısını uygular. Başlık her
+ * seferinde üzerine yazılır — istemci kaynaklı değer asla geçmez.
+ */
+function nextWithPathname(request: NextRequest): NextResponse {
+  return NextResponse.next({
+    request: { headers: forwardedRequestHeaders(request.headers, request.nextUrl.pathname) },
+  })
+}
+
 function continueToApp(request: NextRequest): NextResponse {
-  return clearBounceIfPresent(request, NextResponse.next())
+  return clearBounceIfPresent(request, nextWithPathname(request))
 }
 
 export async function middleware(request: NextRequest) {
@@ -144,12 +156,12 @@ export async function middleware(request: NextRequest) {
       if (pathname === "/login") {
         const session = await getSession()
         if (session?.userId) {
-          if (isForcedLogout(request)) return clearSession(NextResponse.next())
+          if (isForcedLogout(request)) return clearSession(nextWithPathname(request))
           const loginTarget = getAppHomeRoute(session.role, session.surface)
           return guardBounce(request, new URL(loginTarget, request.url))
         }
       }
-      return clearBounceIfPresent(request, NextResponse.next())
+      return clearBounceIfPresent(request, nextWithPathname(request))
     }
     const session = await getSession()
     if (!session?.userId) {
@@ -213,12 +225,12 @@ export async function middleware(request: NextRequest) {
     if (pathname === "/login") {
       const session = await getSession()
       if (session?.userId) {
-        if (isForcedLogout(request)) return clearSession(NextResponse.next())
+        if (isForcedLogout(request)) return clearSession(nextWithPathname(request))
         const loginTarget = getAppHomeRoute(session.role, session.surface)
         return guardBounce(request, `${APP_ORIGIN}${loginTarget}`)
       }
     }
-    return clearBounceIfPresent(request, NextResponse.next())
+    return clearBounceIfPresent(request, nextWithPathname(request))
   }
   // app path requested on the landing host → move it to the app host
   if (isKnownAppPath(pathname)) {
@@ -226,7 +238,7 @@ export async function middleware(request: NextRequest) {
   }
   // #1158: unknown path → Next renders not-found.tsx with HTTP 404 (no redirect
   // chain to /login, which Google reported as Soft 404 / redirected page).
-  return NextResponse.next()
+  return nextWithPathname(request)
 }
 
 export const config = {

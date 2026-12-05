@@ -17,6 +17,7 @@ let membershipQueries = 0
 let saves = 0
 let failSave = false
 let liveSession: Record<string, unknown> = {}
+let sessionRole: string | undefined
 
 await installTransparentMock(
   mock,
@@ -26,6 +27,7 @@ await installTransparentMock(
       liveSession = {
         userId: "user-1",
         workshopId: sessionWorkshopId,
+        ...(sessionRole ? { role: sessionRole } : {}),
         authenticatedAt: 123,
         authMethod: "google_sso",
         surface: "tenant",
@@ -144,7 +146,7 @@ test("çerez yazılamayan kapsamda (Server Component) eşitleme atlanır, kimlik
   expect(user?.workshopId).toBe("home")
 })
 
-test("etkin üyelikli şube çerezi eşitlenmez, şube kimliği korunur (#1229)", async () => {
+test("etkin üyelikli şube çerezinde şube kimliği korunur, yalnız bayat rol eşitlenir (#1229, #1490)", async () => {
   membershipActive = true
   sessionWorkshopId = "branch-2"
   saves = 0
@@ -152,6 +154,19 @@ test("etkin üyelikli şube çerezi eşitlenmez, şube kimliği korunur (#1229)"
   const user = await getCurrentUser()
   expect(user?.workshopId).toBe("branch-2")
   expect(user?.role).toBe("technician")
+  // Çerezdeki rol ("owner") üyelik rolünden ("technician") farklı: yalnız rol eşitlenir.
+  expect(saves).toBe(1)
+  expect(liveSession).toMatchObject({ workshopId: "branch-2", role: "technician" })
+})
+
+test("çerez rolü zaten çözülen rolle aynıysa çerez yazılmaz (#1490)", async () => {
+  membershipActive = true
+  sessionWorkshopId = "branch-2"
+  sessionRole = "technician"
+  saves = 0
+  const { getCurrentUser } = await import("./auth")
+  await getCurrentUser()
+  sessionRole = undefined
   expect(saves).toBe(0)
 })
 
@@ -166,6 +181,7 @@ function resetStale() {
   saves = 0
   failSave = false
   saveError = null
+  sessionRole = undefined
 }
 
 test("etkin üyelik ama KAPALI şube: ev atölyesi + staleClosedSession, çerez yazılmaz (#1229)", async () => {

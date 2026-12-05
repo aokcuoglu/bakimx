@@ -155,6 +155,34 @@ async function healStaleSessionCookie(
 }
 
 /**
+ * Çerezdeki `session.role` çözülen rolden farklıysa eşitler (#1490): rolü yükseltilen
+ * usta, çıkış yapmadan ofis adreslerine ulaşsın (middleware hızlı yolu çerezi okur).
+ * Sınırlar `healStaleSessionCookie` ile aynıdır: çerez yalnız Route Handler / Server
+ * Action'da yazılabilir, Server Component'te salt-okunur hatası yutulur. Teknisyen
+ * sayfaları API çağırdığı için eşitleme pratikte ilk çağrıda olur. Kapı kararı bu
+ * eşitlemeye bağlı DEĞİLDİR — layout veritabanı rolünü kendisi okur.
+ */
+async function healSessionRole(
+  session: { role?: string; save: () => Promise<void> },
+  resolvedRole: string,
+) {
+  if (session.role === resolvedRole) return
+  try {
+    session.role = resolvedRole
+    await session.save()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (
+      error instanceof Error &&
+      (error.name === "ReadonlyRequestCookiesError" || message.startsWith("Cookies can only be modified"))
+    ) {
+      return
+    }
+    console.error("[auth] oturum rolü eşitlenemedi", error)
+  }
+}
+
+/**
  * Etkin kullanıcı, ya da oturum yoksa null.
  *
  * DİKKAT — null "kimlik çözülemedi" demektir, "altyapı çökük" demek DEĞİLDİR.
@@ -218,6 +246,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
     if (membership?.isActive && membership.workshop.kind === "customer" && !membership.workshop.closedAt) {
       const base = toAuthUser(user, membership.workshop.kind, user.workshopId)
+      await healSessionRole(session, membership.role)
       return {
         ...base,
         workshopId: sessionWorkshopId,
@@ -233,6 +262,8 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     }
     // Kapanış dışı bayat çerez (üyelik kaldırıldı/pasif): ev atölyesine bir kez eşitle (#1229).
     await healStaleSessionCookie(session, user.workshopId, user.role)
+  } else {
+    await healSessionRole(session, user.role)
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)
