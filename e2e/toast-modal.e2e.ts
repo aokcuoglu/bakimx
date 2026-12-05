@@ -280,11 +280,11 @@ test("390px: üç toast, palet açık — tek toast görünür, şerit toplanmı
   await openAccount(page, 390)
   // Modal kapalıyken üç toast: palet açılınca üst şeride taşınıp teke inmeli.
   for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Kopyala", exact: true }).click()
-  await expect(page.locator("[data-sonner-toast]")).toHaveCount(3)
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(3, { timeout: 1500 })
   const dialog = await openPalette(page)
   const toasts = page.locator("[data-sonner-toast]")
-  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1)
-  await expect(page.locator('[data-sonner-toast][data-visible="false"]')).toHaveCount(2)
+  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1, { timeout: 1500 })
+  await expect(page.locator('[data-sonner-toast][data-visible="false"]')).toHaveCount(2, { timeout: 1500 })
   // Fare toast'ın üstünde değil (#1457): önce toplanmış hâl. Giriş/yerleşim animasyonları bitsin.
   await expect
     .poll(() => toasts.evaluateAll((els) => els.every((el) => el.getAnimations().every((a) => a.playState === "finished"))))
@@ -307,7 +307,7 @@ test("390px: üç toast, palet açık — tek toast görünür, şerit toplanmı
     expect(intersects(expanded, search)).toBe(false)
     await page.waitForTimeout(100)
   }
-  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1)
+  await expect(page.locator('[data-sonner-toast][data-visible="true"]')).toHaveCount(1, { timeout: 1500 })
   // Alt+T köprüsü tek görünür toast'la da odağı toast'a götürür.
   await page.keyboard.press("Alt+KeyT")
   await expect.poll(() => page.evaluate((sel) => document.activeElement?.closest(sel) != null, TOASTER)).toBe(true)
