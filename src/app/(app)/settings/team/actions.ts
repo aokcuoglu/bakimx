@@ -33,6 +33,7 @@ import {
   USERNAME_MIN_LENGTH,
 } from "@/lib/user-identity"
 import { generateTempPassword } from "@/lib/temp-password"
+import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
@@ -352,6 +353,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         }
       }
       await tx.user.update({ where: { id: userId }, data: { role: newRole } })
+      await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
           where: { id: target!.technicianId },
@@ -482,6 +484,7 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
         await assertSeatAvailableTx(tx, user.workshopId)
       }
       await tx.user.update({ where: { id: userId }, data: { isActive } })
+      await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
       if (target!.technicianId) {
         await tx.technician.update({ where: { id: target!.technicianId }, data: { isActive } })
       }
