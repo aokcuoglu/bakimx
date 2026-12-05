@@ -41,6 +41,7 @@ import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import {
   guardMemberActiveChangeTx,
   guardMemberRoleChangeTx,
+  writeMemberTx,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
 } from "@/lib/member-mutations"
@@ -418,8 +419,9 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         ? await resolveRoleDestination(tx, user.workshopId, newRole)
         : null
       if (destination) assertCanGrantTeam(user, destination.permissions)
-      await tx.user.update({
-        where: { id: userId },
+      await writeMemberTx(tx, {
+        workshopId: user.workshopId,
+        userId,
         data: destination ? { role: newRole, teamId: destination.teamId } : { role: newRole },
       })
       teamTo = destination ? destination.teamId : from.teamId
@@ -734,7 +736,7 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
     await prisma.$transaction(async (tx) => {
       const fresh = await guardMemberActiveChangeTx(tx, { workshopId: user.workshopId, userId, isActive })
       await dropForeignPendingEmailVerification(tx, userId)
-      await tx.user.update({ where: { id: userId }, data: { isActive } })
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
       await syncTechnicianActiveTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, isActive })
     })

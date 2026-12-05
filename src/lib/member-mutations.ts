@@ -57,14 +57,27 @@ async function assertNotLastActiveOwnerTx(tx: MemberTx, workshopId: string, kind
 
 /**
  * Kilit ALTINDA hedefin güncel halini okur: karar bayat okumaya dayanmaz.
- * `User.workshopId` şube geçişinde taşınır; okuma atölyeyle kapsanır. Çağıranların
- * sonraki `tx.user.update({ where: { id } })`i bu okumadan sonra gelir ve atölye
- * kilidi aynı atölyedeki eşzamanlı üye değişikliklerini sıraya dizdiği için güvenlidir.
+ * `User.workshopId` şube geçişinde taşınır; okuma atölyeyle kapsanır. Atölye kilidi
+ * yalnız BU atölyedeki eşzamanlı değişiklikleri sıraya dizer; şube geçişi hedef
+ * atölyeyi kilitler, yani okuma ile yazma arasında kullanıcı taşınabilir. Bu yüzden
+ * yazım `writeMemberTx` ile (`where: { id, workshopId }`) yapılır.
  */
 async function readTargetTx(tx: MemberTx, workshopId: string, userId: string): Promise<TargetRow> {
   const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true, teamId: true } })
   if (!row) throw new MemberTargetMissingError()
   return row
+}
+
+/**
+ * Kilit altındaki okumadan sonra kullanıcı satırını atölye süzgeciyle yazar;
+ * satır bu arada başka atölyeye taşındıysa (eşleşme 0) `MemberTargetMissingError`.
+ */
+export async function writeMemberTx(
+  tx: { user: { updateMany(args: { where: { id: string; workshopId: string }; data: Prisma.UserUncheckedUpdateManyInput }): Promise<{ count: number }> } },
+  args: { workshopId: string; userId: string; data: Prisma.UserUncheckedUpdateManyInput }
+): Promise<void> {
+  const { count } = await tx.user.updateMany({ where: { id: args.userId, workshopId: args.workshopId }, data: args.data })
+  if (count === 0) throw new MemberTargetMissingError()
 }
 
 /**
@@ -95,10 +108,10 @@ export async function guardMemberActiveChangeTx(
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
   const target = await readTargetTx(tx, args.workshopId, args.userId)
-  if (!args.isActive && target.role === "owner") {
+  if (!args.isActive && target.role === "owner" && target.isActive) {
     await assertNotLastActiveOwnerTx(tx, args.workshopId, "deactivate")
   }
-  if (args.isActive) await assertSeatAvailableTx(tx, args.workshopId)
+  if (args.isActive && !target.isActive) await assertSeatAvailableTx(tx, args.workshopId)
   return target
 }
 

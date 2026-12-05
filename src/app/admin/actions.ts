@@ -59,6 +59,7 @@ import {
   MemberTargetMissingError,
   LastActiveOwnerError,
   guardMemberRoleChangeTx,
+  writeMemberTx,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
 } from "@/lib/member-mutations"
@@ -1030,27 +1031,30 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
   const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
   if (roleRequiresEmail(role) && !user.email) return { ok: false, error: `${ROLE_LABELS[role]} rolü için e-posta adresi zorunludur. Önce kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyin.` }
-  if (user.role === role) {
-    // Aynı rolü yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
-    await prisma.$transaction((tx) => syncMembershipRole(tx, { userId: user.id, workshopId, role }))
-    return { ok: true }
-  }
   let previousRole: UserRole = user.role
+  let unchanged = false
   try {
     await prisma.$transaction(async (tx) => {
       // Kilit, son-sahip koruması ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
       const fresh = await guardMemberRoleChangeTx(tx, { workshopId, userId: user.id, newRole: role })
       previousRole = fresh.role
+      if (fresh.role === role) {
+        // Aynı rolü yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+        unchanged = true
+        await syncMembershipRole(tx, { userId: user.id, workshopId, role: fresh.role })
+        return
+      }
       await dropForeignPendingEmailVerification(tx, user.id)
       // #1489: rol değişince üye yeni rolün varsayılan ekibine taşınır.
-      const teamId = fresh.role === role ? fresh.teamId : await defaultTeamIdForRole(tx, workshopId, role)
-      await tx.user.update({ where: { id: user.id }, data: { role, teamId } })
+      const teamId = await defaultTeamIdForRole(tx, workshopId, role)
+      await writeMemberTx(tx, { workshopId, userId: user.id, data: { role, teamId } })
       await syncMembershipRole(tx, { userId: user.id, workshopId, role })
       await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, role })
     })
   } catch (e) {
     return memberMutationFailure(e)
   }
+  if (unchanged) return { ok: true }
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: previousRole, after: role }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
@@ -1061,23 +1065,26 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
   if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
   const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
-  if (user.isActive === isActive) {
-    // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
-    await prisma.$transaction((tx) => syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive }))
-    return { ok: true }
-  }
+  let unchanged = false
   try {
     await prisma.$transaction(async (tx) => {
       // Kilit, son-sahip koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
       const fresh = await guardMemberActiveChangeTx(tx, { workshopId, userId: user.id, isActive })
+      if (fresh.isActive === isActive) {
+        // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+        unchanged = true
+        await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive: fresh.isActive })
+        return
+      }
       await dropForeignPendingEmailVerification(tx, user.id)
-      await tx.user.update({ where: { id: user.id }, data: { isActive } })
+      await writeMemberTx(tx, { workshopId, userId: user.id, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
       await syncTechnicianActiveTx(tx, { workshopId, technicianId: fresh.technicianId, isActive })
     })
   } catch (e) {
     return memberMutationFailure(e)
   }
+  if (unchanged) return { ok: true }
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_active_changed", JSON.stringify({ isActive }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
