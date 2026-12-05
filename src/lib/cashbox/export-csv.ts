@@ -72,22 +72,26 @@ export function buildCashboxCsv(headers: readonly string[], rows: CsvCell[][]): 
 /** Liste dışa aktarma satır sınırı (tahsilatlar, açık alacaklar). */
 export const CASHBOX_EXPORT_LIMIT = 5000
 
-export const CASHBOX_EXPORT_TRUNCATED_NOTE = `Liste ${CASHBOX_EXPORT_LIMIT} satırla sınırlandı, dönemi daraltın`
+/** Tahsilat listesi dönemle süzülür; kesilince dönemi daraltmak işe yarar. */
+export const COLLECTIONS_TRUNCATED_NOTE = `Liste ${CASHBOX_EXPORT_LIMIT} satırla sınırlandı, dönemi daraltın`
+
+/** Açık alacakların dönem filtresi yok; tamamı yaşlandırma raporunda (sınırsız) görünür (#1480). */
+export const RECEIVABLES_TRUNCATED_NOTE = `Liste en yeni ${CASHBOX_EXPORT_LIMIT} açık alacakla sınırlandı, tümü için yaşlandırma raporunu kullanın`
 
 /** Sınırdan bir fazlası istenir (`limit + 1`); fazla satır varsa liste kesilmiştir. */
 export function applyExportLimit<T>(rows: T[], limit: number = CASHBOX_EXPORT_LIMIT): { rows: T[]; truncated: boolean } {
   return rows.length > limit ? { rows: rows.slice(0, limit), truncated: true } : { rows, truncated: false }
 }
 
-function withTruncationNote(rows: CsvCell[][], truncated: boolean): CsvCell[][] {
-  return truncated ? [...rows, [CASHBOX_EXPORT_TRUNCATED_NOTE]] : rows
+function withTruncationNote(rows: CsvCell[][], truncated: boolean, note: string): CsvCell[][] {
+  return truncated ? [...rows, [note]] : rows
 }
 
 export const collectionsCsv = (rows: CollectionListRow[], truncated = false): string =>
-  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.collections, withTruncationNote(rows.map(collectionCsvRow), truncated))
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.collections, withTruncationNote(rows.map(collectionCsvRow), truncated, COLLECTIONS_TRUNCATED_NOTE))
 
 export const receivablesCsv = (rows: OpenReceivable[], truncated = false): string =>
-  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.receivables, withTruncationNote(rows.map(receivableCsvRow), truncated))
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.receivables, withTruncationNote(rows.map(receivableCsvRow), truncated, RECEIVABLES_TRUNCATED_NOTE))
 
 export const agingCsv = (buckets: AgingBucket[]): string =>
   buildCashboxCsv(CASHBOX_EXPORT_HEADERS.aging, buckets.flatMap(agingCsvRows))

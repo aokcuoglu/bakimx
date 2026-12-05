@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs"
 import type { AgingBucket, CollectionListRow, OpenReceivable } from "@/lib/cashbox/queries"
 import {
   CASHBOX_EXPORT_HEADERS,
-  CASHBOX_EXPORT_TRUNCATED_NOTE,
+  COLLECTIONS_TRUNCATED_NOTE,
+  RECEIVABLES_TRUNCATED_NOTE,
   applyExportLimit,
   agingCsv,
   agingCsvRows,
@@ -153,7 +154,18 @@ describe("applyExportLimit (#1476)", () => {
 
   test("kesilmiş CSV son satırda uyarıyı taşır; yoksa taşımaz", () => {
     const cut = collectionsCsv([collection()], true)
-    expect(cut.trimEnd().split("\r\n").at(-1)).toBe(CASHBOX_EXPORT_TRUNCATED_NOTE)
-    expect(collectionsCsv([collection()]).includes(CASHBOX_EXPORT_TRUNCATED_NOTE)).toBe(false)
+    expect(cut.trimEnd().split("\r\n").at(-1)).toBe(COLLECTIONS_TRUNCATED_NOTE)
+    expect(collectionsCsv([collection()]).includes(COLLECTIONS_TRUNCATED_NOTE)).toBe(false)
+  })
+
+  test("alacak notu dönem önermez, yaşlandırma raporuna yönlendirir (#1480)", () => {
+    const cut = receivablesCsv([receivable()], true)
+    expect(cut.trimEnd().split("\r\n").at(-1)).toBe(RECEIVABLES_TRUNCATED_NOTE)
+    expect(RECEIVABLES_TRUNCATED_NOTE).not.toContain("dönem")
+    expect(RECEIVABLES_TRUNCATED_NOTE).toContain("yaşlandırma")
+    // `;` CSV ayracı: notta geçerse hücre tırnaklanır, düz metin olarak okunmaz.
+    for (const note of [COLLECTIONS_TRUNCATED_NOTE, RECEIVABLES_TRUNCATED_NOTE]) expect(note).not.toContain(";")
+    expect(cut.includes(COLLECTIONS_TRUNCATED_NOTE)).toBe(false)
+    expect(receivablesCsv([receivable()]).includes(RECEIVABLES_TRUNCATED_NOTE)).toBe(false)
   })
 })
