@@ -10,7 +10,7 @@ import { AuditLogAction } from "@/lib/audit"
 import { userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam } from "@/lib/rbac"
 import { PERMISSIONS, ROLE_PERMISSIONS, ROLE_RANK, parsePermissions } from "@/lib/roles"
-import { assertCanGrantTeam } from "@/lib/workshop-teams"
+import { assertCanEditTeam, assertCanGrantTeam } from "@/lib/workshop-teams"
 
 type Result = { ok: true; id?: string } | { ok: false; error: string } | GateOkFalse
 
@@ -45,9 +45,14 @@ export async function saveWorkshopTeamAction(input: {
     if (id) {
       const existing = await prisma.workshopTeam.findFirst({
         where: { id, workshopId: user.workshopId },
-        select: { id: true },
+        select: { id: true, permissions: true, members: { select: { role: true } } },
       })
       if (!existing) return { ok: false, error: "Ekip bulunamadı." }
+      assertCanEditTeam(
+        user,
+        parsePermissions(existing.permissions),
+        existing.members.map((member) => member.role),
+      )
       await prisma.workshopTeam.update({
         where: { id: existing.id },
         data: { name: name.data, description, permissions },
@@ -123,20 +128,23 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     if (targets.some((target) => ROLE_RANK[target.role] > ROLE_RANK[user.role])) {
       return { ok: false, error: "Bu kullanıcıyı düzenleme yetkiniz yok." }
     }
-    await prisma.user.updateMany({
-      where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId },
-      data: { teamId: team.id },
+    if (targets.length === 0) return { ok: false, error: "Eklenecek üye bulunamadı." }
+    await prisma.$transaction(async (tx) => {
+      await tx.user.updateMany({
+        where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId },
+        data: { teamId: team.id },
+      })
+      await tx.auditLog.createMany({
+        data: targets.map((target) => ({
+          workshopId: user.workshopId,
+          actorUserId: user.id,
+          entityType: "User",
+          entityId: target.id,
+          action: "member_team_assigned",
+          metadataJson: JSON.stringify({ teamId: team.id, teamName: team.name }),
+        })),
+      })
     })
-    for (const target of targets) {
-      await AuditLogAction(
-        user.workshopId,
-        user.id,
-        "User",
-        target.id,
-        "member_team_assigned",
-        JSON.stringify({ teamId: team.id, teamName: team.name }),
-      )
-    }
     revalidateTeams()
     return { ok: true, id: team.id }
   } catch (error) {

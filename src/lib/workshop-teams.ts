@@ -1,6 +1,7 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { UserFacingError } from "@/lib/user-error"
+import { assertCanModifyMember } from "@/lib/rbac"
 import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, actorCan, parsePermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
@@ -27,23 +28,64 @@ export function defaultTeamNameForRole(role: UserRole): string | null {
 }
 
 /**
- * Rolün varsayılan ekibinin id'si (#1489). Rol değişimi, yeni yerel üye ve davet
- * kabulü `User.teamId`'yi bununla yazar: ekipli üyede etkin yetki ekipten gelir,
- * rol yok sayılır. `owner` için ya da varsayılan ekip yoksa (silinmiş/yeniden
- * adlandırılmış) `null` — statik rol matrisi uygulanır. Sorgu atölyeye kapsanır.
+ * Rolün varsayılan ekibi ve o rolle gelecek etkin izinler (#1489). Rol değişimi,
+ * yeni yerel üye ve davet bunu kullanır: ekipli üyede etkin yetki ekipten gelir.
+ * `owner` için ya da varsayılan ekip yoksa (silinmiş/yeniden adlandırılmış)
+ * `teamId` null ve izinler statik rol matrisidir. Sorgu atölyeye kapsanır.
  */
+export async function resolveRoleDestination(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  workshopId: string,
+  role: UserRole,
+): Promise<{ teamId: string | null; permissions: readonly Permission[] }> {
+  const name = defaultTeamNameForRole(role)
+  const team = name
+    ? await tx.workshopTeam.findFirst({
+        where: { workshopId, name },
+        select: { id: true, permissions: true },
+      })
+    : null
+  if (!team) return { teamId: null, permissions: ROLE_PERMISSIONS[role] }
+  return { teamId: team.id, permissions: parsePermissions(team.permissions) }
+}
+
 export async function defaultTeamIdForRole(
   tx: Pick<Prisma.TransactionClient, "workshopTeam">,
   workshopId: string,
   role: UserRole,
 ): Promise<string | null> {
-  const name = defaultTeamNameForRole(role)
-  if (!name) return null
-  const team = await tx.workshopTeam.findFirst({
-    where: { workshopId, name },
-    select: { id: true },
-  })
-  return team?.id ?? null
+  return (await resolveRoleDestination(tx, workshopId, role)).teamId
+}
+
+/**
+ * Rol atama/oluşturma kapısı: rolün varsayılan ekibinin (yoksa statik matrisin)
+ * izinleri aktörün yetkisini aşıyorsa fırlatır. Yeni rolün ekibine taşınan üye
+ * o izinleri kazanır. Ekibin id'sini döndürür.
+ */
+export async function assertCanGrantRole(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  workshopId: string,
+  role: UserRole,
+): Promise<string | null> {
+  const destination = await resolveRoleDestination(tx, workshopId, role)
+  assertCanGrantTeam(actor, destination.permissions)
+  return destination.teamId
+}
+
+/**
+ * Ekip düzenleme kapısı: ekibin mevcut izinleri aktörün yetkisinde olmalı ve
+ * üyelerinden hiçbiri aktörden yüksek rütbeli olmamalı. Aksi halde `team.manage`
+ * taşıyan bir usta müdürlerin ekibini kısabilir/yeniden adlandırabilir.
+ */
+export function assertCanEditTeam(
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  existingPermissions: readonly Permission[],
+  memberRoles: readonly UserRole[],
+): void {
+  if (actor.role === "owner") return
+  for (const memberRole of memberRoles) assertCanModifyMember(actor.role, memberRole)
+  assertCanGrantTeam(actor, existingPermissions)
 }
 
 /**

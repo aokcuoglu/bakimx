@@ -93,6 +93,13 @@ export function assertCanAssignRole(actorRole: UserRole, targetRole: UserRole): 
   }
 }
 
+/** Aktörden yüksek rütbeli üyeye dokunulamaz (müdür → sahip gibi). */
+export function assertCanModifyMember(actorRole: UserRole, targetRole: UserRole): void {
+  if (ROLE_RANK[targetRole] > ROLE_RANK[actorRole]) {
+    throw new UserFacingError("Bu kullanıcıyı düzenleme yetkiniz yok.")
+  }
+}
+
 /** Active login seats for a workshop. */
 export function getActiveSeatCount(workshopId: string): Promise<number> {
   return prisma.user.count({ where: { workshopId, isActive: true } })

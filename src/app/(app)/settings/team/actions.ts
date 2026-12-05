@@ -9,12 +9,13 @@ import type { UserRole } from "@prisma/client"
 import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
 import { parsePermissions, type Permission } from "@/lib/roles"
-import { assertCanGrantTeam, defaultTeamIdForRole } from "@/lib/workshop-teams"
+import { assertCanGrantRole, assertCanGrantTeam, defaultTeamIdForRole, resolveRoleDestination } from "@/lib/workshop-teams"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import {
   assertCanManageTeam,
   assertCanAssignRole,
+  assertCanModifyMember,
   assertSeatAvailableTx,
   SeatLimitError,
   ROLE_LABELS,
@@ -160,6 +161,8 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
     const { email, role } = parsed.data
 
     assertCanAssignRole(user.role, role)
+    // Davet kabulü anlık görüntüdür: izin kapısı yalnız oluşturmada koşar (#1489).
+    await assertCanGrantRole(prisma, user, user.workshopId, role)
     if (user.email && email === user.email.toLowerCase()) return fail("Kendinizi davet edemezsiniz.")
 
     // Global e-mail uniqueness: an account can belong to only one workshop.
@@ -346,6 +349,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         role: true,
         email: true,
         technicianId: true,
+        teamId: true,
       },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
@@ -384,6 +388,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     // Lock the active-owner rows + re-count + update atomically so two concurrent
     // demotions can't both pass the check and leave the workshop ownerless.
     const demotingOwner = target!.role === "owner" && newRole !== "owner"
+    let teamTo = target!.teamId
     await prisma.$transaction(async (tx) => {
       // Lock the Workshop row so all owner/seat mutations serialize on one resource.
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
@@ -396,9 +401,19 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         }
       }
       await dropForeignPendingEmailVerification(tx, userId)
-      // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün ekibine taşı.
-      const teamId = await defaultTeamIdForRole(tx, user.workshopId, newRole)
-      await tx.user.update({ where: { id: userId }, data: { role: newRole, teamId } })
+      // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün
+      // ekibine taşı. Hedef ekibin izinleri atayanı aşıyorsa reddedilir. Aynı rol
+      // yeniden kaydedilirse ekibe dokunulmaz.
+      const roleChanged = target!.role !== newRole
+      const destination = roleChanged
+        ? await resolveRoleDestination(tx, user.workshopId, newRole)
+        : null
+      if (destination) assertCanGrantTeam(user, destination.permissions)
+      await tx.user.update({
+        where: { id: userId },
+        data: destination ? { role: newRole, teamId: destination.teamId } : { role: newRole },
+      })
+      teamTo = destination ? destination.teamId : target!.teamId
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
@@ -413,7 +428,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       "User",
       userId,
       "member_role_changed",
-      JSON.stringify({ from: target!.role, to: newRole })
+      JSON.stringify({ from: target!.role, to: newRole, teamFrom: target!.teamId, teamTo })
     )
     revalidateMembers()
     return { ok: true }
@@ -826,6 +841,7 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
     // Rol kapısı korunur: kimse kendinden yüksek rol atayamaz. `owner`/`manager`
     // zaten şemadan geçemez (e-posta zorunlu).
     assertCanAssignRole(user.role, role)
+    await assertCanGrantRole(prisma, user, user.workshopId, role)
 
     // Şifre yalnız BURADA düz metin olarak var: hash'i DB'ye, kendisi tek bir
     // cevapla arayüze gider. Hiçbir log/audit satırına yazılmaz.
@@ -1010,6 +1026,7 @@ export async function setMemberTechnicianAction(
       select: { id: true, workshopId: true, role: true },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
+    assertCanModifyMember(user.role, target!.role)
 
     // Teknicyen var ise, aynı workshop'a ait olduğunu doğrula.
     if (technicianId) {

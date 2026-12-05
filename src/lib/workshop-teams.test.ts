@@ -10,6 +10,9 @@ import {
   canSeedDefaultTeams,
   defaultTeamIdForRole,
   defaultTeamNameForRole,
+  assertCanEditTeam,
+  assertCanGrantRole,
+  resolveRoleDestination,
 } from "@/lib/workshop-teams"
 
 const source = (path: string) => readFileSync(join(import.meta.dir, "../..", path), "utf8")
@@ -88,13 +91,14 @@ describe("varsayılan ekip oluşturma yazma yolu (#736)", () => {
 
 
 /** `workshopTeam.findFirst` sahtesi: atölye + ada göre çözer, sorguyu kaydeder. */
-function fakeTx(teams: { id: string; workshopId: string; name: string }[]) {
+function fakeTx(teams: { id: string; workshopId: string; name: string; permissions?: string[] }[]) {
   const queries: { workshopId: string; name: string }[] = []
   const tx = {
     workshopTeam: {
       findFirst: async ({ where }: { where: { workshopId: string; name: string } }) => {
         queries.push(where)
-        return teams.find((t) => t.workshopId === where.workshopId && t.name === where.name) ?? null
+        const found = teams.find((t) => t.workshopId === where.workshopId && t.name === where.name)
+        return found ? { id: found.id, permissions: found.permissions ?? [] } : null
       },
     },
   }
@@ -102,8 +106,8 @@ function fakeTx(teams: { id: string; workshopId: string; name: string }[]) {
 }
 
 const TEAMS = [
-  { id: "t-mgr", workshopId: "w1", name: "Servis danışmanı" },
-  { id: "t-usta", workshopId: "w1", name: "Usta" },
+  { id: "t-mgr", workshopId: "w1", name: "Servis danışmanı", permissions: [...ROLE_PERMISSIONS.manager] },
+  { id: "t-usta", workshopId: "w1", name: "Usta", permissions: [...ROLE_PERMISSIONS.usta] },
   { id: "t-cirak", workshopId: "w1", name: "Çırak" },
   { id: "t-other", workshopId: "w2", name: "Usta" },
 ]
@@ -184,7 +188,12 @@ describe("ekip bağlama kablolaması (#1489)", () => {
   const teamActions = source("src/app/(app)/settings/team/actions.ts")
   const teamsActions = source("src/app/(app)/settings/members-and-teams/teams/actions.ts")
   test("rol değişimi, yerel üye, davet ve konsol defaultTeamIdForRole çağırır", () => {
-    expect(functionBody(teamActions, "updateMemberRoleAction")).toContain("defaultTeamIdForRole(")
+    expect(functionBody(teamActions, "updateMemberRoleAction")).toContain("resolveRoleDestination(")
+    expect(functionBody(teamActions, "updateMemberRoleAction")).toContain("assertCanGrantTeam(")
+    expect(functionBody(teamActions, "updateMemberRoleAction")).toContain("teamFrom")
+    expect(functionBody(teamActions, "inviteMemberAction")).toContain("assertCanGrantRole(")
+    expect(functionBody(teamActions, "createLocalMemberAction")).toContain("assertCanGrantRole(")
+    expect(functionBody(teamActions, "setMemberTechnicianAction")).toContain("assertCanModifyMember(")
     expect(functionBody(teamActions, "createLocalMemberAction")).toContain("defaultTeamIdForRole(")
     expect(source("src/app/invite/[token]/actions.ts")).toContain("defaultTeamIdForRole(")
     expect(source("src/app/admin/actions.ts")).toContain("defaultTeamIdForRole(")
@@ -201,5 +210,76 @@ describe("ekip bağlama kablolaması (#1489)", () => {
       expect(body).toContain("ROLE_RANK")
       expect(body).toContain("AuditLogAction(")
     }
+  })
+})
+
+describe("hedef rolün izinleri aktörü aşamaz (#1489)", () => {
+  const restrictedManager = {
+    role: "manager" as const,
+    teamPermissions: ROLE_PERMISSIONS.manager.filter((p) => p !== "cashbox.manage"),
+  }
+
+  test("rol değişiminde hedef ekip ve izinler çözülür", async () => {
+    const { tx } = fakeTx(TEAMS)
+    const dest = await resolveRoleDestination(tx, "w1", "manager")
+    expect(dest.teamId).toBe("t-mgr")
+    expect(dest.permissions).toContain("cashbox.manage")
+  })
+
+  test("ekip yoksa statik matris izinleri, owner için tam matris", async () => {
+    const { tx } = fakeTx([])
+    expect(await resolveRoleDestination(tx, "w1", "usta")).toEqual({
+      teamId: null,
+      permissions: ROLE_PERMISSIONS.usta,
+    })
+    expect((await resolveRoleDestination(tx, "w1", "owner")).teamId).toBeNull()
+  })
+
+  test("kısıtlı müdür bir üyeyi müdür rolüne yükseltemez", async () => {
+    const { tx } = fakeTx(TEAMS)
+    await expect(assertCanGrantRole(tx, restrictedManager, "w1", "manager")).rejects.toThrow(
+      "Kendi yetkiniz dışında",
+    )
+  })
+
+  test("ekip silinmişse statik matris sınanır", async () => {
+    const { tx } = fakeTx([])
+    await expect(assertCanGrantRole(tx, restrictedManager, "w1", "manager")).rejects.toThrow()
+    expect(await assertCanGrantRole(tx, restrictedManager, "w1", "cirak")).toBeNull()
+  })
+
+  test("yeterli yetkili aktör ve sahip geçer, ekip id döner", async () => {
+    const { tx } = fakeTx(TEAMS)
+    expect(await assertCanGrantRole(tx, { role: "owner" }, "w1", "manager")).toBe("t-mgr")
+    expect(await assertCanGrantRole(tx, { role: "manager" }, "w1", "usta")).toBe("t-usta")
+  })
+})
+
+describe("assertCanEditTeam (#1489)", () => {
+  const ustaWithTeamManage = {
+    role: "usta" as const,
+    teamPermissions: [...ROLE_PERMISSIONS.usta, "team.manage" as const],
+  }
+  test("ekibinde üstü rütbeli üye olan düzenleme reddedilir", () => {
+    expect(() =>
+      assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "manager"]),
+    ).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
+  })
+  test("mevcut izinleri aktörü aşan ekip düzenlenemez", () => {
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.manager, ["usta"])).toThrow(
+      "Kendi yetkiniz dışında",
+    )
+  })
+  test("sahip her zaman geçer; eşit rütbe ve izinde geçer", () => {
+    expect(() => assertCanEditTeam({ role: "owner" }, ROLE_PERMISSIONS.manager, ["manager"])).not.toThrow()
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "cirak"])).not.toThrow()
+  })
+})
+
+describe("assertCanModifyMember (#1489)", () => {
+  test("üstü rütbeye dokunulamaz (teknisyen bağlama dahil)", async () => {
+    const { assertCanModifyMember } = await import("@/lib/rbac")
+    expect(() => assertCanModifyMember("manager", "owner")).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
+    expect(() => assertCanModifyMember("manager", "usta")).not.toThrow()
   })
 })
