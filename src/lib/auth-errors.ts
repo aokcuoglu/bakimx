@@ -52,3 +52,18 @@ export function assertPasswordChanged(user: {
     throw new PasswordChangeRequiredError()
   }
 }
+
+/**
+ * Veritabanı rolü usta/çırak/personel olan kullanıcı, teknisyene açık olmayan bir
+ * `/api` ucuna (bayat yönetici çerezi dahil) istek attı (#1497). API'de 403.
+ * Doğrudan kimlik kapısını çağıran route'lar `code: "role_forbidden"` döner; kapıyı
+ * `gateActionError` üzerinden action'a devreden route'lar `permission_denied` döner.
+ * İkisi de 403'tür.
+ */
+export class TechnicianApiForbiddenError extends Error {
+  readonly code = "role_forbidden"
+  constructor() {
+    super("Bu işlem için yetkiniz yok.")
+    this.name = "TechnicianApiForbiddenError"
+  }
+}

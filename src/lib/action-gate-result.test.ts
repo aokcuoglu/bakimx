@@ -5,6 +5,7 @@ import {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
 } from "@/lib/auth-errors"
 import { BranchClosedError } from "@/lib/branches/branch-open"
@@ -17,6 +18,7 @@ const recognised: [string, unknown, string][] = [
   ["özellik kilidi", new PlanFeatureLockedError("vin"), "feature_locked"],
   ["geçici şifre", new PasswordChangeRequiredError(), "password_change_required"],
   ["iç hesap", new InternalWorkshopAccessError(), "internal_account"],
+  ["teknisyen API kapısı", new TechnicianApiForbiddenError(), "permission_denied"],
   ["koltuk sınırı", new SeatLimitError("starter", 1, 1), "seat_limit"],
 ]
 

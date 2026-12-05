@@ -406,3 +406,52 @@ test("istemcinin gönderdiği next-action başlığı ofis yolunu muaf TUTMAZ (#
   const { getCurrentUser } = await import("./auth")
   expect(await redirectTargetOf(getCurrentUser())).toBe("/technician")
 })
+
+// ---- #1497: /api teknisyen kapısı (veritabanı rolü) ----
+
+const API_PATH = "x-bakimx-api-pathname"
+
+test("api: DB'de usta, çerezde manager: ofis API'sinde TechnicianApiForbiddenError, teknisyen ucu geçer (#1497)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "manager"
+  dbRole = "usta"
+  const { requireBranchAuth, TechnicianApiForbiddenError } = await import("./auth")
+
+  for (const apiPath of ["/api/cashbox/export", "/api/settings/branding", "/api/branches"]) {
+    requestHeaders = new Headers({ [API_PATH]: apiPath })
+    await expect(requireBranchAuth()).rejects.toBeInstanceOf(TechnicianApiForbiddenError)
+  }
+  for (const apiPath of ["/api/technician/notifications", "/api/customers", "/api/orders/items"]) {
+    requestHeaders = new Headers({ [API_PATH]: apiPath })
+    expect((await requireBranchAuth()).role).toBe("usta")
+  }
+})
+
+test("api: çerezde usta, DB'de manager: ofis API'sine girer ve çerez eşitlenir (#1497)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "usta"
+  dbRole = "manager"
+  requestHeaders = new Headers({ [API_PATH]: "/api/cashbox/export" })
+  const { requireBranchAuth } = await import("./auth")
+  expect((await requireBranchAuth()).role).toBe("manager")
+  expect(saves).toBe(1)
+})
+
+test("api: getCurrentUser fırlatmaz; iç atölye muaf; başlıksız istek karar vermez (#1497)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  dbRole = "usta"
+  const { getCurrentUser, requireBranchAuth } = await import("./auth")
+
+  requestHeaders = new Headers({ [API_PATH]: "/api/cashbox/export" })
+  expect((await getCurrentUser())?.role).toBe("usta")
+
+  homeKind = "internal"
+  expect((await getCurrentUser())?.role).toBe("usta")
+  homeKind = "customer"
+
+  requestHeaders = new Headers()
+  expect((await requireBranchAuth()).role).toBe("usta")
+})

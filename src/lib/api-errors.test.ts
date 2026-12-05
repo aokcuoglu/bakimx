@@ -6,6 +6,7 @@ import {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
 } from "@/lib/auth-errors"
 import { PlanWriteLockedError } from "@/lib/plan"
@@ -42,6 +43,13 @@ describe("apiErrorResponse", () => {
     const internal = await read(new InternalWorkshopAccessError())
     expect(internal.status).toBe(403)
     expect(internal.body.code).toBe("internal_account")
+  })
+
+  test("TechnicianApiForbiddenError -> 403 role_forbidden (#1497)", async () => {
+    expect(await read(new TechnicianApiForbiddenError())).toEqual({
+      status: 403,
+      body: { error: "Bu işlem için yetkiniz yok.", code: "role_forbidden" },
+    })
   })
 
   test("UnauthenticatedError -> 401 with code, keeps the legacy message (#1224)", async () => {
