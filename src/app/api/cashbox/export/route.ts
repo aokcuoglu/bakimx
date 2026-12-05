@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { gateErrorResponse } from "@/lib/api-errors"
+import { assertCan } from "@/lib/rbac"
 import { requireAuth } from "@/lib/cashbox/feature-auth"
 import { getCollections, getOpenReceivables, getReceivableAging } from "@/lib/cashbox/queries"
 import { agingCsv, applyExportLimit, CASHBOX_EXPORT_LIMIT, collectionsCsv, receivablesCsv } from "@/lib/cashbox/export-csv"
@@ -11,6 +12,8 @@ const EXPORT_TYPES = ["collections", "receivables", "aging"] as const
 export async function GET(request: Request) {
   try {
     const user = await requireAuth()
+    // Okuma kapısı: salt-okunur atölye kendi kasasını indirebilir, ama izin şart (#1485).
+    assertCan(user, "cashbox.manage")
     const { searchParams } = new URL(request.url)
     const type = searchParams.get("type")
 
@@ -62,7 +65,10 @@ export async function GET(request: Request) {
     return new NextResponse(csv, { headers })
   } catch (error) {
     const gate = gateErrorResponse(error)
-    if (gate) return gate
+    if (gate) {
+      gate.headers.set("Cache-Control", "no-store")
+      return gate
+    }
     console.error("Export error:", error)
     return NextResponse.json({ error: "Dışa aktarma hatası" }, { status: 500 })
   }
