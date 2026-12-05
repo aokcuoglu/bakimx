@@ -225,13 +225,15 @@ describe("pending-cancellations (#1213)", () => {
 
 describe("parseMembershipDriftArgs", () => {
   test("varsayılan kuru çalıştırma", () => {
-    expect(parseMembershipDriftArgs([], [])).toEqual({ apply: false, error: null })
+    expect(parseMembershipDriftArgs([], [])).toEqual({ mode: "dry-run", error: null })
   })
-  test("--apply yazar", () => {
-    expect(parseMembershipDriftArgs([], ["--apply"])).toEqual({ apply: true, error: null })
+  test("--apply ve --audit modları", () => {
+    expect(parseMembershipDriftArgs([], ["--apply"])).toEqual({ mode: "apply", error: null })
+    expect(parseMembershipDriftArgs([], ["--audit"])).toEqual({ mode: "audit", error: null })
   })
-  test("konumsal argüman ve bilinmeyen bayrak reddedilir", () => {
-    expect(parseMembershipDriftArgs(["w1"], []).apply).toBeNull()
-    expect(parseMembershipDriftArgs([], ["--all"]).apply).toBeNull()
+  test("--audit + --apply, konumsal argüman ve bilinmeyen bayrak reddedilir", () => {
+    expect(parseMembershipDriftArgs([], ["--audit", "--apply"]).mode).toBeNull()
+    expect(parseMembershipDriftArgs(["w1"], []).mode).toBeNull()
+    expect(parseMembershipDriftArgs([], ["--all"]).mode).toBeNull()
   })
 })

@@ -987,7 +987,11 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
     const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
     if (owners <= 1) return { ok: false, error: "Son aktif yönetici farklı bir role alınamaz." }
   }
-  if (user.role === role) return { ok: true }
+  if (user.role === role) {
+    // Aynı rolü yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+    await prisma.$transaction((tx) => syncMembershipRole(tx, { userId: user.id, workshopId, role }))
+    return { ok: true }
+  }
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { role } })
     await syncMembershipRole(tx, { userId: user.id, workshopId, role })
@@ -1006,7 +1010,11 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
     const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
     if (owners <= 1) return { ok: false, error: "Son aktif yönetici pasifleştirilemez." }
   }
-  if (user.isActive === isActive) return { ok: true }
+  if (user.isActive === isActive) {
+    // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+    await prisma.$transaction((tx) => syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive }))
+    return { ok: true }
+  }
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { isActive } })
     await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })

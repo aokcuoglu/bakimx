@@ -53,31 +53,31 @@ describe("üyelik rol senkronu (#1443)", () => {
     const tx = fakeDb(memberships, users)
 
     // ekip ayarları: User.role + üyelik aynı işlemde
-    await tx.user.update({ where: { id: "a" }, data: { role: "technician" } })
-    await syncMembershipRole(tx, { userId: "a", workshopId: "w1", role: "technician" })
+    await tx.user.update({ where: { id: "a" }, data: { role: "usta" } })
+    await syncMembershipRole(tx, { userId: "a", workshopId: "w1", role: "usta" })
 
     await switchTo(tx, memberships, "a", "w2")
     await switchTo(tx, memberships, "a", "w1")
-    expect(users[0].role).toBe("technician")
+    expect(users[0].role).toBe("usta")
   })
 
   test("düzeltmesiz davranış: üyelik güncellenmezse yetki geri gelir (testin dişi var)", async () => {
     const memberships: M[] = [{ userId: "a", workshopId: "w1", role: "owner", isActive: true }]
     const users: U[] = [{ id: "a", workshopId: "w1", role: "owner", isActive: true }]
     const tx = fakeDb(memberships, users)
-    await tx.user.update({ where: { id: "a" }, data: { role: "technician" } })
+    await tx.user.update({ where: { id: "a" }, data: { role: "usta" } })
     await switchTo(tx, memberships, "a", "w1")
     expect(users[0].role).toBe("owner")
   })
 
   test("yükseltme üyeliğe de yazılır, başka atölyenin üyeliğine dokunmaz", async () => {
     const memberships: M[] = [
-      { userId: "a", workshopId: "w1", role: "technician", isActive: true },
-      { userId: "a", workshopId: "w2", role: "technician", isActive: true },
+      { userId: "a", workshopId: "w1", role: "usta", isActive: true },
+      { userId: "a", workshopId: "w2", role: "usta", isActive: true },
     ]
     const tx = fakeDb(memberships, [])
     await syncMembershipRole(tx, { userId: "a", workshopId: "w1", role: "manager" })
-    expect(memberships.map((m) => m.role)).toEqual(["manager", "technician"])
+    expect(memberships.map((m) => m.role)).toEqual(["manager", "usta"])
   })
 
   test("üyelik yoksa no-op (satır yaratılmaz)", async () => {
@@ -90,9 +90,9 @@ describe("üyelik rol senkronu (#1443)", () => {
 
   test("devre dışı bırakma yalnız o atölyenin üyeliğini pasifler", async () => {
     const memberships: M[] = [
-      { userId: "a", workshopId: "w1", role: "technician", isActive: true },
-      { userId: "b", workshopId: "w1", role: "technician", isActive: true },
-      { userId: "a", workshopId: "w2", role: "technician", isActive: true },
+      { userId: "a", workshopId: "w1", role: "usta", isActive: true },
+      { userId: "b", workshopId: "w1", role: "usta", isActive: true },
+      { userId: "a", workshopId: "w2", role: "usta", isActive: true },
     ]
     const tx = fakeDb(memberships, [])
     await syncMembershipActive(tx, { userIds: ["a"], workshopId: "w1", isActive: false })
