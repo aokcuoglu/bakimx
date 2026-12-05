@@ -1,4 +1,7 @@
 import { cache } from "react"
+import { headers } from "next/headers"
+import { redirect } from "next/navigation"
+import { PATHNAME_HEADER, technicianGateRedirect } from "@/lib/technician-route-gate"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
@@ -160,13 +163,22 @@ async function healStaleSessionCookie(
  * Sınırlar `healStaleSessionCookie` ile aynıdır: çerez yalnız Route Handler / Server
  * Action'da yazılabilir, Server Component'te salt-okunur hatası yutulur. Teknisyen
  * sayfaları API çağırdığı için eşitleme pratikte ilk çağrıda olur. Kapı kararı bu
- * eşitlemeye bağlı DEĞİLDİR — layout veritabanı rolünü kendisi okur.
+ * eşitlemeye bağlı DEĞİLDİR — kapı veritabanı rolünü kendisi okur.
+ *
+ * Yalnız çerezde rol ZATEN varsa eşitlenir: rolsüz oturum (ör. platform yöneticisi
+ * Google SSO, `admin/google/callback`) bilerek rolsüzdür; ona `User.role` yazmak
+ * `staff`/`usta` yöneticiyi middleware'de `/technician`'a kilitlerdi.
+ *
+ * Yarış (`healStaleSessionCookie` ile aynı, #1229): `save()` oturumu istek başında
+ * okunduğu hâliyle baştan mühürler; eşzamanlı bir çıkış ya da şube geçişi bir istek
+ * boyunca ezilebilir. Yalnız çerez bayatken olur ve yazılan rol DB'den çözülendir,
+ * yani yetki genişlemez.
  */
 async function healSessionRole(
   session: { role?: string; save: () => Promise<void> },
   resolvedRole: string,
 ) {
-  if (session.role === resolvedRole) return
+  if (!session.role || session.role === resolvedRole) return
   try {
     session.role = resolvedRole
     await session.save()
@@ -190,7 +202,7 @@ async function healSessionRole(
  * kesinti, o an sitede olan herkesi çıkışa yolluyordu. Artık DB hatası yukarı
  * fırlar ve hata sınırı "tekrar deneyin" ekranı gösterir.
  */
-export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthUser | null> {
+const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<AuthUser | null> {
   const state = await readSessionState()
   if (!state) return null
   const { session, overlay } = state
@@ -267,6 +279,40 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)
+})
+
+/**
+ * Teknisyen rota kapısı, sayfa render yolunda (#1490). Layout yumuşak gezinmede ve RSC
+ * isteklerinde yeniden render olmaz (Next yalnız değişen segmentten başlar) ve middleware
+ * çerezdeki bayat rolü okur; her sayfanın çağırdığı kimlik çözümlemesi bu yüzden kapıyı
+ * burada da uygular. `redirect()` fırlatır — çağrı `try` dışındadır.
+ *
+ * Bilinçli kararlar:
+ * - Server Action isteklerinde (`next-action` başlığı) karar verilmez: action'lar sayfa
+ *   yoluna POST eder ama kendi `requireWritableWorkshop(permission)` rol kapısından geçer;
+ *   `redirect` fırlatması `resolveGate`/`catch` sarmalayıcılarında yutulurdu.
+ * - Route Handler'larda yol başlığı yoktur (middleware `/api` dalında yazmaz) → karar yok.
+ * - Taklit ve iç atölye (satış danışmanı/yönetici) oturumları muaftır.
+ */
+async function enforceTechnicianPageGate(user: AuthUser | null) {
+  if (!user || !user.isActive || user.impersonatorAdminId) return
+  if (!isCustomerWorkshopKind(user.workshopKind)) return
+  let pathname: string | null = null
+  try {
+    const requestHeaders = await headers()
+    if (requestHeaders.has("next-action")) return
+    pathname = requestHeaders.get(PATHNAME_HEADER)
+  } catch {
+    return // istek kapsamı dışı (cron, betik, test): karar yok
+  }
+  const target = technicianGateRedirect({ dbRole: user.role, pathname })
+  if (target) redirect(target)
+}
+
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthUser | null> {
+  const user = await resolveCurrentUser()
+  await enforceTechnicianPageGate(user)
+  return user
 })
 
 /** Active identity gate shared by tenant and internal account/security actions. */

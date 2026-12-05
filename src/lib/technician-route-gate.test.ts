@@ -43,6 +43,12 @@ describe("technicianGateRedirect", () => {
     expect(technicianGateRedirect({ dbRole: "usta", impersonating: true, pathname: "/customers" })).toBeNull()
   })
 
+  test("/admin/* ve herkese açık sayfalar kapı dışıdır", () => {
+    for (const pathname of ["/admin", "/admin/sales", "/admin/users", "/login", "/satin-al/x", "/payment/result"]) {
+      expect(technicianGateRedirect({ dbRole: "staff", pathname })).toBeNull()
+    }
+  })
+
   test("rolsüz kullanıcı yönlendirilmez", () => {
     expect(technicianGateRedirect({ dbRole: null, pathname: "/customers" })).toBeNull()
   })
@@ -70,12 +76,23 @@ describe("forwardedRequestHeaders", () => {
 describe("kablolama", () => {
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), "utf8")
 
-  test("middleware sayfa yanıtlarında yol başlığını yazar, (app)/layout kapıyı çağırır", () => {
+  test("middleware: çıplak NextResponse.next() yalnız /api dalında kalır, sayfa yanıtları yol başlığı yazar", () => {
     const middleware = read("../middleware.ts")
     expect(middleware).toContain("forwardedRequestHeaders(request.headers, request.nextUrl.pathname)")
-    // Sayfa dallarında çıplak NextResponse.next() kalmaz (yalnız /api dalında).
-    const afterApi = middleware.split("// ---- SINGLE-HOST")[1]
-    expect(afterApi).not.toContain("NextResponse.next()")
+    // Yapısal: `request` ayarlı next() tek yerde (nextWithPathname); argümansız next() yalnız
+    // `pathname.startsWith("/api/")` bloğunun içinde.
+    expect(middleware.match(/NextResponse\.next\(\{/g)).toHaveLength(1)
+    const apiBlock = middleware.slice(
+      middleware.indexOf('if (pathname.startsWith("/api/")) {'),
+      middleware.indexOf("isSingleHost) {"),
+    )
+    const bare = middleware.match(/NextResponse\.next\(\)/g) ?? []
+    expect(bare.length).toBe((apiBlock.match(/NextResponse\.next\(\)/g) ?? []).length)
+    expect(bare.length).toBeGreaterThan(0)
+  })
+
+  test("kapı sayfa render yolunda (getCurrentUser) ve layout'ta uygulanır", () => {
+    expect(read("auth.ts")).toContain("await enforceTechnicianPageGate(user)")
     expect(read("../app/(app)/layout.tsx")).toContain("technicianGateRedirect(")
   })
 })

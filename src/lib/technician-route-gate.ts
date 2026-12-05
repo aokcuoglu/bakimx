@@ -1,3 +1,4 @@
+import { isPublicPage } from "@/lib/public-pages"
 import {
   getAppHomeRoute,
   isRouteAllowedForTechnician,
@@ -38,6 +39,10 @@ export function technicianGateRedirect(input: {
 }): string | null {
   const { dbRole, surface, impersonating, pathname } = input
   if (!pathname) return null
+  // Oturumsuz/herkese açık sayfalar (/login zorla çıkış dahil) ve platform konsolu
+  // (/admin/* kendi `requireAdmin` kapısına sahip; SSO yöneticisi ve satış danışmanı
+  // `staff` rolü taşıyabilir) bu kapının konusu değildir — döngü ve kilitlenme riski.
+  if (isPublicPage(pathname) || pathname === "/admin" || pathname.startsWith("/admin/")) return null
   if (surface === "sales" || impersonating) return null
   if (!isTechnicianRestrictedRole(dbRole)) return null
   if (isRouteAllowedForTechnician(pathname)) return null

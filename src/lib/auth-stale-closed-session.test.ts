@@ -18,6 +18,9 @@ let saves = 0
 let failSave = false
 let liveSession: Record<string, unknown> = {}
 let sessionRole: string | undefined
+let dbRole = "owner"
+let homeKind = "customer"
+let requestHeaders: Headers | null = null
 
 await installTransparentMock(
   mock,
@@ -43,6 +46,17 @@ await installTransparentMock(
   },
   { beforeEach, afterAll },
 )
+await installTransparentMock(
+  mock,
+  "next/headers",
+  {
+    headers: async () => {
+      if (!requestHeaders) throw new Error("headers was called outside a request scope")
+      return requestHeaders
+    },
+  },
+  { beforeEach, afterAll },
+)
 mock.module("@/lib/db", () => ({
   prisma: {
     user: {
@@ -53,12 +67,12 @@ mock.module("@/lib/db", () => ({
         workshopId: "home",
         firstName: null,
         lastName: null,
-        role: "owner",
+        role: dbRole,
         isActive: userActive,
         mustChangePassword: false,
         dashboardTourCompletedAt: null,
         technicianId: null,
-        workshop: { kind: "customer", closedAt: homeClosedAt },
+        workshop: { kind: homeKind, closedAt: homeClosedAt },
         team: null,
       }),
     },
@@ -149,9 +163,11 @@ test("çerez yazılamayan kapsamda (Server Component) eşitleme atlanır, kimlik
 test("etkin üyelikli şube çerezinde şube kimliği korunur, yalnız bayat rol eşitlenir (#1229, #1490)", async () => {
   membershipActive = true
   sessionWorkshopId = "branch-2"
+  sessionRole = "owner"
   saves = 0
   const { getCurrentUser } = await import("./auth")
   const user = await getCurrentUser()
+  sessionRole = undefined
   expect(user?.workshopId).toBe("branch-2")
   expect(user?.role).toBe("technician")
   // Çerezdeki rol ("owner") üyelik rolünden ("technician") farklı: yalnız rol eşitlenir.
@@ -182,6 +198,9 @@ function resetStale() {
   failSave = false
   saveError = null
   sessionRole = undefined
+  dbRole = "owner"
+  homeKind = "customer"
+  requestHeaders = null
 }
 
 test("etkin üyelik ama KAPALI şube: ev atölyesi + staleClosedSession, çerez yazılmaz (#1229)", async () => {
@@ -279,4 +298,104 @@ test("bayat oturum kapıları yenileme iletisini ve branch_closed kodunu taşır
     expect((err as BranchClosedError).message).toBe(BRANCH_CLOSED_SESSION_MESSAGE)
     expect((err as BranchClosedError).code).toBe("branch_closed")
   }
+})
+
+// ---- #1490: sayfa render yolundaki teknisyen kapısı + rol eşitleme ----
+
+const PATH = "x-bakimx-pathname"
+
+async function redirectTargetOf(promise: Promise<unknown>): Promise<string | null> {
+  try {
+    await promise
+    return null
+  } catch (error) {
+    const digest = (error as { digest?: string }).digest ?? ""
+    if (!digest.startsWith("NEXT_REDIRECT")) throw error
+    return digest.split(";")[2] ?? null
+  }
+}
+
+test("rolü düşürülmüş kullanıcı layout'suz (yumuşak gezinme) render'da da ofis yolundan atılır (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "manager" // bayat çerez
+  dbRole = "usta"
+  requestHeaders = new Headers({ [PATH]: "/customers" })
+  const { getCurrentUser } = await import("./auth")
+  expect(await redirectTargetOf(getCurrentUser())).toBe("/technician")
+})
+
+test("kapı: yükseltilmiş kullanıcı, teknisyen yolu, başlıksız istek, server action ve istek dışı geçer (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  const { getCurrentUser } = await import("./auth")
+
+  dbRole = "manager"
+  sessionRole = "usta"
+  requestHeaders = new Headers({ [PATH]: "/customers" })
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+
+  dbRole = "usta"
+  requestHeaders = new Headers({ [PATH]: "/technician/orders/1" })
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+
+  requestHeaders = new Headers() // route handler: yol başlığı yok
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+
+  requestHeaders = new Headers({ [PATH]: "/customers", "next-action": "abc" })
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+
+  requestHeaders = null // istek kapsamı dışı
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+})
+
+test("kapı: iç atölye (satış danışmanı staff) ve /admin/* yöneticisi kilitlenmez (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  dbRole = "staff"
+  const { getCurrentUser } = await import("./auth")
+
+  homeKind = "internal"
+  requestHeaders = new Headers({ [PATH]: "/admin/sales" })
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+
+  homeKind = "customer" // SSO yöneticisi müşteri atölyesine bağlı staff olsa bile
+  requestHeaders = new Headers({ [PATH]: "/admin/users" })
+  expect(await redirectTargetOf(getCurrentUser())).toBeNull()
+})
+
+test("ev atölyesi yolunda bayat çerez rolü eşitlenir, şube kimliği korunur (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "usta"
+  dbRole = "manager"
+  const { getCurrentUser } = await import("./auth")
+  await getCurrentUser()
+  expect(saves).toBe(1)
+  expect(liveSession).toMatchObject({ workshopId: "home", role: "manager" })
+})
+
+test("rolsüz Google SSO oturumuna rol yazılmaz (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = undefined
+  dbRole = "staff"
+  const { getCurrentUser } = await import("./auth")
+  await getCurrentUser()
+  expect(saves).toBe(0)
+  expect(liveSession.role).toBeUndefined()
+  expect(liveSession.authMethod).toBe("google_sso")
+})
+
+test("çerez yazılamayan kapsamda rol eşitlemesi atlanır, kimlik yine çözülür (#1490)", async () => {
+  resetStale()
+  sessionWorkshopId = "home"
+  sessionRole = "usta"
+  dbRole = "manager"
+  failSave = true
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  failSave = false
+  expect(user?.role).toBe("manager")
+  expect(saves).toBe(0)
 })
