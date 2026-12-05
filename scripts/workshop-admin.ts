@@ -29,6 +29,7 @@ import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/b
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
+import { MEMBERSHIP_DRIFT_QUERY, selectMembershipDrift } from "../src/lib/membership-drift"
 import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/branch-plan-heal"
 
 /**
@@ -47,6 +48,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
+ *   bun run workshop membership-role-drift [--apply]                   ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -189,6 +191,22 @@ export function parsePendingCancellationsArgs(
     else return { filter: null, error: `Bilinmeyen seçenek: ${flag}\n${PENDING_CANCELLATIONS_USAGE}` }
   }
   return { filter, error: null }
+}
+
+const MEMBERSHIP_DRIFT_USAGE = "Kullanım: membership-role-drift [--apply]"
+
+/** `membership-role-drift` argümanları: yalnız `--apply`; kuru çalıştırma varsayılandır. */
+export function parseMembershipDriftArgs(
+  positional: string[],
+  flags: string[]
+): { apply: boolean; error: null } | { apply: null; error: string } {
+  if (positional.length > 0) return { apply: null, error: `Beklenmeyen argüman: ${positional[0]}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  let apply = false
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else return { apply: null, error: `Bilinmeyen seçenek: ${flag}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  }
+  return { apply, error: null }
 }
 
 /** Bekleyen iptal çıktısı: hesap başına bir başlık, girdi başına bir satır; boşsa tek satır. */
@@ -569,6 +587,30 @@ async function pendingCancellations(filter: PendingCancellationFilter) {
   console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
 }
 
+async function membershipRoleDrift(apply: boolean) {
+  const rows = await prisma.workshopMembership.findMany(MEMBERSHIP_DRIFT_QUERY)
+  const drift = selectMembershipDrift(rows)
+  if (drift.length === 0) return console.log("Kayma yok.")
+  for (const d of drift) {
+    console.log(
+      `${d.id} | user ${d.userId} | workshop ${d.workshopId} | ${d.from.role}/${d.from.isActive ? "aktif" : "pasif"} → ${d.to.role}/${d.to.isActive ? "aktif" : "pasif"}`
+    )
+  }
+  if (!apply) {
+    console.log(`KURU ÇALIŞTIRMA (yazılmadı): ${drift.length} üyelik. Uygulamak için --apply ekleyin.`)
+    return
+  }
+  await prisma.$transaction(
+    drift.map((d) =>
+      prisma.workshopMembership.updateMany({
+        where: { id: d.id, userId: d.userId, workshopId: d.workshopId },
+        data: { role: d.to.role, isActive: d.to.isActive },
+      })
+    )
+  )
+  console.log(`${drift.length} üyelik User değerlerine eşitlendi.`)
+}
+
 async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
@@ -714,6 +756,12 @@ async function main() {
       await pendingCancellations(parsed.filter)
       break
     }
+    case "membership-role-drift": {
+      const parsed = parseMembershipDriftArgs(positional.slice(1), flags)
+      if (parsed.apply === null) return fail(parsed.error)
+      await membershipRoleDrift(parsed.apply)
+      break
+    }
     default:
       console.log(
         [
@@ -733,6 +781,7 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
+          "  membership-role-drift [--apply]   ev atölyesi üyeliği ile User.role/isActive kaymasını raporla (kuru çalıştırma varsayılan; --apply üyeliği User'a eşitler)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
           "Örnek: bun run workshop set-plan usta@atolye.com pro active --cycle yearly",

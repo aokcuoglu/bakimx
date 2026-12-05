@@ -12,6 +12,7 @@ import { syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { selectSeatAdjustment } from "@/lib/billing/seat-adjustment"
 import { lockAccountOfWorkshopTx } from "@/lib/billing/account-lock"
 import { getOrderAddedBranchSlots, renewedPaidBranchSlots } from "@/lib/billing/branch-slots"
+import { syncMembershipActive } from "@/lib/membership"
 
 export type SeatAdjustmentResult = {
   limit: number
@@ -120,6 +121,11 @@ export async function activateBillingOrder(
         await tx.user.updateMany({
           where: { id: { in: selection.deactivatedUserIds }, workshopId: order.workshopId },
           data: { isActive: false },
+        })
+        await syncMembershipActive(tx, {
+          userIds: selection.deactivatedUserIds,
+          workshopId: order.workshopId,
+          isActive: false,
         })
       }
       if (selection.revokedInviteIds.length > 0) {
