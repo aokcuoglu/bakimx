@@ -109,7 +109,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   const workshop = await prisma.workshop.findFirst({
     where: { id, kind: "customer" },
     include: {
-      users: { orderBy: { createdAt: "asc" } },
+      users: { orderBy: { createdAt: "asc" }, include: { platformAdmin: { select: { id: true } } } },
       acquisitionAdvisor: {
         include: { user: { select: { firstName: true, lastName: true, email: true } } },
       },
@@ -434,7 +434,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                   <TableCell className={cn("max-w-48 truncate font-medium", !u.isActive && "text-muted-foreground line-through")}>{u.email ?? u.username ?? "—"}</TableCell>
                   <TableCell><Badge variant="outline" className="bg-muted text-muted-foreground">{ROLE_LABELS[u.role]}</Badge></TableCell>
                   <TableCell><Badge variant={u.isActive ? "success-tint" : "destructive-tint"}>{u.isActive ? "Aktif" : "Pasif"}</Badge></TableCell>
-                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} user={{ id: u.id, label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "Kullanıcı", email: u.email, isActive: u.isActive, role: u.role }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
+                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} actorUserId={ctx.user.id} user={{ id: u.id, label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "Kullanıcı", email: u.email, isActive: u.isActive, role: u.role, hasUsername: Boolean(u.username), isPlatformAdmin: u.platformAdmin !== null }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>

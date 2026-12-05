@@ -71,6 +71,8 @@ export async function removeMemberEmail(
     email: string
     username: string | null
     now: Date
+    /** Denetim eylemi (varsayılan: kiracı akışı); konsol kendi eylemini verir. */
+    auditAction?: string
   },
 ): Promise<MemberEmailRemovalResult> {
   return db.$transaction(async (tx) => {
@@ -96,7 +98,7 @@ export async function removeMemberEmail(
         actorUserId: i.actorUserId,
         entityType: "User",
         entityId: i.userId,
-        action: MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
+        action: i.auditAction ?? MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
         metadataJson: JSON.stringify({ previousEmail: i.email, username: i.username }),
       },
     })

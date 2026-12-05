@@ -316,6 +316,49 @@ export function memberEmailAddedBySupportEmail(p: {
   }
 }
 
+/** Yönetim konsolundan bir üyenin e-postası değiştirildiğinde / kaldırıldığında iş
+ *  yeri sahiplerine giden bilgi e-postası (#1459). Doğrudan yazımın tespit
+ *  kontrolüdür: yeni adres hesabı şifre sıfırlamaya açar. */
+export function memberEmailUpdatedBySupportEmail(p: {
+  kind: "changed" | "removed"
+  workshopName: string
+  memberLabel: string
+  previousEmail: string
+  email?: string
+  /** Kullanıcı adı varsa giriş yolu sürer; yoksa (sahip/müdür) yeni adresle girer. */
+  hasUsername?: boolean
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const previous = escapeHtml(p.previousEmail)
+  const changed = p.kind === "changed"
+  const what = changed
+    ? `<strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının e-posta adresi BakimX destek ekibi tarafından <strong>${previous}</strong> adresinden <strong>${escapeHtml(p.email ?? "")}</strong> adresine değiştirildi.`
+    : `<strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının <strong>${previous}</strong> e-posta adresi BakimX destek ekibi tarafından hesaptan kaldırıldı.`
+  const consequence = changed
+    ? `${
+        p.hasUsername === false
+          ? "Kullanıcı bundan sonra yeni adresle giriş yapar."
+          : "Kullanıcı adıyla giriş aynen devam eder."
+      } Yeni adres artık şifre sıfırlama bağlantısı alabilir.`
+    : "Kullanıcı bundan sonra kullanıcı adıyla giriş yapar."
+  return {
+    subject: changed
+      ? "Ekibinizdeki bir kullanıcının e-postası değiştirildi"
+      : "Ekibinizdeki bir kullanıcının e-postası kaldırıldı",
+    html: renderEmailLayout({
+      heading: changed ? "Kullanıcının e-postası değiştirildi" : "Kullanıcının e-postası kaldırıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;">${what}</p>` +
+        `<p style="margin:0 0 12px;">${consequence}</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/members-and-teams/members` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
 /** Üye KENDİ profilinden e-posta ekleyip doğruladığında iş yeri sahiplerine giden
  *  bilgi e-postası (#1458). Adres artık şifre sıfırlamaya ve e-posta gerektiren
  *  rollere açıktır; sahip haberdar olmalı. */
@@ -351,13 +394,17 @@ export function memberEmailChangedNoticeEmail(p: {
   kind: "changed" | "removed"
   workshopName: string
   firstName?: string
+  /** Değişikliği kim yaptı? Konsol yolunda BakimX destek ekibi (#1459); varsayılan kiracı. */
+  initiatedBy?: "tenant" | "support"
 }): BuiltEmail {
+  const support = p.initiatedBy === "support"
   const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
   const ws = escapeHtml(p.workshopName)
   const changed = p.kind === "changed"
+  const by = support ? " BakimX destek ekibi tarafından" : ""
   const what = changed
-    ? `<strong>${ws}</strong> iş yerindeki BakimX hesabınızın e-posta adresi değiştirildi. Bu adres artık hesabınıza bağlı değil.`
-    : `<strong>${ws}</strong> iş yerindeki BakimX hesabınızdan bu e-posta adresi kaldırıldı. Bu adres artık hesabınıza bağlı değil; girişte kullanıcı adınızı kullanırsınız.`
+    ? `<strong>${ws}</strong> iş yerindeki BakimX hesabınızın e-posta adresi${by} değiştirildi. Bu adres artık hesabınıza bağlı değil.`
+    : `<strong>${ws}</strong> iş yerindeki BakimX hesabınızdan bu e-posta adresi${by} kaldırıldı. Bu adres artık hesabınıza bağlı değil; girişte kullanıcı adınızı kullanırsınız.`
   return {
     subject: changed
       ? "BakimX — hesabınızın e-posta adresi değiştirildi"
@@ -367,7 +414,11 @@ export function memberEmailChangedNoticeEmail(p: {
       bodyHtml:
         `<p style="margin:0 0 12px;">${greeting}</p>` +
         `<p style="margin:0 0 12px;">${what}</p>` +
-        `<p style="margin:0 0 12px;">Bu değişikliği siz istemediyseniz iş yerinizin yöneticisiyle hemen iletişime geçin.</p>`,
+        `<p style="margin:0 0 12px;">${
+          support
+            ? "Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın."
+            : "Bu değişikliği siz istemediyseniz iş yerinizin yöneticisiyle hemen iletişime geçin."
+        }</p>`,
       footerNote: "Bu e-postayı, adresiniz bir BakimX hesabından çıkarıldığı için aldınız.",
     }),
   }

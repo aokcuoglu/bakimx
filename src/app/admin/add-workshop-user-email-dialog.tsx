@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from "react"
 import { useForm } from "react-hook-form"
-import { Loader2, MailPlus } from "lucide-react"
+import { Loader2, MailPlus, Pencil } from "lucide-react"
 import { toast } from "sonner"
 import { GENERIC_ACTION_ERROR, isNextRedirectError } from "@/lib/action-client-error"
 import { typedResolver } from "@/lib/validations/resolver"
 import { addMemberEmailSchema, type AddMemberEmailFormValues } from "@/lib/validations/member-email"
-import { addWorkshopUserEmail } from "@/app/admin/actions"
+import { addWorkshopUserEmail, changeWorkshopUserEmail } from "@/app/admin/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,13 +33,19 @@ export function AddWorkshopUserEmailDialog({
   open,
   workshopId,
   user,
+  mode = "add",
+  currentEmail,
   onClose,
 }: {
   open: boolean
   workshopId: string
   user: { id: string; label: string }
+  /** `change`: e-postası olan üyenin adresini değiştirir (#1459). */
+  mode?: "add" | "change"
+  currentEmail?: string
   onClose: () => void
 }) {
+  const isChange = mode === "change"
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
 
@@ -52,12 +58,14 @@ export function AddWorkshopUserEmailDialog({
     setError("")
     startTransition(async () => {
       try {
-        const res = await addWorkshopUserEmail(workshopId, user.id, values.email)
+        const res = isChange
+          ? await changeWorkshopUserEmail(workshopId, user.id, values.email)
+          : await addWorkshopUserEmail(workshopId, user.id, values.email)
         if (!res.ok) {
           setError(res.error || GENERIC_ACTION_ERROR)
           return
         }
-        toast.success("E-posta eklendi")
+        toast.success(isChange ? "E-posta değiştirildi" : "E-posta eklendi")
         onClose()
       } catch (err) {
         if (isNextRedirectError(err)) return
@@ -76,11 +84,24 @@ export function AddWorkshopUserEmailDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>E-posta ekle</DialogTitle>
+          <DialogTitle>{isChange ? "E-postayı değiştir" : "E-posta ekle"}</DialogTitle>
           <DialogDescription>
-            {user.label} için e-posta adresi ekleyin. Adres doğrulanmadan doğrudan kaydedilir; kullanıcı adıyla
-            giriş aynen devam eder. İş yeri sahiplerine bilgi e-postası gider.
+            {isChange
+              ? `${user.label} için yeni e-posta adresini girin. Yeni adres doğrulanmadan doğrudan kaydedilir.`
+              : `${user.label} için e-posta adresi ekleyin. Adres doğrulanmadan doğrudan kaydedilir; kullanıcı adıyla giriş aynen devam eder. İş yeri sahiplerine bilgi e-postası gider.`}
           </DialogDescription>
+          {isChange ? (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Mevcut adres:{" "}
+                <strong className="break-all font-medium text-foreground">{currentEmail ?? ""}</strong>
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Eski adrese ve iş yeri sahiplerine bilgi e-postası gider. Bekleyen şifre sıfırlama bağlantıları
+                geçersiz olur.
+              </p>
+            </>
+          ) : null}
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
@@ -127,8 +148,14 @@ export function AddWorkshopUserEmailDialog({
                 disabled={isPending}
                 className="touch-manipulation"
               >
-                {isPending ? <Loader2 className="size-4 animate-spin" /> : <MailPlus className="size-4" />}
-                E-posta ekle
+                {isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : isChange ? (
+                  <Pencil className="size-4" />
+                ) : (
+                  <MailPlus className="size-4" />
+                )}
+                {isChange ? "E-postayı değiştir" : "E-posta ekle"}
               </Button>
             </DialogFooter>
           </form>

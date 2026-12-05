@@ -41,6 +41,8 @@ export type MemberEmailChangeNoticeInput = {
   workshopId: string
   targetUserId: string
   actorUserId: string
+  /** Değişikliği yapan taraf; konsol yolu `support` verir (#1459). Varsayılan `tenant`. */
+  initiatedBy?: "tenant" | "support"
 }
 
 /**
@@ -93,6 +95,7 @@ export async function sendMemberEmailChangeNotice(
       kind: i.kind,
       workshopName: workshop?.name ?? "BakimX",
       firstName: target?.firstName ?? undefined,
+      initiatedBy: i.initiatedBy,
     })
     // `sendSystemEmail` fırlatmaz ({ ok } döner).
     const result = await sendSystemEmail(

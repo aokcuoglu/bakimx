@@ -52,9 +52,20 @@ import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
-import { evaluateAdminAddMemberEmail } from "@/lib/admin/member-email"
-import { writeAdminMemberEmail } from "@/lib/admin/member-email-write"
-import { notifyOwnersMemberEmailAdded, type MemberEmailNoticeResult } from "@/lib/admin/member-email-notice"
+import {
+  evaluateAdminAddMemberEmail,
+  evaluateAdminChangeMemberEmail,
+  evaluateAdminRemoveMemberEmail,
+} from "@/lib/admin/member-email"
+import { changeAdminMemberEmail, writeAdminMemberEmail } from "@/lib/admin/member-email-write"
+import {
+  notifyOwnersMemberEmailAdded,
+  notifyOwnersMemberEmailChanged,
+  notifyOwnersMemberEmailRemoved,
+  type MemberEmailNoticeResult,
+} from "@/lib/admin/member-email-notice"
+import { removeMemberEmail } from "@/lib/member-email-removal"
+import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 import { isInviteExpired } from "@/lib/invite"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -1119,6 +1130,203 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   } catch (e) {
     console.error("[addWorkshopUserEmail] notice audit failed:", e instanceof Error ? e.message : e)
   }
+
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Sahip bildirimi sonucunu denetime yazar (#1459). Bildirim en-iyi-çabadır:
+ * hata yazımı geri almaz, ama sessiz de kalmaz (log + `workshop_user_email_notice`).
+ */
+async function recordOwnerEmailNotice(
+  tag: string,
+  i: { workshopId: string; actorUserId: string; userId: string; kind: "changed" | "removed" },
+  send: () => Promise<MemberEmailNoticeResult>,
+): Promise<void> {
+  let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
+  try {
+    notice = await send()
+  } catch (e) {
+    console.error(`[${tag}] owner notice failed:`, e instanceof Error ? e.message : e)
+  }
+  if (notice.recipients === 0 || notice.sent < notice.recipients) {
+    console.error(`[${tag}] owner notice not fully delivered`, { workshopId: i.workshopId, targetUserId: i.userId, ...notice })
+  }
+  try {
+    await AuditLogAction(
+      i.workshopId,
+      i.actorUserId,
+      "User",
+      i.userId,
+      "workshop_user_email_notice",
+      JSON.stringify({ targetUserId: i.userId, kind: i.kind, recipients: notice.recipients, sent: notice.sent }),
+    )
+  } catch (e) {
+    console.error(`[${tag}] notice audit failed:`, e instanceof Error ? e.message : e)
+  }
+}
+
+const adminMemberLabel = (t: { firstName: string | null; lastName: string | null; username: string | null }) =>
+  [t.firstName, t.lastName].filter(Boolean).join(" ") || t.username || "Kullanıcı"
+
+/**
+ * Yönetim konsolundan e-postası OLAN üyenin adresini değiştir (#1459).
+ *
+ * Güvenlik sınırı (alpkaan kararı, 2026-12-05): yalnız founder
+ * (`manageWorkshops`); yeni adres DOĞRULANMADAN doğrudan yazılır — zincir artık
+ * e-postası olan hesaplara, sahipler dahil, uzanır. Tespit kontrolleri: aynı
+ * işlemde `AuditLog`, eski adrese bildirim ve iş yeri sahiplerine bilgi
+ * e-postası. Kullanılmamış şifre sıfırlama bağlantıları ölür, oturumlar sürer.
+ * Platform yöneticisi hesabı ve aktörün kendisi reddedilir.
+ */
+export async function changeWorkshopUserEmail(workshopId: string, userId: string, email: string): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
+  const parsed = addMemberEmailSchema.safeParse({ email })
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz e-posta" }
+  const normalizedEmail = parsed.data.email
+
+  const target = await prisma.user.findFirst({
+    where: { id: userId, workshopId },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      firstName: true,
+      lastName: true,
+      platformAdmin: { select: { id: true } },
+    },
+  })
+  if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+
+  const [emailOwner, invite, pendingVerification] = await Promise.all([
+    prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true, workshopId: true } }),
+    prisma.invite.findUnique({
+      where: { workshopId_email: { workshopId, email: normalizedEmail } },
+      select: { status: true, expiresAt: true },
+    }),
+    prisma.memberEmailVerification.findFirst({
+      where: { email: normalizedEmail, userId: { not: userId }, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    }),
+  ])
+  const reason = evaluateAdminChangeMemberEmail({
+    workshopId,
+    actorUserId: ctx.user.id,
+    target: { id: target.id, email: target.email, isPlatformAdmin: target.platformAdmin !== null },
+    newEmail: normalizedEmail,
+    emailOwner,
+    hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+    hasPendingVerificationForOther: pendingVerification !== null,
+  })
+  if (reason || !target.email) return { ok: false, error: reason ?? "Kullanıcı bu iş yerinde bulunamadı." }
+  const previousEmail = target.email
+
+  const written = await changeAdminMemberEmail(prisma, {
+    workshopId,
+    userId,
+    actorUserId: ctx.user.id,
+    previousEmail,
+    email: normalizedEmail,
+    username: target.username,
+    now: new Date(),
+  })
+  if (!written.ok) return written
+
+  // Bildirimler işlem DIŞINDA, kayıttan sonra (geri alınamaz, uzun sürebilir).
+  await sendMemberEmailChangeNotice({
+    kind: "changed",
+    to: previousEmail,
+    workshopId,
+    targetUserId: userId,
+    actorUserId: ctx.user.id,
+    initiatedBy: "support",
+  })
+  await recordOwnerEmailNotice(
+    "changeWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "changed" },
+    () =>
+      notifyOwnersMemberEmailChanged(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        previousEmail,
+        email: normalizedEmail,
+        hasUsername: Boolean(target.username),
+      }),
+  )
+
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Yönetim konsolundan üyenin e-postasını kaldır (#1459). Aynı founder sınırı ve
+ * tespit kontrolleri; kullanıcı adı olmayan ya da e-posta zorunlu rolde olan
+ * üyede iki DB CHECK'i yüzünden reddedilir. Şifre sıfırlama bağlantıları ölür.
+ */
+export async function removeWorkshopUserEmail(workshopId: string, userId: string): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
+
+  const target = await prisma.user.findFirst({
+    where: { id: userId, workshopId },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      role: true,
+      firstName: true,
+      lastName: true,
+      platformAdmin: { select: { id: true } },
+    },
+  })
+  if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+
+  const reason = evaluateAdminRemoveMemberEmail({
+    actorUserId: ctx.user.id,
+    target: {
+      id: target.id,
+      email: target.email,
+      username: target.username,
+      role: target.role,
+      isPlatformAdmin: target.platformAdmin !== null,
+    },
+  })
+  if (reason || !target.email) return { ok: false, error: reason ?? "Kullanıcı bu iş yerinde bulunamadı." }
+  const previousEmail = target.email
+
+  const removed = await removeMemberEmail(prisma, {
+    workshopId,
+    userId,
+    actorUserId: ctx.user.id,
+    email: previousEmail,
+    username: target.username,
+    now: new Date(),
+    auditAction: "workshop_user_email_removed",
+  })
+  if (!removed.ok) return removed
+
+  await sendMemberEmailChangeNotice({
+    kind: "removed",
+    to: previousEmail,
+    workshopId,
+    targetUserId: userId,
+    actorUserId: ctx.user.id,
+    initiatedBy: "support",
+  })
+  await recordOwnerEmailNotice(
+    "removeWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "removed" },
+    () =>
+      notifyOwnersMemberEmailRemoved(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        previousEmail,
+      }),
+  )
 
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
