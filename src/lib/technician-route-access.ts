@@ -29,6 +29,49 @@ export const TECHNICIAN_ALLOWED_PREFIXES: readonly string[] = [
   "/reminders/new",
 ]
 
+/**
+ * `/api` için deny-by-default beyaz liste (#1497). usta/cirak/staff yalnız bu ön eklere
+ * erişir; ofis API'leri (ciro, alacak, ayarlar…) veritabanı rolüyle kapanır. Yeni bir
+ * `src/app/api/*` dizini listelerden birine (ya da `technician-api-access.test.ts`
+ * içindeki OFFICE_ONLY haritasına) yazılmadıkça test kırmızıya düşer.
+ * `/api/customers` bilerek açık: kabul sihirbazı ve yeni teklif/randevu ekranları kullanır.
+ */
+export const TECHNICIAN_ALLOWED_API_PREFIXES: readonly string[] = [
+  // Teknisyen ekranları
+  "/api/technician",
+  "/api/orders",
+  "/api/intakes",
+  "/api/photos",
+  // Sihirbazlar
+  "/api/customers",
+  "/api/vehicles",
+  "/api/search",
+  "/api/vehicle-catalog",
+  "/api/vehicle-history",
+  "/api/smart-capture",
+  "/api/plate",
+  "/api/vin",
+  // Parça
+  "/api/parts",
+  "/api/tecdoc",
+  "/api/catalog",
+  // Kabuk / kişisel
+  "/api/account",
+  "/api/branches/switch",
+  // Kiracıya bağlı olmayan ya da kendi kapısı olan dizinler
+  "/api/auth",
+  "/api/version",
+  "/api/live-chat",
+  "/api/payments",
+  "/api/health",
+  "/api/demo-ocr",
+  "/api/demo-request",
+  "/api/support-request",
+  "/api/cron",
+  "/api/webhooks",
+  "/api/admin",
+]
+
 export function isTechnicianRestrictedRole(role: string | undefined | null): boolean {
   if (!role) return false
   return (TECHNICIAN_RESTRICTED_ROLES as readonly string[]).includes(role)
@@ -53,6 +96,12 @@ export function isRouteAllowedForTechnician(pathname: string): boolean {
   // Hub `/settings` redirects to `/settings/account` for personal settings.
   if (pathname === "/settings") return true
   return TECHNICIAN_ALLOWED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  )
+}
+
+export function isApiRouteAllowedForTechnician(pathname: string): boolean {
+  return TECHNICIAN_ALLOWED_API_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   )
 }

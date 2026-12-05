@@ -17,7 +17,7 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
-import { forwardedRequestHeaders, requestHeadersWithoutPathname } from "@/lib/technician-route-gate"
+import { apiRequestHeaders, forwardedRequestHeaders } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
 // Two subdomains, one container (nginx preserves Host):
@@ -118,9 +118,15 @@ function nextWithPathname(request: NextRequest): NextResponse {
   })
 }
 
-/** `/api` istekleri: istemci kaynaklı yol başlığı route handler'lara ulaşmaz. */
-function nextWithoutPathname(request: NextRequest): NextResponse {
-  return NextResponse.next({ request: { headers: requestHeadersWithoutPathname(request.headers) } })
+/**
+ * `/api` istekleri: sayfa yol başlığı route handler'lara ulaşmaz; API yolu başlığı her
+ * seferinde ezilir (#1497) — `requireIdentity` veritabanı rolüyle teknisyen kapısını uygular.
+ * Rol kararı burada verilmez: çerezdeki rol 7 gün bayat kalabilir.
+ */
+function nextForApi(request: NextRequest): NextResponse {
+  return NextResponse.next({
+    request: { headers: apiRequestHeaders(request.headers, request.nextUrl.pathname) },
+  })
 }
 
 function continueToApp(request: NextRequest): NextResponse {
@@ -138,7 +144,7 @@ export async function middleware(request: NextRequest) {
 
   // ---- API: host-agnostic ----
   if (pathname.startsWith("/api/")) {
-    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return nextWithoutPathname(request)
+    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return nextForApi(request)
     if (PROTECTED_API_PREFIX.some((p) => pathname.startsWith(p))) {
       const session = await getSession()
       if (!session?.userId) return NextResponse.json({ error: "Yetkisiz erişim" }, { status: 401 })
@@ -146,7 +152,7 @@ export async function middleware(request: NextRequest) {
         return NextResponse.json({ error: "Satış hesabı iş yeri API'lerine erişemez" }, { status: 403 })
       }
     }
-    return nextWithoutPathname(request)
+    return nextForApi(request)
   }
 
   // ---- SINGLE-HOST (local dev + app-dev): path-based auth, clean URLs, no host split ----

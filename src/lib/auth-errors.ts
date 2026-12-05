@@ -52,3 +52,15 @@ export function assertPasswordChanged(user: {
     throw new PasswordChangeRequiredError()
   }
 }
+
+/**
+ * Veritabanı rolü usta/çırak/personel olan kullanıcı, teknisyene açık olmayan bir
+ * `/api` ucuna (bayat yönetici çerezi dahil) istek attı (#1497). API'de 403.
+ */
+export class TechnicianApiForbiddenError extends Error {
+  readonly code = "role_forbidden"
+  constructor() {
+    super("Bu işlem için yetkiniz yok.")
+    this.name = "TechnicianApiForbiddenError"
+  }
+}
