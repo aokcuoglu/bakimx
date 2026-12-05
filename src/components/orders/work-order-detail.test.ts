@@ -175,6 +175,8 @@ test("hızlı butonlar başlığın altında, asıl pencereleri açar", () => {
   // dokunmadan açar; bölüme kaydırma yalnız başlık altındaki hızlı işlemde.
   // #913: ikisi de açan düğmeyi hatırlar (pencere kapanınca odak oraya döner).
   expect(SOURCE).toContain("onCollect={canCashbox && canCollect && !collectionsLocked ? openCollection : undefined}")
+  // #1492: Eksikler listesindeki "Tahsilat bekliyor" satırı da kasa iznine bağlı
+  expect(SOURCE).toContain("remaining: canCashbox && canCollect && order.totals.hasAnyPrice")
   const open = SOURCE.slice(SOURCE.indexOf("function openCollection("))
   const openBody = open.slice(0, open.indexOf("\n  }\n"))
   expect(openBody).toContain("rememberFocus(opener)")

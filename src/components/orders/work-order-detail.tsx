@@ -922,7 +922,7 @@ export function WorkOrderDetail({
     partsRequestCount: order.partsRequests.length,
     undecidedNames: undecidedRequests.map((request) => request.partName),
     approval: approvalStatus,
-    remaining: canCashbox && order.totals.hasAnyPrice ? order.remainingAmount : null,
+    remaining: canCashbox && canCollect && order.totals.hasAnyPrice ? order.remainingAmount : null,
   })
 
   // Ödeme kartındaki "Tahsilat al" ve hızlı işlem aynı pencereyi açar; kart
