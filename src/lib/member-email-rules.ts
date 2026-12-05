@@ -50,3 +50,26 @@ export function evaluateAddMemberEmail({
   if (hasLiveInvite) return MEMBER_EMAIL_PENDING_INVITE
   return null
 }
+
+/** Kullanıcının kendi e-postasını profilden eklemesi (#1449). */
+export const MEMBER_EMAIL_OWN_ALREADY_SET = "Hesabınızda zaten bir e-posta adresi var."
+export const MEMBER_EMAIL_OWN_PENDING_INVITE =
+  "Bu e-posta için iş yerinizde bekleyen bir davet var. Yöneticinize başvurun."
+
+export type AddOwnEmailInput = {
+  user: { email: string | null; workshopId: string }
+  /** Bu adresi zaten taşıyan kullanıcı (varsa). */
+  emailOwner: { workshopId: string } | null
+  /** Kullanıcının iş yerinde aynı adrese açılmış, süresi dolmamış bekleyen davet var mı? */
+  hasLiveInvite: boolean
+}
+
+/** Engel varsa kullanıcıya gösterilecek Türkçe mesaj, yoksa `null`. */
+export function evaluateAddOwnEmail({ user, emailOwner, hasLiveInvite }: AddOwnEmailInput): string | null {
+  // Kapsam yalnız EKLEME: mevcut e-postayı değiştirmek ayrı bir akış.
+  if (user.email) return MEMBER_EMAIL_OWN_ALREADY_SET
+  if (emailOwner) return memberEmailConflictMessage(emailOwner.workshopId, user.workshopId)
+  // Davet kabul edilince aynı adresle ikinci bir hesap açılmaya çalışılırdı.
+  if (hasLiveInvite) return MEMBER_EMAIL_OWN_PENDING_INVITE
+  return null
+}

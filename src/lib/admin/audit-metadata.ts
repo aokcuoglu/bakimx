@@ -47,6 +47,8 @@ const FIELD_LABELS: Record<string, string> = {
   recipients: "Alıcı sayısı",
   sent: "Gönderilen",
   delivered: "Teslim edildi",
+  // Kullanıcı adresini kendi profilinden ekledi (`member_email_verification_*`, #1449).
+  self: "Kendi isteğiyle",
   extraSeats: "Ek kullanıcı sayısı",
   added: "Eklenen",
   removed: "Kaldırılan",

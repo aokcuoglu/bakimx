@@ -24,11 +24,11 @@ export const MEMBER_EMAIL_PENDING_VERIFICATION =
 export const CONFIRM_MEMBER_EMAIL_MESSAGES = {
   invalid: "Bu doğrulama bağlantısı geçersiz ya da daha önce kullanılmış.",
   expired:
-    "Bu doğrulama bağlantısının süresi dolmuş. İş yerinizden yeni bir doğrulama bağlantısı isteyin.",
+    "Bu doğrulama bağlantısının süresi dolmuş. Profil sayfanızdan ya da iş yerinizden yeni bir doğrulama bağlantısı isteyin.",
   stale:
-    "Bu bağlantı artık geçerli değil: hesabınızın e-posta adresi bu arada değişti. Gerekirse iş yerinizden yeni bir bağlantı isteyin.",
+    "Bu bağlantı artık geçerli değil: hesabınızın e-posta adresi bu arada değişti. Gerekirse profil sayfanızdan ya da iş yerinizden yeni bir bağlantı isteyin.",
   email_taken:
-    "Bu e-posta adresi başka bir hesaba bağlandı. İş yerinizden farklı bir adres eklemesini isteyin.",
+    "Bu e-posta adresi başka bir hesaba bağlandı. Farklı bir adres ekleyin ya da iş yerinizden eklemesini isteyin.",
 } as const
 
 export type ConfirmMemberEmailFailure = keyof typeof CONFIRM_MEMBER_EMAIL_MESSAGES

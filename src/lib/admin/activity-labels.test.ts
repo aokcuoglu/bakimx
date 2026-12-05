@@ -23,7 +23,7 @@ test("iletişim, hatırlatma ve takvim kayıtları kurumsal açıklamalara çevr
 })
 
 test("üye e-postası doğrulama kayıtları Türkçe etiketlenir (#1447)", () => {
-  expect(auditActionLabel("member_email_verification_sent")).toBe("Ekip üyesine e-posta doğrulama bağlantısı gönderildi")
+  expect(auditActionLabel("member_email_verification_sent")).toBe("E-posta doğrulama bağlantısı gönderildi")
   expect(auditActionLabel("member_email_verification_resent")).toBe("E-posta doğrulama bağlantısı yeniden gönderildi")
   expect(auditActionLabel("member_email_verification_cancelled")).toBe("E-posta doğrulaması iptal edildi")
   expect(auditActionLabel("member_email_verified")).toBe("Ekip üyesi e-posta adresini doğruladı")

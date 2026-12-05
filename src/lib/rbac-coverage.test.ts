@@ -121,6 +121,18 @@ const BRANCH_AUTH_ALLOWLIST = new Map<string, string>([
     "Kendi ad-soyadını güncelleme kimlik işlemidir (requireIdentity); şubeye özel veri okumaz/yazmaz.",
   ],
   [
+    "(app)/account/actions.ts::addOwnEmailAction",
+    "Kendi e-postasını ekleme/doğrulama kimlik işlemidir (requireIdentity); şubeye özel veri okumaz/yazmaz, hedef her zaman oturum kullanıcısıdır.",
+  ],
+  [
+    "(app)/account/actions.ts::resendOwnEmailVerificationAction",
+    "Kendi e-postasını ekleme/doğrulama kimlik işlemidir (requireIdentity); şubeye özel veri okumaz/yazmaz, hedef her zaman oturum kullanıcısıdır.",
+  ],
+  [
+    "(app)/account/actions.ts::cancelOwnEmailVerificationAction",
+    "Kendi e-postasını ekleme/doğrulama kimlik işlemidir (requireIdentity); şubeye özel veri okumaz/yazmaz, hedef her zaman oturum kullanıcısıdır.",
+  ],
+  [
     "(site)/(auth)/login/actions.ts::loginAction",
     "Giriş öncesi işlem; henüz oturum ve şube bağlamı yoktur.",
   ],
