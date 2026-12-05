@@ -30,6 +30,8 @@ type UserRow = {
   workshopName: string
   role?: UserRole
   isActive?: boolean
+  team?: { workshopId: string; permissions: string[] } | null
+  memberships?: { workshopId: string; role: UserRole; isActive: boolean }[]
 }
 type Row = Omit<StoredMemberEmailVerification, "user" | "requestedBy">
 type Audit = Parameters<MemberEmailVerificationTx["auditLog"]["create"]>[0]["data"]
@@ -80,9 +82,18 @@ function fakeDb(
     const req = row.requestedById ? state.users.find((x) => x.id === row.requestedById) : undefined
     return {
       ...row,
-      requestedBy: req ? { workshopId: req.workshopId, role: req.role ?? "usta", isActive: req.isActive ?? true } : null,
+      requestedBy: req
+        ? {
+            workshopId: req.workshopId,
+            role: req.role ?? "usta",
+            isActive: req.isActive ?? true,
+            team: req.team ?? null,
+            memberships: req.memberships ?? [],
+          }
+        : null,
       user: {
         role: u.role ?? "usta",
+        isActive: u.isActive ?? true,
         email: u.email,
         username: u.username,
         firstName: u.firstName,
@@ -698,6 +709,61 @@ describe("onayda isteyenin yetkisi yeniden denetlenir (#1484)", () => {
     state.users.find((u) => u.id === "m1")!.isActive = false
     expect(await loadMemberEmailVerificationByToken(token, deps)).toEqual({ state: "revoked" })
     expect(state.rows).toHaveLength(1)
+  })
+
+  const mgr = (s: State) => s.users.find((u) => u.id === "m1")!
+
+  test("ekip izni team.manage içermeyen isteyen: revoked; içeren: onaylanır", async () => {
+    const a = await pendingByManager()
+    mgr(a.state).team = { workshopId: "w1", permissions: ["order.edit"] }
+    expect(await confirmMemberEmailVerification(a.token, a.deps)).toEqual({ status: "revoked" })
+    const b = await pendingByManager()
+    mgr(b.state).team = { workshopId: "w1", permissions: ["team.manage"] }
+    expect((await confirmMemberEmailVerification(b.token, b.deps)).status).toBe("verified")
+  })
+
+  test("şube değiştiren isteyen (User aynalaması başka atölye, aktif üyelik var): onaylanır", async () => {
+    const { deps, token, state } = await pendingByManager()
+    Object.assign(mgr(state), {
+      workshopId: "w2",
+      role: "owner",
+      memberships: [{ workshopId: "w1", role: "manager", isActive: true }],
+    })
+    expect((await confirmMemberEmailVerification(token, deps)).status).toBe("verified")
+  })
+
+  test("hedef atölyedeki üyeliği düşürüldü ya da pasifleşti: revoked (aynalama owner olsa da)", async () => {
+    for (const m of [
+      { workshopId: "w1", role: "usta" as const, isActive: true },
+      { workshopId: "w1", role: "manager" as const, isActive: false },
+    ]) {
+      const { deps, token, state } = await pendingByManager()
+      Object.assign(mgr(state), { role: "owner", memberships: [m] })
+      expect(await confirmMemberEmailVerification(token, deps)).toEqual({ status: "revoked" })
+    }
+  })
+
+  test("hedef pasifse (başkası açmış): revoked; selfInitiated etkilenmez", async () => {
+    const { deps, token, state } = await pendingByManager()
+    state.users.find((u) => u.id === "u1")!.isActive = false
+    expect(await confirmMemberEmailVerification(token, deps)).toEqual({ status: "revoked" })
+    const fake = fakeDb({ users: [{ ...ali, isActive: false }] })
+    const mail = fakeSend()
+    const sdeps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, requestedById: "u1", initiatedBy: "self" }, sdeps)
+    expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), sdeps)).status).toBe("verified")
+  })
+
+  test("yeniden gönderim de denetler: revoked → satır silinir, posta gitmez", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, requestedById: "m1" }, deps)
+    fake.state.rows[0].lastSentAt = null
+    mgr(fake.state).role = "usta"
+    expect(await resendMemberEmailVerification("u1", "Usta Oto", deps)).toEqual({ status: "revoked" })
+    expect(fake.state.rows).toHaveLength(0)
+    expect(mail.sent).toHaveLength(1)
   })
 
   test("selfInitiated satır isteyen düşse/silinse de onaylanır", async () => {

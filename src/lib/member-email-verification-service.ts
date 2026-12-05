@@ -39,10 +39,19 @@ const ROW_SELECT = {
   lastSentAt: true,
   selfInitiated: true,
   requestedById: true,
-  requestedBy: { select: { workshopId: true, role: true, isActive: true } },
+  requestedBy: {
+    select: {
+      workshopId: true,
+      role: true,
+      isActive: true,
+      team: { select: { workshopId: true, permissions: true } },
+      memberships: { select: { workshopId: true, role: true, isActive: true } },
+    },
+  },
   user: {
     select: {
       role: true,
+      isActive: true,
       email: true,
       username: true,
       firstName: true,
@@ -62,9 +71,16 @@ export type StoredMemberEmailVerification = {
   lastSentAt: Date | null
   selfInitiated: boolean
   requestedById: string | null
-  requestedBy: { workshopId: string; role: UserRole; isActive: boolean } | null
+  requestedBy: {
+    workshopId: string
+    role: UserRole
+    isActive: boolean
+    team: { workshopId: string; permissions: string[] } | null
+    memberships: { workshopId: string; role: UserRole; isActive: boolean }[]
+  } | null
   user: {
     role: UserRole
+    isActive: boolean
     email: string | null
     username: string | null
     firstName: string | null
@@ -311,6 +327,7 @@ export type ResendMemberEmailVerificationResult =
   | { status: "cooldown"; remainingMs: number }
   | { status: "stale" }
   | { status: "email_taken"; ownerWorkshopId: string }
+  | { status: "revoked" }
   | { status: "sent"; delivered: boolean; email: string }
 
 /**
@@ -328,6 +345,12 @@ export async function resendMemberEmailVerification(
   const d = resolveDeps(deps)
   const row = await d.db.memberEmailVerification.findUnique({ where: { userId }, select: ROW_SELECT })
   if (!row) return { status: "not_found" }
+
+  // Onayda zaten reddedilecek bağlantı yeniden postalanmaz (#1484).
+  if (rowAuthority(row) === "revoked") {
+    await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+    return { status: "revoked" }
+  }
 
   const remainingMs = resendCooldownRemainingMs(row.lastSentAt, d.now())
   if (remainingMs > 0) return { status: "cooldown", remainingMs }
@@ -388,13 +411,23 @@ function decideConfirm(
     now,
   })
   if (decision !== "ok") return decision
+  return rowAuthority(row)
+}
+
+/** İsteyenin ETKİN yetkisi hedefin atölyesinde yeniden değerlendirilir (#1484). */
+function rowAuthority(row: StoredMemberEmailVerification): "ok" | "revoked" {
+  const r = row.requestedBy
   return evaluateRequesterAuthority({
     selfInitiated: row.selfInitiated,
-    target: { workshopId: row.user.workshopId, role: row.user.role },
-    requester: row.requestedBy,
-  }) === "ok"
-    ? "ok"
-    : "revoked"
+    target: { workshopId: row.user.workshopId, role: row.user.role, isActive: row.user.isActive },
+    requester: r && {
+      isActive: r.isActive,
+      workshopId: r.workshopId,
+      role: r.role,
+      team: r.team,
+      memberships: r.memberships,
+    },
+  })
 }
 
 export type MemberEmailVerificationView =

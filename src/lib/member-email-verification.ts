@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from "node:crypto"
 import type { UserRole } from "@prisma/client"
-import { roleCan } from "@/lib/roles"
+import { actorCan, parsePermissions } from "@/lib/roles"
 import { canEditMemberEmail } from "@/lib/member-email-rules"
 import { MEMBER_EMAIL_VERIFICATION_TTL_DAYS } from "@/lib/validations/member-email"
 
@@ -101,22 +101,37 @@ export function evaluateConfirmMemberEmail({
   return "ok"
 }
 
+/** Ekip ayarlarından yeniden gönderme reddi: istek artık onaylanamaz (#1484). */
+export const MEMBER_EMAIL_REQUEST_REVOKED =
+  "Bu doğrulama isteği artık geçerli değil: isteği açan kişinin yetkisi ya da üyenin durumu değişti. Gerekirse yeni bir e-posta isteği açın."
+
+export type RequesterRecord = {
+  isActive: boolean
+  /** `User.workshopId` / `User.role` son etkin atölyeyi yansıtır (şube geçişinde yeniden yazılır). */
+  workshopId: string
+  role: UserRole
+  team: { workshopId: string; permissions: string[] } | null
+  memberships: { workshopId: string; role: UserRole; isActive: boolean }[]
+}
+
 export type RequesterAuthorityInput = {
   /** İstek kullanıcının kendi profilinden geldi (#1449) — bu denetim uygulanmaz. */
   selfInitiated: boolean
-  /** Hedef üyenin ŞU ANKİ atölyesi ve rolü. */
-  target: { workshopId: string; role: UserRole }
+  /** Hedef üyenin ŞU ANKİ atölyesi, rolü ve aktifliği. */
+  target: { workshopId: string; role: UserRole; isActive: boolean }
   /** İsteği açanın ŞU ANKİ kaydı; yok/silinmişse `null`. */
-  requester: { workshopId: string; role: UserRole; isActive: boolean } | null
+  requester: RequesterRecord | null
 }
 
 /**
  * Başkası tarafından açılmış isteğin onay anında hâlâ meşru olup olmadığı (#1484).
  *
- * İstek anındaki rütbe kuralı (`canEditMemberEmail`) zamanla bozulabilir: hedef
- * terfi eder ya da isteyen düşürülür/pasiflenir/atölyeden çıkar. Süre dolana
- * kadar bekleyen bağlantı bu durumda hesap ele geçirmeye yarar — fail-closed:
- * isteyen bilinmiyorsa ya da herhangi bir koşul tutmuyorsa `revoked`.
+ * İstek anındaki kapı `requireWritableWorkshop("team.manage")` + rütbe kuralıdır
+ * (`canEditMemberEmail`); ikisi de zamanla bozulabilir. Isteyenin ETKİN yetkisi
+ * HEDEFİN atölyesinde çözülür: aktif üyelik rolü (yoksa yalnız `User` aynı
+ * atölyedeyse `User.role`) ve oturum açma ile aynı biçimde (`toAuthUser`) ekip
+ * izinleri. Fail-closed: bilinmeyen isteyen, pasif hesap/üyelik/hedef ya da tutmayan
+ * herhangi bir koşul `revoked`.
  */
 export function evaluateRequesterAuthority({
   selfInitiated,
@@ -124,9 +139,25 @@ export function evaluateRequesterAuthority({
   requester,
 }: RequesterAuthorityInput): "ok" | "revoked" {
   if (selfInitiated) return "ok"
+  if (!target.isActive) return "revoked"
   if (!requester || !requester.isActive) return "revoked"
-  if (requester.workshopId !== target.workshopId) return "revoked"
-  if (!roleCan(requester.role, "team.manage")) return "revoked"
-  if (!canEditMemberEmail(requester.role, target.role)) return "revoked"
+
+  const membership = requester.memberships.find((m) => m.workshopId === target.workshopId)
+  let role: UserRole
+  if (membership) {
+    if (!membership.isActive) return "revoked"
+    role = membership.role
+  } else if (requester.workshopId === target.workshopId) {
+    role = requester.role
+  } else {
+    return "revoked"
+  }
+
+  const teamPermissions =
+    requester.team && requester.team.workshopId === target.workshopId
+      ? parsePermissions(requester.team.permissions)
+      : null
+  if (!actorCan({ role, teamPermissions }, "team.manage")) return "revoked"
+  if (!canEditMemberEmail(role, target.role)) return "revoked"
   return "ok"
 }

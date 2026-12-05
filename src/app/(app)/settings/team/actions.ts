@@ -39,6 +39,7 @@ import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAddMemberEmail,
   evaluateChangeMemberEmail,
+  canEditMemberEmail,
   evaluateRemoveMemberEmail,
   memberEmailConflictMessage,
   MEMBER_EDIT_FORBIDDEN,
@@ -50,6 +51,7 @@ import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 import {
   isMemberEmailVerificationExpired,
   MEMBER_EMAIL_PENDING_VERIFICATION,
+  MEMBER_EMAIL_REQUEST_REVOKED,
   MEMBER_EMAIL_VERIFICATION_NOT_FOUND,
 } from "@/lib/member-email-verification"
 import {
@@ -392,8 +394,8 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
           throw new Error("Son sahibi düşüremezsiniz. Önce başka bir sahip atayın.")
         }
       }
-      await tx.user.update({ where: { id: userId }, data: { role: newRole } })
       await dropForeignPendingEmailVerification(tx, userId)
+      await tx.user.update({ where: { id: userId }, data: { role: newRole } })
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
@@ -606,7 +608,7 @@ async function loadVerificationTarget(
   })
   assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
   if (target!.id === actor.id) return fail(MEMBER_EMAIL_SELF)
-  if (ROLE_RANK[target!.role] > ROLE_RANK[actor.role]) return fail(MEMBER_EDIT_FORBIDDEN)
+  if (!canEditMemberEmail(actor.role, target!.role)) return fail(MEMBER_EDIT_FORBIDDEN)
   return { username: target!.username }
 }
 
@@ -640,6 +642,10 @@ export async function resendMemberEmailVerificationAction(userId: string): Promi
     if (result.status === "email_taken") {
       revalidateMembers()
       return fail(memberEmailConflictMessage(result.ownerWorkshopId, user.workshopId))
+    }
+    if (result.status === "revoked") {
+      revalidateMembers()
+      return fail(MEMBER_EMAIL_REQUEST_REVOKED)
     }
 
     await AuditLogAction(
@@ -719,8 +725,8 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
       if (isActive) {
         await assertSeatAvailableTx(tx, user.workshopId)
       }
-      await tx.user.update({ where: { id: userId }, data: { isActive } })
       await dropForeignPendingEmailVerification(tx, userId)
+      await tx.user.update({ where: { id: userId }, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
       if (target!.technicianId) {
         await tx.technician.update({ where: { id: target!.technicianId }, data: { isActive } })

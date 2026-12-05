@@ -119,35 +119,96 @@ describe("evaluateConfirmMemberEmail", () => {
 })
 
 describe("evaluateRequesterAuthority (#1484)", () => {
-  const mgr = { workshopId: "w1", role: "manager" as const, isActive: true }
-  const base = { selfInitiated: false, target: { workshopId: "w1", role: "usta" as const }, requester: mgr }
+  const mgr = {
+    isActive: true,
+    workshopId: "w1",
+    role: "manager" as const,
+    team: null,
+    memberships: [] as { workshopId: string; role: "owner" | "manager" | "usta"; isActive: boolean }[],
+  }
+  const base = {
+    selfInitiated: false,
+    target: { workshopId: "w1", role: "usta" as const, isActive: true },
+    requester: mgr,
+  }
 
   test("isteyen hâlâ yetkili ve hedef altında: ok", () => {
     expect(evaluateRequesterAuthority(base)).toBe("ok")
     expect(
-      evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "manager" }, requester: { ...mgr, role: "owner" } })
+      evaluateRequesterAuthority({
+        ...base,
+        target: { ...base.target, role: "manager" },
+        requester: { ...mgr, role: "owner" },
+      })
     ).toBe("ok")
   })
 
   test("hedef isteyenle eşit/üst rütbeye terfi ettiyse revoked", () => {
-    expect(evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "manager" } })).toBe("revoked")
-    expect(evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "owner" } })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, target: { ...base.target, role: "manager" } })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, target: { ...base.target, role: "owner" } })).toBe("revoked")
   })
 
-  test("isteyen düşürüldüyse (ekip yönetemez) ya da hedefin altına indiyse revoked", () => {
+  test("isteyen düşürüldü (ekip yönetemez) ya da hedefin altına indi: revoked", () => {
     expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, role: "usta" } })).toBe("revoked")
     expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, role: "cirak" } })).toBe("revoked")
   })
 
-  test("isteyen pasifse, yoksa (null) ya da başka atölyedeyse revoked", () => {
+  test("isteyen pasifse, yoksa (null) ya da hedef atölyede üyeliği yoksa revoked", () => {
     expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, isActive: false } })).toBe("revoked")
     expect(evaluateRequesterAuthority({ ...base, requester: null })).toBe("revoked")
     expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, workshopId: "w2" } })).toBe("revoked")
   })
 
-  test("kendi başlattığı doğrulama etkilenmez (isteyen null olsa da)", () => {
+  test("ekip izni: team.manage yoksa revoked, varsa ok, başka atölyenin ekibi sayılmaz", () => {
+    const withTeam = (workshopId: string, permissions: string[]) => ({ ...mgr, team: { workshopId, permissions } })
+    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w1", ["order.edit"]) })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w1", ["team.manage"]) })).toBe("ok")
+    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w2", ["order.edit"]) })).toBe("ok")
+  })
+
+  test("sahip ekip izninden bağımsız yetkilidir", () => {
     expect(
-      evaluateRequesterAuthority({ selfInitiated: true, target: { workshopId: "w1", role: "owner" }, requester: null })
+      evaluateRequesterAuthority({
+        ...base,
+        requester: { ...mgr, role: "owner", team: { workshopId: "w1", permissions: [] } },
+      })
+    ).toBe("ok")
+  })
+
+  test("üyelik rolü User aynalamasına üstündür; şube değiştirmiş isteyen ok", () => {
+    const switched = {
+      ...mgr,
+      workshopId: "w2",
+      role: "usta" as const,
+      memberships: [{ workshopId: "w1", role: "manager" as const, isActive: true }],
+    }
+    expect(evaluateRequesterAuthority({ ...base, requester: switched })).toBe("ok")
+    // Hedef atölyedeki üyelik düşürüldüyse aynalama owner olsa da revoked.
+    expect(
+      evaluateRequesterAuthority({
+        ...base,
+        requester: { ...switched, role: "owner", memberships: [{ workshopId: "w1", role: "usta", isActive: true }] },
+      })
+    ).toBe("revoked")
+    expect(
+      evaluateRequesterAuthority({
+        ...base,
+        requester: { ...switched, memberships: [{ workshopId: "w1", role: "manager", isActive: false }] },
+      })
+    ).toBe("revoked")
+  })
+
+  test("hedef pasifse revoked", () => {
+    expect(evaluateRequesterAuthority({ ...base, target: { ...base.target, isActive: false } })).toBe("revoked")
+  })
+
+  test("kendi başlattığı doğrulama etkilenmez (isteyen null, hedef pasif olsa da)", () => {
+    expect(
+      evaluateRequesterAuthority({
+        selfInitiated: true,
+        target: { workshopId: "w1", role: "owner", isActive: false },
+        requester: null,
+      })
     ).toBe("ok")
   })
 
