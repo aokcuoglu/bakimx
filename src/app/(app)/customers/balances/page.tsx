@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { prisma } from "@/lib/db"
@@ -21,6 +22,7 @@ export default async function CustomerBalancesPage({ searchParams }: { searchPar
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
   const params = await searchParams
   const q = (params.q || "").trim()
   const type = params.type === "corporate" ? "corporate" : params.type === "individual" ? "individual" : ""

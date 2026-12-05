@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { ReportsLayout } from "@/components/reports/reports-layout"
@@ -16,6 +17,7 @@ export default async function CollectionsReportPage({
   const paywall = await getFeaturePaywall("reports")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
   const params = await searchParams
   const workshopId = user.workshopId
 

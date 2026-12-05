@@ -62,7 +62,14 @@ describe("page-headers (#823)", () => {
   })
   test("Olası Mükerrerler yalnız records.manage yetkisiyle görünür (#1237)", () => {
     const cirak = resolvePageHeader("/customers", { ...ALL, actor: { role: "cirak" } })!
-    expect(cirak.secondaryActions.map((a) => a.label)).toEqual(["Bakiye Özeti"])
+    expect(cirak.secondaryActions.map((a) => a.label)).toEqual([])
+  })
+  test("Bakiye Özeti cashbox.manage ister, Olası Mükerrerler records.manage (#1492)", () => {
+    const labels = (actor: { role: "manager" | "owner"; teamPermissions?: string[] }) =>
+      resolvePageHeader("/customers", { ...ALL, actor })!.secondaryActions.map((a) => a.label)
+    expect(labels({ role: "manager", teamPermissions: ["records.manage"] })).toEqual(["Olası Mükerrerler"])
+    expect(labels({ role: "manager", teamPermissions: ["cashbox.manage"] })).toEqual(["Bakiye Özeti"])
+    expect(labels({ role: "owner" })).toEqual(["Bakiye Özeti", "Olası Mükerrerler"])
   })
   test("rotanın paketi yoksa (yükseltme ekranı) başlık var, düğme yok", () => {
     const h = resolvePageHeader("/quotes", { enabledFeatures: [], actor: { role: "owner" } })!

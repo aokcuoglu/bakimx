@@ -250,6 +250,7 @@ export function WorkOrderDetail({
   canEditInfo = false,
   canPurchase = false,
   canSendReminder = false,
+  canCollect = false,
   canToggleShare = false,
   suppliers = [],
   enabledFeatures,
@@ -279,6 +280,8 @@ export function WorkOrderDetail({
   // (`order.status`). Karar SUNUCUDA verilir (route'lar aynı izinle 403 döner);
   // burada yalnız görünürlük.
   canSendReminder?: boolean
+  // Tahsilat alma (`cashbox.manage`); karar SUNUCUDA, action aynı izinle reddeder (#1492).
+  canCollect?: boolean
   canToggleShare?: boolean
   // Dış alım formunun tedarikçi önerileri; yalnız `canPurchase` iken yüklenir.
   suppliers?: SupplierInfo[]
@@ -890,7 +893,7 @@ export function WorkOrderDetail({
   // kayar; pencere kapanınca kullanıcı sonucu o bölümde görür.
   // Kilit sunucuda, tahsilat action'ının kapısıyla aynı girdiden hesaplanır (page.tsx).
   const collectionsLocked = order.collectionsLocked
-  const quickActions = orderQuickActions({ orderLocked, canCashbox, collectionsLocked })
+  const quickActions = orderQuickActions({ orderLocked, canCashbox, canCollect, collectionsLocked })
   // Telefon özet kartının para satırı (#912): Ödeme kartının kısa hâli, ona bağlanır.
   const mobileMoney = order.totals.hasAnyPrice
     ? {
@@ -998,7 +1001,7 @@ export function WorkOrderDetail({
       locked={isOrderLocked(order.status as OrderStatus)}
       setEditingMeta={setMetaEditorOpen}
       showCashbox={canCashbox}
-      onCollect={canCashbox && !collectionsLocked ? openCollection : undefined}
+      onCollect={canCashbox && canCollect && !collectionsLocked ? openCollection : undefined}
     />
   )
   const recordCard = (
@@ -1658,6 +1661,7 @@ export function WorkOrderDetail({
                 orderId={order.id}
                 collectionsLocked={collectionsLocked}
                 canSendReminder={canSendReminder}
+                canCollect={canCollect}
                 grandTotal={order.totals.grandTotal}
                 hasAnyPrice={order.totals.hasAnyPrice}
                 paidAmount={order.paidAmount}

@@ -147,6 +147,9 @@ test("düzenleme aksiyonu order.edit yetkisine bağlıdır", () => {
 // yetkisizden gizlenir. Karar sunucudan gelir, istemci varsayılanı kapalıdır.
 test("hatırlatma ve paylaşım aç/kapa düğmeleri izne bağlı", () => {
   expect(SOURCE).toContain("canSendReminder = false")
+  expect(SOURCE).toContain("canCollect = false")
+  expect(PAGE).toContain('canCollect={actorCan(user, "cashbox.manage")}')
+  expect(PANEL).toContain("{canCollect && !collectionsLocked && (")
   expect(SOURCE).toContain("canToggleShare = false")
   expect(SOURCE).toContain("{canToggleShare && shareLink && (")
   expect(SOURCE).toContain("canSendReminder={canSendReminder}")
@@ -164,14 +167,14 @@ test("hatırlatma ve paylaşım aç/kapa düğmeleri izne bağlı", () => {
 test("hızlı butonlar başlığın altında, asıl pencereleri açar", () => {
   const afterHeader = SOURCE.slice(SOURCE.indexOf("actions={headerActions}"))
   expect(afterHeader.indexOf("<OrderQuickRow")).toBeLessThan(afterHeader.indexOf("{error && ("))
-  expect(SOURCE).toContain("orderQuickActions({ orderLocked, canCashbox, collectionsLocked })")
+  expect(SOURCE).toContain("orderQuickActions({ orderLocked, canCashbox, canCollect, collectionsLocked })")
   expect(SOURCE).toContain("collectionsLocked={collectionsLocked}")
   expect(SOURCE).toContain("addingType={partsAddType} onAddingTypeChange={setPartsAddType}")
   expect(SOURCE).toContain("onCollectionModalOpenChange={setCollectionModalOpen}")
   // Kart zaten ekranda: kartın düğmesi pencereyi kaydırmadan ve adrese
   // dokunmadan açar; bölüme kaydırma yalnız başlık altındaki hızlı işlemde.
   // #913: ikisi de açan düğmeyi hatırlar (pencere kapanınca odak oraya döner).
-  expect(SOURCE).toContain("onCollect={canCashbox && !collectionsLocked ? openCollection : undefined}")
+  expect(SOURCE).toContain("onCollect={canCashbox && canCollect && !collectionsLocked ? openCollection : undefined}")
   const open = SOURCE.slice(SOURCE.indexOf("function openCollection("))
   const openBody = open.slice(0, open.indexOf("\n  }\n"))
   expect(openBody).toContain("rememberFocus(opener)")
