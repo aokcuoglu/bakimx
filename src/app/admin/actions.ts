@@ -1049,7 +1049,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
       const teamId = await defaultTeamIdForRole(tx, workshopId, role)
       await writeMemberTx(tx, { workshopId, userId: user.id, data: { role, teamId } })
       await syncMembershipRole(tx, { userId: user.id, workshopId, role })
-      await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, role })
+      await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, userId: user.id, role })
     })
   } catch (e) {
     return memberMutationFailure(e)
@@ -1079,7 +1079,7 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
       await dropForeignPendingEmailVerification(tx, user.id)
       await writeMemberTx(tx, { workshopId, userId: user.id, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
-      await syncTechnicianActiveTx(tx, { workshopId, technicianId: fresh.technicianId, isActive })
+      await syncTechnicianActiveTx(tx, { workshopId, technicianId: fresh.technicianId, userId: user.id, isActive })
     })
   } catch (e) {
     return memberMutationFailure(e)

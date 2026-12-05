@@ -32,6 +32,7 @@ import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/b
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
+import { TECHNICIAN_LINK_QUERY, selectTechnicianLinkIssues } from "../src/lib/technician-link-drift"
 import { MEMBERSHIP_DRIFT_QUERY, ROLE_AUDIT_ACTIONS, selectAuditMismatches, selectMembershipDrift } from "../src/lib/membership-drift"
 import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/branch-plan-heal"
 
@@ -324,6 +325,15 @@ export function parseMembershipDriftArgs(
   }
   if (apply && audit) return { mode: null, error: `--audit salt-okunurdur, --apply ile birleştirilemez.\n${MEMBERSHIP_DRIFT_USAGE}` }
   return { mode: audit ? "audit" : apply ? "apply" : "dry-run", error: null }
+}
+
+const TECHNICIAN_LINK_REPORT_USAGE = "Kullanım: technician-link-report   (salt-okunur; argüman/seçenek almaz, --apply yoktur)"
+
+/** `technician-link-report` argüman almaz: konumsal argüman ve `--apply` dahil her bayrak reddedilir (#1500). */
+export function parseTechnicianLinkReportArgs(positional: string[], flags: string[]): { error: string | null } {
+  if (positional.length > 0) return { error: `Beklenmeyen argüman: ${positional[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
+  if (flags.length > 0) return { error: `Bilinmeyen seçenek: ${flags[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
+  return { error: null }
 }
 
 /** Bekleyen iptal çıktısı: hesap başına bir başlık, girdi başına bir satır; boşsa tek satır. */
@@ -704,6 +714,18 @@ async function pendingCancellations(filter: PendingCancellationFilter) {
   console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
 }
 
+/** Çift bağlı / atölye dışı personel bağları (#1500). SALT OKUNUR; yalnız kimlik basar. */
+async function technicianLinkReport() {
+  const rows = await prisma.user.findMany(TECHNICIAN_LINK_QUERY)
+  const { duplicates, crossWorkshop } = selectTechnicianLinkIssues(rows)
+  for (const d of duplicates) console.log(`technician ${d.technicianId} | users ${d.userIds.join(", ")}`)
+  for (const c of crossWorkshop) {
+    console.log(`user ${c.userId} | workshop ${c.userWorkshopId} | technician ${c.technicianId} | technician workshop ${c.technicianWorkshopId}`)
+  }
+  const userCount = duplicates.reduce((n, d) => n + d.userIds.length, 0)
+  console.log(`SALT-OKUNUR: ${duplicates.length} çift bağlı personel kaydı (${userCount} kullanıcı), ${crossWorkshop.length} atölye dışı bağ.`)
+}
+
 async function membershipRoleDrift(mode: MembershipDriftMode) {
   if (mode === "audit") return membershipRoleAudit()
   const apply = mode === "apply"
@@ -999,6 +1021,12 @@ async function main() {
       await membershipRoleDrift(parsed.mode)
       break
     }
+    case "technician-link-report": {
+      const parsed = parseTechnicianLinkReportArgs(positional.slice(1), flags)
+      if (parsed.error !== null) return fail(parsed.error)
+      await technicianLinkReport()
+      break
+    }
     default:
       console.log(
         [
@@ -1021,6 +1049,7 @@ async function main() {
           "  reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]",
           "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli; e-posta yalnız --notify ile, işlemden sonra; kuru çalıştırmada yalnız alıcıyı yazar)",
           "              test/geçici veritabanlarında EMAIL_PROVIDER=mock ile çalıştırın (--notify --apply gerçek sağlayıcıyla gerçek e-posta gönderir)",
+          "  technician-link-report   çift bağlı / atölye dışı personel bağları (salt-okunur; yalnız kimlik; argüman almaz)",
           "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",

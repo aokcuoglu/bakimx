@@ -28,9 +28,13 @@ type MemberTx = LockTx & {
 type TechnicianTx = {
   technician: {
     updateMany(args: {
-      where: { id: string; workshopId: string }
+      where: { id: string; workshopId: string; linkedUsers: { none: { id: { not: string } } } }
       data: { role: ReturnType<typeof technicianRoleForUser> } | { isActive: boolean }
     }): Promise<unknown>
+    findFirst(args: {
+      where: { id: string; workshopId: string }
+      select: { id: true; linkedUsers: { where: { id: { not: string } }; select: { id: true }; take: 1 } }
+    }): Promise<{ id: string; linkedUsers: { id: string }[] } | null>
   }
 }
 
@@ -49,6 +53,16 @@ export class MemberTargetMissingError extends Error {
   constructor() {
     super("Kullanıcı bulunamadı.")
     this.name = "MemberTargetMissingError"
+  }
+}
+
+/** Bağlanmak istenen Technician satırı bu atölyede yok ya da başka bir kullanıcıya bağlı (#1500). */
+export class TechnicianLinkError extends Error {
+  readonly kind: "missing" | "taken"
+  constructor(kind: "missing" | "taken") {
+    super(kind === "missing" ? "Bu teknisyen bulunamadı." : "Bu personel kaydı başka bir kullanıcıya bağlı.")
+    this.name = "TechnicianLinkError"
+    this.kind = kind
   }
 }
 
@@ -141,17 +155,34 @@ export async function guardMemberActiveChangeTx(
 }
 
 /**
- * Bağlı Technician satırının rolünü kullanıcı rolüyle eşitler (yoksa no-op).
+ * Bir Technician satırı tek kullanıcıya bağlanabilir (#1500). Satır bu atölyede
+ * olmalı; başka (herhangi bir atölyedeki) kullanıcıya bağlıysa reddedilir.
+ * Aynı kullanıcıyı yeniden bağlamak geçer. `lockWorkshopTx` SONRASI çağrılmalı.
+ */
+export async function assertTechnicianLinkableTx(
+  tx: TechnicianTx,
+  args: { workshopId: string; technicianId: string; userId: string }
+): Promise<void> {
+  const row = await tx.technician.findFirst({
+    where: { id: args.technicianId, workshopId: args.workshopId },
+    select: { id: true, linkedUsers: { where: { id: { not: args.userId } }, select: { id: true }, take: 1 } },
+  })
+  if (!row) throw new TechnicianLinkError("missing")
+  if (row.linkedUsers.length > 0) throw new TechnicianLinkError("taken")
+}
+
+/**
+ * Bağlı Technician satırının rolünü kullanıcı rolüyle eşitler (yoksa no-op). Satır başka kullanıcıyla paylaşılıyorsa (#1500) yazılmaz.
  * `User.technicianId` şube geçişinde de kalır; satır başka atölyeye aitse
  * `workshopId` filtresi yüzünden dokunulmaz.
  */
 export async function syncTechnicianRoleTx(
   tx: TechnicianTx,
-  args: { workshopId: string; technicianId: string | null; role: UserRole }
+  args: { workshopId: string; technicianId: string | null; userId: string; role: UserRole }
 ): Promise<void> {
   if (!args.technicianId) return
   await tx.technician.updateMany({
-    where: { id: args.technicianId, workshopId: args.workshopId },
+    where: { id: args.technicianId, workshopId: args.workshopId, linkedUsers: { none: { id: { not: args.userId } } } },
     data: { role: technicianRoleForUser(args.role) },
   })
 }
@@ -159,11 +190,11 @@ export async function syncTechnicianRoleTx(
 /** Bağlı Technician satırının aktifliğini kullanıcıyla eşitler (yoksa/başka atölyeyse no-op). */
 export async function syncTechnicianActiveTx(
   tx: TechnicianTx,
-  args: { workshopId: string; technicianId: string | null; isActive: boolean }
+  args: { workshopId: string; technicianId: string | null; userId: string; isActive: boolean }
 ): Promise<void> {
   if (!args.technicianId) return
   await tx.technician.updateMany({
-    where: { id: args.technicianId, workshopId: args.workshopId },
+    where: { id: args.technicianId, workshopId: args.workshopId, linkedUsers: { none: { id: { not: args.userId } } } },
     data: { isActive: args.isActive },
   })
 }

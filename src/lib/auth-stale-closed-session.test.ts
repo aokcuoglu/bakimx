@@ -20,6 +20,7 @@ let liveSession: Record<string, unknown> = {}
 let sessionRole: string | undefined
 let dbRole = "owner"
 let homeKind = "customer"
+let homeTechnicianId: string | null = null
 let requestHeaders: Headers | null = null
 
 await installTransparentMock(
@@ -71,7 +72,7 @@ mock.module("@/lib/db", () => ({
         isActive: userActive,
         mustChangePassword: false,
         dashboardTourCompletedAt: null,
-        technicianId: null,
+        technicianId: homeTechnicianId,
         workshop: { kind: homeKind, closedAt: homeClosedAt },
         team: null,
       }),
@@ -405,4 +406,25 @@ test("istemcinin gönderdiği next-action başlığı ofis yolunu muaf TUTMAZ (#
   requestHeaders = new Headers({ [PATH]: "/customers", "next-action": "x", RSC: "1" })
   const { getCurrentUser } = await import("./auth")
   expect(await redirectTargetOf(getCurrentUser())).toBe("/technician")
+})
+
+test("şube oturumu ev atölyesinin teknisyen bağını taşımaz, ev oturumu korur (#1500)", async () => {
+  resetStale()
+  homeTechnicianId = "tech-home"
+  membershipActive = true
+  sessionWorkshopId = "branch-2"
+  const { getCurrentUser } = await import("./auth")
+  try {
+    const branch = await getCurrentUser()
+    expect(branch?.workshopId).toBe("branch-2")
+    expect(branch?.technicianId).toBeNull()
+
+    resetStale()
+    sessionWorkshopId = "home"
+    const home = await getCurrentUser()
+    expect(home?.workshopId).toBe("home")
+    expect(home?.technicianId).toBe("tech-home")
+  } finally {
+    homeTechnicianId = null
+  }
 })
