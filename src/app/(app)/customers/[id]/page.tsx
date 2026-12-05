@@ -62,6 +62,7 @@ export default async function CustomerDetailPage({
       <CustomerDetail
         showEditInitially={showEdit}
         canMerge={actorCan(user, "records.manage")}
+        canCashbox={actorCan(user, "cashbox.manage")}
         customer={{
           id: customer.id,
           type: customer.type || "individual",
