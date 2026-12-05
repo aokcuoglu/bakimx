@@ -196,6 +196,7 @@ export async function addOwnEmailAction(email: string, currentPassword: string):
     email: normalizedEmail,
     workshopName: ws?.name ?? "BakimX",
     initiatedBy: "self",
+    requestedById: user.id,
   })
   if (requested.status === "cooldown") {
     return { ok: false, error: `Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.` }

@@ -18,6 +18,7 @@ const FAILURE_TITLES = {
   expired: "Bağlantının süresi dolmuş",
   stale: "Bağlantı artık geçerli değil",
   email_taken: "Adres başka bir hesapta",
+  revoked: "Bağlantı artık geçerli değil",
 } as const
 
 /**

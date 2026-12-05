@@ -4,6 +4,7 @@ import {
   buildMemberEmailVerificationUrl,
   CONFIRM_MEMBER_EMAIL_MESSAGES,
   evaluateConfirmMemberEmail,
+  evaluateRequesterAuthority,
   generateMemberEmailToken,
   hashMemberEmailToken,
   isMemberEmailVerificationExpired,
@@ -114,5 +115,43 @@ describe("evaluateConfirmMemberEmail", () => {
     for (const key of ["invalid", "expired", "stale", "email_taken"] as const) {
       expect(CONFIRM_MEMBER_EMAIL_MESSAGES[key].length).toBeGreaterThan(10)
     }
+  })
+})
+
+describe("evaluateRequesterAuthority (#1484)", () => {
+  const mgr = { workshopId: "w1", role: "manager" as const, isActive: true }
+  const base = { selfInitiated: false, target: { workshopId: "w1", role: "usta" as const }, requester: mgr }
+
+  test("isteyen hâlâ yetkili ve hedef altında: ok", () => {
+    expect(evaluateRequesterAuthority(base)).toBe("ok")
+    expect(
+      evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "manager" }, requester: { ...mgr, role: "owner" } })
+    ).toBe("ok")
+  })
+
+  test("hedef isteyenle eşit/üst rütbeye terfi ettiyse revoked", () => {
+    expect(evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "manager" } })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, target: { workshopId: "w1", role: "owner" } })).toBe("revoked")
+  })
+
+  test("isteyen düşürüldüyse (ekip yönetemez) ya da hedefin altına indiyse revoked", () => {
+    expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, role: "usta" } })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, role: "cirak" } })).toBe("revoked")
+  })
+
+  test("isteyen pasifse, yoksa (null) ya da başka atölyedeyse revoked", () => {
+    expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, isActive: false } })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, requester: null })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, workshopId: "w2" } })).toBe("revoked")
+  })
+
+  test("kendi başlattığı doğrulama etkilenmez (isteyen null olsa da)", () => {
+    expect(
+      evaluateRequesterAuthority({ selfInitiated: true, target: { workshopId: "w1", role: "owner" }, requester: null })
+    ).toBe("ok")
+  })
+
+  test("revoked için anlamlı Türkçe mesaj var", () => {
+    expect(CONFIRM_MEMBER_EMAIL_MESSAGES.revoked).toContain("artık geçerli değil")
   })
 })

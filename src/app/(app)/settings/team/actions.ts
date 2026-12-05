@@ -57,6 +57,7 @@ import {
   requestMemberEmailVerification,
   resendMemberEmailVerification,
 } from "@/lib/member-email-verification-service"
+import { dropForeignPendingEmailVerification } from "@/lib/member-email-verification-cleanup"
 import { formatCooldownWait } from "@/lib/password-reset"
 
 function requireWritableWorkshop(permission: Permission) {
@@ -392,6 +393,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         }
       }
       await tx.user.update({ where: { id: userId }, data: { role: newRole } })
+      await dropForeignPendingEmailVerification(tx, userId)
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
@@ -486,6 +488,7 @@ async function requestMemberEmail(
     },
     email: normalizedEmail,
     workshopName: ws?.name ?? "BakimX",
+    requestedById: actor.id,
   })
   // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
   if (requested.status === "cooldown") {
@@ -717,6 +720,7 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
         await assertSeatAvailableTx(tx, user.workshopId)
       }
       await tx.user.update({ where: { id: userId }, data: { isActive } })
+      await dropForeignPendingEmailVerification(tx, userId)
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
       if (target!.technicianId) {
         await tx.technician.update({ where: { id: target!.technicianId }, data: { isActive } })

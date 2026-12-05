@@ -1,3 +1,4 @@
+import type { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { sendSystemEmail, type SystemEmailParams } from "@/lib/emails/send-system-email"
 import { memberEmailVerificationEmail } from "@/lib/emails/system-emails"
@@ -6,6 +7,7 @@ import { resendCooldownRemainingMs } from "@/lib/password-reset"
 import {
   buildMemberEmailVerificationUrl,
   evaluateConfirmMemberEmail,
+  evaluateRequesterAuthority,
   generateMemberEmailToken,
   hashMemberEmailToken,
   isMemberEmailVerificationExpired,
@@ -36,8 +38,11 @@ const ROW_SELECT = {
   expiresAt: true,
   lastSentAt: true,
   selfInitiated: true,
+  requestedById: true,
+  requestedBy: { select: { workshopId: true, role: true, isActive: true } },
   user: {
     select: {
+      role: true,
       email: true,
       username: true,
       firstName: true,
@@ -56,7 +61,10 @@ export type StoredMemberEmailVerification = {
   expiresAt: Date
   lastSentAt: Date | null
   selfInitiated: boolean
+  requestedById: string | null
+  requestedBy: { workshopId: string; role: UserRole; isActive: boolean } | null
   user: {
+    role: UserRole
     email: string | null
     username: string | null
     firstName: string | null
@@ -118,6 +126,7 @@ export type MemberEmailVerificationDb = {
         expiresAt: Date
         lastSentAt: null
         selfInitiated: boolean
+        requestedById: string
       }
       update: {
         email: string
@@ -126,6 +135,7 @@ export type MemberEmailVerificationDb = {
         expiresAt: Date
         lastSentAt: null
         selfInitiated: boolean
+        requestedById: string
       }
       select: { id: true }
     }): Promise<{ id: string }>
@@ -247,6 +257,8 @@ export async function requestMemberEmailVerification(
     user: MemberEmailVerificationTarget
     email: string
     workshopName: string
+    /** İsteği açan oturum kullanıcısı (#1484); onayda yetkisi yeniden denetlenir. */
+    requestedById: string
     initiatedBy?: MemberEmailInitiator
   },
   deps: MemberEmailVerificationDeps = {}
@@ -273,6 +285,7 @@ export async function requestMemberEmailVerification(
     expiresAt: memberEmailVerificationExpiry(d.now()),
     lastSentAt: null,
     selfInitiated: opts.initiatedBy === "self",
+    requestedById: opts.requestedById,
   }
   const row = await d.db.memberEmailVerification.upsert({
     where: { userId: opts.user.id },
@@ -362,6 +375,28 @@ export async function cancelMemberEmailVerification(
   return { email: count > 0 ? row.email : null }
 }
 
+/** Onay sayfası ve onay ucu aynı kararı verir: süre/CAS/tekillik + isteyenin güncel yetkisi (#1484). */
+function decideConfirm(
+  row: StoredMemberEmailVerification,
+  emailOwnerId: string | null,
+  now: Date
+): ReturnType<typeof evaluateConfirmMemberEmail> {
+  const decision = evaluateConfirmMemberEmail({
+    row,
+    currentUserEmail: row.user.email,
+    emailOwnerId,
+    now,
+  })
+  if (decision !== "ok") return decision
+  return evaluateRequesterAuthority({
+    selfInitiated: row.selfInitiated,
+    target: { workshopId: row.user.workshopId, role: row.user.role },
+    requester: row.requestedBy,
+  }) === "ok"
+    ? "ok"
+    : "revoked"
+}
+
 export type MemberEmailVerificationView =
   | { state: ConfirmMemberEmailFailure }
   | {
@@ -389,12 +424,7 @@ export async function loadMemberEmailVerificationByToken(
     where: { email: row.email },
     select: { id: true, workshopId: true },
   })
-  const decision = evaluateConfirmMemberEmail({
-    row,
-    currentUserEmail: row.user.email,
-    emailOwnerId: owner?.id ?? null,
-    now: d.now(),
-  })
+  const decision = decideConfirm(row, owner?.id ?? null, d.now())
   if (decision !== "ok") return { state: decision }
   return {
     state: "valid",
@@ -442,16 +472,11 @@ export async function confirmMemberEmailVerification(
     where: { email: row.email },
     select: { id: true, workshopId: true },
   })
-  const decision = evaluateConfirmMemberEmail({
-    row,
-    currentUserEmail: row.user.email,
-    emailOwnerId: owner?.id ?? null,
-    now: d.now(),
-  })
+  const decision = decideConfirm(row, owner?.id ?? null, d.now())
   if (decision === "expired") return { status: "expired" }
   if (decision !== "ok") {
     // Onaylanamayacak satır listede "bekliyor" görünmeye devam etmesin.
-    if (decision === "stale" || decision === "email_taken") {
+    if (decision === "stale" || decision === "email_taken" || decision === "revoked") {
       await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
     }
     return { status: decision }

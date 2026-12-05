@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import type { UserRole } from "@prisma/client"
 import type { SystemEmailParams } from "@/lib/emails/send-system-email"
 import { RESET_RESEND_COOLDOWN_MS } from "@/lib/password-reset"
 import { hashMemberEmailToken, memberEmailVerificationExpiry } from "@/lib/member-email-verification"
@@ -27,13 +28,26 @@ type UserRow = {
   firstName: string | null
   workshopId: string
   workshopName: string
+  role?: UserRole
+  isActive?: boolean
 }
-type Row = Omit<StoredMemberEmailVerification, "user">
+type Row = Omit<StoredMemberEmailVerification, "user" | "requestedBy">
 type Audit = Parameters<MemberEmailVerificationTx["auditLog"]["create"]>[0]["data"]
 type ResetToken = { userId: string; usedAt: Date | null }
 type State = { users: UserRow[]; rows: Row[]; audits: Audit[]; tokens: ResetToken[] }
 
 const P2002 = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["email"] } })
+
+/** Varsayılan isteyen: aynı atölyede aktif servis müdürü. */
+const MANAGER: UserRow = {
+  id: "m1",
+  email: "mudur@ornek.com",
+  username: null,
+  firstName: "Müdür",
+  workshopId: "w1",
+  workshopName: "Usta Oto",
+  role: "manager",
+}
 
 function matches(row: Row, where: Record<string, unknown>, now: Date): boolean {
   if ("id" in where && row.id !== where.id) return false
@@ -52,7 +66,7 @@ function fakeDb(
   hooks: { userUpdateError?: unknown; auditError?: unknown; beforeTransaction?: (s: State) => void } = {}
 ) {
   const state: State = {
-    users: initial.users.map((u) => ({ ...u })),
+    users: [MANAGER, ...initial.users].map((u) => ({ ...u })),
     rows: [...(initial.rows ?? [])],
     audits: [],
     tokens: (initial.tokens ?? []).map((t) => ({ ...t })),
@@ -63,9 +77,12 @@ function fakeDb(
   const view = (row: Row | undefined): StoredMemberEmailVerification | null => {
     if (!row) return null
     const u = state.users.find((x) => x.id === row.userId)!
+    const req = row.requestedById ? state.users.find((x) => x.id === row.requestedById) : undefined
     return {
       ...row,
+      requestedBy: req ? { workshopId: req.workshopId, role: req.role ?? "usta", isActive: req.isActive ?? true } : null,
       user: {
+        role: u.role ?? "usta",
         email: u.email,
         username: u.username,
         firstName: u.firstName,
@@ -181,7 +198,7 @@ async function requested(opts: { users?: UserRow[]; ok?: boolean; hooks?: Parame
   const mail = fakeSend(opts.ok ?? true)
   const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
   const result = await requestMemberEmailVerification(
-    { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+    { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" },
     deps
   )
   return { ...fake, ...mail, deps, result }
@@ -213,7 +230,7 @@ describe("istek ve gönderim", () => {
   test("gönderici fırlatırsa da teslim edilmedi sayılır, lastSentAt NULL", async () => {
     const fake = fakeDb({ users: [ali] })
     const result = await requestMemberEmailVerification(
-      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" },
       {
         db: fake.db,
         send: async () => {
@@ -239,13 +256,13 @@ describe("istek ve gönderim", () => {
   test("aynı adresle yeni istek de bekleme süresine takılır; farklı adres takılmaz", async () => {
     const { deps, sent, state } = await requested()
     const same = await requestMemberEmailVerification(
-      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" },
       deps
     )
     expect(same.status).toBe("cooldown")
     expect(sent).toHaveLength(1)
     const other = await requestMemberEmailVerification(
-      { user: target, email: "ali2@ornek.com", workshopName: "Usta Oto" },
+      { user: target, email: "ali2@ornek.com", workshopName: "Usta Oto", requestedById: "m1" },
       deps
     )
     expect(other).toEqual({ status: "sent", delivered: true })
@@ -257,8 +274,8 @@ describe("istek ve gönderim", () => {
     const fake = fakeDb({ users: [ali] })
     const mail = fakeSend()
     const deps = { db: fake.db, send: mail.send }
-    await requestMemberEmailVerification({ user: target, email: "a@ornek.com", workshopName: "Usta Oto" }, deps)
-    await requestMemberEmailVerification({ user: target, email: "b@ornek.com", workshopName: "Usta Oto" }, deps)
+    await requestMemberEmailVerification({ user: target, email: "a@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }, deps)
+    await requestMemberEmailVerification({ user: target, email: "b@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }, deps)
     expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).toEqual({ status: "invalid" })
     expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[1]), deps)).status).toBe("verified")
   })
@@ -443,7 +460,7 @@ describe("e-posta değiştirme (#1448)", () => {
     const mail = fakeSend(opts.ok ?? true)
     const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
     const result = await requestMemberEmailVerification(
-      { user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto" },
+      { user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto", requestedById: "m1" },
       deps
     )
     return { ...fake, ...mail, deps, result }
@@ -510,7 +527,7 @@ describe("e-posta değiştirme (#1448)", () => {
     const fake = fakeDb({ users: [ali], tokens: [{ userId: "u1", usedAt: null }] })
     const mail = fakeSend()
     const deps = { db: fake.db, send: mail.send }
-    await requestMemberEmailVerification({ user: target, email: "ali@ornek.com", workshopName: "Usta Oto" }, deps)
+    await requestMemberEmailVerification({ user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }, deps)
     expect(mail.sent[0].html).toContain("kullanıcı hesabınıza eklemek istiyor")
     expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).status).toBe("verified")
     expect(fake.state.tokens).toEqual([{ userId: "u1", usedAt: null }])
@@ -537,7 +554,7 @@ describe("e-posta değiştirme (#1448)", () => {
     )
     const mail = fakeSend()
     const deps = { db: fake.db, send: mail.send }
-    await requestMemberEmailVerification({ user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto" }, deps)
+    await requestMemberEmailVerification({ user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }, deps)
     expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).toEqual({ status: "stale" })
     expect(fake.state.tokens[0].usedAt).toBeNull()
   })
@@ -563,7 +580,7 @@ describe("başlatan tarafa göre e-posta metni (#1449)", () => {
     const mail = fakeSend()
     const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
     const result = await requestMemberEmailVerification(
-      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", initiatedBy: "self" },
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1", initiatedBy: "self" },
       deps
     )
     expect(result).toEqual({ status: "sent", delivered: true })
@@ -580,7 +597,7 @@ describe("başlatan tarafa göre e-posta metni (#1449)", () => {
 })
 
 describe("sahip bildirimi için selfInitiated (#1458)", () => {
-  const selfReq = { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" }
+  const selfReq = { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }
 
   test("kendi isteği: onay selfInitiated döner ve denetim self: true taşır", async () => {
     const fake = fakeDb({ users: [ali] })
@@ -619,5 +636,76 @@ describe("sahip bildirimi için selfInitiated (#1458)", () => {
     fake.state.rows[0].lastSentAt = null
     await resendMemberEmailVerification("u1", "Usta Oto", deps)
     expect(fake.state.rows[0].selfInitiated).toBe(true)
+  })
+})
+
+describe("onayda isteyenin yetkisi yeniden denetlenir (#1484)", () => {
+  const selfReq = { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" }
+
+  async function pendingByManager(users: UserRow[] = [ali]) {
+    const fake = fakeDb({ users })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, requestedById: "m1" }, deps)
+    return { ...fake, deps, token: tokenFrom(mail.sent[0]) }
+  }
+
+  test("istek requestedById'yi yazar; öz-istek kullanıcının kendisini yazar", async () => {
+    const a = await pendingByManager()
+    expect(a.state.rows[0].requestedById).toBe("m1")
+    const fake = fakeDb({ users: [ali] })
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: fakeSend().send }
+    await requestMemberEmailVerification({ ...selfReq, requestedById: "u1", initiatedBy: "self" }, deps)
+    expect(fake.state.rows[0].requestedById).toBe("u1")
+  })
+
+  test("yetkili isteyen: onaylanır", async () => {
+    const { deps, token, state } = await pendingByManager()
+    expect((await confirmMemberEmailVerification(token, deps)).status).toBe("verified")
+    expect(state.users.find((u) => u.id === "u1")!.email).toBe("ali@ornek.com")
+  })
+
+  test("hedef isteyenle eşit rütbeye terfi etti: revoked, satır silinir, yazım yok", async () => {
+    const { deps, token, state } = await pendingByManager()
+    state.users.find((u) => u.id === "u1")!.role = "manager"
+    expect(await confirmMemberEmailVerification(token, deps)).toEqual({ status: "revoked" })
+    expect(state.rows).toHaveLength(0)
+    expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+    expect(state.audits).toHaveLength(0)
+  })
+
+  test("isteyen düşürüldü / pasiflendi / satırı silindi (null): revoked", async () => {
+    for (const mutate of [
+      (s: State) => (s.users.find((u) => u.id === "m1")!.role = "usta"),
+      (s: State) => (s.users.find((u) => u.id === "m1")!.isActive = false),
+      (s: State) => {
+        s.users = s.users.filter((u) => u.id !== "m1")
+      },
+      (s: State) => {
+        s.rows[0].requestedById = null
+      },
+    ]) {
+      const { deps, token, state } = await pendingByManager()
+      mutate(state)
+      expect(await confirmMemberEmailVerification(token, deps)).toEqual({ status: "revoked" })
+      expect(state.rows).toHaveLength(0)
+      expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+    }
+  })
+
+  test("doğrulama sayfası da revoked gösterir ve yazmaz", async () => {
+    const { deps, token, state } = await pendingByManager()
+    state.users.find((u) => u.id === "m1")!.isActive = false
+    expect(await loadMemberEmailVerificationByToken(token, deps)).toEqual({ state: "revoked" })
+    expect(state.rows).toHaveLength(1)
+  })
+
+  test("selfInitiated satır isteyen düşse/silinse de onaylanır", async () => {
+    const fake = fakeDb({ users: [{ ...ali, role: "owner" }] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ ...selfReq, requestedById: "u1", initiatedBy: "self" }, deps)
+    fake.state.rows[0].requestedById = null
+    expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).status).toBe("verified")
   })
 })
