@@ -87,3 +87,23 @@ test("WorkshopApprovalStatus enum'unda pending ilk sırada", () => {
     .filter(Boolean)
   expect(values[0]).toBe("pending")
 })
+
+test("şube durumu süzgeci: kapalı/açık where'e girer, kind korunur (#1216)", () => {
+  expect(buildWorkshopWhere(parseWorkshopListParams({ branchStatus: "closed" }))).toEqual({
+    kind: "customer",
+    closedAt: { not: null },
+  })
+  expect(buildWorkshopWhere(parseWorkshopListParams({ branchStatus: "open" }))).toEqual({
+    kind: "customer",
+    closedAt: null,
+  })
+})
+
+test("şube durumu: tanınmayan değer düşer, bağlantıya gidiş-dönüş, süzgeç sayılır", () => {
+  expect(parseWorkshopListParams({ branchStatus: "x" }).branchStatus).toBeNull()
+  expect(isWorkshopListFiltered(parseWorkshopListParams({ branchStatus: "closed" }))).toBe(true)
+  const query = parseWorkshopListParams({ branchStatus: "closed" })
+  expect(buildWorkshopListHref(query)).toBe("/admin/workshops?branchStatus=closed")
+  const qs = Object.fromEntries(new URLSearchParams(buildWorkshopListHref(query).split("?")[1]))
+  expect(parseWorkshopListParams(qs).branchStatus).toBe("closed")
+})
