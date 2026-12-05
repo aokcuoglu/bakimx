@@ -127,6 +127,7 @@ describe("GET /api/cashbox/export", () => {
       const res = await call("?type=collections")
       expect(res.status).toBe(403)
       expect(res.headers.get("Cache-Control")).toBe("no-store")
+      expect((await res.json()).error).toBe("Bu işlem için yetkiniz yok.")
     }
   })
 
