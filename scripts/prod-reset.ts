@@ -50,6 +50,7 @@ export const TENANT_TABLES = [
   "User",
   "Invite",
   "PasswordResetToken",
+  "MemberEmailVerification",
   "Customer",
   "Vehicle",
   "VehicleIntakeForm",

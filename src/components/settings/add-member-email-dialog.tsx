@@ -7,7 +7,11 @@ import { Loader2, Mail } from "lucide-react"
 import { toast } from "sonner"
 import { GENERIC_ACTION_ERROR, gateCtaFor, isNextRedirectError } from "@/lib/action-client-error"
 import { typedResolver } from "@/lib/validations/resolver"
-import { addMemberEmailSchema, type AddMemberEmailFormValues } from "@/lib/validations/member-email"
+import {
+  addMemberEmailSchema,
+  MEMBER_EMAIL_VERIFICATION_TTL_DAYS,
+  type AddMemberEmailFormValues,
+} from "@/lib/validations/member-email"
 import { addMemberEmailAction } from "@/app/(app)/settings/team/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -25,7 +29,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 export type AddMemberEmailTarget = { id: string; name: string; username: string | null }
 
 /**
- * Kullanıcı adıyla açılmış üyeye e-posta ekleme penceresi (#1442).
+ * Kullanıcı adıyla açılmış üyeye e-posta ekleme penceresi (#1442). Adres
+ * doğrudan hesaba yazılmaz; doğrulama bağlantısı gönderilir (#1447).
  *
  * Açıklık (`open`) ile hedef üye (`member`) ayrı tutulur: kapanırken üye bilgisi
  * yerinde kalır, kapanış animasyonu boş içerikle oynamaz. Çağrı yeri her açılışta
@@ -66,7 +71,11 @@ export function AddMemberEmailDialog({
           setLockReason("lockReason" in res ? res.lockReason : undefined)
           return
         }
-        toast.success("E-posta eklendi")
+        if (res.emailDelivered === false) {
+          toast.warning("Doğrulama kaydedildi ancak e-posta gönderilemedi. Listeden yeniden gönderin.")
+        } else {
+          toast.success("Doğrulama e-postası gönderildi")
+        }
         form.reset({ email: "" })
         onAdded()
       } catch (err) {
@@ -90,8 +99,9 @@ export function AddMemberEmailDialog({
         <DialogHeader>
           <DialogTitle>E-posta ekle</DialogTitle>
           <DialogDescription>
-            {member?.name} için e-posta adresi ekleyin. Kullanıcı adıyla girişi aynen devam eder;
-            şifresini unutursa “Şifremi unuttum” ile kendisi yenileyebilir.
+            {member?.name} için girdiğiniz adrese doğrulama bağlantısı gönderilir; üye tıklayınca
+            adres hesabına bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir,
+            kullanıcı adıyla girişi değişmez.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -147,7 +157,7 @@ export function AddMemberEmailDialog({
                 className="touch-manipulation"
               >
                 {isPending ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
-                E-posta ekle
+                Doğrulama gönder
               </Button>
             </DialogFooter>
           </form>

@@ -1,0 +1,445 @@
+import { prisma } from "@/lib/db"
+import { sendSystemEmail, type SystemEmailParams } from "@/lib/emails/send-system-email"
+import { memberEmailVerificationEmail } from "@/lib/emails/system-emails"
+import { isUniqueConstraintError } from "@/lib/prisma-errors"
+import { resendCooldownRemainingMs } from "@/lib/password-reset"
+import {
+  buildMemberEmailVerificationUrl,
+  evaluateConfirmMemberEmail,
+  generateMemberEmailToken,
+  hashMemberEmailToken,
+  isMemberEmailVerificationExpired,
+  memberEmailVerificationExpiry,
+  type ConfirmMemberEmailFailure,
+} from "@/lib/member-email-verification"
+
+/**
+ * Üye e-postası doğrulamasının veritabanı + posta çekirdeği (#1447).
+ *
+ * Kimlik doğrulama, rütbe kontrolü ve `revalidatePath` BURADA YOK — onlar
+ * çağıranın işi (ekip ayarları action'ları; ileride #1448/#1449). Ham token
+ * buradan dışarı çıkmaz: yalnız e-postanın gövdesine girer, çağıran bağlantıyı
+ * göremez (`issuePasswordReset` ile aynı ilke).
+ *
+ * Veritabanı ve gönderici `deps` ile verilebilir (varsayılan: `prisma`,
+ * `sendSystemEmail`). Testler `@/lib/db`'yi sahtelemeden en küçük yüzeyi taklit
+ * eder (repo-guardrails §7; `writeAdminMemberEmail(db, …)` ile aynı desen).
+ */
+
+/** Her okumada aynı seçim: sahte veritabanı tek bir satır biçimi taklit eder. */
+const ROW_SELECT = {
+  id: true,
+  userId: true,
+  email: true,
+  previousEmail: true,
+  tokenHash: true,
+  expiresAt: true,
+  lastSentAt: true,
+  user: {
+    select: {
+      email: true,
+      username: true,
+      firstName: true,
+      workshopId: true,
+      workshop: { select: { name: true } },
+    },
+  },
+} as const
+
+export type StoredMemberEmailVerification = {
+  id: string
+  userId: string
+  email: string
+  previousEmail: string | null
+  tokenHash: string
+  expiresAt: Date
+  lastSentAt: Date | null
+  user: {
+    email: string | null
+    username: string | null
+    firstName: string | null
+    workshopId: string
+    workshop: { name: string }
+  }
+}
+
+type VerificationDeleteWhere =
+  | { id: string }
+  | { id: string; tokenHash: string; expiresAt: { gt: Date } }
+  | { email: string }
+
+export type MemberEmailVerificationTx = {
+  memberEmailVerification: {
+    deleteMany(args: { where: VerificationDeleteWhere }): Promise<{ count: number }>
+  }
+  user: {
+    updateMany(args: {
+      where: { id: string; email: string | null }
+      data: { email: string }
+    }): Promise<{ count: number }>
+  }
+  auditLog: {
+    create(args: {
+      data: {
+        workshopId: string
+        actorUserId: string
+        entityType: string
+        entityId: string
+        action: string
+        metadataJson: string
+      }
+    }): Promise<unknown>
+  }
+}
+
+/** Servisin kullandığı en küçük Prisma yüzeyi. */
+export type MemberEmailVerificationDb = {
+  $transaction<T>(fn: (tx: MemberEmailVerificationTx) => Promise<T>): Promise<T>
+  memberEmailVerification: {
+    findUnique(args: {
+      where: { userId: string } | { tokenHash: string }
+      select: typeof ROW_SELECT
+    }): Promise<StoredMemberEmailVerification | null>
+    upsert(args: {
+      where: { userId: string }
+      create: {
+        userId: string
+        email: string
+        previousEmail: string | null
+        tokenHash: string
+        expiresAt: Date
+        lastSentAt: null
+      }
+      update: {
+        email: string
+        previousEmail: string | null
+        tokenHash: string
+        expiresAt: Date
+        lastSentAt: null
+      }
+      select: { id: true }
+    }): Promise<{ id: string }>
+    update(args: {
+      where: { id: string }
+      data: { tokenHash: string; expiresAt: Date; lastSentAt: null }
+    }): Promise<unknown>
+    updateMany(args: {
+      where: { id: string; tokenHash: string }
+      data: { lastSentAt: Date }
+    }): Promise<{ count: number }>
+    deleteMany(args: { where: VerificationDeleteWhere }): Promise<{ count: number }>
+  }
+  user: {
+    findUnique(args: {
+      where: { email: string }
+      select: { id: true; workshopId: true }
+    }): Promise<{ id: string; workshopId: string } | null>
+  }
+}
+
+export type MemberEmailVerificationDeps = {
+  db?: MemberEmailVerificationDb
+  send?: (params: SystemEmailParams) => Promise<{ ok: boolean }>
+  now?: () => Date
+}
+
+type Resolved = {
+  db: MemberEmailVerificationDb
+  send: (params: SystemEmailParams) => Promise<{ ok: boolean }>
+  now: () => Date
+}
+
+function resolveDeps(deps: MemberEmailVerificationDeps): Resolved {
+  return {
+    db: deps.db ?? prisma,
+    send: deps.send ?? ((params: SystemEmailParams) => sendSystemEmail(params)),
+    now: deps.now ?? (() => new Date()),
+  }
+}
+
+function appUrl(): string {
+  return (process.env.APP_URL || "http://localhost:3001").replace(/\/$/, "")
+}
+
+async function deliverVerificationEmail(
+  d: Resolved,
+  opts: { to: string; token: string; firstName: string | null; workshopName: string; workshopId: string }
+): Promise<boolean> {
+  const mail = memberEmailVerificationEmail({
+    verifyUrl: buildMemberEmailVerificationUrl(appUrl(), opts.token),
+    firstName: opts.firstName ?? undefined,
+    workshopName: opts.workshopName,
+  })
+  try {
+    const result = await d.send({
+      to: opts.to,
+      subject: mail.subject,
+      html: mail.html,
+      workshopId: opts.workshopId,
+      templateKey: "member_email_verification",
+      audience: "workshop",
+    })
+    return result.ok
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Yalnız gönderim BAŞARILIYSA `lastSentAt` damgalanır: başarısız gönderimden
+ * sonra sahip beklemeden yeniden gönderebilmeli. `tokenHash` koşulu, bu arada
+ * yeni bir istek token'ı döndürdüyse eski gönderimin damgasını yazmaz.
+ */
+async function markSent(d: Resolved, id: string, tokenHash: string): Promise<void> {
+  await d.db.memberEmailVerification.updateMany({
+    where: { id, tokenHash },
+    data: { lastSentAt: d.now() },
+  })
+}
+
+export type MemberEmailVerificationTarget = {
+  id: string
+  email: string | null
+  firstName: string | null
+  workshopId: string
+}
+
+export type RequestMemberEmailVerificationResult =
+  | { status: "sent"; delivered: boolean }
+  | { status: "cooldown"; remainingMs: number }
+
+/**
+ * Bekleyen doğrulamayı yazar (kullanıcı başına tek satır; yeni istek öncekinin
+ * üzerine yazar, eski bağlantı ölür) ve doğrulama e-postasını gönderir.
+ *
+ * Aynı adres için süresi dolmamış bir satır varsa bu fiilen yeniden gönderimdir:
+ * yeniden gönderim bekleme süresi burada da uygulanır ("Farklı adres gir" ile
+ * aynı adresi girmek süreyi atlatmasın).
+ */
+export async function requestMemberEmailVerification(
+  opts: { user: MemberEmailVerificationTarget; email: string; workshopName: string },
+  deps: MemberEmailVerificationDeps = {}
+): Promise<RequestMemberEmailVerificationResult> {
+  const d = resolveDeps(deps)
+  const existing = await d.db.memberEmailVerification.findUnique({
+    where: { userId: opts.user.id },
+    select: ROW_SELECT,
+  })
+  if (
+    existing &&
+    existing.email === opts.email &&
+    !isMemberEmailVerificationExpired(existing.expiresAt, d.now())
+  ) {
+    const remainingMs = resendCooldownRemainingMs(existing.lastSentAt, d.now())
+    if (remainingMs > 0) return { status: "cooldown", remainingMs }
+  }
+
+  const { token, tokenHash } = generateMemberEmailToken()
+  const data = {
+    email: opts.email,
+    previousEmail: opts.user.email,
+    tokenHash,
+    expiresAt: memberEmailVerificationExpiry(d.now()),
+    lastSentAt: null,
+  }
+  const row = await d.db.memberEmailVerification.upsert({
+    where: { userId: opts.user.id },
+    create: { userId: opts.user.id, ...data },
+    update: data,
+    select: { id: true },
+  })
+  const delivered = await deliverVerificationEmail(d, {
+    to: opts.email,
+    token,
+    firstName: opts.user.firstName,
+    workshopName: opts.workshopName,
+    workshopId: opts.user.workshopId,
+  })
+  if (delivered) await markSent(d, row.id, tokenHash)
+  return { status: "sent", delivered }
+}
+
+export type ResendMemberEmailVerificationResult =
+  | { status: "not_found" }
+  | { status: "cooldown"; remainingMs: number }
+  | { status: "stale" }
+  | { status: "email_taken"; ownerWorkshopId: string }
+  | { status: "sent"; delivered: boolean; email: string }
+
+/**
+ * Bekleyen doğrulama için yeni bağlantı gönderir (token ve süre yenilenir).
+ *
+ * Adres bu arada başka bir hesaba bağlandıysa ya da kullanıcının e-postası
+ * değiştiyse bağlantı zaten onaylanamaz — satır silinir, posta gönderilmez.
+ */
+export async function resendMemberEmailVerification(
+  userId: string,
+  workshopName: string,
+  deps: MemberEmailVerificationDeps = {}
+): Promise<ResendMemberEmailVerificationResult> {
+  const d = resolveDeps(deps)
+  const row = await d.db.memberEmailVerification.findUnique({ where: { userId }, select: ROW_SELECT })
+  if (!row) return { status: "not_found" }
+
+  const remainingMs = resendCooldownRemainingMs(row.lastSentAt, d.now())
+  if (remainingMs > 0) return { status: "cooldown", remainingMs }
+
+  if ((row.user.email ?? null) !== (row.previousEmail ?? null)) {
+    await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+    return { status: "stale" }
+  }
+  const owner = await d.db.user.findUnique({
+    where: { email: row.email },
+    select: { id: true, workshopId: true },
+  })
+  if (owner && owner.id !== userId) {
+    await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+    return { status: "email_taken", ownerWorkshopId: owner.workshopId }
+  }
+
+  const { token, tokenHash } = generateMemberEmailToken()
+  await d.db.memberEmailVerification.update({
+    where: { id: row.id },
+    data: { tokenHash, expiresAt: memberEmailVerificationExpiry(d.now()), lastSentAt: null },
+  })
+  const delivered = await deliverVerificationEmail(d, {
+    to: row.email,
+    token,
+    firstName: row.user.firstName,
+    workshopName,
+    workshopId: row.user.workshopId,
+  })
+  if (delivered) await markSent(d, row.id, tokenHash)
+  return { status: "sent", delivered, email: row.email }
+}
+
+/** Bekleyen doğrulamayı siler; bağlantı hemen ölür. Silinen adresi döner. */
+export async function cancelMemberEmailVerification(
+  userId: string,
+  deps: MemberEmailVerificationDeps = {}
+): Promise<{ email: string | null }> {
+  const d = resolveDeps(deps)
+  const row = await d.db.memberEmailVerification.findUnique({ where: { userId }, select: ROW_SELECT })
+  if (!row) return { email: null }
+  const { count } = await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+  return { email: count > 0 ? row.email : null }
+}
+
+export type MemberEmailVerificationView =
+  | { state: ConfirmMemberEmailFailure }
+  | {
+      state: "valid"
+      email: string
+      workshopName: string
+      username: string | null
+      firstName: string | null
+    }
+
+/** Doğrulama sayfası için: bağlantı onaylanabilir mi, kime ait? (Yazmaz.) */
+export async function loadMemberEmailVerificationByToken(
+  token: string,
+  deps: MemberEmailVerificationDeps = {}
+): Promise<MemberEmailVerificationView> {
+  const d = resolveDeps(deps)
+  const row = await d.db.memberEmailVerification.findUnique({
+    where: { tokenHash: hashMemberEmailToken(token) },
+    select: ROW_SELECT,
+  })
+  if (!row) return { state: "invalid" }
+  const owner = await d.db.user.findUnique({
+    where: { email: row.email },
+    select: { id: true, workshopId: true },
+  })
+  const decision = evaluateConfirmMemberEmail({
+    row,
+    currentUserEmail: row.user.email,
+    emailOwnerId: owner?.id ?? null,
+    now: d.now(),
+  })
+  if (decision !== "ok") return { state: decision }
+  return {
+    state: "valid",
+    email: row.email,
+    workshopName: row.user.workshop.name,
+    username: row.user.username,
+    firstName: row.user.firstName,
+  }
+}
+
+export type ConfirmMemberEmailResult =
+  | { status: "verified"; userId: string; workshopId: string; email: string }
+  | { status: ConfirmMemberEmailFailure }
+
+/**
+ * Bağlantıyı onaylar: adresi `User.email`'e taşır ve satırı siler.
+ *
+ * Tek transaction'da: satır `tokenHash` ile tüketilir (eşzamanlı iki tıklamadan
+ * yalnız biri kazanır), kullanıcı karşılaştır-ve-yaz ile güncellenir (istekten
+ * beri e-postası değiştiyse yazılmaz), aynı adres için başka üyelerde bekleyen,
+ * artık onaylanamayacak satırlar temizlenir ve denetim kaydı yazılır — adres
+ * bağlandıktan sonra üyeye hata dönebilecek bir adım kalmaz. Adres bu arada
+ * başka hesaba bağlandıysa (`User.email` tekil, P2002) satır silinir.
+ */
+export async function confirmMemberEmailVerification(
+  token: string,
+  deps: MemberEmailVerificationDeps = {}
+): Promise<ConfirmMemberEmailResult> {
+  const d = resolveDeps(deps)
+  const tokenHash = hashMemberEmailToken(token)
+  const row = await d.db.memberEmailVerification.findUnique({ where: { tokenHash }, select: ROW_SELECT })
+  if (!row) return { status: "invalid" }
+
+  const owner = await d.db.user.findUnique({
+    where: { email: row.email },
+    select: { id: true, workshopId: true },
+  })
+  const decision = evaluateConfirmMemberEmail({
+    row,
+    currentUserEmail: row.user.email,
+    emailOwnerId: owner?.id ?? null,
+    now: d.now(),
+  })
+  if (decision === "expired") return { status: "expired" }
+  if (decision !== "ok") {
+    // Onaylanamayacak satır listede "bekliyor" görünmeye devam etmesin.
+    if (decision === "stale" || decision === "email_taken") {
+      await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+    }
+    return { status: decision }
+  }
+
+  let outcome: "verified" | "invalid" | "stale"
+  try {
+    outcome = await d.db.$transaction(async (tx) => {
+      const consumed = await tx.memberEmailVerification.deleteMany({
+        where: { id: row.id, tokenHash, expiresAt: { gt: d.now() } },
+      })
+      if (consumed.count === 0) return "invalid"
+      const updated = await tx.user.updateMany({
+        where: { id: row.userId, email: row.previousEmail },
+        data: { email: row.email },
+      })
+      if (updated.count === 0) return "stale"
+      await tx.memberEmailVerification.deleteMany({ where: { email: row.email } })
+      await tx.auditLog.create({
+        data: {
+          workshopId: row.user.workshopId,
+          actorUserId: row.userId,
+          entityType: "User",
+          entityId: row.userId,
+          action: "member_email_verified",
+          metadataJson: JSON.stringify({ email: row.email, username: row.user.username }),
+        },
+      })
+      return "verified"
+    })
+  } catch (e) {
+    if (isUniqueConstraintError(e, "email")) {
+      await d.db.memberEmailVerification.deleteMany({ where: { id: row.id } })
+      return { status: "email_taken" }
+    }
+    throw e
+  }
+  if (outcome !== "verified") return { status: outcome }
+  return { status: "verified", userId: row.userId, workshopId: row.user.workshopId, email: row.email }
+}

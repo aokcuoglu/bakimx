@@ -4,6 +4,12 @@ import { z } from "zod/v4"
 export const MEMBER_EMAIL_MAX_LENGTH = 254
 
 /**
+ * Üye e-postası doğrulama bağlantısının ömrü, gün (#1447). İstemci kopyası da
+ * bunu gösterir; bu yüzden `node:crypto` içeren sunucu modülünde değil burada.
+ */
+export const MEMBER_EMAIL_VERIFICATION_TTL_DAYS = 7
+
+/**
  * Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekleme (#1442).
  *
  * Diyalog ve sunucu action'ı aynı şemayı kullanır: değer önce trim'lenip küçük

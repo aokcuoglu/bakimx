@@ -1,0 +1,401 @@
+import { describe, expect, test } from "bun:test"
+import type { SystemEmailParams } from "@/lib/emails/send-system-email"
+import { RESET_RESEND_COOLDOWN_MS } from "@/lib/password-reset"
+import { hashMemberEmailToken, memberEmailVerificationExpiry } from "@/lib/member-email-verification"
+import {
+  cancelMemberEmailVerification,
+  confirmMemberEmailVerification,
+  loadMemberEmailVerificationByToken,
+  requestMemberEmailVerification,
+  resendMemberEmailVerification,
+  type MemberEmailVerificationDb,
+  type MemberEmailVerificationDeps,
+  type MemberEmailVerificationTx,
+  type StoredMemberEmailVerification,
+} from "./member-email-verification-service"
+
+/**
+ * #1447 — servis çekirdeği, `@/lib/db` sahtelenmeden (repo-guardrails §7):
+ * bellek içi en küçük Prisma yüzeyi `deps.db` ile verilir. `$transaction`
+ * gerçeği gibi ya hep ya hiç: geri çağrı fırlatırsa durum eski hâline döner.
+ */
+
+type UserRow = {
+  id: string
+  email: string | null
+  username: string | null
+  firstName: string | null
+  workshopId: string
+  workshopName: string
+}
+type Row = Omit<StoredMemberEmailVerification, "user">
+type Audit = Parameters<MemberEmailVerificationTx["auditLog"]["create"]>[0]["data"]
+type State = { users: UserRow[]; rows: Row[]; audits: Audit[] }
+
+const P2002 = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["email"] } })
+
+function matches(row: Row, where: Record<string, unknown>, now: Date): boolean {
+  if ("id" in where && row.id !== where.id) return false
+  if ("userId" in where && row.userId !== where.userId) return false
+  if ("email" in where && row.email !== where.email) return false
+  if ("tokenHash" in where && row.tokenHash !== where.tokenHash) return false
+  if ("expiresAt" in where) {
+    const gt = (where.expiresAt as { gt: Date }).gt ?? now
+    if (!(row.expiresAt.getTime() > gt.getTime())) return false
+  }
+  return true
+}
+
+function fakeDb(
+  initial: { users: UserRow[]; rows?: Row[] },
+  hooks: { userUpdateError?: unknown; auditError?: unknown; beforeTransaction?: (s: State) => void } = {}
+) {
+  const state: State = { users: initial.users.map((u) => ({ ...u })), rows: [...(initial.rows ?? [])], audits: [] }
+  let nextId = 1
+  const now = new Date()
+
+  const view = (row: Row | undefined): StoredMemberEmailVerification | null => {
+    if (!row) return null
+    const u = state.users.find((x) => x.id === row.userId)!
+    return {
+      ...row,
+      user: {
+        email: u.email,
+        username: u.username,
+        firstName: u.firstName,
+        workshopId: u.workshopId,
+        workshop: { name: u.workshopName },
+      },
+    }
+  }
+  const deleteMany = async ({ where }: { where: Record<string, unknown> }) => {
+    const before = state.rows.length
+    state.rows = state.rows.filter((r) => !matches(r, where, now))
+    return { count: before - state.rows.length }
+  }
+
+  const tx: MemberEmailVerificationTx = {
+    memberEmailVerification: { deleteMany },
+    user: {
+      async updateMany({ where, data }) {
+        if (hooks.userUpdateError) throw hooks.userUpdateError
+        const u = state.users.find((x) => x.id === where.id && x.email === where.email)
+        if (!u) return { count: 0 }
+        u.email = data.email
+        return { count: 1 }
+      },
+    },
+    auditLog: {
+      async create({ data }) {
+        if (hooks.auditError) throw hooks.auditError
+        state.audits.push(data)
+        return {}
+      },
+    },
+  }
+
+  const db: MemberEmailVerificationDb = {
+    async $transaction(fn) {
+      hooks.beforeTransaction?.(state)
+      const snapshot = structuredClone(state)
+      try {
+        return await fn(tx)
+      } catch (e) {
+        state.users = snapshot.users
+        state.rows = snapshot.rows
+        state.audits = snapshot.audits
+        throw e
+      }
+    },
+    memberEmailVerification: {
+      async findUnique({ where }) {
+        return view(state.rows.find((r) => matches(r, where, now)))
+      },
+      async upsert({ where, create, update }) {
+        const existing = state.rows.find((r) => r.userId === where.userId)
+        if (existing) {
+          Object.assign(existing, update)
+          return { id: existing.id }
+        }
+        const row: Row = { id: `v${nextId++}`, ...create }
+        state.rows.push(row)
+        return { id: row.id }
+      },
+      async update({ where, data }) {
+        Object.assign(state.rows.find((r) => r.id === where.id)!, data)
+        return {}
+      },
+      async updateMany({ where, data }) {
+        const hit = state.rows.filter((r) => matches(r, where, now))
+        for (const r of hit) Object.assign(r, data)
+        return { count: hit.length }
+      },
+      deleteMany,
+    },
+    user: {
+      async findUnique({ where }) {
+        const u = state.users.find((x) => x.email === where.email)
+        return u ? { id: u.id, workshopId: u.workshopId } : null
+      },
+    },
+  }
+  return { db, state }
+}
+
+function fakeSend(ok = true) {
+  const sent: SystemEmailParams[] = []
+  const send = async (p: SystemEmailParams) => {
+    sent.push(p)
+    return { ok }
+  }
+  return { send, sent }
+}
+
+/** Ham token yalnız e-postada durur — test onu oradan okur. */
+function tokenFrom(mail: SystemEmailParams): string {
+  const m = mail.html.match(/\/confirm-email\/([A-Za-z0-9_-]+)/)
+  if (!m) throw new Error("e-postada doğrulama bağlantısı yok")
+  return m[1]
+}
+
+const ali: UserRow = { id: "u1", email: null, username: "ali", firstName: "Ali", workshopId: "w1", workshopName: "Usta Oto" }
+const veli: UserRow = { id: "u2", email: null, username: "veli", firstName: null, workshopId: "w1", workshopName: "Usta Oto" }
+const target = { id: "u1", email: null, firstName: "Ali", workshopId: "w1" }
+
+async function requested(opts: { users?: UserRow[]; ok?: boolean; hooks?: Parameters<typeof fakeDb>[1] } = {}) {
+  const fake = fakeDb({ users: opts.users ?? [ali, veli] }, opts.hooks)
+  const mail = fakeSend(opts.ok ?? true)
+  const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+  const result = await requestMemberEmailVerification(
+    { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+    deps
+  )
+  return { ...fake, ...mail, deps, result }
+}
+
+describe("istek ve gönderim", () => {
+  test("adres User.email'e yazılmaz; satır + e-posta, başarılı gönderim damgalanır", async () => {
+    const { state, sent, result } = await requested()
+    expect(result).toEqual({ status: "sent", delivered: true })
+    expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+    expect(state.rows).toHaveLength(1)
+    expect(state.rows[0].email).toBe("ali@ornek.com")
+    expect(state.rows[0].previousEmail).toBeNull()
+    expect(state.rows[0].lastSentAt).toBeInstanceOf(Date)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ to: "ali@ornek.com", templateKey: "member_email_verification", audience: "workshop" })
+    // DB'de ham token değil özeti durur.
+    expect(state.rows[0].tokenHash).toBe(hashMemberEmailToken(tokenFrom(sent[0])))
+  })
+
+  test("gönderim başarısızsa lastSentAt NULL kalır ve hemen yeniden gönderilebilir", async () => {
+    const { state, result, deps } = await requested({ ok: false })
+    expect(result).toEqual({ status: "sent", delivered: false })
+    expect(state.rows[0].lastSentAt).toBeNull()
+    const resend = await resendMemberEmailVerification("u1", "Usta Oto", deps)
+    expect(resend).toMatchObject({ status: "sent", delivered: false })
+  })
+
+  test("gönderici fırlatırsa da teslim edilmedi sayılır, lastSentAt NULL", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const result = await requestMemberEmailVerification(
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+      {
+        db: fake.db,
+        send: async () => {
+          throw new Error("smtp down")
+        },
+      }
+    )
+    expect(result).toEqual({ status: "sent", delivered: false })
+    expect(fake.state.rows[0].lastSentAt).toBeNull()
+  })
+
+  test("bekleme süresi yeniden gönderimi engeller; posta gitmez", async () => {
+    const { deps, sent } = await requested()
+    const resend = await resendMemberEmailVerification("u1", "Usta Oto", deps)
+    expect(resend.status).toBe("cooldown")
+    if (resend.status === "cooldown") {
+      expect(resend.remainingMs).toBeGreaterThan(0)
+      expect(resend.remainingMs).toBeLessThanOrEqual(RESET_RESEND_COOLDOWN_MS)
+    }
+    expect(sent).toHaveLength(1)
+  })
+
+  test("aynı adresle yeni istek de bekleme süresine takılır; farklı adres takılmaz", async () => {
+    const { deps, sent, state } = await requested()
+    const same = await requestMemberEmailVerification(
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto" },
+      deps
+    )
+    expect(same.status).toBe("cooldown")
+    expect(sent).toHaveLength(1)
+    const other = await requestMemberEmailVerification(
+      { user: target, email: "ali2@ornek.com", workshopName: "Usta Oto" },
+      deps
+    )
+    expect(other).toEqual({ status: "sent", delivered: true })
+    expect(state.rows).toHaveLength(1)
+    expect(state.rows[0].email).toBe("ali2@ornek.com")
+  })
+
+  test("yeni token öncekini öldürür", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ user: target, email: "a@ornek.com", workshopName: "Usta Oto" }, deps)
+    await requestMemberEmailVerification({ user: target, email: "b@ornek.com", workshopName: "Usta Oto" }, deps)
+    expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).toEqual({ status: "invalid" })
+    expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[1]), deps)).status).toBe("verified")
+  })
+
+  test("yeniden gönderimde kullanıcının e-postası değiştiyse satır silinir, posta gitmez", async () => {
+    const { deps, sent, state } = await requested({ ok: false })
+    state.users.find((u) => u.id === "u1")!.email = "destek@ornek.com"
+    expect(await resendMemberEmailVerification("u1", "Usta Oto", deps)).toEqual({ status: "stale" })
+    expect(state.rows).toHaveLength(0)
+    expect(sent).toHaveLength(1)
+  })
+
+  test("yeniden gönderimde adres başka hesaba bağlandıysa satır silinir, posta gitmez", async () => {
+    const { deps, sent, state } = await requested({ ok: false })
+    state.users.find((u) => u.id === "u2")!.email = "ali@ornek.com"
+    expect(await resendMemberEmailVerification("u1", "Usta Oto", deps)).toEqual({
+      status: "email_taken",
+      ownerWorkshopId: "w1",
+    })
+    expect(state.rows).toHaveLength(0)
+    expect(sent).toHaveLength(1)
+  })
+
+  test("iptal satırı siler; ikinci iptal bir şey bulamaz", async () => {
+    const { deps, state } = await requested()
+    expect(await cancelMemberEmailVerification("u1", deps)).toEqual({ email: "ali@ornek.com" })
+    expect(state.rows).toHaveLength(0)
+    expect(await cancelMemberEmailVerification("u1", deps)).toEqual({ email: null })
+  })
+})
+
+describe("onay", () => {
+  test("adres User.email'e taşınır, satır silinir, denetim kaydı işlemin içinde yazılır", async () => {
+    const { deps, sent, state } = await requested()
+    const token = tokenFrom(sent[0])
+    expect(await loadMemberEmailVerificationByToken(token, deps)).toEqual({
+      state: "valid",
+      email: "ali@ornek.com",
+      workshopName: "Usta Oto",
+      username: "ali",
+      firstName: "Ali",
+    })
+    expect(await confirmMemberEmailVerification(token, deps)).toEqual({
+      status: "verified",
+      userId: "u1",
+      workshopId: "w1",
+      email: "ali@ornek.com",
+    })
+    expect(state.users.find((u) => u.id === "u1")!.email).toBe("ali@ornek.com")
+    expect(state.rows).toHaveLength(0)
+    expect(state.audits).toEqual([
+      {
+        workshopId: "w1",
+        actorUserId: "u1",
+        entityType: "User",
+        entityId: "u1",
+        action: "member_email_verified",
+        metadataJson: JSON.stringify({ email: "ali@ornek.com", username: "ali" }),
+      },
+    ])
+  })
+
+  test("aynı token ikinci kez kullanılamaz", async () => {
+    const { deps, sent, state } = await requested()
+    const token = tokenFrom(sent[0])
+    expect((await confirmMemberEmailVerification(token, deps)).status).toBe("verified")
+    expect(await confirmMemberEmailVerification(token, deps)).toEqual({ status: "invalid" })
+    expect(state.audits).toHaveLength(1)
+  })
+
+  test("bilinmeyen token geçersiz", async () => {
+    const { deps } = await requested()
+    expect(await confirmMemberEmailVerification("yok-boyle-bir-token-0000000000", deps)).toEqual({ status: "invalid" })
+    expect(await loadMemberEmailVerificationByToken("yok-boyle-bir-token-0000000000", deps)).toEqual({
+      state: "invalid",
+    })
+  })
+
+  test("aynı adres için başka üyelerde bekleyen satırlar temizlenir", async () => {
+    const { deps, sent, state } = await requested()
+    state.rows.push({
+      id: "v-veli",
+      userId: "u2",
+      email: "ali@ornek.com",
+      previousEmail: null,
+      tokenHash: "h-veli",
+      expiresAt: memberEmailVerificationExpiry(),
+      lastSentAt: null,
+    })
+    state.rows.push({
+      id: "v-baska",
+      userId: "u2",
+      email: "baska@ornek.com",
+      previousEmail: null,
+      tokenHash: "h-baska",
+      expiresAt: memberEmailVerificationExpiry(),
+      lastSentAt: null,
+    })
+    expect((await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).status).toBe("verified")
+    expect(state.rows.map((r) => r.id)).toEqual(["v-baska"])
+  })
+
+  test("istekten beri User.email değiştiyse stale: kullanıcıya ve denetime hiçbir şey yazılmaz", async () => {
+    const { deps, sent, state } = await requested()
+    state.users.find((u) => u.id === "u1")!.email = "destek@ornek.com"
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "stale" })
+    expect(state.users.find((u) => u.id === "u1")!.email).toBe("destek@ornek.com")
+    expect(state.audits).toEqual([])
+    expect(state.rows).toHaveLength(0)
+  })
+
+  test("ön kontrolden sonra User.email değişirse (yarış) CAS yazmaz: stale, denetim yok", async () => {
+    const { deps, sent, state } = await requested({
+      hooks: {
+        beforeTransaction: (s) => {
+          s.users.find((u) => u.id === "u1")!.email = "destek@ornek.com"
+        },
+      },
+    })
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "stale" })
+    expect(state.users.find((u) => u.id === "u1")!.email).toBe("destek@ornek.com")
+    expect(state.audits).toEqual([])
+  })
+
+  test("adres arada başka hesaba bağlandıysa (P2002) satır silinir, email_taken döner", async () => {
+    const { deps, sent, state } = await requested({ hooks: { userUpdateError: P2002 } })
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "email_taken" })
+    expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+    expect(state.rows).toHaveLength(0)
+    expect(state.audits).toEqual([])
+  })
+
+  test("ön kontrolde adres başka hesaptaysa email_taken ve satır silinir", async () => {
+    const { deps, sent, state } = await requested()
+    state.users.find((u) => u.id === "u2")!.email = "ali@ornek.com"
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "email_taken" })
+    expect(state.rows).toHaveLength(0)
+  })
+
+  test("süresi dolmuş bağlantı onaylanmaz; satır listede kalır (yeniden gönderilebilsin)", async () => {
+    const { deps, sent, state } = await requested()
+    state.rows[0].expiresAt = new Date(Date.now() - 1000)
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "expired" })
+    expect(state.rows).toHaveLength(1)
+    expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+  })
+
+  test("denetim kaydı yazılamazsa adres de bağlanmaz (tek işlem)", async () => {
+    const { deps, sent, state } = await requested({ hooks: { auditError: new Error("db down") } })
+    await expect(confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).rejects.toThrow("db down")
+    expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
+    expect(state.rows).toHaveLength(1)
+  })
+})
