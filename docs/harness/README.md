@@ -45,7 +45,17 @@ ve hiç açık PR yoktu. Sonuç: geliştirmeler localhost:3001'de görünmüyord
 ```
 
 Orkestratör ürün kodu yazmaz; ajanlara brief verir, bulguları taşır, kapsamı
-Issue'da tutar. Altyapı akışın önüne yapı ekler, onu atlatmaz: `dev`'e her şey
+Issue'da tutar.
+
+**Takip issue'su eşiği (#1482).** Kapsam dışı her bulgu issue olmaz. Reviewer,
+UI-UX, QA ve planner bulguyu bir sınıfla önerir (`security`, `data`, `tenancy`,
+`user-facing`, `polish`); orkestratör yalnız ilk dördü için issue açar, `polish`
+PR gövdesindeki `## Bilinçli bırakıldı` listesine yazılır. Kendisi takip olan bir
+teslimattan aynı alanda yeni takip (2. nesil) çıkarsa önce kullanıcıya sorulur.
+Her takip issue'su `follow-up` etiketi ve `Kaynak: #<üst>` satırı taşır; planner
+dilimleri eşikten muaftır ama etiketi alır. Neden: 28 Kas–5 Ara haftasında 202
+issue açılıp 212 kapandı, 178'i önceki işe atıftı ve zincirler azalan getiriyle
+uzuyordu (#1469 → #1476 → #1480). Ayrıntı: `.claude/skills/ship/SKILL.md`. Altyapı akışın önüne yapı ekler, onu atlatmaz: `dev`'e her şey
 yine PR + yeşil `quality` ile girer; `main` ve prod ayrı onaydır.
 
 ## Ajanlar (`.claude/agents/`)

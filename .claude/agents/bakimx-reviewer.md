@@ -39,5 +39,10 @@ If the brief has the developer's Checks result and SHA, the SHA equals the branc
 - **Status:** ✅ Approve / ⚠️ Approve with comments / ❌ Changes required
 - **Required changes:** (if any)
 - **Checks:** test ✅/❌ · lint ✅/❌ · typecheck ✅/❌ · build ✅/❌ · harness:gates ✅/❌ — each "from developer (SHA)" or "ran"
+
+### Out of scope (pre-existing, not caused by this diff)
+- [security | data | tenancy | user-facing | polish] <finding> — `path:line`
 ```
 🔴 = cross-tenant leak, missing RBAC gate, secret leak, data loss/corruption, broken migration, build-breaking error. 🟡 = performance, missing error handling, rule deviation, missing test. 🟢 = naming, small simplification.
+
+Findings in the Findings table are about **this diff**. Problems in code the diff did not introduce go under "Out of scope" with one class: `security`, `data`, `tenancy`, `user-facing` (a user actually hits it) or `polish` (everything else). Be strict — a `polish` item is not upgraded because it is easy to fix. The orchestrator opens Issues only for the first four classes (`/ship` follow-up rule, #1482); never open Issues yourself.
