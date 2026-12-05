@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { hashInviteToken, isInviteExpired } from "@/lib/invite"
 import { assertSeatAvailableTx } from "@/lib/rbac"
+import { defaultTeamIdForRole } from "@/lib/workshop-teams"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -90,6 +91,7 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
       })
       const created = await tx.user.create({
         data: {
+          teamId: await defaultTeamIdForRole(tx, fresh.workshopId, fresh.role),
           email: fresh.email,
           password: passwordHash,
           firstName: parsed.data.firstName,

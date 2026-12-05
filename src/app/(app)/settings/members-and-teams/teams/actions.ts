@@ -9,7 +9,8 @@ import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam } from "@/lib/rbac"
-import { PERMISSIONS, actorCan, parsePermissions } from "@/lib/roles"
+import { PERMISSIONS, ROLE_PERMISSIONS, ROLE_RANK, parsePermissions } from "@/lib/roles"
+import { assertCanGrantTeam } from "@/lib/workshop-teams"
 
 type Result = { ok: true; id?: string } | { ok: false; error: string } | GateOkFalse
 
@@ -37,9 +38,7 @@ export async function saveWorkshopTeamAction(input: {
     if (permissions.length !== new Set(input.permissions).size || input.permissions.some((p) => !PERMISSIONS.includes(p as never))) {
       return { ok: false, error: "Listede olmayan bir yetki seçildi." }
     }
-    if (permissions.some((permission) => !actorCan(user, permission))) {
-      return { ok: false, error: "Kendi yetkiniz dışında bir yetki veremezsiniz." }
-    }
+    assertCanGrantTeam(user, permissions)
     const description = input.description.trim().slice(0, 160) || null
 
     let id = input.id
@@ -111,15 +110,33 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     assertCanManageTeam(user)
     const team = await prisma.workshopTeam.findFirst({
       where: { id: teamId, workshopId: user.workshopId },
-      select: { id: true },
+      select: { id: true, name: true, permissions: true },
     })
     if (!team) return { ok: false, error: "Ekip bulunamadı." }
+    assertCanGrantTeam(user, parsePermissions(team.permissions))
     const ids = [...new Set(userIds)].filter((id) => id !== user.id)
     if (ids.length === 0) return { ok: false, error: "Eklenecek üye seçin." }
-    await prisma.user.updateMany({
+    const targets = await prisma.user.findMany({
       where: { id: { in: ids }, workshopId: user.workshopId, role: { not: "owner" } },
+      select: { id: true, role: true },
+    })
+    if (targets.some((target) => ROLE_RANK[target.role] > ROLE_RANK[user.role])) {
+      return { ok: false, error: "Bu kullanıcıyı düzenleme yetkiniz yok." }
+    }
+    await prisma.user.updateMany({
+      where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId },
       data: { teamId: team.id },
     })
+    for (const target of targets) {
+      await AuditLogAction(
+        user.workshopId,
+        user.id,
+        "User",
+        target.id,
+        "member_team_assigned",
+        JSON.stringify({ teamId: team.id, teamName: team.name }),
+      )
+    }
     revalidateTeams()
     return { ok: true, id: team.id }
   } catch (error) {
@@ -136,10 +153,23 @@ export async function removeTeamMemberAction(teamId: string, userId: string): Pr
     if (userId === user.id) return { ok: false, error: "Kendinizi ekipten çıkaramazsınız." }
     const target = await prisma.user.findFirst({
       where: { id: userId, workshopId: user.workshopId, teamId },
-      select: { id: true },
+      select: { id: true, role: true, team: { select: { name: true } } },
     })
     if (!target) return { ok: false, error: "Üye bu ekipte değil." }
+    if (ROLE_RANK[target.role] > ROLE_RANK[user.role]) {
+      return { ok: false, error: "Bu kullanıcıyı düzenleme yetkiniz yok." }
+    }
+    // teamId boşalınca üye statik rol matrisine düşer; o matris atayanı aşabilir.
+    assertCanGrantTeam(user, ROLE_PERMISSIONS[target.role])
     await prisma.user.update({ where: { id: target.id }, data: { teamId: null } })
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      target.id,
+      "member_team_removed",
+      JSON.stringify({ teamId, teamName: target.team?.name ?? null }),
+    )
     revalidateTeams()
     return { ok: true }
   } catch (error) {

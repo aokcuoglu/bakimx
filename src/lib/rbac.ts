@@ -40,10 +40,6 @@ export {
   type Permission,
 } from "@/lib/roles"
 
-export function canManageTeam(role: UserRole): boolean {
-  return roleCan(role, "team.manage")
-}
-
 export function canManageBilling(role: UserRole): boolean {
   return roleCan(role, "billing.manage")
 }
@@ -81,7 +77,7 @@ export function permissionError(
 
 /** Throws if the user may not manage the team. */
 export function assertCanManageTeam(user: AuthUser): void {
-  if (!canManageTeam(user.role)) {
+  if (!actorCan(user, "team.manage")) {
     throw new UserFacingError("Bu işlem için yetkiniz yok.")
   }
 }

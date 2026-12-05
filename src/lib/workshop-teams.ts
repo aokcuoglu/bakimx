@@ -1,5 +1,6 @@
-import type { UserRole } from "@prisma/client"
+import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { UserFacingError } from "@/lib/user-error"
 import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, actorCan, parsePermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
@@ -15,6 +16,47 @@ const DEFAULT_NAMES: Record<"manager" | "usta" | "cirak", string> = {
   manager: "Servis danışmanı",
   usta: "Usta",
   cirak: "Çırak",
+}
+
+/** Rolün varsayılan ekibinin adı; ekipsiz kalması gereken rol (`owner`) için `null`. */
+export function defaultTeamNameForRole(role: UserRole): string | null {
+  if (role === "manager") return DEFAULT_NAMES.manager
+  if (role === "usta" || role === "staff") return DEFAULT_NAMES.usta
+  if (role === "cirak") return DEFAULT_NAMES.cirak
+  return null
+}
+
+/**
+ * Rolün varsayılan ekibinin id'si (#1489). Rol değişimi, yeni yerel üye ve davet
+ * kabulü `User.teamId`'yi bununla yazar: ekipli üyede etkin yetki ekipten gelir,
+ * rol yok sayılır. `owner` için ya da varsayılan ekip yoksa (silinmiş/yeniden
+ * adlandırılmış) `null` — statik rol matrisi uygulanır. Sorgu atölyeye kapsanır.
+ */
+export async function defaultTeamIdForRole(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  workshopId: string,
+  role: UserRole,
+): Promise<string | null> {
+  const name = defaultTeamNameForRole(role)
+  if (!name) return null
+  const team = await tx.workshopTeam.findFirst({
+    where: { workshopId, name },
+    select: { id: true },
+  })
+  return team?.id ?? null
+}
+
+/**
+ * Ekibin izinlerinden birini aktör kendisi taşımıyorsa fırlatır: kimse kendi
+ * yetkisini aşan bir yetkiyi ekip aracılığıyla da veremez. Sahip her zaman geçer.
+ */
+export function assertCanGrantTeam(
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  permissions: readonly Permission[],
+): void {
+  if (permissions.some((permission) => !actorCan(actor, permission))) {
+    throw new UserFacingError("Kendi yetkiniz dışında bir yetki veremezsiniz.")
+  }
 }
 
 async function readTeams(workshopId: string): Promise<WorkshopTeamRecord[]> {

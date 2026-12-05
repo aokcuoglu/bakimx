@@ -8,7 +8,8 @@ import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
 import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
-import type { Permission } from "@/lib/roles"
+import { parsePermissions, type Permission } from "@/lib/roles"
+import { assertCanGrantTeam, defaultTeamIdForRole } from "@/lib/workshop-teams"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import {
@@ -395,7 +396,9 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         }
       }
       await dropForeignPendingEmailVerification(tx, userId)
-      await tx.user.update({ where: { id: userId }, data: { role: newRole } })
+      // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün ekibine taşı.
+      const teamId = await defaultTeamIdForRole(tx, user.workshopId, newRole)
+      await tx.user.update({ where: { id: userId }, data: { role: newRole, teamId } })
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
@@ -863,6 +866,7 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
       }
       const created = await tx.user.create({
         data: {
+          teamId: await defaultTeamIdForRole(tx, user.workshopId, role),
           email: null,
           username,
           password: passwordHash,
@@ -1053,11 +1057,12 @@ export async function assignMemberTeamAction(userId: string, teamId: string): Pr
       }),
       prisma.workshopTeam.findFirst({
         where: { id: teamId, workshopId: user.workshopId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, permissions: true },
       }),
     ])
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
     if (!team) return fail("Ekip bulunamadı.")
+    assertCanGrantTeam(user, parsePermissions(team.permissions))
     if (target!.role === "owner") return fail("Yöneticinin yetkisi ekibe bağlanmaz.")
     if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
       return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
