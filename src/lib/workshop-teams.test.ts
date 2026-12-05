@@ -12,6 +12,7 @@ import {
   defaultTeamNameForRole,
   assertCanEditTeam,
   assertCanGrantRole,
+  assertInviterCanStillGrant,
   resolveRoleDestination,
 } from "@/lib/workshop-teams"
 
@@ -195,7 +196,7 @@ describe("ekip bağlama kablolaması (#1489)", () => {
     expect(functionBody(teamActions, "createLocalMemberAction")).toContain("assertCanGrantRole(")
     expect(functionBody(teamActions, "setMemberTechnicianAction")).toContain("assertCanModifyMember(")
     expect(functionBody(teamActions, "createLocalMemberAction")).toContain("defaultTeamIdForRole(")
-    expect(source("src/app/invite/[token]/actions.ts")).toContain("defaultTeamIdForRole(")
+    expect(source("src/app/invite/[token]/actions.ts")).toContain("assertInviterCanStillGrant(")
     expect(source("src/app/admin/actions.ts")).toContain("defaultTeamIdForRole(")
   })
   test("ekip atama yolları assertCanGrantTeam çağırır", () => {
@@ -263,7 +264,7 @@ describe("assertCanEditTeam (#1489)", () => {
   test("ekibinde üstü rütbeli üye olan düzenleme reddedilir", () => {
     expect(() =>
       assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "manager"]),
-    ).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
+    ).toThrow("Bu ekipte sizden üst rütbeli üye var; ekibi düzenleyemezsiniz.")
   })
   test("mevcut izinleri aktörü aşan ekip düzenlenemez", () => {
     expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.manager, ["usta"])).toThrow(
@@ -281,5 +282,100 @@ describe("assertCanModifyMember (#1489)", () => {
     const { assertCanModifyMember } = await import("@/lib/rbac")
     expect(() => assertCanModifyMember("manager", "owner")).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
     expect(() => assertCanModifyMember("manager", "usta")).not.toThrow()
+  })
+})
+
+describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () => {
+  const restrictedPerms = ROLE_PERMISSIONS.manager.filter((p) => p !== "cashbox.manage")
+  const restrictedTeam = (name: string) => ({ id: "t-mgr", workshopId: "w1", name, permissions: restrictedPerms })
+
+  function inviteTx(
+    teams: { id: string; workshopId: string; name: string; permissions?: string[] }[],
+    inviter: { role: string; isActive?: boolean; workshopId?: string; teamPermissions?: string[] } | null,
+  ) {
+    const base = fakeTx(teams).tx as unknown as Record<string, unknown>
+    return {
+      ...base,
+      user: {
+        findFirst: async ({ where }: { where: { workshopId: string; isActive: boolean } }) => {
+          if (!inviter) return null
+          if ((inviter.workshopId ?? "w1") !== where.workshopId) return null
+          if (!(inviter.isActive ?? true)) return null
+          return {
+            role: inviter.role,
+            team: inviter.teamPermissions
+              ? { workshopId: "w1", permissions: inviter.teamPermissions }
+              : null,
+          }
+        },
+      },
+    } as unknown as Parameters<typeof assertInviterCanStillGrant>[0]
+  }
+
+  test("kısıtlı müdür: varsayılan ekip yeniden adlandırılınca kabul reddedilir", async () => {
+    const tx = inviteTx([restrictedTeam("Başka ad")], { role: "manager", teamPermissions: restrictedPerms })
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
+  test("kısıtlı müdür: varsayılan ekip silinince kabul reddedilir", async () => {
+    const tx = inviteTx([], { role: "manager", teamPermissions: restrictedPerms })
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
+  test("kısıtlı müdür: ekip yerinde kalırsa kabul edilir", async () => {
+    const tx = inviteTx([restrictedTeam("Servis danışmanı")], { role: "manager", teamPermissions: restrictedPerms })
+    expect(await assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).toBe("t-mgr")
+  })
+
+  test("sahip davet eden her durumda geçer", async () => {
+    const tx = inviteTx([], { role: "owner" })
+    expect(await assertInviterCanStillGrant(tx, "w1", "u-own", "manager")).toBeNull()
+  })
+
+  test("kısıtsız müdür, varsayılan ekip yerindeyken geçer", async () => {
+    const tx = inviteTx(TEAMS, { role: "manager", teamPermissions: [...ROLE_PERMISSIONS.manager] })
+    expect(await assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).toBe("t-mgr")
+  })
+
+  test("davet eden yok, pasif, başka atölyede ya da kayıtsızsa reddedilir", async () => {
+    for (const inviter of [null, { role: "owner", isActive: false }, { role: "owner", workshopId: "w2" }]) {
+      await expect(
+        assertInviterCanStillGrant(inviteTx(TEAMS, inviter), "w1", "u-x", "usta"),
+      ).rejects.toThrow("Bu davet artık geçerli değil.")
+    }
+    await expect(
+      assertInviterCanStillGrant(inviteTx(TEAMS, { role: "owner" }), "w1", null, "usta"),
+    ).rejects.toThrow("Bu davet artık geçerli değil.")
+  })
+
+  test("kabul eylemi kapıyı işlem içinde, atölye kilidinden sonra çağırır", () => {
+    const accept = source("src/app/invite/[token]/actions.ts")
+    expect(accept).toContain("assertInviterCanStillGrant(tx,")
+    expect(accept.indexOf("FOR UPDATE")).toBeLessThan(accept.indexOf("assertInviterCanStillGrant(tx,"))
+    expect(accept.indexOf("assertInviterCanStillGrant(tx,")).toBeLessThan(accept.indexOf("tx.user.create("))
+  })
+})
+
+describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489)", () => {
+  const teamActions = source("src/app/(app)/settings/team/actions.ts")
+  const teamsActions = source("src/app/(app)/settings/members-and-teams/teams/actions.ts")
+  test("resendInviteAction hedef rolün izinlerini sınar", () => {
+    expect(functionBody(teamActions, "resendInviteAction")).toContain("assertCanGrantRole(")
+  })
+  test("deleteWorkshopTeamAction düzenleme kapısı ve denetim kaydı taşır", () => {
+    const body = functionBody(teamsActions, "deleteWorkshopTeamAction")
+    expect(body).toContain("assertCanGrantTeam(")
+    expect(body).toContain("assertCanEditTeam(")
+    expect(body).toContain('"team_deleted"')
+  })
+  test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
+    const body = functionBody(teamActions, "updateMemberRoleAction")
+    expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("tx.user.findFirst("))
+    expect(body).toContain("from.role !== newRole")
+    expect(body).toContain("teamFrom: from.teamId")
   })
 })

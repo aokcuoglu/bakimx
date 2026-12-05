@@ -275,6 +275,7 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     // Don't let a lower rank re-issue/extend a higher-rank invite (e.g. a manager
     // keeping an owner invite alive).
     assertCanAssignRole(user.role, invite!.role)
+    await assertCanGrantRole(prisma, user, user.workshopId, invite!.role)
     if (invite!.status !== "pending") return fail("Bu davet yeniden gönderilemez.")
 
     const ws = await prisma.workshop.findUnique({
@@ -387,12 +388,22 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     // Last-owner protection: never demote the only remaining active owner.
     // Lock the active-owner rows + re-count + update atomically so two concurrent
     // demotions can't both pass the check and leave the workshop ownerless.
-    const demotingOwner = target!.role === "owner" && newRole !== "owner"
+    let from: { role: UserRole; teamId: string | null } = { role: target!.role, teamId: target!.teamId }
     let teamTo = target!.teamId
     await prisma.$transaction(async (tx) => {
       // Lock the Workshop row so all owner/seat mutations serialize on one resource.
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      if (demotingOwner) {
+      // Kilit sonrası taze satır: rol/ekip kilit öncesi okumadan değişmiş olabilir.
+      const fresh = await tx.user.findFirst({
+        where: { id: userId, workshopId: user.workshopId },
+        select: { role: true, teamId: true },
+      })
+      if (!fresh) throw new Error("Kullanıcı bulunamadı.")
+      from = fresh
+      if (ROLE_RANK[fresh.role] > ROLE_RANK[user.role]) {
+        throw new Error("Bu kullanıcıyı düzenleme yetkiniz yok.")
+      }
+      if (fresh.role === "owner" && newRole !== "owner") {
         const activeOwners = await tx.user.count({
           where: { workshopId: user.workshopId, role: "owner", isActive: true },
         })
@@ -404,7 +415,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün
       // ekibine taşı. Hedef ekibin izinleri atayanı aşıyorsa reddedilir. Aynı rol
       // yeniden kaydedilirse ekibe dokunulmaz.
-      const roleChanged = target!.role !== newRole
+      const roleChanged = from.role !== newRole
       const destination = roleChanged
         ? await resolveRoleDestination(tx, user.workshopId, newRole)
         : null
@@ -413,7 +424,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         where: { id: userId },
         data: destination ? { role: newRole, teamId: destination.teamId } : { role: newRole },
       })
-      teamTo = destination ? destination.teamId : target!.teamId
+      teamTo = destination ? destination.teamId : from.teamId
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
       if (target!.technicianId) {
         await tx.technician.update({
@@ -428,7 +439,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       "User",
       userId,
       "member_role_changed",
-      JSON.stringify({ from: target!.role, to: newRole, teamFrom: target!.teamId, teamTo })
+      JSON.stringify({ from: from.role, to: newRole, teamFrom: from.teamId, teamTo })
     )
     revalidateMembers()
     return { ok: true }

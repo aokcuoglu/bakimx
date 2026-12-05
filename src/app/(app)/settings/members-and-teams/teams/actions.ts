@@ -95,11 +95,31 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
     assertCanManageTeam(user)
     const team = await prisma.workshopTeam.findFirst({
       where: { id, workshopId: user.workshopId },
-      select: { id: true, _count: { select: { members: true } } },
+      select: {
+        id: true,
+        name: true,
+        permissions: true,
+        members: { select: { role: true } },
+      },
     })
     if (!team) return { ok: false, error: "Ekip bulunamadı." }
-    if (team._count.members > 0) return { ok: false, error: "Ekibi silmeden önce üyelerini taşıyın." }
+    const teamPermissions = parsePermissions(team.permissions)
+    assertCanGrantTeam(user, teamPermissions)
+    assertCanEditTeam(
+      user,
+      teamPermissions,
+      team.members.map((member) => member.role),
+    )
+    if (team.members.length > 0) return { ok: false, error: "Ekibi silmeden önce üyelerini taşıyın." }
     await prisma.workshopTeam.delete({ where: { id: team.id } })
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "WorkshopTeam",
+      team.id,
+      "team_deleted",
+      JSON.stringify({ id: team.id, name: team.name, permissions: teamPermissions }),
+    )
     revalidateTeams()
     return { ok: true }
   } catch (error) {

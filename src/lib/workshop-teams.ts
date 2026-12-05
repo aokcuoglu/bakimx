@@ -1,8 +1,7 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { UserFacingError } from "@/lib/user-error"
-import { assertCanModifyMember } from "@/lib/rbac"
-import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, actorCan, parsePermissions, type Permission } from "@/lib/roles"
+import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, ROLE_RANK, actorCan, parsePermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
   id: string
@@ -73,6 +72,44 @@ export async function assertCanGrantRole(
   return destination.teamId
 }
 
+export const INVITE_NO_LONGER_VALID =
+  "Bu davet artık geçerli değil. Yöneticinizden yeni bir davet isteyin."
+
+/**
+ * Davet kabulü kapısı (#1489): davetin hedef ekibi KABUL anında, daveti açanın
+ * ŞİMDİKİ yetkisine karşı yeniden sınanır. Davet anındaki sınama, sonradan
+ * yeniden adlandırılan/silinen varsayılan ekip yüzünden statik rol matrisine
+ * (daha geniş) düşülerek aşılabilirdi. Davet eden sahipse her zaman geçer;
+ * yoksa, pasifse, atölyeden ayrıldıysa ya da hedef izinler artık onu aşıyorsa
+ * `UserFacingError` fırlatır. Workshop kilidi alındıktan sonra, aynı işlemde
+ * çağrılmalı. Hedef ekibin id'sini döndürür.
+ */
+export async function assertInviterCanStillGrant(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam" | "user">,
+  workshopId: string,
+  inviterId: string | null,
+  role: UserRole,
+): Promise<string | null> {
+  if (!inviterId) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  const inviter = await tx.user.findFirst({
+    where: { id: inviterId, workshopId, isActive: true },
+    select: { role: true, team: { select: { workshopId: true, permissions: true } } },
+  })
+  if (!inviter) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  const actor = {
+    role: inviter.role,
+    teamPermissions:
+      inviter.team && inviter.team.workshopId === workshopId
+        ? parsePermissions(inviter.team.permissions)
+        : null,
+  }
+  const destination = await resolveRoleDestination(tx, workshopId, role)
+  if (destination.permissions.some((permission) => !actorCan(actor, permission))) {
+    throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  }
+  return destination.teamId
+}
+
 /**
  * Ekip düzenleme kapısı: ekibin mevcut izinleri aktörün yetkisinde olmalı ve
  * üyelerinden hiçbiri aktörden yüksek rütbeli olmamalı. Aksi halde `team.manage`
@@ -84,7 +121,11 @@ export function assertCanEditTeam(
   memberRoles: readonly UserRole[],
 ): void {
   if (actor.role === "owner") return
-  for (const memberRole of memberRoles) assertCanModifyMember(actor.role, memberRole)
+  for (const memberRole of memberRoles) {
+    if (ROLE_RANK[memberRole] > ROLE_RANK[actor.role]) {
+      throw new UserFacingError("Bu ekipte sizden üst rütbeli üye var; ekibi düzenleyemezsiniz.")
+    }
+  }
   assertCanGrantTeam(actor, existingPermissions)
 }
 
