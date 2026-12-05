@@ -129,6 +129,32 @@ test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez 
   expect(Math.abs(sheetBox.y - 72)).toBeLessThanOrEqual(2)
 })
 
+test("1440px: alttan açılan Fotoğraf sayfasında toast sağ üste taşınır, alt çubuğu örtmez (#1332)", async ({ page }) => {
+  await login(page, `/technician/orders/${orderId}`, 1440)
+  const noteSheet = page.getByRole("dialog", { name: "İç not ekle", exact: true })
+  await page.getByRole("button", { name: "Not", exact: true }).click()
+  await expect(noteSheet).toBeVisible()
+  await noteSheet.getByRole("textbox", { name: "Not" }).fill("Toast/alt sayfa masaüstü notu")
+  await noteSheet.getByRole("button", { name: "Notu ekle" }).click()
+  await expect(page.locator(TOAST).filter({ hasText: "Not eklendi." })).toBeVisible()
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "bottom")
+
+  await page.getByRole("button", { name: "Fotoğraf", exact: true }).click()
+  const sheet = page.locator('[data-slot="sheet-content"][data-state="open"][data-side="bottom"]')
+  await expect(sheet).toBeVisible()
+  await expectToast(page)
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "top")
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-x-position", "right")
+  await expect
+    .poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+    .toBe(true)
+  const toast = (await page.locator(TOAST).first().boundingBox())!
+  expect(intersects(toast, (await sheet.boundingBox())!)).toBe(false)
+
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+})
+
 const SEARCH_PLACEHOLDER = "Parça no, adı, marka veya OEM ara…"
 
 /** "Parça ekle" formunu açar, serbest bir kalem ekler: gerçek akıştan "eklendi" toast'ı. */

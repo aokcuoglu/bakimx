@@ -57,19 +57,33 @@ export const TOAST_HINT_POINTER_QUERY = "(pointer: fine)"
  */
 export const TOAST_HINT_MIN_WIDTH_QUERY = "(min-width: 720px)"
 
-export type ToasterPosition = "top-center" | "bottom-left" | "bottom-right"
+export type ToasterPosition = "top-center" | "top-left" | "top-right" | "bottom-left" | "bottom-right"
 
 /**
- * Toast konumu (#1208, #1289, #1318): <1024px'te modal açıkken üst; ≥1024px'te
- * sağdan açılan Sheet açıkken sol alt (Sheet'in alt aksiyon çubuğunu örtmesin);
- * aksi hâlde sağ alt.
+ * Toast konumu (#1208, #1289, #1318, #1332): <1024px'te modal açıkken üst-orta.
+ * ≥1024px'te Sheet'in alt aksiyon çubuğu sağ altı örter, o yüzden köşe Sheet'in
+ * kenarına göre seçilir:
+ * - yalnız sağ Sheet → sol alt (#1318);
+ * - yalnız alt Sheet (tam genişlik, tüm alt bant) → sağ üst;
+ * - sağ + alt birlikte → sol üst (sağ kenar ve alt bant dolu, boş köşe bu);
+ * - aksi hâlde sağ alt.
+ *
+ * ≥1024px'te alttan açılan Sheet yüzeyleri (#1332 envanteri): `technician-photo-upload`
+ * (`BottomSheet`, genişliğe bakmaz) ve çerez onay çubuğu (`cookie-consent`, genel
+ * sayfalar). Diğer `BottomSheet` kullanıcıları (`FormSurface` + `parts-labor-grid`
+ * `addSurface`, teknisyen iş ekranı, `technician-order-detail`) `useIsMobile()`
+ * (<768px) ile seçilir, `FilterSheet` `lg:hidden`dir: ≥1024px'te diyalog/gizli.
+ * Yine de kural genel tutulur: pencere yeniden boyutlanınca ya da yeni bir
+ * yüzey eklenince çakışma sessizce geri gelmesin.
  */
 export function toastPosition(state: {
   modalOpen: boolean
   belowDesktop: boolean
   rightSheetOpen: boolean
+  bottomSheetOpen?: boolean
 }): ToasterPosition {
   if (state.modalOpen && state.belowDesktop) return "top-center"
+  if (state.modalOpen && state.bottomSheetOpen) return state.rightSheetOpen ? "top-left" : "top-right"
   if (state.modalOpen && state.rightSheetOpen) return "bottom-left"
   return "bottom-right"
 }
@@ -105,6 +119,12 @@ export function toastHintAnchor(position: ToasterPosition): { top?: string; bott
   const edge = `${TOAST_EDGE_PX}px`
   if (position === "bottom-left") {
     return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, bottom: edge }
+  }
+  if (position === "top-left") {
+    return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
+  }
+  if (position === "top-right") {
+    return { right: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
   }
   if (position === "top-center") {
     return { left: `calc(50% + ${TOAST_WIDTH_PX / 2}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }

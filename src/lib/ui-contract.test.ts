@@ -476,6 +476,7 @@ test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşın�
   // #1318: sağ Sheet kenarı Content'in data-side'ından okunur.
   expect(readFileSync(join(SRC, "components", "ui", "sheet.tsx"), "utf8")).toContain("data-side={side}")
   expect(readFileSync(join(SRC, "components", "ui", "modal-presence.tsx"), "utf8")).toContain('getAttribute("data-side")')
+  expect(sonner).toContain('useModalSideOpen("bottom")')
   const palette = readFileSync(join(SRC, "components", "layout", "global-search-box.module.css"), "utf8")
   expect(palette).toContain(`+ ${TOAST_TOP_LANE_PX}px`)
   expect(sonner).toContain("TOAST_TOP_WHEN_MODAL_QUERY")
