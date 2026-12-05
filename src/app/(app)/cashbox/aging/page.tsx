@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { getReceivableAging } from "@/lib/cashbox/queries"
@@ -23,6 +24,7 @@ export default async function AgingReportPage() {
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
   const aging = await getReceivableAging(user.workshopId)
 
   const totalAging = aging.reduce((sum, b) => sum + b.totalAmount, 0)

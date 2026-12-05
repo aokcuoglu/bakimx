@@ -20,6 +20,7 @@ import {
   PackageSearch,
 } from "lucide-react"
 import type { GatedFeature } from "@/lib/plan"
+import { actorCan, type Permission } from "@/lib/roles"
 
 export type NavItem = {
   href: string
@@ -28,6 +29,8 @@ export type NavItem = {
   badge?: string
   children?: NavItem[]
   feature?: GatedFeature
+  /** Öğeyi yalnız bu izne sahip kullanıcı görür (`actorCan`); yoksa herkes. */
+  permission?: Permission
 }
 
 export type NavGroup = {
@@ -69,7 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/cashbox", label: "Kasa", icon: Wallet, children: [
         { href: "/cashbox/payments", label: "Tahsilatlar", icon: Receipt },
         { href: "/cashbox/aging", label: "Yaşlandırma", icon: BarChart3 },
-      ], feature: "cashbox" },
+      ], feature: "cashbox", permission: "cashbox.manage" },
     ],
   },
   {
@@ -86,3 +89,21 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ]
+
+type NavActor = { role: Parameters<typeof actorCan>[0]["role"]; teamPermissions?: readonly string[] | null }
+
+/**
+ * İzni olmayan kullanıcının göremeyeceği öğeleri (çocuklarıyla) süzer. Kimlik
+ * yoksa (`null`) izinli öğeler gizlenir; sunucu kapısı asıl korumadır (#1488).
+ */
+export function filterNavGroupsByPermission(groups: NavGroup[], actor: NavActor | null | undefined): NavGroup[] {
+  const allowed = (item: NavItem) => !item.permission || (actor != null && actorCan(actor, item.permission))
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter(allowed)
+        .map((item) => (item.children ? { ...item, children: item.children.filter(allowed) } : item)),
+    }))
+    .filter((group) => group.items.length > 0)
+}
