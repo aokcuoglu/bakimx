@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Sparkles, ArrowRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
+import { BranchStatusBadge } from "@/app/admin/branch-status-badge"
 import { WorkshopActions } from "@/app/admin/workshop-actions"
 import { ACQUISITION_SOURCE_LABELS } from "@/lib/acquisition-sources"
 import { planLabel } from "@/lib/plan"
@@ -64,7 +65,7 @@ function Row({ w, canManage }: { w: AdminWorkshopRow; canManage: boolean }) {
             <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[w.subscriptionStatus] ?? "bg-muted")}>
               {SUB_LABELS[w.subscriptionStatus] ?? w.subscriptionStatus}
             </Badge>
-            {w.closedAt && <Badge variant="secondary" className="text-[11px]">Kapalı</Badge>}
+            {w.closedAt && <BranchStatusBadge kind="closed" className="text-[11px]" />}
             {isIndefiniteAccess(w) && <IndefiniteAccessBadge />}
             <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
               {planLabel(w.planTier)}

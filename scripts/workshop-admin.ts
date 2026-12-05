@@ -8,6 +8,8 @@ import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import { istanbulDayKey } from "../src/lib/istanbul-time"
 import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
+import { reopenBranchTx, type ReopenBranchTxResult } from "../src/lib/branches/reopen-branch-tx"
+import { BRANCH_STATUS_LABELS, closedBranchTag } from "../src/lib/branches/branch-status"
 import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
@@ -47,6 +49,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
+ *   bun run workshop reopen-branch <branchWorkshopId> [--no-restore] [--apply]   kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan, #1216)
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
  *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
  *
@@ -177,6 +180,51 @@ export function parseClearCancellationArgs(
   return { args: { key, apply }, error: null }
 }
 
+export type ReopenBranchArgs = { branchId: string; restoreAccess: boolean; apply: boolean }
+
+const REOPEN_BRANCH_USAGE = "Kullanım: reopen-branch <branchWorkshopId> [--no-restore] [--apply]"
+
+/** `reopen-branch` argümanları: yalnız şube iş yeri kimliği (e-posta değil); `--apply` yoksa kuru çalıştırma. */
+export function parseReopenBranchArgs(
+  target: string | undefined,
+  flags: string[]
+): { args: ReopenBranchArgs; error: null } | { args: null; error: string } {
+  if (target === undefined) return { args: null, error: REOPEN_BRANCH_USAGE }
+  if (target.includes("@")) {
+    return { args: null, error: `Şube iş yeri kimliği verin, e-posta değil. ${REOPEN_BRANCH_USAGE}` }
+  }
+  let apply = false
+  let restoreAccess = true
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else if (flag === "--no-restore") restoreAccess = false
+    else return { args: null, error: `Bilinmeyen seçenek: ${flag}` }
+  }
+  return { args: { branchId: target, restoreAccess, apply }, error: null }
+}
+
+/** `reopen-branch` çıktısı: kuru çalıştırma ve uygulama aynı orta satırları paylaşır. */
+export function formatReopenBranchLines(
+  result: Extract<ReopenBranchTxResult, { ok: true }>,
+  opts: { branchId: string; apply: boolean; restoreAccess: boolean }
+): string[] {
+  const target = `${opts.branchId} | ${result.branchName} · hesap ${result.accountWorkshopId}`
+  const lines = [
+    opts.apply ? `✅ Şube yeniden açıldı: ${target}` : `KURU ÇALIŞTIRMA (yazılmadı): ${target}`,
+    `Şube hakkı: ${result.usedAfter - 1}/${result.limit} → ${result.usedAfter}/${result.limit}`,
+    opts.restoreAccess
+      ? `${opts.apply ? "Geri açıldı" : "Geri açılacak"}: ${result.reactivated.memberships} üyelik, ${result.reactivated.users} kullanıcı`
+      : "Geri açma kapalı (--no-restore): yalnız sahip erişimi",
+    result.ownerCount > 0
+      ? `Sahip erişimi: ${result.ownerCount} sahip`
+      : "UYARI: hesapta aktif sahip yok; şubeye erişecek kimse kalmaz.",
+  ]
+  if (opts.apply) lines.push("Denetim kaydı: branch_reopened (source: cli)")
+  else lines.push("Uygulamak için --apply ekleyin.")
+  lines.push("İş yeri sahibine bildirim gönderilmedi (CLI).")
+  return lines
+}
+
 const PENDING_CANCELLATIONS_USAGE = "Kullanım: pending-cancellations [--due]"
 
 /** `pending-cancellations` argümanları: yalnız `--due` (vadesi geçmişler); konumsal argüman yok. */
@@ -283,7 +331,7 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
-    const closed = w.closedAt ? `  [KAPALI ${istanbulDayKey(w.closedAt)}]` : ""
+    const closed = w.closedAt ? `  ${closedBranchTag(istanbulDayKey(w.closedAt))}` : ""
     console.log(
       `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )
@@ -402,7 +450,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
-  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; kapalı şube: ${account.closedCount})`
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; ${BRANCH_STATUS_LABELS.closed.toLocaleLowerCase("tr-TR")} şube: ${account.closedCount})`
   if (!apply) {
     // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
     const preview = pruneBranchSlotCancellation(
@@ -687,8 +735,8 @@ async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
 }
 
 /** Kuru çalıştırmada işlemi geri almak için fırlatılır; sonuç taşınır. */
-class DryRunRollback extends Error {
-  constructor(readonly result: ClearAddonCancellationResult) {
+class DryRunRollback<T> extends Error {
+  constructor(readonly result: T) {
     super("dry-run")
   }
 }
@@ -712,7 +760,7 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
     })
   } catch (e) {
     if (!(e instanceof DryRunRollback)) throw e
-    result = e.result
+    result = (e as DryRunRollback<ClearAddonCancellationResult>).result
   }
   if (!result.ok) {
     const expiredHint = result.error.includes("Bekleyen bir ödeme")
@@ -727,6 +775,34 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
   )
   if (!args.apply) console.log("Değişiklik yapılmadı. Uygulamak için --apply ekleyin.")
   console.log("İş yeri sahibine bildirim gönderilmedi (CLI).")
+}
+
+/**
+ * Kapalı şubeyi yeniden açar (#1216). Gövde, admin panelindeki eylemle aynı
+ * `reopenBranchTx`'tir (kilit sırası #1127, şube hakkı kuralı). Kuru çalıştırma da aynı
+ * yolu bir işlemde koşturup GERİ ALIR. Denetim kaydı `source: "cli"`; e-posta GİTMEZ.
+ */
+async function reopenBranchCli(args: ReopenBranchArgs) {
+  const now = new Date()
+  let result: ReopenBranchTxResult
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      const r = await reopenBranchTx(tx, {
+        branchId: args.branchId,
+        restoreAccess: args.restoreAccess,
+        actorUserId: null,
+        source: "cli",
+        now,
+      })
+      if (!args.apply && r.ok) throw new DryRunRollback(r)
+      return r
+    })
+  } catch (e) {
+    if (!(e instanceof DryRunRollback)) throw e
+    result = (e as DryRunRollback<ReopenBranchTxResult>).result
+  }
+  if (!result.ok) return fail(result.error)
+  console.log(formatReopenBranchLines(result, args).join("\n"))
 }
 
 function fail(msg: string) {
@@ -797,6 +873,12 @@ async function main() {
       await clearCancellation(arg, parsed.args)
       break
     }
+    case "reopen-branch": {
+      const parsed = parseReopenBranchArgs(arg, [...positional.slice(2), ...flags])
+      if (parsed.args === null) return fail(parsed.error)
+      await reopenBranchCli(parsed.args)
+      break
+    }
     case "pending-cancellations": {
       const parsed = parsePendingCancellationsArgs(positional.slice(1), flags)
       if (parsed.filter === null) return fail(parsed.error)
@@ -828,6 +910,8 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
+          "  reopen-branch <branchWorkshopId> [--no-restore] [--apply]",
+          "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli, e-posta GÖNDERMEZ)",
           "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",

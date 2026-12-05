@@ -17,8 +17,8 @@ test("yeniden açma action'ı admin yetkisi + doğrulama + işlemle korunur (#11
 })
 
 test("reopenBranchTx kilitten SONRA yazar; denetim kaydı aynı işlemde, kayıt silinmez (#1191)", () => {
-  const full = read("src/lib/branches/reopen-branch-db.ts")
-  const src = full.slice(full.indexOf("export async function reopenBranchTx("), full.indexOf("export type BranchReopenPreview"))
+  const full = read("src/lib/branches/reopen-branch-tx.ts")
+  const src = full.slice(full.indexOf("export async function reopenBranchTx("))
   expect(src.length).toBeGreaterThan(0)
   const lock = src.indexOf("lockAccountThenBranchesTx(")
   expect(lock).toBeGreaterThan(-1)
@@ -31,4 +31,28 @@ test("reopenBranchTx kilitten SONRA yazar; denetim kaydı aynı işlemde, kayıt
   expect(src).not.toMatch(/\.(delete|deleteMany)\(/)
   // Kapalı şubede yazma kilidi yeniden açmayı da engellerdi.
   expect(src).not.toContain("assertBranchOpenTx(")
+})
+
+test("reopenBranchTx betik tarafından içe aktarılabilir: göreli içe aktarım, e-posta yok (#1216)", () => {
+  const full = read("src/lib/branches/reopen-branch-tx.ts")
+  expect(full).not.toContain('from "@/')
+  expect(full).not.toContain("server-only")
+  expect(full).not.toContain("sendSystemEmail")
+  expect(read("src/lib/billing/account-resolve.ts")).not.toContain('from "@/')
+})
+
+test("e-posta işlemden SONRA gider ve geri almaz (#1216)", () => {
+  const src = read("src/app/admin/branch-actions.ts")
+  expect(src.indexOf("prisma.$transaction(")).toBeGreaterThan(-1)
+  expect(src.indexOf("prisma.$transaction(")).toBeLessThan(src.indexOf("notifyBranchReopened("))
+  expect(src).toContain(".catch(")
+})
+
+test("sayaçlar süzgeçli listeye gider; uyarı ve e-posta metni sabit (#1216)", () => {
+  const page = read("src/app/admin/page.tsx")
+  expect(page).toContain("/admin/workshops?branchStatus=open")
+  expect(page).toContain("/admin/workshops?branchStatus=closed")
+  expect(read("src/app/admin/reopen-branch-button.tsx")).toContain(
+    "Şube açılacak ancak sahip erişimi geri verilemez; önce ana şubede bir sahibi etkinleştirin.",
+  )
 })

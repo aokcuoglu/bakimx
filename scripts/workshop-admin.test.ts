@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, formatReopenBranchLines, parseReopenBranchArgs, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -235,5 +235,66 @@ describe("parseMembershipDriftArgs", () => {
     expect(parseMembershipDriftArgs([], ["--audit", "--apply"]).mode).toBeNull()
     expect(parseMembershipDriftArgs(["w1"], []).mode).toBeNull()
     expect(parseMembershipDriftArgs([], ["--all"]).mode).toBeNull()
+  })
+})
+
+describe("reopen-branch (#1216)", () => {
+  test("argüman: varsayılan kuru çalıştırma, --apply, --no-restore", () => {
+    expect(parseReopenBranchArgs("b1", [])).toEqual({ args: { branchId: "b1", restoreAccess: true, apply: false }, error: null })
+    expect(parseReopenBranchArgs("b1", ["--apply"]).args).toEqual({ branchId: "b1", restoreAccess: true, apply: true })
+    expect(parseReopenBranchArgs("b1", ["--no-restore", "--apply"]).args).toEqual({ branchId: "b1", restoreAccess: false, apply: true })
+  })
+
+  test("hedef eksik, e-posta ve bilinmeyen bayrak reddedilir", () => {
+    expect(parseReopenBranchArgs(undefined, []).error).toContain("Kullanım: reopen-branch")
+    expect(parseReopenBranchArgs("usta@atolye.com", []).error).toContain("e-posta değil")
+    expect(parseReopenBranchArgs("b1", ["--force"]).error).toBe("Bilinmeyen seçenek: --force")
+  })
+
+  const ok = {
+    ok: true as const,
+    branchName: "Kadıköy",
+    usedAfter: 2,
+    limit: 2,
+    accountWorkshopId: "acc",
+    ownerCount: 1,
+    reactivated: { memberships: 2, users: 1 },
+  }
+
+  test("kuru çalıştırma çıktısı", () => {
+    expect(formatReopenBranchLines(ok, { branchId: "b1", apply: false, restoreAccess: true })).toEqual([
+      "KURU ÇALIŞTIRMA (yazılmadı): b1 | Kadıköy · hesap acc",
+      "Şube hakkı: 1/2 → 2/2",
+      "Geri açılacak: 2 üyelik, 1 kullanıcı",
+      "Sahip erişimi: 1 sahip",
+      "Uygulamak için --apply ekleyin.",
+      "İş yeri sahibine bildirim gönderilmedi (CLI).",
+    ])
+  })
+
+  test("uygulama çıktısı denetim kaydını ve sahipsiz uyarısını gösterir; --no-restore satırı", () => {
+    const lines = formatReopenBranchLines({ ...ok, ownerCount: 0 }, { branchId: "b1", apply: true, restoreAccess: false })
+    expect(lines[0]).toBe("✅ Şube yeniden açıldı: b1 | Kadıköy · hesap acc")
+    expect(
+      formatReopenBranchLines(ok, { branchId: "b1", apply: true, restoreAccess: true })
+    ).toContain("Geri açıldı: 2 üyelik, 1 kullanıcı")
+    expect(lines).toContain("Geri açma kapalı (--no-restore): yalnız sahip erişimi")
+    expect(lines).toContain("UYARI: hesapta aktif sahip yok; şubeye erişecek kimse kalmaz.")
+    expect(lines).toContain("Denetim kaydı: branch_reopened (source: cli)")
+    expect(lines).not.toContain("Uygulamak için --apply ekleyin.")
+  })
+
+  test("kaynak sözleşmesi: reopenBranchTx, source cli, e-posta yok, şube hakkı kuralı yeniden yazılmaz", () => {
+    const src = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+    const start = src.indexOf("async function reopenBranchCli")
+    const body = src.slice(start, src.indexOf("function fail(", start))
+    expect(start).toBeGreaterThan(-1)
+    expect(body).toContain("reopenBranchTx(")
+    expect(body).toContain('source: "cli"')
+    expect(body).toContain("actorUserId: null")
+    expect(body).toContain("!args.apply")
+    expect(body).not.toContain("sendSystemEmail")
+    expect(body).not.toContain("closedAt: null")
+    expect(formatReopenBranchLines(ok, { branchId: "b1", apply: false, restoreAccess: true }).join("\n")).toContain("bildirim gönderilmedi")
   })
 })
