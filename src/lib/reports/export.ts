@@ -1,13 +1,13 @@
 export type CsvCell = string | number | null
 
 export type CsvOptions = {
-  /** Excel/Sheets formül enjeksiyonuna karşı `= + - @` TAB CR ile başlayan metni `'` ile öne alır (#1201). */
+  /** Excel/Sheets formül enjeksiyonuna karşı `= + - @` TAB CR LF ile başlayan metni `'` ile öne alır (#1201). */
   neutralizeFormulas?: boolean
   /** Satır sonu; varsayılan `\n`. Excel için `\r\n`. */
   eol?: string
 }
 
-const FORMULA_LEAD = /^[=+\-@\t\r]/
+const FORMULA_LEAD = /^[=+\-@\t\r\n]/
 const PLAIN_NUMBER = /^-?\d+([.,]\d+)?$/
 
 /**

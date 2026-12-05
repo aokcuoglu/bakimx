@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { csvLine, generateCSV, neutralizeCsvCell } from "@/lib/reports/export"
 
 test("formül önekli hücreler ' ile öne alınır (#1201)", () => {
-  for (const v of ["=1+1", "+90555", "-cmd", "@SUM(A1)", "\tx", "\rx"]) {
+  for (const v of ["=1+1", "+90555", "-cmd", "@SUM(A1)", "\tx", "\rx", "\n=1+1"]) {
     expect(neutralizeCsvCell(v)).toBe(`'${v}`)
   }
   expect(neutralizeCsvCell("normal")).toBe("normal")
