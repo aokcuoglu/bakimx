@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -220,5 +220,20 @@ describe("pending-cancellations (#1213)", () => {
     const body = src.slice(start, src.indexOf("\n}\n", start))
     expect(body).toContain("findMany")
     expect(body).not.toMatch(/\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw/)
+  })
+})
+
+describe("parseMembershipDriftArgs", () => {
+  test("varsayılan kuru çalıştırma", () => {
+    expect(parseMembershipDriftArgs([], [])).toEqual({ mode: "dry-run", error: null })
+  })
+  test("--apply ve --audit modları", () => {
+    expect(parseMembershipDriftArgs([], ["--apply"])).toEqual({ mode: "apply", error: null })
+    expect(parseMembershipDriftArgs([], ["--audit"])).toEqual({ mode: "audit", error: null })
+  })
+  test("--audit + --apply, konumsal argüman ve bilinmeyen bayrak reddedilir", () => {
+    expect(parseMembershipDriftArgs([], ["--audit", "--apply"]).mode).toBeNull()
+    expect(parseMembershipDriftArgs(["w1"], []).mode).toBeNull()
+    expect(parseMembershipDriftArgs([], ["--all"]).mode).toBeNull()
   })
 })
