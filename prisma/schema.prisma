@@ -543,6 +543,8 @@ model MemberEmailVerification {
   /// Son BAŞARILI gönderim. Gönderim başarısızsa NULL kalır — yeniden gönderim
   /// bekleme süresine takılmaz.
   lastSentAt    DateTime?
+  /// İstek kullanıcının kendi profilinden geldi (#1449); onayda sahip bildirimi (#1458).
+  selfInitiated Boolean   @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 

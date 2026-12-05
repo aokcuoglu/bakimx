@@ -52,6 +52,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   member_email_change_requested: "Ekip üyesi için e-posta değişikliği istendi",
   member_email_removed: "Ekip üyesinin e-postası kaldırıldı",
   member_email_change_notice: "Üyenin eski e-posta adresine bildirim gönderildi",
+  member_email_self_added_notice: "Kendi eklediği e-posta için sahip bildirimi gönderildi",
   member_password_reset: "Ekip üyesine şifre sıfırlama bağlantısı gönderildi",
   order_item_added: "Araç kabulüne kalem eklendi",
   order_item_updated: "Araç kabul kalemi güncellendi",

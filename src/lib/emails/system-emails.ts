@@ -316,6 +316,32 @@ export function memberEmailAddedBySupportEmail(p: {
   }
 }
 
+/** Üye KENDİ profilinden e-posta ekleyip doğruladığında iş yeri sahiplerine giden
+ *  bilgi e-postası (#1458). Adres artık şifre sıfırlamaya ve e-posta gerektiren
+ *  rollere açıktır; sahip haberdar olmalı. */
+export function memberEmailSelfAddedOwnerNoticeEmail(p: {
+  workshopName: string
+  memberLabel: string
+  email: string
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const email = escapeHtml(p.email)
+  return {
+    subject: "Ekibinizdeki bir kullanıcı hesabına e-posta ekledi",
+    html: renderEmailLayout({
+      heading: "Kullanıcı e-posta adresini ekledi",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısı kendi hesabına <strong>${email}</strong> e-posta adresini ekledi ve doğruladı.</p>` +
+        `<p style="margin:0 0 12px;">Kullanıcı adıyla giriş aynen devam eder. Bu adres artık şifre sıfırlama bağlantısı alabilir ve e-posta gerektiren rollere atanabilir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişiklik bilginiz dışındaysa Üyeler sayfasından kullanıcının e-postasını kaldırabilir ya da hey@bakimx.com adresinden bize ulaşabilirsiniz.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/members-and-teams/members` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
 /**
  * Üyenin ESKİ adresine giden bildirim (#1448, #1456): adres değiştirildi ya da
  * hesaptan kaldırıldı. Ele geçirme girişiminin tespit kontrolüdür — üye

@@ -35,6 +35,7 @@ const ROW_SELECT = {
   tokenHash: true,
   expiresAt: true,
   lastSentAt: true,
+  selfInitiated: true,
   user: {
     select: {
       email: true,
@@ -54,6 +55,7 @@ export type StoredMemberEmailVerification = {
   tokenHash: string
   expiresAt: Date
   lastSentAt: Date | null
+  selfInitiated: boolean
   user: {
     email: string | null
     username: string | null
@@ -115,6 +117,7 @@ export type MemberEmailVerificationDb = {
         tokenHash: string
         expiresAt: Date
         lastSentAt: null
+        selfInitiated: boolean
       }
       update: {
         email: string
@@ -122,6 +125,7 @@ export type MemberEmailVerificationDb = {
         tokenHash: string
         expiresAt: Date
         lastSentAt: null
+        selfInitiated: boolean
       }
       select: { id: true }
     }): Promise<{ id: string }>
@@ -268,6 +272,7 @@ export async function requestMemberEmailVerification(
     tokenHash,
     expiresAt: memberEmailVerificationExpiry(d.now()),
     lastSentAt: null,
+    selfInitiated: opts.initiatedBy === "self",
   }
   const row = await d.db.memberEmailVerification.upsert({
     where: { userId: opts.user.id },
@@ -409,6 +414,8 @@ export type ConfirmMemberEmailResult =
       email: string
       /** Değiştirilen eski adres (ilk eklemede `null`) — eski adrese bildirim için (#1448). */
       previousEmail: string | null
+      /** İstek kullanıcının kendi profilinden geldi — sahiplere bildirim için (#1458). */
+      selfInitiated: boolean
     }
   | { status: ConfirmMemberEmailFailure }
 
@@ -479,9 +486,12 @@ export async function confirmMemberEmailVerification(
           entityId: row.userId,
           action: "member_email_verified",
           metadataJson: JSON.stringify(
-            row.previousEmail !== null
-              ? { email: row.email, previousEmail: row.previousEmail, username: row.user.username }
-              : { email: row.email, username: row.user.username }
+            {
+              email: row.email,
+              ...(row.previousEmail !== null ? { previousEmail: row.previousEmail } : {}),
+              username: row.user.username,
+              ...(row.selfInitiated ? { self: true } : {}),
+            }
           ),
         },
       })
@@ -501,5 +511,6 @@ export async function confirmMemberEmailVerification(
     workshopId: row.user.workshopId,
     email: row.email,
     previousEmail: row.previousEmail,
+    selfInitiated: row.selfInitiated,
   }
 }

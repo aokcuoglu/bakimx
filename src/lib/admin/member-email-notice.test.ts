@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 import type { SystemEmailLogEntry } from "@/lib/emails/send-system-email"
-import { notifyOwnersMemberEmailAdded, type MemberEmailNoticeDb } from "./member-email-notice"
+import {
+  notifyOwnersMemberEmailAdded,
+  resolveOwnerNoticeRecipients,
+  sendOwnerMemberEmailNotice,
+  type MemberEmailNoticeDb,
+} from "./member-email-notice"
 
 type Owner = { id: string; email: string | null }
 
@@ -84,4 +89,40 @@ test("iş yeri yoksa göndermez", async () => {
   const r = await notifyOwnersMemberEmailAdded(db({ missing: true, home: [{ id: "o1", email: "s@x.com" }] }), input, d.deps)
   expect(r).toEqual({ recipients: 0, sent: 0 })
   expect(d.sent).toEqual([])
+})
+
+test("resolveOwnerNoticeRecipients: iş yeri yoksa null (#1458)", async () => {
+  expect(await resolveOwnerNoticeRecipients(db({ missing: true }), { workshopId: "w1", excludeUserId: "x" })).toBeNull()
+})
+
+test("resolveOwnerNoticeRecipients: çoklu excludeEmails iş yeri yedeğini de eler", async () => {
+  const none = await resolveOwnerNoticeRecipients(db({ workshopEmail: "Eski@x.com" }), {
+    workshopId: "w1",
+    excludeUserId: "x",
+    excludeEmails: ["yeni@x.com", "ESKI@x.com"],
+  })
+  expect(none).toEqual({ workshopName: "Usta Oto", recipients: [] })
+  const some = await resolveOwnerNoticeRecipients(db({ workshopEmail: "atolye@x.com" }), {
+    workshopId: "w1",
+    excludeUserId: "x",
+    excludeEmails: ["yeni@x.com", "eski@x.com"],
+  })
+  expect(some?.recipients).toEqual(["atolye@x.com"])
+})
+
+test("sendOwnerMemberEmailNotice: özel templateKey kullanır, build'e iş yeri adını verir", async () => {
+  const d = deps()
+  const r = await sendOwnerMemberEmailNotice(
+    db({ home: [{ id: "o1", email: "sahip@x.com" }] }),
+    {
+      workshopId: "w1",
+      excludeUserId: "u",
+      templateKey: "ozel_sablon",
+      build: ({ workshopName }) => ({ subject: `Konu ${workshopName}`, html: `<p>${workshopName}</p>` }),
+    },
+    d.deps,
+  )
+  expect(r).toEqual({ recipients: 1, sent: 1 })
+  expect(d.logs[0]).toMatchObject({ templateKey: "ozel_sablon", internal: false })
+  expect(d.sent).toEqual(["sahip@x.com"])
 })

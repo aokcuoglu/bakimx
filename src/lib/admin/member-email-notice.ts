@@ -1,4 +1,4 @@
-import { memberEmailAddedBySupportEmail } from "@/lib/emails/system-emails"
+import { memberEmailAddedBySupportEmail, type BuiltEmail } from "@/lib/emails/system-emails"
 import { sendSystemEmail, type SystemEmailDeps } from "@/lib/emails/send-system-email"
 
 /** Alıcıları bulmak için gereken en küçük veritabanı yüzeyi (testte sahtelenir). */
@@ -32,25 +32,19 @@ export type MemberEmailNoticeDb = {
 export type MemberEmailNoticeResult = { recipients: number; sent: number }
 
 /**
- * Yönetim konsolundan bir üyeye e-posta eklendiğinde (#1450) iş yerinin TÜM
- * etkin sahiplerine bilgi e-postası gönderir. Doğrudan yazımın tespit
- * kontrolüdür: e-posta eklenen hesap şifre sıfırlamaya ve e-posta gerektiren
- * rollere açılır, sahip bunu konsoldan habersiz öğrenmemeli.
+ * Sahip bildirimi alıcılarını çözer (#1458; #1459 aynısını kullanır).
  *
  * Sahip tanımı `resolveOwnerRecipient` (#1213) ile aynıdır — üyelikle sahip
  * olanlar (ev atölyesi burası olup artık sahip olmayanın bayat üyeliği elenir)
  * ve ev atölyesi burası olan `User` sahipleri — ama tek alıcı değil hepsi:
- * bildirimin amacı haber vermek, birini seçmek değil. E-posta eklenen kullanıcı
- * alıcı değildir. Hiç sahip adresi yoksa iş yerinin kendi e-postasına düşer.
- *
- * En-iyi-çaba: `sendSystemEmail` fırlatmaz; okuma hatası çağıranın try/catch'ine
- * kalır — yazım zaten kaydedilmiştir.
+ * bildirimin amacı haber vermek, birini seçmek değil. `excludeUserId` alıcı
+ * değildir. Hiç sahip adresi yoksa iş yerinin kendi e-postasına düşer
+ * (`excludeEmails`te değilse). İş yeri yoksa `null`.
  */
-export async function notifyOwnersMemberEmailAdded(
+export async function resolveOwnerNoticeRecipients(
   db: MemberEmailNoticeDb,
-  i: { workshopId: string; targetUserId: string; memberLabel: string; email: string },
-  deps?: SystemEmailDeps,
-): Promise<MemberEmailNoticeResult> {
+  i: { workshopId: string; excludeUserId: string; excludeEmails?: readonly string[] },
+): Promise<{ workshopName: string; recipients: string[] } | null> {
   const [workshop, memberships, homeOwners] = await Promise.all([
     db.workshop.findUnique({ where: { id: i.workshopId }, select: { name: true, email: true } }),
     db.workshopMembership.findMany({
@@ -68,37 +62,85 @@ export async function notifyOwnersMemberEmailAdded(
       select: { id: true, email: true },
     }),
   ])
-  if (!workshop) return { recipients: 0, sent: 0 }
+  if (!workshop) return null
 
   const recipients = new Set<string>()
   for (const owner of [...memberships.map((m) => m.user), ...homeOwners]) {
-    if (owner.id === i.targetUserId || !owner.email) continue
+    if (owner.id === i.excludeUserId || !owner.email) continue
     recipients.add(owner.email.toLowerCase())
   }
+  const excluded = new Set((i.excludeEmails ?? []).map((e) => e.toLowerCase()))
   const fallback = workshop.email?.toLowerCase()
-  if (recipients.size === 0 && fallback && fallback !== i.email.toLowerCase()) recipients.add(fallback)
+  if (recipients.size === 0 && fallback && !excluded.has(fallback)) recipients.add(fallback)
+  return { workshopName: workshop.name, recipients: [...recipients] }
+}
 
-  const built = memberEmailAddedBySupportEmail({
-    workshopName: workshop.name,
-    memberLabel: i.memberLabel,
-    email: i.email,
-  })
-  // `sendSystemEmail` fırlatmaz ({ ok } döner); paralel gönderim güvenli.
+/**
+ * Ortak sahip bildirimi gönderici: `resolveOwnerNoticeRecipients` ile alıcıları
+ * bulur, `build({ workshopName })` ile e-postayı kurar ve hepsine paralel yollar.
+ * Gönderim fırlatmaz (`sendSystemEmail` { ok } döner); okuma hatası çağıranın
+ * try/catch'ine kalır. #1459 eski ve yeni adresi `excludeEmails`e verir.
+ *
+ * `sendOwnerMemberEmailNotice(db, { workshopId, excludeUserId, excludeEmails?,
+ * templateKey, build }, deps?) => { recipients, sent }`
+ */
+export async function sendOwnerMemberEmailNotice(
+  db: MemberEmailNoticeDb,
+  i: {
+    workshopId: string
+    excludeUserId: string
+    excludeEmails?: readonly string[]
+    templateKey: string
+    build: (ctx: { workshopName: string }) => BuiltEmail
+  },
+  deps?: SystemEmailDeps,
+): Promise<MemberEmailNoticeResult> {
+  const resolved = await resolveOwnerNoticeRecipients(db, i)
+  if (!resolved) return { recipients: 0, sent: 0 }
+  const built = i.build({ workshopName: resolved.workshopName })
   const results = await Promise.all(
-    [...recipients].map((to) =>
+    resolved.recipients.map((to) =>
       sendSystemEmail(
         {
           to,
           subject: built.subject,
           html: built.html,
           workshopId: i.workshopId,
-          templateKey: "member_email_added_by_support",
+          templateKey: i.templateKey,
           audience: "workshop",
         },
         deps,
       ),
     ),
   )
-  const sent = results.filter((r) => r.ok).length
-  return { recipients: recipients.size, sent }
+  return { recipients: resolved.recipients.length, sent: results.filter((r) => r.ok).length }
+}
+
+/**
+ * Yönetim konsolundan bir üyeye e-posta eklendiğinde (#1450) iş yerinin TÜM
+ * etkin sahiplerine bilgi e-postası gönderir. Doğrudan yazımın tespit
+ * kontrolüdür: e-posta eklenen hesap şifre sıfırlamaya ve e-posta gerektiren
+ * rollere açılır, sahip bunu konsoldan habersiz öğrenmemeli. E-posta eklenen
+ * kullanıcı alıcı değildir.
+ *
+ * En-iyi-çaba: `sendSystemEmail` fırlatmaz; okuma hatası çağıranın try/catch'ine
+ * kalır — yazım zaten kaydedilmiştir.
+ */
+export async function notifyOwnersMemberEmailAdded(
+  db: MemberEmailNoticeDb,
+  i: { workshopId: string; targetUserId: string; memberLabel: string; email: string },
+  deps?: SystemEmailDeps,
+): Promise<MemberEmailNoticeResult> {
+  return sendOwnerMemberEmailNotice(
+    db,
+    {
+      workshopId: i.workshopId,
+      excludeUserId: i.targetUserId,
+      excludeEmails: [i.email],
+      templateKey: "member_email_added_by_support",
+      build: ({ workshopName }) =>
+        memberEmailAddedBySupportEmail({ workshopName, memberLabel: i.memberLabel, email: i.email }),
+    },
+    deps,
+  )
 }
