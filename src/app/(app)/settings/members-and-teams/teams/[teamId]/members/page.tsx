@@ -1,14 +1,30 @@
 import { TeamDetailShell } from "@/components/settings/team-detail-shell"
 import { TeamMembersPanel, type TeamMemberRow } from "@/components/settings/team-members-panel"
+import type { UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
+import { canActOnMember } from "@/lib/roles"
 import { loadTeamPage } from "../load-team"
 
 export const metadata = { title: "Ekip üyeleri" }
 
-function row(member: { id: string; firstName: string | null; lastName: string | null; email: string | null; username: string | null }): TeamMemberRow {
+type MemberSource = {
+  id: string
+  firstName: string | null
+  lastName: string | null
+  email: string | null
+  username: string | null
+  role: UserRole
+}
+
+function row(member: MemberSource, actor: { id: string; role: UserRole }): TeamMemberRow {
   const name = `${member.firstName ?? ""} ${member.lastName ?? ""}`.trim()
   const identity = member.email ?? member.username ?? "—"
-  return { id: member.id, name: name || identity, identity }
+  return {
+    id: member.id,
+    name: name || identity,
+    identity,
+    manageable: member.id !== actor.id && canActOnMember(actor.role, member.role),
+  }
 }
 
 export default async function TeamMembersPage({
@@ -27,7 +43,7 @@ export default async function TeamMembersPage({
   const user = loaded.user
   const others = await prisma.user.findMany({
     where: { workshopId: user.workshopId, role: { not: "owner" }, NOT: { teamId: team.id } },
-    select: { id: true, firstName: true, lastName: true, email: true, username: true },
+    select: { id: true, firstName: true, lastName: true, email: true, username: true, role: true },
     orderBy: { createdAt: "asc" },
   })
 
@@ -36,8 +52,8 @@ export default async function TeamMembersPage({
       <TeamMembersPanel
         teamId={team.id}
         canManage={canManage}
-        members={team.members.map(row)}
-        candidates={others.map(row)}
+        members={team.members.map((member) => row(member, user))}
+        candidates={others.map((member) => row(member, user)).filter((candidate) => candidate.manageable)}
       />
     </TeamDetailShell>
   )

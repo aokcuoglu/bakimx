@@ -6,6 +6,7 @@ import {
   ROLE_LABELS,
   ROLE_PERMISSIONS,
   ROLE_RANK,
+  canActOnMember,
   roleCan,
   rolesUpTo,
 } from "./roles"
@@ -124,4 +125,17 @@ test("yüksek sıralı rol, düşük sıralının izinlerini kapsar", () => {
     if (ROLE_RANK[ordered[i]] === ROLE_RANK[ordered[i - 1]]) continue
     for (const p of lower) expect(higher).toContain(p)
   }
+})
+
+/** #1498: mevcut üyeye işlem yalnız kesinlikle düşük rütbeye; eşitliğe yalnız yönetici. */
+test("canActOnMember: eşit rütbeye yalnız yönetici dokunur", () => {
+  expect(canActOnMember("owner", "owner")).toBe(true)
+  expect(canActOnMember("owner", "manager")).toBe(true)
+  expect(canActOnMember("manager", "owner")).toBe(false)
+  expect(canActOnMember("manager", "manager")).toBe(false)
+  expect(canActOnMember("manager", "usta")).toBe(true)
+  expect(canActOnMember("usta", "usta")).toBe(false)
+  expect(canActOnMember("usta", "staff")).toBe(false)
+  expect(canActOnMember("usta", "cirak")).toBe(true)
+  expect(canActOnMember("cirak", "cirak")).toBe(false)
 })

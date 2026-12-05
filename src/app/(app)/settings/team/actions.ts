@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
 import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
-import { parsePermissions, type Permission } from "@/lib/roles"
+import { canActOnMember, parsePermissions, type Permission } from "@/lib/roles"
 import { assertCanGrantRole, assertCanGrantTeam, defaultTeamIdForRole, resolveRoleDestination } from "@/lib/workshop-teams"
 import { UserFacingError } from "@/lib/user-error"
 import { prisma } from "@/lib/db"
@@ -20,7 +20,6 @@ import {
   assertSeatAvailableTx,
   SeatLimitError,
   ROLE_LABELS,
-  ROLE_RANK,
 } from "@/lib/rbac"
 import { generateInviteToken, inviteExpiry, buildInviteUrl, isInviteExpired } from "@/lib/invite"
 import { getEffectiveSeatLimit, getPlanState } from "@/lib/plan"
@@ -40,6 +39,7 @@ import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import {
   guardMemberActiveChangeTx,
+  guardMemberEditTx,
   guardMemberRoleChangeTx,
   writeMemberTx,
   syncTechnicianActiveTx,
@@ -49,7 +49,6 @@ import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAddMemberEmail,
   evaluateChangeMemberEmail,
-  canEditMemberEmail,
   evaluateRemoveMemberEmail,
   memberEmailConflictMessage,
   MEMBER_EDIT_FORBIDDEN,
@@ -369,10 +368,8 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    // Cannot modify someone outranking you (e.g. a manager touching an owner).
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    // Eşit ya da üst rütbeliye dokunulamaz (müdür → müdür/yönetici); yalnız yönetici eşitine dokunur (#1498).
+    assertCanModifyMember(user.role, target!.role)
 
     // Rol yükseltme kapısı (BAK-40): kullanıcı adıyla açılmış e-postasız bir
     // hesap, e-posta eklenmeden owner/manager olamaz — fatura, şifre sıfırlama
@@ -405,11 +402,13 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     let teamTo = target!.teamId
     await prisma.$transaction(async (tx) => {
       // Kilit + kilit altında taze satır + son-sahip koruması (#1491).
-      const fresh = await guardMemberRoleChangeTx(tx, { workshopId: user.workshopId, userId, newRole })
+      const fresh = await guardMemberRoleChangeTx(tx, {
+        workshopId: user.workshopId,
+        userId,
+        newRole,
+        actorRole: user.role,
+      })
       from = { role: fresh.role, teamId: fresh.teamId }
-      if (ROLE_RANK[fresh.role] > ROLE_RANK[user.role]) {
-        throw new Error("Bu kullanıcıyı düzenleme yetkiniz yok.")
-      }
       await dropForeignPendingEmailVerification(tx, userId)
       // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün
       // ekibine taşı. Hedef ekibin izinleri atayanı aşıyorsa reddedilir. Aynı rol
@@ -632,7 +631,7 @@ async function loadVerificationTarget(
   })
   assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
   if (target!.id === actor.id) return fail(MEMBER_EMAIL_SELF)
-  if (!canEditMemberEmail(actor.role, target!.role)) return fail(MEMBER_EDIT_FORBIDDEN)
+  if (!canActOnMember(actor.role, target!.role)) return fail(MEMBER_EDIT_FORBIDDEN)
   return { username: target!.username }
 }
 
@@ -729,12 +728,15 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
       select: { id: true, workshopId: true, role: true, technicianId: true },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    assertCanModifyMember(user.role, target!.role)
 
     await prisma.$transaction(async (tx) => {
-      const fresh = await guardMemberActiveChangeTx(tx, { workshopId: user.workshopId, userId, isActive })
+      const fresh = await guardMemberActiveChangeTx(tx, {
+        workshopId: user.workshopId,
+        userId,
+        isActive,
+        actorRole: user.role,
+      })
       await dropForeignPendingEmailVerification(tx, userId)
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
@@ -932,6 +934,9 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
  * giren üyenin şifresini artık panel sıfırlar. Kaldırma rütbe kapısından geçer
  * ve kaldırılan adrese bildirim gider — üye habersiz kalmaz.
  */
+const RESET_PASSWORD_HAS_EMAIL =
+  "Bu kullanıcının e-posta adresi var; şifresini “Şifremi unuttum” ile kendisi sıfırlayabilir."
+
 export async function resetMemberPasswordAction(userId: string): Promise<CredentialsResult> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
   if (!gate.ok) return gateOkFalse(gate.result)
@@ -955,20 +960,27 @@ export async function resetMemberPasswordAction(userId: string): Promise<Credent
       },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    assertCanModifyMember(user.role, target!.role)
     if (target!.email || !target!.username) {
-      return fail(
-        "Bu kullanıcının e-posta adresi var; şifresini “Şifremi unuttum” ile kendisi sıfırlayabilir."
-      )
+      return fail(RESET_PASSWORD_HAS_EMAIL)
     }
 
     const tempPassword = generateTempPassword()
     const passwordHash = await bcrypt.hash(tempPassword, 12)
-    await prisma.user.update({
-      where: { id: target!.id },
-      data: { password: passwordHash, mustChangePassword: true },
+    // Rütbe ve e-posta durumu kilit altındaki taze satırdan yeniden sınanır (#1498):
+    // bu arada rol yükselmiş ya da e-posta eklenmiş olabilir.
+    await prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        actorRole: user.role,
+      })
+      if (fresh.email || !fresh.username) throw new UserFacingError(RESET_PASSWORD_HAS_EMAIL)
+      await writeMemberTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        data: { password: passwordHash, mustChangePassword: true },
+      })
     })
 
     await AuditLogAction(
@@ -1010,6 +1022,7 @@ export async function setMemberTechnicianAction(
   const { user } = gate.value
   try {
     assertCanManageTeam(user)
+    if (userId === user.id) return fail("Kendi personel bağlantınızı buradan değiştiremezsiniz.")
 
     const target = await prisma.user.findUnique({
       where: { id: userId },
@@ -1029,9 +1042,9 @@ export async function setMemberTechnicianAction(
       }
     }
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: { technicianId },
+    await prisma.$transaction(async (tx) => {
+      await guardMemberEditTx(tx, { workshopId: user.workshopId, userId, actorRole: user.role })
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { technicianId } })
     })
 
     await AuditLogAction(
@@ -1071,18 +1084,17 @@ export async function assignMemberTeamAction(userId: string, teamId: string): Pr
     if (!team) return fail("Ekip bulunamadı.")
     assertCanGrantTeam(user, parsePermissions(team.permissions))
     if (target!.role === "owner") return fail("Yöneticinin yetkisi ekibe bağlanmaz.")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    assertCanModifyMember(user.role, target!.role)
     await prisma.$transaction(async (tx) => {
-      // Ekip silme ile serileşir (#1489): kilit altında ekibin varlığı yeniden sınanır.
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      // Ekip silme ile serileşir (#1489): kilit altında rütbe ve ekibin varlığı yeniden sınanır.
+      const fresh = await guardMemberEditTx(tx, { workshopId: user.workshopId, userId, actorRole: user.role })
+      if (fresh.role === "owner") throw new UserFacingError("Yöneticinin yetkisi ekibe bağlanmaz.")
       const stillThere = await tx.workshopTeam.findFirst({
         where: { id: team.id, workshopId: user.workshopId },
         select: { id: true },
       })
       if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
-      await tx.user.update({ where: { id: userId }, data: { teamId: team.id } })
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { teamId: team.id } })
     })
     await AuditLogAction(
       user.workshopId,

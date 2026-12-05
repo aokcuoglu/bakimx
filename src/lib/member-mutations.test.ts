@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   guardMemberActiveChangeTx,
+  guardMemberEditTx,
   guardMemberRoleChangeTx,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
@@ -108,6 +109,67 @@ describe("kilit sırası (#1491)", () => {
     expect(calls.order[0]).toBe("lock")
     expect(calls.order[1]).toBe("read")
     expect(calls.order.indexOf("lock")).toBe(calls.order.lastIndexOf("lock"))
+  })
+})
+
+describe("rütbe kapısı kilit altında (#1498)", () => {
+  const MANAGER = { role: "manager", isActive: true, technicianId: null }
+  const FORBIDDEN = "Bu kullanıcıyı düzenleme yetkiniz yok."
+
+  test("rol kapısı: eşit rütbeli taze satırı reddeder, sayım ve yazım öncesi", async () => {
+    const { tx, calls } = fakeTx({ target: MANAGER })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "usta", actorRole: "manager" })
+    ).rejects.toThrow(FORBIDDEN)
+    expect(calls.order).toEqual(["lock", "read"])
+  })
+
+  test("aktiflik kapısı: eşit rütbeli taze satırı reddeder, koltuk sorgusundan önce", async () => {
+    const { tx, calls } = fakeTx({ target: { ...MANAGER, isActive: false } })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: true, actorRole: "manager" })
+    ).rejects.toThrow(FORBIDDEN)
+    expect(calls.order).toEqual(["lock", "read"])
+  })
+
+  test("yönetici yöneticiye dokunur; son aktif sahip koruması yine çalışır", async () => {
+    const ok = fakeTx({ activeOwners: 2, target: OWNER })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await guardMemberRoleChangeTx(ok.tx as any, { workshopId: "w1", userId: "u1", newRole: "manager", actorRole: "owner" })
+    const last = fakeTx({ activeOwners: 1, target: OWNER })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberRoleChangeTx(last.tx as any, { workshopId: "w1", userId: "u1", newRole: "manager", actorRole: "owner" })
+    ).rejects.toBeInstanceOf(LastActiveOwnerError)
+  })
+
+  test("actorRole verilmezse (konsol) davranış değişmez", async () => {
+    const { tx } = fakeTx({ target: MANAGER })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "usta" })
+  })
+
+  test("guardMemberEditTx: kilit okumadan önce, taze satırı döner, eşiti reddeder", async () => {
+    const { tx, calls } = fakeTx({ target: { role: "usta", isActive: true, technicianId: null } })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    const row = await guardMemberEditTx(tx as any, { workshopId: "w1", userId: "u1", actorRole: "manager" })
+    expect(row.role).toBe("usta")
+    expect(calls.order).toEqual(["lock", "read"])
+    const eq = fakeTx({ target: MANAGER })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberEditTx(eq.tx as any, { workshopId: "w1", userId: "u1", actorRole: "manager" })
+    ).rejects.toThrow(FORBIDDEN)
+  })
+
+  test("guardMemberEditTx: hedef bu atölyede değilse MemberTargetMissingError", async () => {
+    const { tx } = fakeTx({ memberOf: "w2" })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberEditTx(tx as any, { workshopId: "w1", userId: "u1", actorRole: "owner" })
+    ).rejects.toBeInstanceOf(MemberTargetMissingError)
   })
 })
 
@@ -259,6 +321,24 @@ describe("çağrı yeri bağlantıları (#1491)", () => {
       expect(body).toContain(sync)
     })
   }
+})
+
+describe("atölye tarafı aktör rolünü kapıya geçirir, konsol geçirmez (#1498)", () => {
+  const read = (file: string, fn: string) => {
+    const src = readFileSync(join(process.cwd(), file), "utf8")
+    const start = src.indexOf(`export async function ${fn}(`)
+    return src.slice(start, src.indexOf("\nexport ", start + 1))
+  }
+  test("atölye action'ları actorRole: user.role verir", () => {
+    for (const fn of ["updateMemberRoleAction", "setMemberActiveAction"]) {
+      expect(read("src/app/(app)/settings/team/actions.ts", fn)).toContain("actorRole: user.role")
+    }
+  })
+  test("konsol action'ları actorRole vermez", () => {
+    for (const fn of ["updateWorkshopUserRole", "setWorkshopUserActive"]) {
+      expect(read("src/app/admin/actions.ts", fn)).not.toContain("actorRole")
+    }
+  })
 })
 
 describe("konsol rol değişimi bağlantısı (#1491)", () => {

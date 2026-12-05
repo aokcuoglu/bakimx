@@ -22,6 +22,8 @@ export type TeamMemberRow = {
   id: string
   name: string
   identity: string
+  /** Sunucu kuralıyla aynı: yalnız kesinlikle düşük rütbeli (yönetici için eşit rütbeli de) üye. */
+  manageable: boolean
 }
 
 export function TeamMembersPanel({
@@ -74,7 +76,7 @@ export function TeamMembersPanel({
               <p className="truncate text-sm font-medium text-foreground">{member.name}</p>
               <p className="truncate text-xs text-muted-foreground">{member.identity}</p>
             </div>
-            {canManage ? (
+            {canManage && member.manageable ? (
               <Button
                 type="button"
                 variant="ghost"

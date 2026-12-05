@@ -70,8 +70,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_RANK, roleRequiresEmail, rolesUpTo } from "@/lib/roles"
-import { canEditMemberEmail } from "@/lib/member-email-rules"
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, canActOnMember, roleRequiresEmail, rolesUpTo } from "@/lib/roles"
 import { typedResolver } from "@/lib/validations/resolver"
 import { inviteMemberSchema, type InviteMemberFormValues } from "@/lib/validations/settings"
 import {
@@ -313,7 +312,7 @@ export function TeamManagement({
   }
 
   function canManageMember(m: TeamMember) {
-    return canManage && m.id !== currentUserId && ROLE_RANK[m.role] <= ROLE_RANK[currentUserRole]
+    return canManage && m.id !== currentUserId && canActOnMember(currentUserRole, m.role)
   }
 
   return (
@@ -571,10 +570,8 @@ export function TeamManagement({
           if (roleFilter && member.role !== roleFilter) return false
           return true
         }).map((m) => {
+          // Satır menüsü yalnız sunucunun da izin vereceği üyede açılır: eşit rütbede yalnız yönetici (#1498).
           const manageable = canManageMember(m)
-          // E-posta değiştirme/kaldırma daha sıkı: hedef kesinlikle düşük rütbede
-          // olmalı, eşit rütbede yalnız yönetici (#1448; sunucu kuralıyla aynı).
-          const emailEditable = canEditMemberEmail(currentUserRole, m.role)
           const isSelf = m.id === currentUserId
           const initial = memberName(m).slice(0, 1).toLocaleUpperCase("tr")
           return (
@@ -671,11 +668,9 @@ export function TeamManagement({
                         >
                           <RotateCw className="size-3.5" /> Doğrulamayı yeniden gönder
                         </DropdownMenuItem>
-                        {!m.email || emailEditable ? (
-                          <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
-                            <Mail className="size-3.5" /> Farklı adres gir
-                          </DropdownMenuItem>
-                        ) : null}
+                        <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
+                          <Mail className="size-3.5" /> Farklı adres gir
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={isPending}
                           onClick={() =>
@@ -689,12 +684,12 @@ export function TeamManagement({
                         </DropdownMenuItem>
                       </>
                     ) : null}
-                    {m.email && !m.pendingEmail && emailEditable ? (
+                    {m.email && !m.pendingEmail ? (
                       <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
                         <Mail className="size-3.5" /> E-postayı değiştir
                       </DropdownMenuItem>
                     ) : null}
-                    {m.email && m.username && !m.pendingEmail && emailEditable && !roleRequiresEmail(m.role) ? (
+                    {m.email && m.username && !m.pendingEmail && !roleRequiresEmail(m.role) ? (
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={isPending}

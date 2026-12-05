@@ -23,7 +23,7 @@ export async function loadTeamPage(teamId: string, options?: { members?: boolean
       ...(options?.members
         ? {
             members: {
-              select: { id: true, firstName: true, lastName: true, email: true, username: true },
+              select: { id: true, firstName: true, lastName: true, email: true, username: true, role: true },
               orderBy: { createdAt: "asc" as const },
             },
           }

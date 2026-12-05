@@ -1,7 +1,7 @@
 import { Prisma, type UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import type { AuthUser } from "@/lib/auth"
-import { ROLE_RANK, actorCan, roleCan, type Permission } from "@/lib/roles"
+import { MEMBER_EDIT_FORBIDDEN, ROLE_RANK, actorCan, canActOnMember, roleCan, type Permission } from "@/lib/roles"
 import { getEffectiveSeatLimit, getPlanState, seatLimitMessage, type PlanTier } from "@/lib/plan"
 import { UserFacingError } from "@/lib/user-error"
 
@@ -35,6 +35,7 @@ export {
   PERMISSIONS,
   ROLE_PERMISSIONS,
   actorCan,
+  canActOnMember,
   roleCan,
   rolesUpTo,
   type Permission,
@@ -93,10 +94,10 @@ export function assertCanAssignRole(actorRole: UserRole, targetRole: UserRole): 
   }
 }
 
-/** Aktörden yüksek rütbeli üyeye dokunulamaz (müdür → sahip gibi). */
+/** Aktörle eşit ya da yüksek rütbeli üyeye dokunulamaz; yalnız yönetici eşitine dokunur (#1498). */
 export function assertCanModifyMember(actorRole: UserRole, targetRole: UserRole): void {
-  if (ROLE_RANK[targetRole] > ROLE_RANK[actorRole]) {
-    throw new UserFacingError("Bu kullanıcıyı düzenleme yetkiniz yok.")
+  if (!canActOnMember(actorRole, targetRole)) {
+    throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
   }
 }
 

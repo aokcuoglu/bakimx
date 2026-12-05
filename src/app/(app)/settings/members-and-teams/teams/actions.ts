@@ -8,8 +8,9 @@ import { requireWritableFeatureWorkshop } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
-import { assertCanManageTeam } from "@/lib/rbac"
-import { PERMISSIONS, ROLE_PERMISSIONS, ROLE_RANK, parsePermissions } from "@/lib/roles"
+import { assertCanManageTeam, assertCanModifyMember } from "@/lib/rbac"
+import { MEMBER_EDIT_FORBIDDEN, PERMISSIONS, ROLE_PERMISSIONS, canActOnMember, parsePermissions } from "@/lib/roles"
+import { guardMemberEditTx, lockWorkshopTx, writeMemberTx } from "@/lib/member-mutations"
 import { assertCanEditTeam, assertCanGrantTeam } from "@/lib/workshop-teams"
 
 type Result = { ok: true; id?: string } | { ok: false; error: string } | GateOkFalse
@@ -150,23 +151,32 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
       where: { id: { in: ids }, workshopId: user.workshopId, role: { not: "owner" } },
       select: { id: true, role: true },
     })
-    if (targets.some((target) => ROLE_RANK[target.role] > ROLE_RANK[user.role])) {
+    if (targets.some((target) => !canActOnMember(user.role, target.role))) {
       return { ok: false, error: "Bu kullanıcıyı düzenleme yetkiniz yok." }
     }
     if (targets.length === 0) return { ok: false, error: "Eklenecek üye bulunamadı." }
     await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      await lockWorkshopTx(tx, user.workshopId)
       const stillThere = await tx.workshopTeam.findFirst({
         where: { id: team.id, workshopId: user.workshopId },
         select: { id: true },
       })
       if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
+      // Rütbe kilit altında taze satırlardan yeniden sınanır (#1498).
+      const fresh = await tx.user.findMany({
+        where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId, role: { not: "owner" } },
+        select: { id: true, role: true },
+      })
+      if (fresh.some((target) => !canActOnMember(user.role, target.role))) {
+        throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
+      }
+      if (fresh.length === 0) throw new UserFacingError("Eklenecek üye bulunamadı.")
       await tx.user.updateMany({
-        where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId },
+        where: { id: { in: fresh.map((target) => target.id) }, workshopId: user.workshopId },
         data: { teamId: team.id },
       })
       await tx.auditLog.createMany({
-        data: targets.map((target) => ({
+        data: fresh.map((target) => ({
           workshopId: user.workshopId,
           actorUserId: user.id,
           entityType: "User",
@@ -195,12 +205,15 @@ export async function removeTeamMemberAction(teamId: string, userId: string): Pr
       select: { id: true, role: true, team: { select: { name: true } } },
     })
     if (!target) return { ok: false, error: "Üye bu ekipte değil." }
-    if (ROLE_RANK[target.role] > ROLE_RANK[user.role]) {
-      return { ok: false, error: "Bu kullanıcıyı düzenleme yetkiniz yok." }
-    }
+    assertCanModifyMember(user.role, target.role)
     // teamId boşalınca üye statik rol matrisine düşer; o matris atayanı aşabilir.
     assertCanGrantTeam(user, ROLE_PERMISSIONS[target.role])
-    await prisma.user.update({ where: { id: target.id }, data: { teamId: null } })
+    await prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditTx(tx, { workshopId: user.workshopId, userId: target.id, actorRole: user.role })
+      if (fresh.teamId !== teamId) throw new UserFacingError("Üye bu ekipte değil.")
+      assertCanGrantTeam(user, ROLE_PERMISSIONS[fresh.role])
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId: target.id, data: { teamId: null } })
+    })
     await AuditLogAction(
       user.workshopId,
       user.id,
