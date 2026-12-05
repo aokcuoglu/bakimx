@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 
 import {
   createScopeHandoff,
@@ -16,6 +17,7 @@ import {
   nextHintPhase,
   toastHintAnchor,
   TOAST_TOP_LANE_PX,
+  TOAST_TOP_MAX_HEIGHT_PX,
   TOASTER_SELECTOR,
   toastFocusRestoreTarget,
   topmostOpenModal,
@@ -324,8 +326,20 @@ describe("toastHintAnchor (#1318)", () => {
     expect(toastHintAnchor("top-center")).toEqual({ left: "calc(50% + 178px + 8px)", top: "24px" })
   })
 
-  test("telefon üst şeridi 72px", () => {
-    expect(TOAST_TOP_LANE_PX).toBe(72)
+  test("telefon üst şeridi 100px, toast azami 84px (12 üst pay + 84 + 4 nefes)", () => {
+    expect(TOAST_TOP_LANE_PX).toBe(100)
+    expect(TOAST_TOP_MAX_HEIGHT_PX).toBe(84)
+    expect(12 + TOAST_TOP_MAX_HEIGHT_PX + 4).toBe(TOAST_TOP_LANE_PX)
+  })
+
+  test("CSS aynı sayıları kullanır: palet şeridin altından başlar, üst toast kırpılır (#1334)", () => {
+    const palette = readFileSync("src/components/layout/global-search-box.module.css", "utf8")
+    expect(palette).toContain(`env(safe-area-inset-top) + ${TOAST_TOP_LANE_PX}px`)
+    const globals = readFileSync("src/app/globals.css", "utf8")
+    const rule = globals.slice(globals.indexOf('[data-sonner-toaster][data-y-position="top"] .cn-toast'))
+    expect(rule).toContain(`max-height: ${TOAST_TOP_MAX_HEIGHT_PX}px`)
+    expect(rule).toContain("-webkit-line-clamp: 2")
+    expect(rule).toContain("-webkit-line-clamp: 1")
   })
 })
 

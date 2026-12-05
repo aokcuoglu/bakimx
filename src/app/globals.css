@@ -625,6 +625,36 @@
   @apply text-sm leading-relaxed text-current;
 }
 
+/* Üste taşınan toast telefonda paletin arama kutusunu örtmesin (#1334). Üstteki
+   toast <1024px'te yalnız modal açıkken olur; palet <640px'te `TOAST_TOP_LANE_PX`
+   (100px) şeridinin altından başlar, toast bu şeride sığacak kadar kırpılır:
+   azami yükseklik `TOAST_TOP_MAX_HEIGHT_PX` (84px), başlık 2, açıklama 1 satır.
+   Metnin tamamı DOM'da kalır (ekran okuyucu okur). */
+@media (max-width: 639px) {
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast] {
+    max-height: 84px;
+    overflow: hidden;
+    padding-block: 6px;
+    gap: 4px;
+  }
+
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-styled="true"] [data-title] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    line-height: 20px;
+  }
+
+  [data-sonner-toaster][data-y-position="top"] .cn-toast[data-sonner-toast][data-styled="true"] [data-description] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    line-height: 20px;
+  }
+}
+
 .cn-toast[data-sonner-toast][data-type="success"] {
   @apply border-success/30 bg-popover text-success-strong;
 }

@@ -139,7 +139,7 @@ describe("tam boy alt sayfa toast şeridinin altından başlar (#1333)", () => {
   const sheet = read("src/components/shared/bottom-sheet.tsx")
 
   test("<1024px üst pay = TOAST_TOP_LANE_PX, ≥1024px eski pay", () => {
-    expect(TOAST_TOP_LANE_PX).toBe(72)
+    expect(TOAST_TOP_LANE_PX).toBe(100)
     expect(sheet).toContain(`[--bottom-sheet-top-gap:calc(${TOAST_TOP_LANE_PX}px+env(safe-area-inset-top))]`)
     expect(sheet).toContain("lg:[--bottom-sheet-top-gap:max(2.5rem,env(safe-area-inset-top)+0.75rem)]")
   })
