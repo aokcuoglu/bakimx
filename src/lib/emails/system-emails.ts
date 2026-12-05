@@ -271,6 +271,25 @@ export function addonCancellationClearedEmail(p: {
   }
 }
 
+/** Destek ekibi kapalı bir şubeyi yeniden açtığında işyeri sahibine giden bilgilendirme (#1216).
+ *  Açılan şube hesabın şube hakkından bir hak kullanır. */
+export function branchReopenedEmail(p: { workshopName: string; branchName: string }): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const branch = escapeHtml(p.branchName)
+  return {
+    subject: "Şubeniz yeniden açıldı",
+    html: renderEmailLayout({
+      heading: "Şubeniz yeniden açıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> hesabınızdaki <strong>${branch}</strong> şubesi BakimX destek ekibi tarafından yeniden açıldı.</p>` +
+        `<p style="margin:0 0 12px;">Şube, hesabınızın şube hakkından yeniden bir hak kullanır. Plan ve şube haklarınızı dilediğiniz zaman Planlar sayfasından yönetebilirsiniz.</p>`,
+      cta: { label: "Planlara Git", url: `${appUrl()}/settings/plans` },
+      footerNote: "Bu e-postayı, iş yerinizin şube durumu değiştiği için aldınız.",
+    }),
+  }
+}
+
 /** Yönetim konsolundan bir üyeye e-posta eklendiğinde iş yeri sahiplerine giden
  *  bilgi e-postası (#1450). Bu, doğrudan yazımın tespit kontrolüdür: e-posta
  *  eklenen hesap şifre sıfırlamaya açılır, sahip haberdar olmalı. */

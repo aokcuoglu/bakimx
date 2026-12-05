@@ -28,16 +28,21 @@ type Props = {
   name: string
   slots: { used: number; limit: number; canCreate: boolean; pendingCancel: number }
   restorable: { memberships: number; users: number }
+  /** Hesabın ana şubesindeki aktif sahip sayısı; 0 ise uyarı gösterilir. */
+  activeOwners: number
 }
 
+const OWNER_ACCESS_NOTE = "İş yeri sahibinin erişimi her durumda açılır. "
 const NOTE =
-  "İş yeri sahibinin erişimi her durumda açılır. İptal edilen davetler geri gelmez; başka şubeye taşınan kullanıcılar yeni şubesinde kalır."
+  "İptal edilen davetler geri gelmez; başka şubeye taşınan kullanıcılar yeni şubesinde kalır."
 
-export function ReopenBranchButton({ workshopId, name, slots, restorable }: Props) {
+export function ReopenBranchButton({ workshopId, name, slots, restorable, activeOwners }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
   const [pending, startTransition] = useTransition()
+  const noOwner = activeOwners === 0
+  const note = noOwner ? NOTE : OWNER_ACCESS_NOTE + NOTE
   const hasRestorable = restorable.memberships + restorable.users > 0
   const form = useForm<ReopenBranchInput, unknown, ReopenBranchInput>({
     resolver: typedResolver(reopenBranchSchema),
@@ -52,7 +57,11 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
         setError(res.error)
         return
       }
-      toast.success("Şube yeniden açıldı")
+      if (res.notified) {
+        toast.success("Şube yeniden açıldı, iş yeri sahibine e-posta gönderildi")
+      } else {
+        toast.warning("Şube yeniden açıldı", { description: res.notifyReason, duration: 10000 })
+      }
       setOpen(false)
       router.refresh()
     })
@@ -102,6 +111,14 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
                 </AlertDescription>
               </Alert>
             )}
+            {noOwner && (
+              <Alert variant="warning">
+                <AlertDescription>
+                  Hesabın ana şubesinde aktif iş yeri sahibi yok. Şube yeniden açılır ama sahip erişimi açılamaz;
+                  önce ana şubede bir sahibi etkinleştirin.
+                </AlertDescription>
+              </Alert>
+            )}
             {hasRestorable ? (
               <>
                 <FormField
@@ -119,10 +136,10 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable }: Prop
                     </FormItem>
                   )}
                 />
-                <p className="text-xs text-muted-foreground">{NOTE}</p>
+                <p className="text-xs text-muted-foreground">{note}</p>
               </>
             ) : (
-              <p className="text-xs text-muted-foreground">Geri açılacak üyelik yok. {NOTE}</p>
+              <p className="text-xs text-muted-foreground">Geri açılacak üyelik yok. {note}</p>
             )}
             {error && (
               <Alert variant="destructive">

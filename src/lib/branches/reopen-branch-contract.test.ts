@@ -40,3 +40,10 @@ test("reopenBranchTx betik tarafından içe aktarılabilir: göreli içe aktarı
   expect(full).not.toContain("sendSystemEmail")
   expect(read("src/lib/billing/account-resolve.ts")).not.toContain('from "@/')
 })
+
+test("e-posta işlemden SONRA gider ve geri almaz (#1216)", () => {
+  const src = read("src/app/admin/branch-actions.ts")
+  expect(src.indexOf("prisma.$transaction(")).toBeGreaterThan(-1)
+  expect(src.indexOf("prisma.$transaction(")).toBeLessThan(src.indexOf("notifyBranchReopened("))
+  expect(src).toContain(".catch(")
+})

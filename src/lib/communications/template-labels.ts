@@ -27,6 +27,7 @@ const EXACT_LABELS: Record<string, string> = {
   workshop_approved: "Hesabınız Onaylandı",
   workshop_rejected: "Başvuru Sonucu",
   addon_cancellation_cleared: "Ek Özellik İptali Kaldırıldı",
+  branch_reopened: "Şube Yeniden Açıldı",
   member_email_added_by_support: "Kullanıcıya E-posta Eklendi",
   application_received: "Başvuru Alındı",
   new_application_admin: "Yeni İş Yeri Başvurusu",

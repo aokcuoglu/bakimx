@@ -337,6 +337,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             name={workshop.name}
             slots={reopenPreview.slots}
             restorable={reopenPreview.restorable}
+            activeOwners={reopenPreview.activeOwners}
           />
         )}
         {can(ctx, "manageWorkshops") && <DeleteWorkshopButton workshopId={workshop.id} name={workshop.name} blockers={deleteBlockers} />}
