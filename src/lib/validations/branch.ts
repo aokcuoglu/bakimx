@@ -40,3 +40,11 @@ export const reopenBranchSchema = z.object({
 }).strict()
 
 export type ReopenBranchInput = z.infer<typeof reopenBranchSchema>
+
+/** Şube kapatmadan önce indirilebilen CSV veri kümeleri (#1201). */
+export const BRANCH_EXPORT_DATASETS = ["customers", "vehicles", "orders", "cashbox"] as const
+export type BranchExportDataset = (typeof BRANCH_EXPORT_DATASETS)[number]
+
+export const branchExportQuerySchema = z.object({
+  type: z.enum(BRANCH_EXPORT_DATASETS),
+}).strict()

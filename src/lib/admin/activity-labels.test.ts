@@ -40,6 +40,7 @@ test("üye e-postası değiştirme ve kaldırma kayıtları Türkçe etiketlenir
 test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", () => {
   expect(auditActionLabel("branch_closed")).toBe("Şube kapatıldı")
   expect(auditActionLabel("branch_reopened")).toBe("Şube yeniden açıldı")
+  expect(auditActionLabel("branch_data_exported")).toBe("Şube verisi dışa aktarıldı")
 })
 
 test("yönetim konsolundan e-posta ekleme denetim kaydı Türkçe etiketlenir (#1450)", () => {
