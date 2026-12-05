@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  canEditMemberEmail,
   evaluateAddMemberEmail,
   evaluateChangeMemberEmail,
   evaluateRemoveMemberEmail,
@@ -13,6 +14,7 @@ import {
   MEMBER_EMAIL_REMOVE_NEEDS_USERNAME,
   MEMBER_EMAIL_SAME_WORKSHOP,
   MEMBER_EMAIL_SELF,
+  MEMBER_EMAIL_SELF_EDIT,
   MEMBER_EMAIL_UNCHANGED,
   type AddMemberEmailInput,
   type ChangeMemberEmailInput,
@@ -111,10 +113,11 @@ describe("evaluateChangeMemberEmail (#1448)", () => {
     expect(evaluateChange({})).toBeNull()
   })
 
-  test("kişi kendi e-postasını buradan değiştiremez", () => {
+  test("kişi kendi e-postasını buradan değiştiremez (nötr mesaj)", () => {
     expect(evaluateChange({ target: { id: "owner-1", role: "owner", email: "o@atolye.com" } })).toBe(
-      MEMBER_EMAIL_SELF
+      MEMBER_EMAIL_SELF_EDIT
     )
+    expect(MEMBER_EMAIL_SELF_EDIT).toBe("Kendi e-postanızı buradan değiştiremezsiniz.")
   })
 
   test("üst rütbeli üye düzenlenemez (müdür → yönetici)", () => {
@@ -126,13 +129,22 @@ describe("evaluateChangeMemberEmail (#1448)", () => {
     ).toBe(MEMBER_EDIT_FORBIDDEN)
   })
 
-  test("eşit rütbe değiştirilebilir; davetle gelen (kullanıcı adsız) müdür de", () => {
+  test("müdür eşit rütbedeki başka bir müdürün adresini değiştiremez", () => {
     expect(
       evaluateChange({
         actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
         target: { id: "m-2", role: "manager", email: "m2@atolye.com" },
       })
-    ).toBeNull()
+    ).toBe(MEMBER_EDIT_FORBIDDEN)
+  })
+
+  test("müdür alt rütbedeki ustanın adresini değiştirebilir", () => {
+    expect(evaluateChange({ actor: { id: "m-1", role: "manager", workshopId: "ws-1" } })).toBeNull()
+  })
+
+  test("yönetici müdürün (davetle gelen, kullanıcı adsız) ve başka yöneticinin adresini değiştirebilir", () => {
+    expect(evaluateChange({ target: { id: "m-2", role: "manager", email: "m2@atolye.com" } })).toBeNull()
+    expect(evaluateChange({ target: { id: "o-2", role: "owner", email: "o2@atolye.com" } })).toBeNull()
   })
 
   test("e-postası olmayan üyede değiştirme yok — önce ekleme", () => {
@@ -164,7 +176,7 @@ describe("evaluateChangeMemberEmail (#1448)", () => {
         actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
         target: { id: "m-1", role: "owner", email: null },
       })
-    ).toBe(MEMBER_EMAIL_SELF)
+    ).toBe(MEMBER_EMAIL_SELF_EDIT)
     expect(
       evaluateChange({
         actor: { id: "m-1", role: "manager", workshopId: "ws-1" },
@@ -195,8 +207,14 @@ describe("evaluateRemoveMemberEmail (#1448)", () => {
     expect(evaluateRemove({ role: "cirak" })).toBeNull()
   })
 
-  test("kişi kendi e-postasını buradan kaldıramaz", () => {
-    expect(evaluateRemove({ id: "owner-1", role: "owner" })).toBe(MEMBER_EMAIL_SELF)
+  test("kişi kendi e-postasını buradan kaldıramaz (nötr mesaj)", () => {
+    expect(evaluateRemove({ id: "owner-1", role: "owner" })).toBe(MEMBER_EMAIL_SELF_EDIT)
+  })
+
+  test("müdür alt rütbedeki ustanın adresini kaldırabilir; eşit rütbede kural rütbede durur", () => {
+    const manager = { id: "m-1", role: "manager" as const, workshopId: "ws-1" }
+    expect(evaluateRemove({}, manager)).toBeNull()
+    expect(evaluateRemove({ id: "m-2", role: "manager" }, manager)).toBe(MEMBER_EDIT_FORBIDDEN)
   })
 
   test("üst rütbeli üye düzenlenemez (müdür → yönetici)", () => {
@@ -224,5 +242,17 @@ describe("evaluateRemoveMemberEmail (#1448)", () => {
   test("sıra: e-posta yok → kullanıcı adı yok → rol", () => {
     expect(evaluateRemove({ email: null, username: null, role: "manager" })).toBe(MEMBER_EMAIL_NOT_SET)
     expect(evaluateRemove({ username: null, role: "manager" })).toBe(MEMBER_EMAIL_REMOVE_NEEDS_USERNAME)
+  })
+})
+
+describe("canEditMemberEmail (#1448)", () => {
+  test("hedef kesinlikle düşük rütbede olmalı; yönetici her rütbede işlem yapar", () => {
+    expect(canEditMemberEmail("manager", "usta")).toBe(true)
+    expect(canEditMemberEmail("manager", "manager")).toBe(false)
+    expect(canEditMemberEmail("manager", "owner")).toBe(false)
+    expect(canEditMemberEmail("usta", "usta")).toBe(false)
+    expect(canEditMemberEmail("usta", "cirak")).toBe(true)
+    expect(canEditMemberEmail("owner", "manager")).toBe(true)
+    expect(canEditMemberEmail("owner", "owner")).toBe(true)
   })
 })

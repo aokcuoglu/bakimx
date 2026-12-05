@@ -46,6 +46,7 @@ import {
   MEMBER_EMAIL_SELF,
 } from "@/lib/member-email-rules"
 import { removeMemberEmail } from "@/lib/member-email-removal"
+import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 import {
   isMemberEmailVerificationExpired,
   MEMBER_EMAIL_PENDING_VERIFICATION,
@@ -540,9 +541,10 @@ export async function changeMemberEmailAction(userId: string, email: string): Pr
 
 /**
  * Üyenin e-postasını kaldırır (#1448). Yalnız kullanıcı adı olan ve e-posta
- * zorunlu rolde (BAK-40) OLMAYAN üyede; üye bundan sonra kullanıcı adıyla
- * girer. Bekleyen doğrulama ve kullanılmamış şifre sıfırlama bağlantıları aynı
- * işlemde ölür; açık oturumlar sürer.
+ * zorunlu rolde (BAK-40) OLMAYAN, aktörden düşük rütbeli üyede; üye bundan
+ * sonra kullanıcı adıyla girer. Bekleyen doğrulama ve kullanılmamış şifre
+ * sıfırlama bağlantıları aynı işlemde ölür; açık oturumlar sürer. Kaldırılan
+ * adrese bildirim gider.
  */
 export async function removeMemberEmailAction(userId: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
@@ -561,16 +563,26 @@ export async function removeMemberEmailAction(userId: string): Promise<Result> {
     })
     if (reason) return fail(reason)
 
+    const removedEmail = target!.email!
     const removed = await removeMemberEmail(prisma, {
       workshopId: user.workshopId,
       userId: target!.id,
       actorUserId: user.id,
-      email: target!.email!,
+      email: removedEmail,
       username: target!.username,
       now: new Date(),
     })
     revalidateMembers()
     if (!removed.ok) return fail(removed.error)
+    // Kaldırılan adrese bildirim: kayıttan SONRA, en-iyi-çaba (fırlatmaz);
+    // sonucu ayrı denetim satırına düşer. Gönderim hatası kaldırmayı geri almaz.
+    await sendMemberEmailChangeNotice({
+      kind: "removed",
+      to: removedEmail,
+      workshopId: user.workshopId,
+      targetUserId: target!.id,
+      actorUserId: user.id,
+    })
     return { ok: true }
   } catch (e) {
     return toErr(e, "E-posta kaldırılamadı")
@@ -893,9 +905,12 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
  * E-postasız bir üyenin şifresini sıfırlar: yeni geçici şifre üretilir ve
  * `mustChangePassword` tekrar dolar (BAK-37).
  *
- * Bu yol e-posta davetiyle gelmiş üyeler için KAPALIDIR — onların "şifremi
- * unuttum" akışı var ve panelden şifre üretmek, e-postası olan bir hesabı
- * sahibine haber vermeden devralmanın kısa yolu olurdu.
+ * Bu yol e-postası olan üyeler için KAPALIDIR — onların "şifremi unuttum"
+ * akışı var ve panelden şifre üretmek, e-postası olan bir hesabı sahibine
+ * haber vermeden devralmanın kısa yolu olurdu. E-postayı kaldırmak
+ * (`removeMemberEmailAction`, #1448) bu yolu BİLEREK açar: kullanıcı adıyla
+ * giren üyenin şifresini artık panel sıfırlar. Kaldırma rütbe kapısından geçer
+ * ve kaldırılan adrese bildirim gider — üye habersiz kalmaz.
  */
 export async function resetMemberPasswordAction(userId: string): Promise<CredentialsResult> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))

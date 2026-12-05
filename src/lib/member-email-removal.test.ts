@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { MEMBER_EMAIL_CHANGED_MEANWHILE } from "@/lib/member-email-rules"
+import { MEMBER_DETAILS_CHANGED_MEANWHILE } from "@/lib/member-email-rules"
 import {
   MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
   removeMemberEmail,
@@ -146,7 +146,7 @@ describe("removeMemberEmail (#1448)", () => {
     test(`${name}: count 0 → anlamlı hata, başka hiçbir şey yazılmaz`, async () => {
       const { db, state } = fakeDb(user)
       const emailBefore = state.user.email
-      expect(await removeMemberEmail(db, input)).toEqual({ ok: false, error: MEMBER_EMAIL_CHANGED_MEANWHILE })
+      expect(await removeMemberEmail(db, input)).toEqual({ ok: false, error: MEMBER_DETAILS_CHANGED_MEANWHILE })
       expect(state.user.email).toBe(emailBefore)
       expect(state.verifications).toHaveLength(2)
       expect(state.tokens.filter((t) => t.usedAt === null)).toHaveLength(2)

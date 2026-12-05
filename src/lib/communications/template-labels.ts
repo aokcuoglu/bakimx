@@ -24,6 +24,7 @@ const EXACT_LABELS: Record<string, string> = {
   welcome_trial: "Hoş Geldiniz",
   password_reset: "Şifre Sıfırlama",
   member_email_verification: "Üye E-posta Doğrulama",
+  member_email_change_notice: "Üye E-posta Değişikliği Bildirimi",
   workshop_approved: "Hesabınız Onaylandı",
   workshop_rejected: "Başvuru Sonucu",
   addon_cancellation_cleared: "Ek Özellik İptali Kaldırıldı",

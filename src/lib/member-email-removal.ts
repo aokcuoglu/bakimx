@@ -1,5 +1,5 @@
 import type { UserRole } from "@prisma/client"
-import { MEMBER_EMAIL_CHANGED_MEANWHILE } from "@/lib/member-email-rules"
+import { MEMBER_DETAILS_CHANGED_MEANWHILE } from "@/lib/member-email-rules"
 import { ROLES_REQUIRING_EMAIL } from "@/lib/roles"
 
 /** İşlem içindeki en küçük yazım yüzeyi (testte sahtelenir). */
@@ -84,7 +84,7 @@ export async function removeMemberEmail(
       },
       data: { email: null },
     })
-    if (count === 0) return { ok: false, error: MEMBER_EMAIL_CHANGED_MEANWHILE }
+    if (count === 0) return { ok: false, error: MEMBER_DETAILS_CHANGED_MEANWHILE }
     await tx.memberEmailVerification.deleteMany({ where: { userId: i.userId } })
     await tx.passwordResetToken.updateMany({
       where: { userId: i.userId, usedAt: null },

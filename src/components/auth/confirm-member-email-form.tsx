@@ -79,7 +79,9 @@ export function ConfirmMemberEmailForm({
           <CheckCircle2 />
           <AlertDescription>
             {replacesExisting
-              ? "Girişte ve şifre yenilemede artık bu adres kullanılır."
+              ? username
+                ? "Girişte ve şifre yenilemede artık bu adres kullanılır; kullanıcı adınızla girişiniz de sürer."
+                : "Girişte ve şifre yenilemede artık bu adres kullanılır."
               : "Kullanıcı adınızla girişiniz aynen devam eder; şifrenizi unutursanız “Şifremi unuttum” ile yenileyebilirsiniz."}
           </AlertDescription>
         </Alert>

@@ -71,6 +71,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_RANK, roleRequiresEmail, rolesUpTo } from "@/lib/roles"
+import { canEditMemberEmail } from "@/lib/member-email-rules"
 import { typedResolver } from "@/lib/validations/resolver"
 import { inviteMemberSchema, type InviteMemberFormValues } from "@/lib/validations/settings"
 import {
@@ -300,7 +301,13 @@ export function TeamManagement({
 
   function openEmailDialog(m: TeamMember) {
     clearError()
-    setEmailTarget({ id: m.id, name: memberName(m), username: m.username, email: m.email })
+    setEmailTarget({
+      id: m.id,
+      name: memberName(m),
+      username: m.username,
+      email: m.email,
+      hasPending: Boolean(m.pendingEmail),
+    })
     setEmailSession((n) => n + 1)
     setEmailOpen(true)
   }
@@ -565,6 +572,9 @@ export function TeamManagement({
           return true
         }).map((m) => {
           const manageable = canManageMember(m)
+          // E-posta değiştirme/kaldırma daha sıkı: hedef kesinlikle düşük rütbede
+          // olmalı, eşit rütbede yalnız yönetici (#1448; sunucu kuralıyla aynı).
+          const emailEditable = canEditMemberEmail(currentUserRole, m.role)
           const isSelf = m.id === currentUserId
           const initial = memberName(m).slice(0, 1).toLocaleUpperCase("tr")
           return (
@@ -661,9 +671,11 @@ export function TeamManagement({
                         >
                           <RotateCw className="size-3.5" /> Doğrulamayı yeniden gönder
                         </DropdownMenuItem>
-                        <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
-                          <Mail className="size-3.5" /> Farklı adres gir
-                        </DropdownMenuItem>
+                        {!m.email || emailEditable ? (
+                          <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
+                            <Mail className="size-3.5" /> Farklı adres gir
+                          </DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuItem
                           disabled={isPending}
                           onClick={() =>
@@ -677,12 +689,12 @@ export function TeamManagement({
                         </DropdownMenuItem>
                       </>
                     ) : null}
-                    {m.email && !m.pendingEmail ? (
+                    {m.email && !m.pendingEmail && emailEditable ? (
                       <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
                         <Mail className="size-3.5" /> E-postayı değiştir
                       </DropdownMenuItem>
                     ) : null}
-                    {m.email && m.username && !roleRequiresEmail(m.role) ? (
+                    {m.email && m.username && !m.pendingEmail && emailEditable && !roleRequiresEmail(m.role) ? (
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={isPending}
@@ -830,9 +842,10 @@ export function TeamManagement({
             <AlertDialogHeader>
               <AlertDialogTitle>E-postayı kaldır</AlertDialogTitle>
               <AlertDialogDescription>
-                {removeTarget ? memberName(removeTarget) : ""} için{" "}
+                <span className="break-all">{removeTarget ? memberName(removeTarget) : ""}</span> için{" "}
                 <span className="break-all">{removeTarget?.email}</span> kaldırılsın mı? Üye bundan
-                sonra yalnız kullanıcı adıyla ({removeTarget?.username}) giriş yapar; şifresi değişmez.
+                sonra yalnız kullanıcı adıyla (<span className="break-all">{removeTarget?.username}</span>)
+                giriş yapar; şifresi değişmez.
                 “Şifremi unuttum” kullanamaz, şifresini siz sıfırlarsınız.
               </AlertDialogDescription>
             </AlertDialogHeader>

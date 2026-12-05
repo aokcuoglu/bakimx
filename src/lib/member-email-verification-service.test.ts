@@ -307,6 +307,7 @@ describe("onay", () => {
       userId: "u1",
       workshopId: "w1",
       email: "ali@ornek.com",
+      previousEmail: null,
     })
     expect(state.users.find((u) => u.id === "u1")!.email).toBe("ali@ornek.com")
     expect(state.rows).toHaveLength(0)
@@ -482,6 +483,7 @@ describe("e-posta değiştirme (#1448)", () => {
       status: "verified",
       userId: "u3",
       email: "yeni@ornek.com",
+      previousEmail: "eski@ornek.com",
     })
     expect(state.users.find((u) => u.id === "u3")!.email).toBe("yeni@ornek.com")
     const [unused, used, other] = state.tokens

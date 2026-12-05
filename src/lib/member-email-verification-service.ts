@@ -386,7 +386,14 @@ export async function loadMemberEmailVerificationByToken(
 }
 
 export type ConfirmMemberEmailResult =
-  | { status: "verified"; userId: string; workshopId: string; email: string }
+  | {
+      status: "verified"
+      userId: string
+      workshopId: string
+      email: string
+      /** Değiştirilen eski adres (ilk eklemede `null`) — eski adrese bildirim için (#1448). */
+      previousEmail: string | null
+    }
   | { status: ConfirmMemberEmailFailure }
 
 /**
@@ -472,5 +479,11 @@ export async function confirmMemberEmailVerification(
     throw e
   }
   if (outcome !== "verified") return { status: outcome }
-  return { status: "verified", userId: row.userId, workshopId: row.user.workshopId, email: row.email }
+  return {
+    status: "verified",
+    userId: row.userId,
+    workshopId: row.user.workshopId,
+    email: row.email,
+    previousEmail: row.previousEmail,
+  }
 }

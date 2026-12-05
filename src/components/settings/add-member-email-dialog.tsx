@@ -26,7 +26,14 @@ import {
 } from "@/components/ui/dialog"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 
-export type AddMemberEmailTarget = { id: string; name: string; username: string | null; email: string | null }
+export type AddMemberEmailTarget = {
+  id: string
+  name: string
+  username: string | null
+  email: string | null
+  /** Bekleyen bir doğrulama var mı? ("Farklı adres gir" — yeni istek onu değiştirir.) */
+  hasPending?: boolean
+}
 
 /**
  * Kullanıcı adıyla açılmış üyeye e-posta ekleme penceresi (#1442). Adres
@@ -109,9 +116,11 @@ export function AddMemberEmailDialog({
           <DialogTitle>{mode === "change" ? "E-postayı değiştir" : "E-posta ekle"}</DialogTitle>
           {mode === "change" ? (
             <DialogDescription>
-              Yeni adrese doğrulama bağlantısı gönderilir. Üye onaylayana kadar mevcut adres
+              {member?.name} için yeni adrese doğrulama bağlantısı gönderilir; bağlantı{" "}
+              {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir. Üye onaylayana kadar mevcut adres
               {currentEmail ? <> (<span className="break-all">{currentEmail}</span>)</> : null} geçerli
               kalır.
+              {member?.hasPending ? " Bekleyen önceki değişiklik isteği bununla değiştirilir." : null}
             </DialogDescription>
           ) : (
             <DialogDescription>

@@ -58,8 +58,21 @@ export const MEMBER_EMAIL_NOT_SET =
 export const MEMBER_EMAIL_UNCHANGED = "Yeni adres mevcut adresle aynı."
 export const MEMBER_EMAIL_CHANGED_MEANWHILE =
   "Üyenin e-posta adresi bu arada değişti. Sayfayı yenileyip tekrar deneyin."
+export const MEMBER_DETAILS_CHANGED_MEANWHILE =
+  "Üye bilgileri bu arada değişti. Sayfayı yenileyip tekrar deneyin."
+export const MEMBER_EMAIL_SELF_EDIT = "Kendi e-postanızı buradan değiştiremezsiniz."
 export const MEMBER_EMAIL_REMOVE_NEEDS_USERNAME =
   "Bu üyenin kullanıcı adı yok; e-posta kaldırılırsa giriş yapamaz. E-postayı kaldırmak yerine değiştirin."
+
+/**
+ * E-posta değiştirme/kaldırma için rütbe kapısı: hedef aktörden KESİNLİKLE
+ * düşük rütbede olmalı; yalnız iş yeri yöneticisi (owner) eşit rütbede de
+ * işlem yapar. Müdür başka bir müdürün adresini kendi adresiyle değiştirip
+ * "Şifremi unuttum" ile hesabı ele geçiremesin (#1448).
+ */
+export function canEditMemberEmail(actorRole: UserRole, targetRole: UserRole): boolean {
+  return actorRole === "owner" || ROLE_RANK[targetRole] < ROLE_RANK[actorRole]
+}
 
 /** E-posta zorunlu rolde (BAK-40) kaldırma reddi. */
 export function memberEmailRemoveRoleMessage(role: UserRole): string {
@@ -89,8 +102,8 @@ export function evaluateChangeMemberEmail({
   emailOwner,
   hasLiveInvite,
 }: ChangeMemberEmailInput): string | null {
-  if (target.id === actor.id) return MEMBER_EMAIL_SELF
-  if (ROLE_RANK[target.role] > ROLE_RANK[actor.role]) return MEMBER_EDIT_FORBIDDEN
+  if (target.id === actor.id) return MEMBER_EMAIL_SELF_EDIT
+  if (!canEditMemberEmail(actor.role, target.role)) return MEMBER_EDIT_FORBIDDEN
   // E-postasız üyeye adres "E-posta ekle" ile verilir (#1442).
   if (!target.email) return MEMBER_EMAIL_NOT_SET
   if (newEmail === target.email) return MEMBER_EMAIL_UNCHANGED
@@ -113,8 +126,8 @@ export type RemoveMemberEmailInput = {
  * olmayan) üyede kaldırma yok — giriş yolu kalmazdı.
  */
 export function evaluateRemoveMemberEmail({ actor, target }: RemoveMemberEmailInput): string | null {
-  if (target.id === actor.id) return MEMBER_EMAIL_SELF
-  if (ROLE_RANK[target.role] > ROLE_RANK[actor.role]) return MEMBER_EDIT_FORBIDDEN
+  if (target.id === actor.id) return MEMBER_EMAIL_SELF_EDIT
+  if (!canEditMemberEmail(actor.role, target.role)) return MEMBER_EDIT_FORBIDDEN
   if (!target.email) return MEMBER_EMAIL_NOT_SET
   if (!target.username) return MEMBER_EMAIL_REMOVE_NEEDS_USERNAME
   if (roleRequiresEmail(target.role)) return memberEmailRemoveRoleMessage(target.role)

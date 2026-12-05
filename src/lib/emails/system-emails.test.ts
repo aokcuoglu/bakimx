@@ -12,6 +12,7 @@ import {
   passwordResetEmail,
   verifyEmailEmail,
   memberEmailVerificationEmail,
+  memberEmailChangedNoticeEmail,
 } from "./system-emails"
 
 test("workshopApprovedEmail: giriş CTA'sı + 7 gün deneme mesajı", () => {
@@ -285,4 +286,17 @@ test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML ka
   expect(built.html).toContain("Usta &lt;Oto&gt;")
   expect(built.html).toContain("Ali &lt;b&gt;Usta&lt;/b&gt;")
   expect(built.html).not.toContain("<b>Usta</b>")
+})
+
+test("memberEmailChangedNoticeEmail: değişiklik ve kaldırma dili, atölye escape edilir, CTA yok (#1448)", () => {
+  const changed = memberEmailChangedNoticeEmail({ kind: "changed", workshopName: "Usta & <Oto>" })
+  expect(changed.subject).toBe("BakimX — hesabınızın e-posta adresi değiştirildi")
+  expect(changed.html).toContain("Usta &amp; &lt;Oto&gt;</strong> iş yerindeki")
+  expect(changed.html).toContain("Bu adres artık hesabınıza bağlı değil.")
+  expect(changed.html).toContain("iş yerinizin yöneticisiyle hemen iletişime geçin")
+  expect(changed.html).not.toContain("href=")
+  const removed = memberEmailChangedNoticeEmail({ kind: "removed", workshopName: "Usta Oto", firstName: "Ayşe" })
+  expect(removed.subject).toBe("BakimX — e-posta adresiniz hesabınızdan kaldırıldı")
+  expect(removed.html).toContain("Merhaba Ayşe,")
+  expect(removed.html).toContain("bu e-posta adresi kaldırıldı")
 })

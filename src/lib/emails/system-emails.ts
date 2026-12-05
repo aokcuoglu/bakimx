@@ -297,6 +297,37 @@ export function memberEmailAddedBySupportEmail(p: {
   }
 }
 
+/**
+ * Üyenin ESKİ adresine giden bildirim (#1448, #1456): adres değiştirildi ya da
+ * hesaptan kaldırıldı. Ele geçirme girişiminin tespit kontrolüdür — üye
+ * habersiz kalmasın. Yeni adres BİLEREK yazılmaz.
+ */
+export function memberEmailChangedNoticeEmail(p: {
+  kind: "changed" | "removed"
+  workshopName: string
+  firstName?: string
+}): BuiltEmail {
+  const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
+  const ws = escapeHtml(p.workshopName)
+  const changed = p.kind === "changed"
+  const what = changed
+    ? `<strong>${ws}</strong> iş yerindeki BakimX hesabınızın e-posta adresi değiştirildi. Bu adres artık hesabınıza bağlı değil.`
+    : `<strong>${ws}</strong> iş yerindeki BakimX hesabınızdan bu e-posta adresi kaldırıldı. Bu adres artık hesabınıza bağlı değil; girişte kullanıcı adınızı kullanırsınız.`
+  return {
+    subject: changed
+      ? "BakimX — hesabınızın e-posta adresi değiştirildi"
+      : "BakimX — e-posta adresiniz hesabınızdan kaldırıldı",
+    html: renderEmailLayout({
+      heading: changed ? "E-posta adresiniz değiştirildi" : "E-posta adresiniz kaldırıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">${greeting}</p>` +
+        `<p style="margin:0 0 12px;">${what}</p>` +
+        `<p style="margin:0 0 12px;">Bu değişikliği siz istemediyseniz iş yerinizin yöneticisiyle hemen iletişime geçin.</p>`,
+      footerNote: "Bu e-postayı, adresiniz bir BakimX hesabından çıkarıldığı için aldınız.",
+    }),
+  }
+}
+
 export function passwordResetEmail(p: { resetUrl: string; firstName?: string }): BuiltEmail {
   const name = escapeHtml(p.firstName || "Yetkili")
   return {

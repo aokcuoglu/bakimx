@@ -235,3 +235,12 @@ test("e-posta değişikliği kaydında önceki adres Türkçe etiketle görünü
     { key: "username", label: "Kullanıcı adı", value: "ali" },
   ])
 })
+
+test("eski adrese bildirim kaydı tür ve sonuçla Türkçe görünür (#1448)", () => {
+  const metadata = parseAuditMetadata(JSON.stringify({ kind: "removed", sent: false }))
+  expect(metadata.details).toEqual([
+    { key: "kind", label: "Tür", value: "E-posta kaldırıldı" },
+    { key: "sent", label: "Gönderilen", value: "Hayır" },
+  ])
+  expect(parseAuditMetadata(JSON.stringify({ kind: "changed" })).details[0].value).toBe("E-posta değiştirildi")
+})
