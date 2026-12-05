@@ -1041,11 +1041,17 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   })
   if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
 
-  const [emailOwner, invite] = await Promise.all([
+  const [emailOwner, invite, pendingVerification] = await Promise.all([
     prisma.user.findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } }),
     prisma.invite.findUnique({
       where: { workshopId_email: { workshopId, email: normalizedEmail } },
       select: { status: true, expiresAt: true },
+    }),
+    // #1447: adres başka bir kullanıcı için doğrulama bekliyorsa (yalnız süresi
+    // dolmamış satırlar — kiracı akışıyla aynı) doğrudan yazım onu öldürürdü.
+    prisma.memberEmailVerification.findFirst({
+      where: { email: normalizedEmail, userId: { not: userId }, expiresAt: { gt: new Date() } },
+      select: { id: true },
     }),
   ])
   const reason = evaluateAdminAddMemberEmail({
@@ -1053,6 +1059,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
     target: { email: target.email },
     emailOwner,
     hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+    hasPendingVerificationForOther: pendingVerification !== null,
   })
   if (reason) return { ok: false, error: reason }
 

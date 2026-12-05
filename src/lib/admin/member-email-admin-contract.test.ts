@@ -23,6 +23,10 @@ test("konsoldan e-posta ekleme: founder kapısı doğrulamadan önce, kiracı e�
   expect(fn).toContain("evaluateAdminAddMemberEmail(")
   expect(fn).toContain("isInviteExpired(")
   expect(fn.indexOf("evaluateAdminAddMemberEmail(")).toBeLessThan(fn.indexOf("writeAdminMemberEmail("))
+  // #1447: başka kullanıcının süresi dolmamış bekleyen doğrulaması adresi alınmış sayar.
+  expect(fn).toContain("prisma.memberEmailVerification.findFirst(")
+  expect(fn).toContain("userId: { not: userId }, expiresAt: { gt: new Date() }")
+  expect(fn).toContain("hasPendingVerificationForOther:")
 })
 
 test("konsoldan e-posta ekleme: yazım+denetim tek işlemde, bildirim işlem sonrası try içinde (#1450)", () => {
