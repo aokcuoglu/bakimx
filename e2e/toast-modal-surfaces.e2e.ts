@@ -4,6 +4,8 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { randomUUID } from "node:crypto"
 
+import { TOAST_TOP_LANE_PX } from "../src/components/ui/toast-layer"
+
 const db = new PrismaClient({ adapter: new PrismaPg(new Pool({ connectionString: process.env.DATABASE_URL })) })
 let workshopId: string, orderId: string, email: string
 
@@ -126,7 +128,7 @@ test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez 
   expect(intersects(toast, close)).toBe(false)
   const sheetBox = (await sheet.boundingBox())!
   expect(sheetBox.y).toBeGreaterThanOrEqual(toast.y + toast.height)
-  expect(Math.abs(sheetBox.y - 72)).toBeLessThanOrEqual(2)
+  expect(Math.abs(sheetBox.y - TOAST_TOP_LANE_PX)).toBeLessThanOrEqual(2)
 })
 
 test("1440px: alttan açılan Fotoğraf sayfasında toast sağ üste taşınır, alt çubuğu örtmez (#1332)", async ({ page }) => {

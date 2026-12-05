@@ -29,6 +29,7 @@ import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/b
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
+import { MEMBERSHIP_DRIFT_QUERY, ROLE_AUDIT_ACTIONS, selectAuditMismatches, selectMembershipDrift } from "../src/lib/membership-drift"
 import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/branch-plan-heal"
 
 /**
@@ -47,6 +48,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
+ *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -189,6 +191,28 @@ export function parsePendingCancellationsArgs(
     else return { filter: null, error: `Bilinmeyen seçenek: ${flag}\n${PENDING_CANCELLATIONS_USAGE}` }
   }
   return { filter, error: null }
+}
+
+const MEMBERSHIP_DRIFT_USAGE =
+  "Kullanım: membership-role-drift [--apply | --audit]\n  --apply yalnız EV atölyesi satırlarını (membership.workshopId = User.workshopId, açık şube) User değerine eşitler; şube satırlarına dokunmaz.\n  --audit salt-okunur: tüm üyelikleri en yeni rol-değişikliği denetim kaydıyla kıyaslar; --apply ile birlikte kullanılamaz."
+
+export type MembershipDriftMode = "dry-run" | "apply" | "audit"
+
+/** `membership-role-drift` argümanları: kuru çalıştırma varsayılan; `--apply` ve `--audit` birlikte reddedilir. */
+export function parseMembershipDriftArgs(
+  positional: string[],
+  flags: string[]
+): { mode: MembershipDriftMode; error: null } | { mode: null; error: string } {
+  if (positional.length > 0) return { mode: null, error: `Beklenmeyen argüman: ${positional[0]}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  let apply = false
+  let audit = false
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else if (flag === "--audit") audit = true
+    else return { mode: null, error: `Bilinmeyen seçenek: ${flag}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  }
+  if (apply && audit) return { mode: null, error: `--audit salt-okunurdur, --apply ile birleştirilemez.\n${MEMBERSHIP_DRIFT_USAGE}` }
+  return { mode: audit ? "audit" : apply ? "apply" : "dry-run", error: null }
 }
 
 /** Bekleyen iptal çıktısı: hesap başına bir başlık, girdi başına bir satır; boşsa tek satır. */
@@ -569,6 +593,71 @@ async function pendingCancellations(filter: PendingCancellationFilter) {
   console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
 }
 
+async function membershipRoleDrift(mode: MembershipDriftMode) {
+  if (mode === "audit") return membershipRoleAudit()
+  const apply = mode === "apply"
+  const rows = await prisma.workshopMembership.findMany(MEMBERSHIP_DRIFT_QUERY)
+  const drift = selectMembershipDrift(rows)
+  if (drift.length === 0) return console.log("Kayma yok.")
+  for (const d of drift) {
+    console.log(
+      `${d.id} | user ${d.userId} | workshop ${d.workshopId} | ${d.from.role}/${d.from.isActive ? "aktif" : "pasif"} → ${d.to.role}/${d.to.isActive ? "aktif" : "pasif"}`
+    )
+  }
+  if (!apply) {
+    console.log(`KURU ÇALIŞTIRMA (yazılmadı): ${drift.length} üyelik. Uygulamak için --apply ekleyin.`)
+    return
+  }
+  // Okunan değerler `where`de: okumadan sonra değişen satır atlanır (bayat yazımı önler).
+  let repaired = 0
+  let skipped = 0
+  for (const d of drift) {
+    const done = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.workshopMembership.updateMany({
+        where: { id: d.id, userId: d.userId, workshopId: d.workshopId, role: d.from.role, isActive: d.from.isActive },
+        data: { role: d.to.role, isActive: d.to.isActive },
+      })
+      if (count === 0) return false
+      await tx.auditLog.create({
+        data: {
+          workshopId: d.workshopId,
+          actorUserId: null,
+          entityType: "WorkshopMembership",
+          entityId: d.id,
+          action: "membership_drift_repaired",
+          metadataJson: JSON.stringify({ from: d.from, to: d.to, source: "cli" }),
+        },
+      })
+      return true
+    })
+    if (done) repaired++
+    else skipped++
+  }
+  console.log(`${repaired} üyelik User değerlerine eşitlendi, ${skipped} satır atlandı (okumadan sonra değişti).`)
+}
+
+/** `--audit`: salt-okunur; ev dışı (şube) bayat satırları denetim kaydından bulur. */
+async function membershipRoleAudit() {
+  const [memberships, entries] = await Promise.all([
+    prisma.workshopMembership.findMany({
+      where: { workshop: { closedAt: null } },
+      select: { id: true, userId: true, workshopId: true, role: true },
+    }),
+    prisma.auditLog.findMany({
+      where: { entityType: "User", action: { in: [...ROLE_AUDIT_ACTIONS] } },
+      select: { workshopId: true, entityId: true, action: true, metadataJson: true, createdAt: true },
+    }),
+  ])
+  const mismatches = selectAuditMismatches(memberships, entries)
+  if (mismatches.length === 0) return console.log("Denetim kaydıyla uyuşmazlık yok.")
+  for (const m of mismatches) {
+    console.log(
+      `${m.membershipId} | user ${m.userId} | workshop ${m.workshopId} | denetim: ${m.auditRole} (${m.auditAt.toISOString()}) | üyelik: ${m.membershipRole}`
+    )
+  }
+  console.log(`SALT-OKUNUR: ${mismatches.length} uyuşmazlık. Düzeltme otomatik değil; her satır elle incelenmeli.`)
+}
+
 async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
@@ -714,6 +803,12 @@ async function main() {
       await pendingCancellations(parsed.filter)
       break
     }
+    case "membership-role-drift": {
+      const parsed = parseMembershipDriftArgs(positional.slice(1), flags)
+      if (parsed.mode === null) return fail(parsed.error)
+      await membershipRoleDrift(parsed.mode)
+      break
+    }
     default:
       console.log(
         [
@@ -733,6 +828,7 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
+          "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
           "Örnek: bun run workshop set-plan usta@atolye.com pro active --cycle yearly",

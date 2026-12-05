@@ -12,6 +12,7 @@ import {
   TOAST_HINT_MIN_WIDTH_QUERY,
   TOAST_HINT_POINTER_QUERY,
   TOAST_HOTKEY,
+  TOAST_TOP_OFFSET_PX,
   TOAST_TOP_WHEN_MODAL_QUERY,
   TOAST_WIDTH_PX,
   duplicateToastIds,
@@ -36,10 +37,10 @@ const SINGLETON_TOAST_TITLES = [BRANCH_CLOSED_SESSION_MESSAGE]
 /**
  * Telefonda üst yerleşim payı (#1208). sonner `mobileOffset`i yalnız <600 px'te
  * okur; verilmeyen kenarlar sonner varsayılanında (16px) kalır, alt kenarı
- * `globals.css` zaten `!important` ile ezer. 600-1023 px'te üst pay sonner'ın
- * varsayılan `--offset-top`ıdır (24px).
+ * `globals.css` zaten `!important` ile ezer. 600-1023 px'te aynı pay `offset` ile verilir (#1334).
  */
-const TOASTER_MOBILE_OFFSET: ToasterProps["mobileOffset"] = { top: "calc(12px + env(safe-area-inset-top))" }
+const TOASTER_TOP_OFFSET = { top: `calc(${TOAST_TOP_OFFSET_PX}px + env(safe-area-inset-top))` } satisfies ToasterProps["offset"]
+const TOASTER_MOBILE_OFFSET: ToasterProps["mobileOffset"] = TOASTER_TOP_OFFSET
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
@@ -72,6 +73,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         // ≥1024px'te Sheet kenarına göre köşe (#1318, #1332).
         position={position}
         mobileOffset={TOASTER_MOBILE_OFFSET}
+        offset={TOASTER_TOP_OFFSET}
         hotkey={TOASTER_HOTKEY}
         containerAriaLabel="Bildirimler"
         closeButton

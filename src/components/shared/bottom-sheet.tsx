@@ -29,7 +29,7 @@ const TOP_GAP = "max(2.5rem, env(safe-area-inset-top) + 0.75rem)"
  */
 const FULL_TOP_GAP_VAR = "var(--bottom-sheet-top-gap)"
 const FULL_TOP_GAP_CLASSES =
-  "[--bottom-sheet-top-gap:calc(72px+env(safe-area-inset-top))] lg:[--bottom-sheet-top-gap:max(2.5rem,env(safe-area-inset-top)+0.75rem)]"
+  "[--bottom-sheet-top-gap:calc(100px+env(safe-area-inset-top))] lg:[--bottom-sheet-top-gap:max(2.5rem,env(safe-area-inset-top)+0.75rem)]"
 
 export type BottomSheetSize = "auto" | "full"
 

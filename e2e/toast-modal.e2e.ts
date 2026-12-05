@@ -201,3 +201,44 @@ for (const width of [390, 620]) {
     await expect(page.locator(KBD_PILL)).toHaveCount(0) // hap ≥720px'te; altında sağdan taşardı
   })
 }
+
+for (const height of [844, 667]) {
+  test(`uzun ve açıklamalı toast 390x${height}'de paletin arama kutusunu örtmez (#1334)`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height })
+    await page.goto("/api/auth/dev-login?redirect=/settings/account")
+    await showToast(page)
+    const dialog = await openPalette(page)
+    // `toast` API'si pencerede yok: kopyalama toast'ının başlığı uzatılıp açıklama eklenir;
+    // kırpma kuralı DOM'daki metin uzunluğundan bağımsız olarak yüksekliği sınırlamalı.
+    await holdToast(page)
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-sonner-toast] [data-title]")
+      if (el) el.textContent = "Uzun bir hata metni ".repeat(12)
+      const toast = document.querySelector("[data-sonner-toast]")
+      if (toast && !toast.querySelector("[data-description]")) {
+        const d = document.createElement("div")
+        d.setAttribute("data-description", "")
+        d.textContent = "Ayrıntı açıklaması ".repeat(12)
+        toast.querySelector("[data-content]")?.appendChild(d)
+      }
+    })
+    const toastBox = await box(page, "[data-sonner-toast]")
+    const searchBox = (await dialog.getByRole("combobox").boundingBox())!
+    await expect(dialog).toBeVisible()
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(searchBox.y)
+    expect(intersects(toastBox, searchBox)).toBe(false)
+    // Kırpma kapatma düğmesini ve 44px dokunma alanını kesmemeli (#1289).
+    const closeBox = await box(page, "[data-sonner-toast] [data-close-button]")
+    const cx = closeBox.x + closeBox.width / 2
+    const cy = closeBox.y + closeBox.height / 2
+    expect(closeBox.x).toBeGreaterThanOrEqual(0)
+    expect(closeBox.y).toBeGreaterThanOrEqual(0)
+    for (const [dx, dy] of [[0, 0], [-8, -8], [8, 8], [-8, 8], [8, -8]]) {
+      const hit = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest("[data-close-button]") != null,
+        [cx + dx, cy + dy]
+      )
+      expect(hit).toBe(true)
+    }
+  })
+}

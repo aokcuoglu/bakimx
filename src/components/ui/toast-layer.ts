@@ -107,8 +107,25 @@ export function toastHotkeyHint(phase: HintPhase): string {
   return phase === "announcing" ? TOAST_HOTKEY_HINT : ""
 }
 
-/** Telefonda palet bu şeridin altından başlar (#1318); `global-search-box.module.css` ile aynı sayı. */
-export const TOAST_TOP_LANE_PX = 72
+/**
+ * Telefonda palet bu şeridin altından başlar (#1318, #1334);
+ * `global-search-box.module.css` ile aynı sayı.
+ */
+export const TOAST_TOP_LANE_PX = 100
+
+/**
+ * Üstteki toast'ın telefonda azami yüksekliği (#1334): üst pay 12px + bu değer + 4px
+ * nefes = şerit. `globals.css` aynı sayıyı kullanır; başlık 2, açıklama 1 satıra
+ * kırpılır (2×20 + 4 gap + 20 + 12 padding + 2 kenarlık = 78 ≤ 84).
+ */
+export const TOAST_TOP_MAX_HEIGHT_PX = 84
+
+/**
+ * Üstteki toast'ın üst payı (#1334). sonner `mobileOffset`i yalnız <600px'te,
+ * `offset`i ≥600px'te okur; `sonner.tsx` ikisine de aynı payı verir, yani
+ * <1024px'lik tüm bantta pay 12px'tir ve şerit (12 + 84 + 4) tutar.
+ */
+export const TOAST_TOP_OFFSET_PX = 12
 
 /** sonner kenar boşluğu ve genişliği: `Toaster` aynı değerleri `--width` ve ipucu konumuna verir. */
 export const TOAST_EDGE_PX = 24
@@ -118,17 +135,19 @@ const TOAST_HINT_GAP_PX = 8
 /** Görünür ipucu hapının ön toast'ın YANINDAKİ konumu. */
 export function toastHintAnchor(position: ToasterPosition): { top?: string; bottom?: string; left?: string; right?: string } {
   const edge = `${TOAST_EDGE_PX}px`
+  // Üst kenar sonner'a `offset`/`mobileOffset` ile verilen paydır (#1334), 24px değil.
+  const top = `calc(${TOAST_TOP_OFFSET_PX}px + env(safe-area-inset-top))`
   if (position === "bottom-left") {
     return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, bottom: edge }
   }
   if (position === "top-left") {
-    return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
+    return { left: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top }
   }
   if (position === "top-right") {
-    return { right: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
+    return { right: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, top }
   }
   if (position === "top-center") {
-    return { left: `calc(50% + ${TOAST_WIDTH_PX / 2}px + ${TOAST_HINT_GAP_PX}px)`, top: edge }
+    return { left: `calc(50% + ${TOAST_WIDTH_PX / 2}px + ${TOAST_HINT_GAP_PX}px)`, top }
   }
   return { right: `calc(${edge} + ${TOAST_WIDTH_PX}px + ${TOAST_HINT_GAP_PX}px)`, bottom: edge }
 }
