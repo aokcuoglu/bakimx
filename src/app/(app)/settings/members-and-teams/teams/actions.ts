@@ -93,33 +93,37 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
   const { user } = gate.value
   try {
     assertCanManageTeam(user)
-    const team = await prisma.workshopTeam.findFirst({
-      where: { id, workshopId: user.workshopId },
-      select: {
-        id: true,
-        name: true,
-        permissions: true,
-        members: { select: { role: true } },
-      },
+    // Kabul/rol değişimi ile aynı Workshop kilidi: eşzamanlı bir atama, onDelete
+    // SetNull yüzünden yeni teamId'sini kaybetmesin; sayım kilit altında yinelenir.
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const team = await tx.workshopTeam.findFirst({
+        where: { id, workshopId: user.workshopId },
+        select: { id: true, name: true, permissions: true, members: { select: { role: true } } },
+      })
+      if (!team) return "missing" as const
+      const teamPermissions = parsePermissions(team.permissions)
+      assertCanEditTeam(
+        user,
+        teamPermissions,
+        team.members.map((member) => member.role),
+      )
+      if (team.members.length > 0) return "hasMembers" as const
+      await tx.workshopTeam.delete({ where: { id: team.id } })
+      await tx.auditLog.create({
+        data: {
+          workshopId: user.workshopId,
+          actorUserId: user.id,
+          entityType: "WorkshopTeam",
+          entityId: team.id,
+          action: "team_deleted",
+          metadataJson: JSON.stringify({ id: team.id, name: team.name, permissions: teamPermissions }),
+        },
+      })
+      return "deleted" as const
     })
-    if (!team) return { ok: false, error: "Ekip bulunamadı." }
-    const teamPermissions = parsePermissions(team.permissions)
-    assertCanGrantTeam(user, teamPermissions)
-    assertCanEditTeam(
-      user,
-      teamPermissions,
-      team.members.map((member) => member.role),
-    )
-    if (team.members.length > 0) return { ok: false, error: "Ekibi silmeden önce üyelerini taşıyın." }
-    await prisma.workshopTeam.delete({ where: { id: team.id } })
-    await AuditLogAction(
-      user.workshopId,
-      user.id,
-      "WorkshopTeam",
-      team.id,
-      "team_deleted",
-      JSON.stringify({ id: team.id, name: team.name, permissions: teamPermissions }),
-    )
+    if (outcome === "missing") return { ok: false, error: "Ekip bulunamadı." }
+    if (outcome === "hasMembers") return { ok: false, error: "Ekibi silmeden önce üyelerini taşıyın." }
     revalidateTeams()
     return { ok: true }
   } catch (error) {

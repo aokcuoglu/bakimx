@@ -85,23 +85,36 @@ export const INVITE_NO_LONGER_VALID =
  * çağrılmalı. Hedef ekibin id'sini döndürür.
  */
 export async function assertInviterCanStillGrant(
-  tx: Pick<Prisma.TransactionClient, "workshopTeam" | "user">,
+  tx: Pick<Prisma.TransactionClient, "workshopTeam" | "user" | "workshopMembership">,
   workshopId: string,
   inviterId: string | null,
   role: UserRole,
 ): Promise<string | null> {
   if (!inviterId) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  // User.workshopId son etkin şubeyi yansıtır (şube geçişinde yeniden yazılır).
+  // Yansıma eşleşiyorsa kullanıcı rolü + ekibi; değilse etkin üyelik rolü ve
+  // ekipsiz statik matris (auth.ts ile aynı), üyelik yoksa ret.
   const inviter = await tx.user.findFirst({
-    where: { id: inviterId, workshopId, isActive: true },
-    select: { role: true, team: { select: { workshopId: true, permissions: true } } },
+    where: { id: inviterId, isActive: true },
+    select: { role: true, workshopId: true, team: { select: { workshopId: true, permissions: true } } },
   })
   if (!inviter) throw new UserFacingError(INVITE_NO_LONGER_VALID)
-  const actor = {
-    role: inviter.role,
-    teamPermissions:
-      inviter.team && inviter.team.workshopId === workshopId
-        ? parsePermissions(inviter.team.permissions)
-        : null,
+  let actor: { role: UserRole; teamPermissions: Permission[] | null }
+  if (inviter.workshopId === workshopId) {
+    actor = {
+      role: inviter.role,
+      teamPermissions:
+        inviter.team && inviter.team.workshopId === workshopId
+          ? parsePermissions(inviter.team.permissions)
+          : null,
+    }
+  } else {
+    const membership = await tx.workshopMembership.findFirst({
+      where: { userId: inviterId, workshopId, isActive: true },
+      select: { role: true },
+    })
+    if (!membership) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+    actor = { role: membership.role, teamPermissions: null }
   }
   const destination = await resolveRoleDestination(tx, workshopId, role)
   if (destination.permissions.some((permission) => !actorCan(actor, permission))) {

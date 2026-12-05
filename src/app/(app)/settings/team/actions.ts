@@ -293,7 +293,14 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
       }
       await tx.invite.update({
         where: { id: inviteId },
-        data: { tokenHash, status: "pending", expiresAt: inviteExpiry(), acceptedAt: null },
+        // Yeniden veren, kabulde yetkisi sınanan davetçi olur (#1489).
+        data: {
+          tokenHash,
+          status: "pending",
+          expiresAt: inviteExpiry(),
+          acceptedAt: null,
+          createdByUserId: user.id,
+        },
       })
     })
     await AuditLogAction(user.workshopId, user.id, "Invite", inviteId, "invite_resent")

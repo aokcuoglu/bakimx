@@ -292,22 +292,27 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
   function inviteTx(
     teams: { id: string; workshopId: string; name: string; permissions?: string[] }[],
     inviter: { role: string; isActive?: boolean; workshopId?: string; teamPermissions?: string[] } | null,
+    membership: { role: string; isActive: boolean } | null = null,
   ) {
     const base = fakeTx(teams).tx as unknown as Record<string, unknown>
     return {
       ...base,
       user: {
-        findFirst: async ({ where }: { where: { workshopId: string; isActive: boolean } }) => {
+        findFirst: async () => {
           if (!inviter) return null
-          if ((inviter.workshopId ?? "w1") !== where.workshopId) return null
           if (!(inviter.isActive ?? true)) return null
           return {
             role: inviter.role,
+            workshopId: inviter.workshopId ?? "w1",
             team: inviter.teamPermissions
               ? { workshopId: "w1", permissions: inviter.teamPermissions }
               : null,
           }
         },
+      },
+      workshopMembership: {
+        findFirst: async ({ where }: { where: { isActive: boolean } }) =>
+          membership && membership.isActive === where.isActive ? { role: membership.role } : null,
       },
     } as unknown as Parameters<typeof assertInviterCanStillGrant>[0]
   }
@@ -352,6 +357,27 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
     ).rejects.toThrow("Bu davet artık geçerli değil.")
   })
 
+  test("yansıma başka şubede ama etkin üyelik varsa sahip davet geçer", async () => {
+    const tx = inviteTx(TEAMS, { role: "usta", workshopId: "w2" }, { role: "owner", isActive: true })
+    expect(await assertInviterCanStillGrant(tx, "w1", "u-own", "manager")).toBe("t-mgr")
+  })
+
+  test("başka şubede üyelik rolü ekipsiz statik matrisle sınanır", async () => {
+    const tx = inviteTx(TEAMS, { role: "owner", workshopId: "w2" }, { role: "usta", isActive: true })
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-x", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
+  test("etkin üyelik yoksa (pasif ya da hiç) reddedilir", async () => {
+    for (const membership of [{ role: "owner", isActive: false }, null]) {
+      const tx = inviteTx(TEAMS, { role: "owner", workshopId: "w2" }, membership)
+      await expect(assertInviterCanStillGrant(tx, "w1", "u-own", "usta")).rejects.toThrow(
+        "Bu davet artık geçerli değil.",
+      )
+    }
+  })
+
   test("kabul eylemi kapıyı işlem içinde, atölye kilidinden sonra çağırır", () => {
     const accept = source("src/app/invite/[token]/actions.ts")
     expect(accept).toContain("assertInviterCanStillGrant(tx,")
@@ -363,14 +389,17 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
 describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489)", () => {
   const teamActions = source("src/app/(app)/settings/team/actions.ts")
   const teamsActions = source("src/app/(app)/settings/members-and-teams/teams/actions.ts")
-  test("resendInviteAction hedef rolün izinlerini sınar", () => {
-    expect(functionBody(teamActions, "resendInviteAction")).toContain("assertCanGrantRole(")
+  test("resendInviteAction hedef rolün izinlerini sınar ve davetçiyi yeniden damgalar", () => {
+    const body = functionBody(teamActions, "resendInviteAction")
+    expect(body).toContain("assertCanGrantRole(")
+    expect(body).toContain("createdByUserId: user.id")
   })
   test("deleteWorkshopTeamAction düzenleme kapısı ve denetim kaydı taşır", () => {
     const body = functionBody(teamsActions, "deleteWorkshopTeamAction")
-    expect(body).toContain("assertCanGrantTeam(")
     expect(body).toContain("assertCanEditTeam(")
     expect(body).toContain('"team_deleted"')
+    expect(body).toContain("$transaction(")
+    expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("tx.workshopTeam.delete("))
   })
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")
