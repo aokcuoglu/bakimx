@@ -9,6 +9,7 @@ import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import { istanbulDayKey } from "../src/lib/istanbul-time"
 import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
 import { reopenBranchTx, type ReopenBranchTxResult } from "../src/lib/branches/reopen-branch-tx"
+import { resolveBranchReopenRecipient, type BranchReopenRecipient } from "../src/lib/branches/reopen-branch-recipient"
 import { BRANCH_STATUS_LABELS, closedBranchTag } from "../src/lib/branches/branch-status"
 import {
   approveBranchInheritingPlanTx,
@@ -49,7 +50,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
- *   bun run workshop reopen-branch <branchWorkshopId> [--no-restore] [--apply]   kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan, #1216)
+ *   bun run workshop reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]   kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan, #1216; --notify = işlemden sonra sahibe e-posta, #1466)
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
  *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
  *
@@ -180,9 +181,9 @@ export function parseClearCancellationArgs(
   return { args: { key, apply }, error: null }
 }
 
-export type ReopenBranchArgs = { branchId: string; restoreAccess: boolean; apply: boolean }
+export type ReopenBranchArgs = { branchId: string; restoreAccess: boolean; apply: boolean; notify: boolean }
 
-const REOPEN_BRANCH_USAGE = "Kullanım: reopen-branch <branchWorkshopId> [--no-restore] [--apply]"
+const REOPEN_BRANCH_USAGE = "Kullanım: reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]"
 
 /** `reopen-branch` argümanları: yalnız şube iş yeri kimliği (e-posta değil); `--apply` yoksa kuru çalıştırma. */
 export function parseReopenBranchArgs(
@@ -195,18 +196,20 @@ export function parseReopenBranchArgs(
   }
   let apply = false
   let restoreAccess = true
+  let notify = false
   for (const flag of flags) {
     if (flag === "--apply") apply = true
+    else if (flag === "--notify") notify = true
     else if (flag === "--no-restore") restoreAccess = false
     else return { args: null, error: `Bilinmeyen seçenek: ${flag}` }
   }
-  return { args: { branchId: target, restoreAccess, apply }, error: null }
+  return { args: { branchId: target, restoreAccess, apply, notify }, error: null }
 }
 
 /** `reopen-branch` çıktısı: kuru çalıştırma ve uygulama aynı orta satırları paylaşır. */
 export function formatReopenBranchLines(
   result: Extract<ReopenBranchTxResult, { ok: true }>,
-  opts: { branchId: string; apply: boolean; restoreAccess: boolean }
+  opts: { branchId: string; apply: boolean; restoreAccess: boolean; notify?: boolean }
 ): string[] {
   const target = `${opts.branchId} | ${result.branchName} · hesap ${result.accountWorkshopId}`
   const lines = [
@@ -221,7 +224,47 @@ export function formatReopenBranchLines(
   ]
   if (opts.apply) lines.push("Denetim kaydı: branch_reopened (source: cli)")
   else lines.push("Uygulamak için --apply ekleyin.")
-  lines.push("İş yeri sahibine bildirim gönderilmedi (CLI).")
+  if (!opts.notify) lines.push("İş yeri sahibine bildirim gönderilmedi; göndermek için --notify ekleyin.")
+  return lines
+}
+
+const REOPEN_RECIPIENT_LABELS = { owner: "iş yeri sahibi", workshop: "iş yeri e-postası" } as const
+
+/**
+ * `reopen-branch --notify` çıktısı (#1466). Kuru çalıştırmada yalnız alıcı çözülür, hiçbir şey
+ * gönderilmez; uygulamada gönderim en-iyi-çabadır (hata fırlatmaz, yeniden açma geri alınmaz).
+ */
+export async function reopenBranchNotifyLines(
+  opts: { apply: boolean; provider: string; appUrl: string },
+  deps: {
+    resolve: () => Promise<BranchReopenRecipient>
+    send: () => Promise<
+      | { notified: true; to: string; recipientKind: "owner" | "workshop" }
+      | { notified: false; reason: string; error?: string }
+    >
+  }
+): Promise<string[]> {
+  const lines = [`Sağlayıcı: ${opts.provider} · APP_URL: ${opts.appUrl}${opts.provider === "mock" ? " (mock: gerçek e-posta gitmez)" : ""}`]
+  if (!opts.apply) {
+    const r = await deps.resolve()
+    lines.push(
+      r.email
+        ? `Bildirim (kuru çalıştırma, gönderilmedi): alıcı ${r.email} (${REOPEN_RECIPIENT_LABELS[r.kind]})`
+        : "Bildirim (kuru çalıştırma): alıcı yok"
+    )
+    return lines
+  }
+  const warn = (why: string) => `UYARI: bildirim gönderilemedi (${why}); yeniden açma geri alınmadı.`
+  try {
+    const r = await deps.send()
+    lines.push(
+      r.notified
+        ? `Bildirim gönderildi: ${r.to} (${REOPEN_RECIPIENT_LABELS[r.recipientKind]})`
+        : warn(r.reason === "no_recipient" ? "alıcı yok" : (r.error ?? r.reason))
+    )
+  } catch (e) {
+    lines.push(warn(e instanceof Error ? e.message : String(e)))
+  }
   return lines
 }
 
@@ -780,7 +823,8 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
 /**
  * Kapalı şubeyi yeniden açar (#1216). Gövde, admin panelindeki eylemle aynı
  * `reopenBranchTx`'tir (kilit sırası #1127, şube hakkı kuralı). Kuru çalıştırma da aynı
- * yolu bir işlemde koşturup GERİ ALIR. Denetim kaydı `source: "cli"`; e-posta GİTMEZ.
+ * yolu bir işlemde koşturup GERİ ALIR. Denetim kaydı `source: "cli"`; e-posta yalnız
+ * `--notify` ile ve işlem tamamlandıktan SONRA gider (kuru çalıştırmada hiç gitmez, #1466).
  */
 async function reopenBranchCli(args: ReopenBranchArgs) {
   const now = new Date()
@@ -803,6 +847,43 @@ async function reopenBranchCli(args: ReopenBranchArgs) {
   }
   if (!result.ok) return fail(result.error)
   console.log(formatReopenBranchLines(result, args).join("\n"))
+  if (!args.notify) return
+  const accountWorkshopId = result.accountWorkshopId
+  const branchName = result.branchName
+  const lines = await reopenBranchNotifyLines(
+    { apply: args.apply, provider: process.env.EMAIL_PROVIDER || "mock", appUrl: process.env.APP_URL || "http://localhost:3001" },
+    {
+      resolve: async () => {
+        const ws = await prisma.workshop.findUnique({ where: { id: accountWorkshopId }, select: { email: true } })
+        return resolveBranchReopenRecipient(prisma, accountWorkshopId, ws?.email ?? null)
+      },
+      send: async () => {
+        // Dinamik: e-posta zinciri (`@/` takma adları) yalnız --notify --apply yolunda yüklenir.
+        const { notifyBranchReopened } = await import("../src/lib/admin/branch-reopen-notice")
+        return notifyBranchReopened(prisma, { accountWorkshopId, branchName }, {
+          // Uygulamanın havuzunu açmamak için kayıt CLI'nin kendi istemcisiyle yazılır.
+          log: async (entry) => {
+            await prisma.communicationLog.create({
+              data: {
+                workshopId: entry.workshopId,
+                type: "email",
+                provider: process.env.EMAIL_PROVIDER || "mock",
+                recipient: entry.recipient,
+                status: entry.status,
+                internal: entry.internal,
+                templateKey: entry.templateKey,
+                entityType: null,
+                entityId: null,
+                errorMessage: entry.errorMessage,
+                providerId: entry.providerId,
+              },
+            })
+          },
+        })
+      },
+    }
+  )
+  console.log(lines.join("\n"))
 }
 
 function fail(msg: string) {
@@ -910,8 +991,8 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
-          "  reopen-branch <branchWorkshopId> [--no-restore] [--apply]",
-          "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli, e-posta GÖNDERMEZ)",
+          "  reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]",
+          "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli; e-posta yalnız --notify ile, işlemden sonra; kuru çalıştırmada yalnız alıcıyı yazar)",
           "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",

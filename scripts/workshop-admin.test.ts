@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, formatReopenBranchLines, parseReopenBranchArgs, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -240,9 +240,9 @@ describe("parseMembershipDriftArgs", () => {
 
 describe("reopen-branch (#1216)", () => {
   test("argüman: varsayılan kuru çalıştırma, --apply, --no-restore", () => {
-    expect(parseReopenBranchArgs("b1", [])).toEqual({ args: { branchId: "b1", restoreAccess: true, apply: false }, error: null })
-    expect(parseReopenBranchArgs("b1", ["--apply"]).args).toEqual({ branchId: "b1", restoreAccess: true, apply: true })
-    expect(parseReopenBranchArgs("b1", ["--no-restore", "--apply"]).args).toEqual({ branchId: "b1", restoreAccess: false, apply: true })
+    expect(parseReopenBranchArgs("b1", [])).toEqual({ args: { branchId: "b1", restoreAccess: true, apply: false, notify: false }, error: null })
+    expect(parseReopenBranchArgs("b1", ["--apply"]).args).toEqual({ branchId: "b1", restoreAccess: true, apply: true, notify: false })
+    expect(parseReopenBranchArgs("b1", ["--no-restore", "--apply"]).args).toEqual({ branchId: "b1", restoreAccess: false, apply: true, notify: false })
   })
 
   test("hedef eksik, e-posta ve bilinmeyen bayrak reddedilir", () => {
@@ -268,7 +268,7 @@ describe("reopen-branch (#1216)", () => {
       "Geri açılacak: 2 üyelik, 1 kullanıcı",
       "Sahip erişimi: 1 sahip",
       "Uygulamak için --apply ekleyin.",
-      "İş yeri sahibine bildirim gönderilmedi (CLI).",
+      "İş yeri sahibine bildirim gönderilmedi; göndermek için --notify ekleyin.",
     ])
   })
 
@@ -296,5 +296,82 @@ describe("reopen-branch (#1216)", () => {
     expect(body).not.toContain("sendSystemEmail")
     expect(body).not.toContain("closedAt: null")
     expect(formatReopenBranchLines(ok, { branchId: "b1", apply: false, restoreAccess: true }).join("\n")).toContain("bildirim gönderilmedi")
+  })
+
+  test("--notify ayrıştırılır; açıkken 'gönderilmedi' satırı yok (#1466)", () => {
+    expect(parseReopenBranchArgs("b1", ["--notify", "--apply"]).args).toEqual({ branchId: "b1", restoreAccess: true, apply: true, notify: true })
+    const lines = formatReopenBranchLines(ok, { branchId: "b1", apply: true, restoreAccess: true, notify: true })
+    expect(lines.join("\n")).not.toContain("bildirim gönderilmedi")
+  })
+
+  describe("reopenBranchNotifyLines", () => {
+    const base = { provider: "mock", appUrl: "http://x" }
+    test("kuru çalıştırma yalnız çözer, göndermez", async () => {
+      let resolves = 0
+      let sends = 0
+      const lines = await reopenBranchNotifyLines(
+        { ...base, apply: false },
+        {
+          resolve: async () => {
+            resolves++
+            return { email: "s@x.com", kind: "owner" as const }
+          },
+          send: async () => {
+            sends++
+            return { notified: false as const, reason: "x" }
+          },
+        }
+      )
+      expect(resolves).toBe(1)
+      expect(sends).toBe(0)
+      expect(lines).toContain("Bildirim (kuru çalıştırma, gönderilmedi): alıcı s@x.com (iş yeri sahibi)")
+      expect(lines[0]).toBe("Sağlayıcı: mock · APP_URL: http://x (mock: gerçek e-posta gitmez)")
+    })
+    test("kuru çalıştırmada alıcı yok", async () => {
+      const lines = await reopenBranchNotifyLines(
+        { ...base, apply: false },
+        { resolve: async () => ({ email: null, kind: null }), send: async () => ({ notified: false as const, reason: "x" }) }
+      )
+      expect(lines).toContain("Bildirim (kuru çalıştırma): alıcı yok")
+    })
+    test("uygulamada gönderir", async () => {
+      const lines = await reopenBranchNotifyLines(
+        { provider: "resend", appUrl: "http://x", apply: true },
+        {
+          resolve: async () => ({ email: null, kind: null }),
+          send: async () => ({ notified: true as const, to: "w@x.com", recipientKind: "workshop" as const }),
+        }
+      )
+      expect(lines).toContain("Bildirim gönderildi: w@x.com (iş yeri e-postası)")
+      expect(lines[0]).not.toContain("mock")
+    })
+    test("send_failed ve fırlatma uyarı yazar, fırlatmaz", async () => {
+      const failed = await reopenBranchNotifyLines(
+        { ...base, apply: true },
+        { resolve: async () => ({ email: null, kind: null }), send: async () => ({ notified: false as const, reason: "send_failed", error: "smtp" }) }
+      )
+      expect(failed.join("\n")).toContain("UYARI: bildirim gönderilemedi (smtp); yeniden açma geri alınmadı.")
+      const thrown = await reopenBranchNotifyLines(
+        { ...base, apply: true },
+        {
+          resolve: async () => ({ email: null, kind: null }),
+          send: async () => {
+            throw new Error("boom")
+          },
+        }
+      )
+      expect(thrown.join("\n")).toContain("UYARI: bildirim gönderilemedi (boom)")
+    })
+  })
+
+  test("kaynak: bildirim işlemden SONRA, yalnız --notify ile, CLI sendSystemEmail çağırmaz (#1466)", () => {
+    const src = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+    const start = src.indexOf("async function reopenBranchCli")
+    const body = src.slice(start, src.indexOf("function fail(", start))
+    expect(body.indexOf("prisma.$transaction(")).toBeGreaterThan(-1)
+    expect(body.indexOf("prisma.$transaction(")).toBeLessThan(body.indexOf("reopenBranchNotifyLines("))
+    expect(body).toContain("args.notify")
+    expect(body).not.toContain("sendSystemEmail")
+    expect(body).not.toContain("closedAt: null")
   })
 })

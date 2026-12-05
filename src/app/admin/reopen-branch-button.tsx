@@ -57,7 +57,7 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
         setError(res.error)
         return
       }
-      if (res.notified) {
+      if (res.notified && res.notifiedTo === "owner") {
         toast.success("Şube yeniden açıldı, iş yeri sahibine e-posta gönderildi")
       } else {
         toast.warning("Şube yeniden açıldı", { description: res.notifyReason, duration: 10000 })
