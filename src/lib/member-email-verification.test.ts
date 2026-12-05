@@ -198,6 +198,15 @@ describe("evaluateRequesterAuthority (#1484)", () => {
     ).toBe("revoked")
   })
 
+  test("aynı atölyede üyelik owner ama User.role usta: oturum reddeder, revoked", () => {
+    expect(
+      evaluateRequesterAuthority({
+        ...base,
+        requester: { ...mgr, role: "usta", memberships: [{ workshopId: "w1", role: "owner", isActive: true }] },
+      })
+    ).toBe("revoked")
+  })
+
   test("hedef pasifse revoked", () => {
     expect(evaluateRequesterAuthority({ ...base, target: { ...base.target, isActive: false } })).toBe("revoked")
   })

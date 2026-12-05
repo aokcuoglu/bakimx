@@ -143,21 +143,24 @@ export function evaluateRequesterAuthority({
   if (!requester || !requester.isActive) return "revoked"
 
   const membership = requester.memberships.find((m) => m.workshopId === target.workshopId)
-  let role: UserRole
-  if (membership) {
-    if (!membership.isActive) return "revoked"
-    role = membership.role
-  } else if (requester.workshopId === target.workshopId) {
-    role = requester.role
-  } else {
-    return "revoked"
+  if (membership && !membership.isActive) return "revoked"
+  // Hedef atölye oturumun da atölyesiyse canlı oturum `User.role`ü görür: üyelik
+  // satırı (#1443 öncesi yukarı kaymış olabilir) ve `User.role` İKİSİ de geçmeli.
+  const sameWorkshop = requester.workshopId === target.workshopId
+  const roles: UserRole[] = []
+  if (membership) roles.push(membership.role)
+  if (sameWorkshop || !membership) {
+    if (!sameWorkshop) return "revoked"
+    roles.push(requester.role)
   }
 
   const teamPermissions =
     requester.team && requester.team.workshopId === target.workshopId
       ? parsePermissions(requester.team.permissions)
       : null
-  if (!actorCan({ role, teamPermissions }, "team.manage")) return "revoked"
-  if (!canEditMemberEmail(role, target.role)) return "revoked"
+  for (const role of roles) {
+    if (!actorCan({ role, teamPermissions }, "team.manage")) return "revoked"
+    if (!canEditMemberEmail(role, target.role)) return "revoked"
+  }
   return "ok"
 }
