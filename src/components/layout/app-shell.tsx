@@ -21,7 +21,7 @@ import { isTechnicianRestrictedRole } from "@/lib/technician-route-access"
 import { actorCan, type Permission } from "@/lib/roles"
 import { TechnicianNotificationsBell } from "@/components/technician/technician-notifications-bell"
 import type { GatedFeature } from "@/lib/plan"
-import { NAV_GROUPS, type NavGroup, type NavItem } from "@/lib/navigation/app-nav"
+import { NAV_GROUPS, filterNavGroupsByPermission, type NavGroup, type NavItem } from "@/lib/navigation/app-nav"
 import { hasPageHeader } from "@/lib/navigation/page-headers"
 import { AddonAccessProvider } from "@/components/billing/addon-access"
 import { PageFrame, PageHeaderAccessContext } from "@/components/layout/page-header"
@@ -214,7 +214,7 @@ export function AppShellChrome({
   const pathname = usePathname()
   const inSettings = isSettingsPath(pathname)
   const isTechRole = isTechnicianRestrictedRole(userIdentity?.role)
-  const primaryNavigation = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS)
+  const primaryNavigation = (isTechRole ? TECHNICIAN_NAV_GROUPS : filterNavGroupsByPermission(NAV_GROUPS, userIdentity))
     .flatMap((group) => group.items.flatMap((item) => [
       item,
       ...(item.children ?? []).map((child) => ({ ...child, feature: child.feature ?? item.feature })),
@@ -436,10 +436,7 @@ function AppSidebar({
     setOpenMobile(false)
   }, [pathname, setOpenMobile])
 
-  const visibleGroups = (isTechRole ? TECHNICIAN_NAV_GROUPS : NAV_GROUPS).map((group) => ({
-    ...group,
-    items: group.items,
-  })).filter((group) => group.items.length > 0)
+  const visibleGroups = isTechRole ? TECHNICIAN_NAV_GROUPS : filterNavGroupsByPermission(NAV_GROUPS, userIdentity)
 
   return (
     <Sidebar collapsible="offcanvas" className={cn(shellStyles.sidebar, topBannerVisible && "lg:top-8! lg:h-[calc(100svh-2rem)]!")}>

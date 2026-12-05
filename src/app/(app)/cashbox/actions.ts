@@ -1,6 +1,7 @@
 "use server"
 
 import { resolveGate } from "@/lib/action-gate-result"
+import { assertCan } from "@/lib/rbac"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
@@ -208,7 +209,14 @@ export async function cancelCollectionAction(collectionId: string, reason?: stri
 
 export async function getCustomerOrdersForPayment(customerId: string) {
   const { requireAuth } = await import("@/lib/cashbox/feature-auth")
-  const { workshopId } = await requireAuth()
+  // Okuma kapısı: salt-okunur atölye de okur, ama kasa izni olmayan okumaz (#1488).
+  const gate = await resolveGate(async () => {
+    const user = await requireAuth()
+    assertCan(user, "cashbox.manage")
+    return user
+  })
+  if (!gate.ok) return gate.result
+  const { workshopId } = gate.value
   const intakes = await prisma.vehicleIntakeForm.findMany({
     where: { customerId, workshopId },
     include: {
