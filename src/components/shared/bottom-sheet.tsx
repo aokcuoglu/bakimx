@@ -22,7 +22,9 @@ const TOP_GAP = "max(2.5rem, env(safe-area-inset-top) + 0.75rem)"
 /**
  * Tam boy sayfanın üst payı (#1333): <1024px'te modal açıkken toast üst şeritte
  * durur (`TOAST_TOP_LANE_PX`); sayfa o şeridin ALTINDAN başlar, başlık ve kapat
- * düğmesi örtülmez. ≥1024px'te toast altta, pay `TOP_GAP`. Değerler `className`
+ * düğmesi örtülmez. ≥1024px'te alt sayfa açıkken toast sağ üsttedir (#1332); bugün ≥1024px'te tam boy
+ * (`size="full"`) alt sayfa yok, pay `TOP_GAP`. Biri eklenirse üst şerit payı
+ * (`TOAST_TOP_LANE_PX`) orada da gerekir. Değerler `className`
  * içinde sabit yazılır (Tailwind dinamik sınıf üretmez); test sayıyı eşler.
  */
 const FULL_TOP_GAP_VAR = "var(--bottom-sheet-top-gap)"
