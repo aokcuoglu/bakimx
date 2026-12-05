@@ -42,7 +42,12 @@ export default async function TeamMembersPage({
   const canManage = loaded.canManage
   const user = loaded.user
   const others = await prisma.user.findMany({
-    where: { workshopId: user.workshopId, role: { not: "owner" }, NOT: { teamId: team.id } },
+    // `NOT: { teamId }` SQL'de `teamId IS NULL` satırları da dışlar — ekipsiz üye aday olmazdı.
+    where: {
+      workshopId: user.workshopId,
+      role: { not: "owner" },
+      OR: [{ teamId: null }, { teamId: { not: team.id } }],
+    },
     select: { id: true, firstName: true, lastName: true, email: true, username: true, role: true },
     orderBy: { createdAt: "asc" },
   })

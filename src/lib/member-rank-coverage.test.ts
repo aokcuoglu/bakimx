@@ -77,3 +77,13 @@ describe("üye rütbe kapısı (#1498)", () => {
     })
   }
 })
+
+describe("ekip aday listesi ekipsiz üyeleri içerir (#1498)", () => {
+  const PAGE = "src/app/(app)/settings/members-and-teams/teams/[teamId]/members/page.tsx"
+  const src = readFileSync(join(process.cwd(), PAGE), "utf8")
+
+  test("teamId IS NULL üyeler dışlanmaz", () => {
+    expect(src).not.toContain("NOT: { teamId: team.id }")
+    expect(src).toContain("OR: [{ teamId: null }, { teamId: { not: team.id } }]")
+  })
+})
