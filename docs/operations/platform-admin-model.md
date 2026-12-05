@@ -130,6 +130,22 @@ denetim satırı); alıcı çözümü ve gönderim `member-email-notice.ts`'teki
 Ayrı bir iç yönetici e-postası bilinçli olarak yok: kayıt denetim sayfasında
 zaten okunabilir.
 
+**"E-postayı değiştir / kaldır" (#1459, yalnız `founder`).** Aynı menü, e-postası
+OLAN bir kullanıcının adresini değiştirir ya da kaldırır (`changeWorkshopUserEmail`,
+`removeWorkshopUserEmail`). Yeni adres **doğrudan yazılır, doğrulanmaz** (alpkaan
+kararı, 2026-12-05). Bu, yukarıdaki devralma zincirini e-postası olan hesaplara,
+**sahipler dahil**, genişletir: ele geçirilmiş bir `founder` hesabı adresi kendi
+adresiyle değiştirip şifre sıfırlayabilir. Tespit: `workshop_user_email_changed` /
+`workshop_user_email_removed` denetim kaydı (önceki ve yeni adres) yazımla **aynı
+işlemde** yazılır; eski adrese `member_email_change_notice` gider; iş yeri
+sahiplerine `member_email_changed_by_support` / `member_email_removed_by_support`
+gider ve sonucu `workshop_user_email_notice` satırına `{ targetUserId, kind,
+recipients, sent }` düşer. Kaldırma, DB CHECK'lerinin ikizi olarak reddedilir:
+kullanıcı adı olmayan ya da e-posta zorunlu rolde (sahip, müdür …) üyede kaldırma
+yok. Platform yöneticisi (`PlatformAdmin` satırı olan) ve aktörün kendi hesabı
+reddedilir. Aynı işlemde kullanılmamış şifre sıfırlama bağlantıları öldürülür;
+açık oturumlar sürer.
+
 Son iki satır bu dokümanın ilk hâlinde yoktu; uygulama sırasında iki kapısız
 mutasyon ortaya çıktı (talep durumu güncelleme ve yönetici yönetiminin kendisi)
 ve tabloya eklendi. Kapsam `src/lib/admin-gate-coverage.test.ts` ile korunuyor:

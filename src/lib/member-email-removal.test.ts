@@ -154,3 +154,17 @@ describe("removeMemberEmail (#1448)", () => {
     })
   }
 })
+
+describe("removeMemberEmail auditAction (#1459)", () => {
+  test("verilen denetim eylemi yazılır", async () => {
+    const { db, state } = fakeDb()
+    await removeMemberEmail(db, { ...input, auditAction: "workshop_user_email_removed" })
+    expect(state.audits.map((a) => a.action)).toEqual(["workshop_user_email_removed"])
+  })
+
+  test("varsayılan eylem değişmez", async () => {
+    const { db, state } = fakeDb()
+    await removeMemberEmail(db, input)
+    expect(state.audits.map((a) => a.action)).toEqual([MEMBER_EMAIL_REMOVED_AUDIT_ACTION])
+  })
+})

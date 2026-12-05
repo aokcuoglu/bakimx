@@ -31,6 +31,8 @@ test("ek özellik iptali kaldırıldı e-postası Türkçe etiketlenir (#1194)",
 
 test("destekten üyeye e-posta eklendi bildirimi Türkçe etiketlenir (#1450)", () => {
   expect(communicationTemplateLabel("member_email_added_by_support")).toBe("Kullanıcıya E-posta Eklendi")
+  expect(communicationTemplateLabel("member_email_changed_by_support")).toBe("Kullanıcının E-postası Değiştirildi")
+  expect(communicationTemplateLabel("member_email_removed_by_support")).toBe("Kullanıcının E-postası Kaldırıldı")
 })
 
 test("üyenin eski adresine giden değişiklik bildirimi Türkçe etiketlenir (#1448)", () => {

@@ -1,4 +1,4 @@
-import { memberEmailAddedBySupportEmail, type BuiltEmail } from "@/lib/emails/system-emails"
+import { memberEmailAddedBySupportEmail, memberEmailUpdatedBySupportEmail, type BuiltEmail } from "@/lib/emails/system-emails"
 import { sendSystemEmail, type SystemEmailDeps } from "@/lib/emails/send-system-email"
 
 /** Alıcıları bulmak için gereken en küçük veritabanı yüzeyi (testte sahtelenir). */
@@ -64,12 +64,14 @@ export async function resolveOwnerNoticeRecipients(
   ])
   if (!workshop) return null
 
+  const excluded = new Set((i.excludeEmails ?? []).map((e) => e.toLowerCase()))
   const recipients = new Set<string>()
   for (const owner of [...memberships.map((m) => m.user), ...homeOwners]) {
     if (owner.id === i.excludeUserId || !owner.email) continue
-    recipients.add(owner.email.toLowerCase())
+    const address = owner.email.toLowerCase()
+    if (excluded.has(address)) continue
+    recipients.add(address)
   }
-  const excluded = new Set((i.excludeEmails ?? []).map((e) => e.toLowerCase()))
   const fallback = workshop.email?.toLowerCase()
   if (recipients.size === 0 && fallback && !excluded.has(fallback)) recipients.add(fallback)
   return { workshopName: workshop.name, recipients: [...recipients] }
@@ -140,6 +142,69 @@ export async function notifyOwnersMemberEmailAdded(
       templateKey: "member_email_added_by_support",
       build: ({ workshopName }) =>
         memberEmailAddedBySupportEmail({ workshopName, memberLabel: i.memberLabel, email: i.email }),
+    },
+    deps,
+  )
+}
+
+/**
+ * Konsoldan üyenin e-postası DEĞİŞTİRİLDİĞİNDE (#1459) iş yeri sahiplerine bilgi.
+ * Eski ve yeni adres alıcı olmaz (eski adrese ayrı bildirim gider); hedef kullanıcı
+ * da alıcı değildir.
+ */
+export async function notifyOwnersMemberEmailChanged(
+  db: MemberEmailNoticeDb,
+  i: {
+    workshopId: string
+    targetUserId: string
+    memberLabel: string
+    previousEmail: string
+    email: string
+    hasUsername: boolean
+  },
+  deps?: SystemEmailDeps,
+): Promise<MemberEmailNoticeResult> {
+  return sendOwnerMemberEmailNotice(
+    db,
+    {
+      workshopId: i.workshopId,
+      excludeUserId: i.targetUserId,
+      excludeEmails: [i.previousEmail, i.email],
+      templateKey: "member_email_changed_by_support",
+      build: ({ workshopName }) =>
+        memberEmailUpdatedBySupportEmail({
+          kind: "changed",
+          workshopName,
+          memberLabel: i.memberLabel,
+          previousEmail: i.previousEmail,
+          email: i.email,
+          hasUsername: i.hasUsername,
+        }),
+    },
+    deps,
+  )
+}
+
+/** Konsoldan üyenin e-postası KALDIRILDIĞINDA (#1459) iş yeri sahiplerine bilgi. */
+export async function notifyOwnersMemberEmailRemoved(
+  db: MemberEmailNoticeDb,
+  i: { workshopId: string; targetUserId: string; memberLabel: string; previousEmail: string },
+  deps?: SystemEmailDeps,
+): Promise<MemberEmailNoticeResult> {
+  return sendOwnerMemberEmailNotice(
+    db,
+    {
+      workshopId: i.workshopId,
+      excludeUserId: i.targetUserId,
+      excludeEmails: [i.previousEmail],
+      templateKey: "member_email_removed_by_support",
+      build: ({ workshopName }) =>
+        memberEmailUpdatedBySupportEmail({
+          kind: "removed",
+          workshopName,
+          memberLabel: i.memberLabel,
+          previousEmail: i.previousEmail,
+        }),
     },
     deps,
   )

@@ -1,12 +1,21 @@
 import { expect, test } from "bun:test"
-import { MEMBER_EMAIL_ALREADY_SET } from "@/lib/member-email-rules"
+import {
+  MEMBER_EMAIL_ALREADY_SET,
+  MEMBER_EMAIL_NOT_SET,
+  MEMBER_EMAIL_REMOVE_NEEDS_USERNAME,
+  MEMBER_EMAIL_UNCHANGED,
+  memberEmailRemoveRoleMessage,
+} from "@/lib/member-email-rules"
 import {
   ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT,
+  ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN,
   ADMIN_MEMBER_EMAIL_PENDING_INVITE,
   ADMIN_MEMBER_EMAIL_PENDING_VERIFICATION,
   ADMIN_MEMBER_EMAIL_SAME_WORKSHOP,
   adminMemberEmailConflictMessage,
   evaluateAdminAddMemberEmail,
+  evaluateAdminChangeMemberEmail,
+  evaluateAdminRemoveMemberEmail,
 } from "./member-email"
 
 const base = { workshopId: "w1", target: { email: null }, emailOwner: null, hasLiveInvite: false }
@@ -59,4 +68,79 @@ test("adres başka kullanıcı için doğrulama bekliyorsa alınmış sayılır 
   expect(
     evaluateAdminAddMemberEmail({ ...base, hasLiveInvite: true, hasPendingVerificationForOther: true }),
   ).toBe(ADMIN_MEMBER_EMAIL_PENDING_INVITE)
+})
+
+const change = {
+  workshopId: "w1",
+  actorUserId: "admin-1",
+  target: { id: "u1", email: "eski@x.com", isPlatformAdmin: false },
+  newEmail: "yeni@x.com",
+  emailOwner: null,
+  hasLiveInvite: false,
+}
+
+test("değiştirme: engel yoksa null (#1459)", () => {
+  expect(evaluateAdminChangeMemberEmail(change)).toBeNull()
+})
+
+test("değiştirme: aktörün kendisi ve platform yöneticisi reddedilir", () => {
+  expect(evaluateAdminChangeMemberEmail({ ...change, actorUserId: "u1" })).toBe(ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN)
+  expect(
+    evaluateAdminChangeMemberEmail({ ...change, target: { ...change.target, isPlatformAdmin: true } }),
+  ).toBe(ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN)
+})
+
+test("değiştirme: e-postasız ve aynı adres reddedilir", () => {
+  expect(evaluateAdminChangeMemberEmail({ ...change, target: { ...change.target, email: null } })).toBe(
+    MEMBER_EMAIL_NOT_SET,
+  )
+  expect(evaluateAdminChangeMemberEmail({ ...change, newEmail: "eski@x.com" })).toBe(MEMBER_EMAIL_UNCHANGED)
+})
+
+test("değiştirme: adres başkasında → aynı/başka iş yeri mesajı; kendisindeyse geçer", () => {
+  expect(evaluateAdminChangeMemberEmail({ ...change, emailOwner: { id: "u2", workshopId: "w1" } })).toBe(
+    ADMIN_MEMBER_EMAIL_SAME_WORKSHOP,
+  )
+  expect(evaluateAdminChangeMemberEmail({ ...change, emailOwner: { id: "u2", workshopId: "w2" } })).toBe(
+    ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT,
+  )
+  expect(evaluateAdminChangeMemberEmail({ ...change, emailOwner: { id: "u1", workshopId: "w1" } })).toBeNull()
+})
+
+test("değiştirme: bekleyen davet ve başkasının bekleyen doğrulaması reddedilir", () => {
+  expect(evaluateAdminChangeMemberEmail({ ...change, hasLiveInvite: true })).toBe(ADMIN_MEMBER_EMAIL_PENDING_INVITE)
+  expect(evaluateAdminChangeMemberEmail({ ...change, hasPendingVerificationForOther: true })).toBe(
+    ADMIN_MEMBER_EMAIL_PENDING_VERIFICATION,
+  )
+})
+
+const remove = {
+  actorUserId: "admin-1",
+  target: { id: "u1", email: "usta@x.com", username: "usta", role: "usta" as const, isPlatformAdmin: false },
+}
+
+test("kaldırma: kullanıcı adlı usta için engel yok (#1459)", () => {
+  expect(evaluateAdminRemoveMemberEmail(remove)).toBeNull()
+})
+
+test("kaldırma: aktörün kendi hesabı reddedilir (#1459)", () => {
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, actorUserId: "u1" })).toBe(ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN)
+})
+
+test("kaldırma: platform yöneticisi, e-postasız, kullanıcı adsız ve e-posta zorunlu rol reddedilir", () => {
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, isPlatformAdmin: true } })).toBe(
+    ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN,
+  )
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, email: null } })).toBe(
+    MEMBER_EMAIL_NOT_SET,
+  )
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, username: null } })).toBe(
+    MEMBER_EMAIL_REMOVE_NEEDS_USERNAME,
+  )
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, role: "owner" } })).toBe(
+    memberEmailRemoveRoleMessage("owner"),
+  )
+  expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, role: "manager" } })).toBe(
+    memberEmailRemoveRoleMessage("manager"),
+  )
 })

@@ -10,6 +10,7 @@ import {
   addonCancellationClearedEmail,
   branchReopenedEmail,
   memberEmailAddedBySupportEmail,
+  memberEmailUpdatedBySupportEmail,
   memberEmailSelfAddedOwnerNoticeEmail,
   passwordResetEmail,
   verifyEmailEmail,
@@ -382,4 +383,53 @@ test("memberEmailChangedNoticeEmail: değişiklik ve kaldırma dili, atölye esc
   expect(removed.subject).toBe("BakimX — e-posta adresiniz hesabınızdan kaldırıldı")
   expect(removed.html).toContain("Merhaba Ayşe,")
   expect(removed.html).toContain("bu e-posta adresi kaldırıldı")
+})
+
+test("memberEmailChangedNoticeEmail: destek başlatınca destek ekibi anılır, hey@bakimx.com'a yönlendirir; varsayılan değişmez (#1459)", () => {
+  const tenant = memberEmailChangedNoticeEmail({ kind: "changed", workshopName: "Usta Oto" })
+  expect(tenant.html).not.toContain("destek ekibi")
+  expect(tenant.html).not.toContain("hey@bakimx.com adresinden bize ulaşın")
+  expect(tenant.html).toBe(memberEmailChangedNoticeEmail({ kind: "changed", workshopName: "Usta Oto", initiatedBy: "tenant" }).html)
+  const changed = memberEmailChangedNoticeEmail({ kind: "changed", workshopName: "Usta Oto", initiatedBy: "support" })
+  expect(changed.html).toContain("BakimX destek ekibi tarafından değiştirildi")
+  expect(changed.html).toContain("hey@bakimx.com adresinden bize ulaşın")
+  expect(changed.html).not.toContain("yöneticisiyle")
+  const removed = memberEmailChangedNoticeEmail({ kind: "removed", workshopName: "Usta Oto", initiatedBy: "support" })
+  expect(removed.html).toContain("BakimX destek ekibi tarafından kaldırıldı")
+  expect(removed.html).toContain("hey@bakimx.com adresinden bize ulaşın")
+})
+
+test("memberEmailUpdatedBySupportEmail: giriş cümlesi kullanıcı adına göre (#1459)", () => {
+  const base = { kind: "changed" as const, workshopName: "W", memberLabel: "Ali", previousEmail: "a@x.com", email: "b@x.com" }
+  expect(memberEmailUpdatedBySupportEmail({ ...base, hasUsername: true }).html).toContain("Kullanıcı adıyla giriş aynen devam eder.")
+  const noName = memberEmailUpdatedBySupportEmail({ ...base, hasUsername: false }).html
+  expect(noName).toContain("Kullanıcı bundan sonra yeni adresle giriş yapar.")
+  expect(noName).not.toContain("Kullanıcı adıyla giriş aynen")
+})
+
+test("memberEmailUpdatedBySupportEmail: değiştirildi / kaldırıldı gövdeleri, kaçırma, bağlantı (#1459)", () => {
+  const changed = memberEmailUpdatedBySupportEmail({
+    kind: "changed",
+    workshopName: "Usta <Oto>",
+    memberLabel: "Ali <b>Usta</b>",
+    previousEmail: "eski@x.com",
+    email: "yeni@x.com",
+  })
+  expect(changed.subject).toBe("Ekibinizdeki bir kullanıcının e-postası değiştirildi")
+  expect(changed.html).toContain("eski@x.com")
+  expect(changed.html).toContain("yeni@x.com")
+  expect(changed.html).toContain("Usta &lt;Oto&gt;")
+  expect(changed.html).not.toContain("<b>Usta</b>")
+  expect(changed.html).toContain("hey@bakimx.com")
+  expect(changed.html).toContain("/settings/members-and-teams/members")
+
+  const removed = memberEmailUpdatedBySupportEmail({
+    kind: "removed",
+    workshopName: "Usta Oto",
+    memberLabel: "Ali",
+    previousEmail: "eski@x.com",
+  })
+  expect(removed.subject).toBe("Ekibinizdeki bir kullanıcının e-postası kaldırıldı")
+  expect(removed.html).toContain("Kullanıcı bundan sonra kullanıcı adıyla giriş yapar.")
+  expect(removed.html).toContain("eski@x.com")
 })

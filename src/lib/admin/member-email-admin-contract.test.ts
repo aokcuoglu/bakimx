@@ -68,3 +68,55 @@ test("E-posta ekle menü maddesi yalnız yönetebilen ve e-postasız satırda (#
   expect(ui).toContain("AddWorkshopUserEmailDialog")
   expect(ui).toMatch(/canManage && <>\{!user\.email && <DropdownMenuItem/)
 })
+
+for (const [name, evaluate, write, notify] of [
+  ["changeWorkshopUserEmail", "evaluateAdminChangeMemberEmail(", "changeAdminMemberEmail(prisma", "notifyOwnersMemberEmailChanged("],
+  ["removeWorkshopUserEmail", "evaluateAdminRemoveMemberEmail(", "removeMemberEmail(prisma", "notifyOwnersMemberEmailRemoved("],
+] as const) {
+  test(`${name}: founder kapısı önce, kiracı eşlemesi, platform yöneticisi okunur, karar yazımdan önce (#1459)`, () => {
+    const fn = fnBody(actions(), `export async function ${name}`)
+    expect(fn).toContain('requireAdminCapability("manageWorkshops")')
+    if (name === "changeWorkshopUserEmail") {
+      expect(fn.indexOf("requireAdminCapability(")).toBeLessThan(fn.indexOf("addMemberEmailSchema.safeParse"))
+    }
+    expect(fn).toContain("where: { id: userId, workshopId }")
+    expect(fn).toContain("platformAdmin: { select: { id: true } }")
+    expect(fn).not.toContain("prisma.user.update")
+    expect(fn.indexOf(evaluate)).toBeGreaterThan(0)
+    expect(fn.indexOf(evaluate)).toBeLessThan(fn.indexOf(write))
+  })
+
+  test(`${name}: bildirimler yazımdan sonra, sahip bildirimi ayrı denetim satırına düşer (#1459)`, () => {
+    const src = actions()
+    const fn = fnBody(src, `export async function ${name}`)
+    const writeAt = fn.indexOf(write)
+    expect(fn.indexOf("sendMemberEmailChangeNotice(")).toBeGreaterThan(writeAt)
+    expect(fn.indexOf(notify)).toBeGreaterThan(fn.indexOf("sendMemberEmailChangeNotice("))
+    expect(fn.indexOf("revalidatePath(")).toBeGreaterThan(fn.indexOf(notify))
+    const helper = fnBody(src, "async function recordOwnerEmailNotice")
+    expect(helper).toContain('"workshop_user_email_notice"')
+    expect(helper).toContain("console.error(")
+  })
+}
+
+test("e-posta değiştir/kaldır menü maddeleri canManage bloğunda; kaldırma onayı AlertDialog (#1459)", () => {
+  const ui = read("src/app/admin/workshop-user-actions.tsx")
+  const block = ui.slice(ui.indexOf("canManage && <>"))
+  expect(block).toContain("E-postayı değiştir")
+  expect(block).toContain("E-postayı kaldır")
+  expect(ui.indexOf("E-postayı değiştir")).toBeGreaterThan(ui.indexOf("canManage && <>"))
+  expect(ui.indexOf("<MailX />")).toBeGreaterThan(ui.indexOf("canManage && <>"))
+  expect(read("src/app/admin/remove-workshop-user-email-dialog.tsx")).toContain("@/components/ui/alert-dialog")
+})
+
+test("e-posta maddeleri sunucunun reddettiği durumda kapalı; gerekçe maddenin dışında, opaklıksız, aria-describedby ile (#1459)", () => {
+  const ui = read("src/app/admin/workshop-user-actions.tsx")
+  expect(ui).toContain("evaluateAdminChangeMemberEmail(")
+  expect(ui).toContain("disabled={changeBlocked}")
+  expect(ui).toContain("disabled={removeBlock !== null}")
+  expect(ui).toContain("useId()")
+  expect(ui).toContain("aria-describedby={removeBlock ? emailReasonId : undefined}")
+  // Gerekçe devre dışı maddenin içinde değil (opacity-50 kontrastı düşürür) ve tek kez basılır.
+  expect(ui).toContain('<p id={emailReasonId} className="px-2 py-1.5 text-xs text-muted-foreground">{removeBlock}</p>')
+  expect(ui.match(/\{removeBlock\}/g)?.length).toBe(1)
+})

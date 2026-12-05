@@ -1,4 +1,12 @@
-import { MEMBER_EMAIL_ALREADY_SET } from "@/lib/member-email-rules"
+import type { UserRole } from "@prisma/client"
+import {
+  MEMBER_EMAIL_ALREADY_SET,
+  MEMBER_EMAIL_NOT_SET,
+  MEMBER_EMAIL_REMOVE_NEEDS_USERNAME,
+  MEMBER_EMAIL_UNCHANGED,
+  memberEmailRemoveRoleMessage,
+} from "@/lib/member-email-rules"
+import { roleRequiresEmail } from "@/lib/roles"
 
 /**
  * Yönetim konsolundan (founder, `manageWorkshops`) e-postasız üyeye e-posta
@@ -53,5 +61,59 @@ export function evaluateAdminAddMemberEmail({
   // Davet kabul edilince aynı adresle ikinci bir hesap açılmaya çalışılırdı.
   if (hasLiveInvite) return ADMIN_MEMBER_EMAIL_PENDING_INVITE
   if (hasPendingVerificationForOther) return ADMIN_MEMBER_EMAIL_PENDING_VERIFICATION
+  return null
+}
+
+// ── E-posta değiştirme ve kaldırma (#1459) ────────────────────────────────
+
+export const ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN = "Platform yöneticisi hesabının e-postası buradan değiştirilemez."
+
+export type AdminChangeMemberEmailInput = {
+  workshopId: string
+  actorUserId: string
+  target: { id: string; email: string | null; isPlatformAdmin: boolean }
+  /** Normalize edilmiş yeni adres. */
+  newEmail: string
+  /** Yeni adresi zaten taşıyan kullanıcı (varsa). */
+  emailOwner: { id: string; workshopId: string } | null
+  hasLiveInvite: boolean
+  hasPendingVerificationForOther?: boolean
+}
+
+/**
+ * E-postası OLAN üyenin adresini konsoldan değiştirme kuralları. Konsolda
+ * rütbe kuralı yoktur; platform yöneticisi hesabı ve aktörün kendisi reddedilir.
+ */
+export function evaluateAdminChangeMemberEmail({
+  workshopId,
+  actorUserId,
+  target,
+  newEmail,
+  emailOwner,
+  hasLiveInvite,
+  hasPendingVerificationForOther = false,
+}: AdminChangeMemberEmailInput): string | null {
+  if (target.id === actorUserId || target.isPlatformAdmin) return ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN
+  if (!target.email) return MEMBER_EMAIL_NOT_SET
+  if (newEmail === target.email) return MEMBER_EMAIL_UNCHANGED
+  if (emailOwner && emailOwner.id !== target.id) {
+    return adminMemberEmailConflictMessage(emailOwner.workshopId, workshopId)
+  }
+  if (hasLiveInvite) return ADMIN_MEMBER_EMAIL_PENDING_INVITE
+  if (hasPendingVerificationForOther) return ADMIN_MEMBER_EMAIL_PENDING_VERIFICATION
+  return null
+}
+
+export type AdminRemoveMemberEmailInput = {
+  actorUserId: string
+  target: { id: string; email: string | null; username: string | null; role: UserRole; isPlatformAdmin: boolean }
+}
+
+/** İki DB CHECK'inin (`User_identity_present`, BAK-40) uygulama tarafı ikizi. */
+export function evaluateAdminRemoveMemberEmail({ actorUserId, target }: AdminRemoveMemberEmailInput): string | null {
+  if (target.id === actorUserId || target.isPlatformAdmin) return ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN
+  if (!target.email) return MEMBER_EMAIL_NOT_SET
+  if (!target.username) return MEMBER_EMAIL_REMOVE_NEEDS_USERNAME
+  if (roleRequiresEmail(target.role)) return memberEmailRemoveRoleMessage(target.role)
   return null
 }

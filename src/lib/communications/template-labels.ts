@@ -30,6 +30,8 @@ const EXACT_LABELS: Record<string, string> = {
   addon_cancellation_cleared: "Ek Özellik İptali Kaldırıldı",
   branch_reopened: "Şube Yeniden Açıldı",
   member_email_added_by_support: "Kullanıcıya E-posta Eklendi",
+  member_email_changed_by_support: "Kullanıcının E-postası Değiştirildi",
+  member_email_removed_by_support: "Kullanıcının E-postası Kaldırıldı",
   member_email_self_added: "Üye Kendi E-postasını Ekledi",
   application_received: "Başvuru Alındı",
   new_application_admin: "Yeni İş Yeri Başvurusu",
