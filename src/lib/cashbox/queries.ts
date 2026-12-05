@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { agingCustomerEntry } from "@/lib/cashbox/aging-customer"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { istanbulDayKey, istanbulDayStart, istanbulMonthStart, istanbulRecentDays } from "@/lib/istanbul-time"
 
@@ -555,7 +556,7 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
       items: { select: ORDER_TOTALS_ITEM_SELECT },
       intakeForm: {
         select: {
-          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, phone: true } },
+          customer: { select: { id: true, type: true, firstName: true, lastName: true, fullName: true, companyName: true, contactName: true, phone: true } },
           vehicle: { select: { plate: true } },
         },
       },
@@ -582,9 +583,6 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
     "60+": { total: 0, customers: new Map() },
   }
 
-  const nameFor = (c: { type: string; firstName: string | null; lastName: string | null; fullName: string | null; companyName: string | null }) =>
-    c.type === "corporate" ? c.companyName || "—" : c.fullName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
-
   for (const order of orders) {
     const totals = calculateOrderTotalsFromMinimal(order.items, {
       discountAmount: order.discountAmount,
@@ -609,7 +607,7 @@ export async function getReceivableAging(workshopId: string): Promise<AgingBucke
     if (existing) {
       existing.amount += remaining
     } else {
-      buckets[bucket].customers.set(custId, { id: custId, name: nameFor(cust), phone: cust.phone, amount: remaining })
+      buckets[bucket].customers.set(custId, agingCustomerEntry(cust, remaining))
     }
   }
 
