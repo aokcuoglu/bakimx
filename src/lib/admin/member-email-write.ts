@@ -10,6 +10,9 @@ export type AdminMemberEmailWriteTx = {
       data: { email: string }
     }): Promise<{ count: number }>
   }
+  memberEmailVerification: {
+    deleteMany(args: { where: { userId: string } }): Promise<{ count: number }>
+  }
   auditLog: {
     create(args: {
       data: {
@@ -47,7 +50,8 @@ export const ADMIN_MEMBER_EMAIL_AUDIT_ACTION = "workshop_user_email_added"
  * `email: null` koşulu yarışı kapatır: iş yeri sahibi aynı anda eklerse ikinci
  * yazım mevcut adresin üzerine yazmaz (`count === 0`). Okuma ile yazma arasında
  * adres başka bir hesaba bağlandıysa (P2002) ham kısıt metni değil anlamlı
- * mesaj döner. Diğer hatalar fırlar.
+ * mesaj döner. Diğer hatalar fırlar. Hedefin bekleyen e-posta doğrulaması
+ * (#1447) aynı işlemde silinir.
  */
 export async function writeAdminMemberEmail(
   db: AdminMemberEmailWriteDb,
@@ -60,6 +64,9 @@ export async function writeAdminMemberEmail(
         data: { email: i.email },
       })
       if (count === 0) return { ok: false, error: MEMBER_EMAIL_ALREADY_SET }
+      // #1447: kullanıcının bekleyen doğrulaması artık anlamsız — bağlantısı
+      // doğrulanmış adresin üzerine yazmamalı, listede "bekliyor" kalmamalı.
+      await tx.memberEmailVerification.deleteMany({ where: { userId: i.userId } })
       await tx.auditLog.create({
         data: {
           workshopId: i.workshopId,

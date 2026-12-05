@@ -39,7 +39,8 @@ const FIELD_LABELS: Record<string, string> = {
   readOnly: "Salt okunur",
   targetUserId: "Hedef kullanıcı",
   targetEmail: "Hedef e-posta",
-  // Üyeye e-posta ekleme (`member_email_added`, `workshop_user_email_added`, #1442, #1450).
+  // Üyeye e-posta ekleme (`member_email_added`, `workshop_user_email_added`, #1442, #1450)
+  // ve doğrulaması (`member_email_verification_*`, `member_email_verified`, #1447).
   email: "E-posta",
   username: "Kullanıcı adı",
   // Sahip bildirimi sonucu (`workshop_user_email_notice`, #1450).

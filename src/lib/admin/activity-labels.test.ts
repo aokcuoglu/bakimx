@@ -22,6 +22,14 @@ test("iletişim, hatırlatma ve takvim kayıtları kurumsal açıklamalara çevr
   expect(calendarSyncSubjectLabel("appointment")).toBe("Randevu takvime aktarıldı")
 })
 
+test("üye e-postası doğrulama kayıtları Türkçe etiketlenir (#1447)", () => {
+  expect(auditActionLabel("member_email_verification_sent")).toBe("Ekip üyesine e-posta doğrulama bağlantısı gönderildi")
+  expect(auditActionLabel("member_email_verification_resent")).toBe("E-posta doğrulama bağlantısı yeniden gönderildi")
+  expect(auditActionLabel("member_email_verification_cancelled")).toBe("E-posta doğrulaması iptal edildi")
+  expect(auditActionLabel("member_email_verified")).toBe("Ekip üyesi e-posta adresini doğruladı")
+  expect(communicationSubjectLabel("email", "member_email_verification")).toBe("E-posta · Üye E-posta Doğrulama")
+})
+
 test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", () => {
   expect(auditActionLabel("branch_closed")).toBe("Şube kapatıldı")
   expect(auditActionLabel("branch_reopened")).toBe("Şube yeniden açıldı")

@@ -332,3 +332,28 @@ export function verifyEmailEmail(p: { verifyUrl: string; firstName?: string }): 
     }),
   }
 }
+
+/** Atölye sahibinin kullanıcı adıyla açılmış üyeye eklediği adresin doğrulaması
+ *  (#1447). Adres, üye bağlantıya tıklayana kadar hesaba BAĞLANMAZ. */
+export function memberEmailVerificationEmail(p: {
+  verifyUrl: string
+  firstName?: string
+  workshopName: string
+}): BuiltEmail {
+  const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
+  const ws = escapeHtml(p.workshopName)
+  return {
+    subject: "BakimX — e-posta adresinizi doğrulayın",
+    html: renderEmailLayout({
+      heading: "E-posta adresinizi doğrulayın",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">${greeting}</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor. Adresin size ait olduğunu doğrulamak için aşağıdaki butona tıklayın.</p>` +
+        `<p style="margin:0 0 12px;">Doğrulamadan sonra şifrenizi unutursanız "Şifremi unuttum" ile bu adrese yenileme bağlantısı alabilirsiniz. Kullanıcı adınızla girişiniz aynen devam eder.</p>` +
+        `<p style="margin:0 0 12px;">Bu bağlantı <strong>7 gün</strong> geçerlidir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu talebi siz yapmadıysanız bu e-postayı yok sayabilirsiniz; adres hesaba bağlanmaz.</p>`,
+      cta: { label: "E-postamı Doğrula", url: p.verifyUrl },
+      footerNote: "Bu e-postayı, bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için aldınız.",
+    }),
+  }
+}

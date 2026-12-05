@@ -10,10 +10,10 @@ type Audit = Parameters<AdminMemberEmailWriteTx["auditLog"]["create"]>[0]["data"
  * gerçek `$transaction` gibi ya hep ya hiç.
  */
 function fakeDb(opts: { count?: number; updateError?: unknown; auditError?: unknown; owner?: { workshopId: string } | null }) {
-  const committed = { emails: [] as string[], audits: [] as Audit[] }
+  const committed = { emails: [] as string[], audits: [] as Audit[], verificationDeletes: [] as string[] }
   const db: AdminMemberEmailWriteDb = {
     async $transaction(fn) {
-      const pending = { emails: [] as string[], audits: [] as Audit[] }
+      const pending = { emails: [] as string[], audits: [] as Audit[], verificationDeletes: [] as string[] }
       const tx: AdminMemberEmailWriteTx = {
         user: {
           async updateMany(args) {
@@ -21,6 +21,12 @@ function fakeDb(opts: { count?: number; updateError?: unknown; auditError?: unkn
             const count = opts.count ?? 1
             if (count > 0) pending.emails.push(args.data.email)
             return { count }
+          },
+        },
+        memberEmailVerification: {
+          async deleteMany(args) {
+            pending.verificationDeletes.push(args.where.userId)
+            return { count: 1 }
           },
         },
         auditLog: {
@@ -34,6 +40,7 @@ function fakeDb(opts: { count?: number; updateError?: unknown; auditError?: unkn
       const result = await fn(tx)
       committed.emails.push(...pending.emails)
       committed.audits.push(...pending.audits)
+      committed.verificationDeletes.push(...pending.verificationDeletes)
       return result
     },
     user: { findUnique: async () => opts.owner ?? null },
@@ -65,6 +72,19 @@ test("adres arada dolduysa (count 0) yazılmaz, denetim kaydı da yok", async ()
   expect(await writeAdminMemberEmail(db, input)).toEqual({ ok: false, error: MEMBER_EMAIL_ALREADY_SET })
   expect(committed.emails).toEqual([])
   expect(committed.audits).toEqual([])
+  expect(committed.verificationDeletes).toEqual([])
+})
+
+test("başarılı yazım hedefin bekleyen e-posta doğrulamasını aynı işlemde siler (#1447)", async () => {
+  const { db, committed } = fakeDb({})
+  expect(await writeAdminMemberEmail(db, input)).toEqual({ ok: true })
+  expect(committed.verificationDeletes).toEqual(["u1"])
+})
+
+test("denetim kaydı düşerse doğrulama silme de geri alınır (#1447)", async () => {
+  const { db, committed } = fakeDb({ auditError: new Error("db down") })
+  await expect(writeAdminMemberEmail(db, input)).rejects.toThrow("db down")
+  expect(committed.verificationDeletes).toEqual([])
 })
 
 test("P2002: adres başka iş yerinde → genel mesaj, kimlik sızmaz", async () => {
