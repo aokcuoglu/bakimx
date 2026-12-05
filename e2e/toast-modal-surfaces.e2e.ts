@@ -137,9 +137,11 @@ test("1440px: alttan açılan Fotoğraf sayfasında toast sağ üste taşınır,
   await noteSheet.getByRole("textbox", { name: "Not" }).fill("Toast/alt sayfa masaüstü notu")
   await noteSheet.getByRole("button", { name: "Notu ekle" }).click()
   await expect(page.locator(TOAST).filter({ hasText: "Not eklendi." })).toBeVisible()
+  // Not yüzeyi de 1440px'te alt sayfadır: kapanınca toast aşağı dönmeli.
+  await expect(noteSheet).toHaveCount(0)
   await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "bottom")
 
-  await page.getByRole("button", { name: "Fotoğraf", exact: true }).click()
+  await page.getByRole("button", { name: /^Fotoğraf/ }).click()
   const sheet = page.locator('[data-slot="sheet-content"][data-state="open"][data-side="bottom"]')
   await expect(sheet).toBeVisible()
   await expectToast(page)
@@ -153,6 +155,7 @@ test("1440px: alttan açılan Fotoğraf sayfasında toast sağ üste taşınır,
 
   await page.keyboard.press("Escape")
   await expect(sheet).toHaveCount(0)
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "bottom")
 })
 
 const SEARCH_PLACEHOLDER = "Parça no, adı, marka veya OEM ara…"

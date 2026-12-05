@@ -68,11 +68,12 @@ export type ToasterPosition = "top-center" | "top-left" | "top-right" | "bottom-
  * - sağ + alt birlikte → sol üst (sağ kenar ve alt bant dolu, boş köşe bu);
  * - aksi hâlde sağ alt.
  *
- * ≥1024px'te alttan açılan Sheet yüzeyleri (#1332 envanteri): `technician-photo-upload`
- * (`BottomSheet`, genişliğe bakmaz) ve çerez onay çubuğu (`cookie-consent`, genel
- * sayfalar). Diğer `BottomSheet` kullanıcıları (`FormSurface` + `parts-labor-grid`
- * `addSurface`, teknisyen iş ekranı, `technician-order-detail`) `useIsMobile()`
- * (<768px) ile seçilir, `FilterSheet` `lg:hidden`dir: ≥1024px'te diyalog/gizli.
+ * ≥1024px'te alttan açılan Sheet yüzeyleri (#1332 envanteri): teknisyen iş
+ * ekranının Fotoğraf sayfası (`technician-photo-upload`), İç not sayfası
+ * (`work-sheets`) ve çerez onay çubuğu (`cookie-consent`, genel sayfalar);
+ * hepsi genişliğe bakmaz. Diğer `BottomSheet` kullanıcıları (`FormSurface` +
+ * `parts-labor-grid` `addSurface`, `technician-order-detail`) `useIsMobile()`
+ * (<1024px) ile seçilir, `FilterSheet` `lg:hidden`dir: ≥1024px'te diyalog/gizli.
  * Yine de kural genel tutulur: pencere yeniden boyutlanınca ya da yeni bir
  * yüzey eklenince çakışma sessizce geri gelmesin.
  */
