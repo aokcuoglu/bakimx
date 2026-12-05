@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
-import { BRANCH_REOPEN_NOTICE_REASONS, notifyBranchReopened, type BranchReopenNoticeResult } from "@/lib/admin/branch-reopen-notice"
+import { BRANCH_REOPEN_NOTICE_REASONS, BRANCH_REOPEN_NOTICE_SENT, notifyBranchReopened, type BranchReopenNoticeResult } from "@/lib/admin/branch-reopen-notice"
 import { reopenBranchTx } from "@/lib/branches/reopen-branch-db"
 import { reopenBranchSchema } from "@/lib/validations/branch"
 
 export type ReopenBranchResult =
-  | { ok: true; branchName: string; notified: boolean; notifyReason?: string }
+  | { ok: true; branchName: string; notified: boolean; notifiedTo?: "owner" | "workshop"; notifyReason?: string }
   | { ok: false; error: string }
 
 /**
@@ -44,7 +44,13 @@ export async function reopenBranch(input: unknown): Promise<ReopenBranchResult> 
     branchName: result.branchName,
   }).catch((): BranchReopenNoticeResult => ({ notified: false, reason: "send_failed" }))
   return notice.notified
-    ? { ok: true, branchName: result.branchName, notified: true }
+    ? {
+        ok: true,
+        branchName: result.branchName,
+        notified: true,
+        notifiedTo: notice.recipientKind,
+        ...(notice.recipientKind === "workshop" ? { notifyReason: BRANCH_REOPEN_NOTICE_SENT.workshop } : {}),
+      }
     : {
         ok: true,
         branchName: result.branchName,
