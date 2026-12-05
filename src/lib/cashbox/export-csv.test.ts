@@ -72,11 +72,13 @@ describe("cashbox csv", () => {
     expect(csv).toContain("'=1+1")
     expect(csv).toContain("'@SUM(A1)")
     expect(csv).toContain("'+cmd")
+    expect(receivablesCsv([receivable({ workOrderNo: "=x" })])).toContain("'=x")
+    expect(agingCsv([bucket([agingCustomer("=1+1", 100)])])).toContain("'=1+1")
   })
 
   test("BOM, CRLF ve ; ayracı", () => {
     const csv = collectionsCsv([collection(), collection()])
-    expect(csv.startsWith("﻿")).toBe(true)
+    expect(csv.startsWith("\uFEFF")).toBe(true)
     const body = csv.slice(1)
     expect(body.replace(/\r\n/g, "").includes("\n")).toBe(false)
     const lines = body.split("\r\n")
@@ -114,6 +116,8 @@ describe("cashbox csv", () => {
     expect(collectionCsvRow(collection())[2]).toBe("0544 515 74 08")
     expect(receivablesCsv([receivable()])).not.toContain("'0544")
     expect(collectionsCsv([collection()])).not.toContain("'+90")
+    // 10 haneye inmeyen numara ham kalır ve etkisizleştirilir.
+    expect(collectionsCsv([collection({ customer: { ...customer, phone: "+4912345" } })])).toContain("'+4912345")
   })
 
   test("aging toplamı yalnız ilk satırda", () => {
