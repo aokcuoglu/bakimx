@@ -35,6 +35,12 @@ import {
 import { generateTempPassword } from "@/lib/temp-password"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
+import {
+  guardMemberActiveChangeTx,
+  guardMemberRoleChangeTx,
+  syncTechnicianActiveTx,
+  syncTechnicianRoleTx,
+} from "@/lib/member-mutations"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAddMemberEmail,
@@ -379,30 +385,13 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       )
     }
 
-    // Last-owner protection: never demote the only remaining active owner.
-    // Lock the active-owner rows + re-count + update atomically so two concurrent
-    // demotions can't both pass the check and leave the workshop ownerless.
-    const demotingOwner = target!.role === "owner" && newRole !== "owner"
+    // Kilit, son-sahip koruması ve Technician eşitlemesi konsolla ortak (#1491).
     await prisma.$transaction(async (tx) => {
-      // Lock the Workshop row so all owner/seat mutations serialize on one resource.
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      if (demotingOwner) {
-        const activeOwners = await tx.user.count({
-          where: { workshopId: user.workshopId, role: "owner", isActive: true },
-        })
-        if (activeOwners <= 1) {
-          throw new Error("Son sahibi düşüremezsiniz. Önce başka bir sahip atayın.")
-        }
-      }
+      await guardMemberRoleChangeTx(tx, { workshopId: user.workshopId, currentRole: target!.role, newRole })
       await dropForeignPendingEmailVerification(tx, userId)
       await tx.user.update({ where: { id: userId }, data: { role: newRole } })
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
-      if (target!.technicianId) {
-        await tx.technician.update({
-          where: { id: target!.technicianId },
-          data: { role: technicianRoleForUser(newRole) },
-        })
-      }
+      await syncTechnicianRoleTx(tx, target!.technicianId, newRole)
     })
     await AuditLogAction(
       user.workshopId,
@@ -710,27 +699,11 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
     }
 
     await prisma.$transaction(async (tx) => {
-      // Lock the Workshop row so all owner/seat mutations serialize on one resource.
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      // Last-owner protection: never deactivate the only remaining active owner.
-      if (!isActive && target!.role === "owner") {
-        const activeOwners = await tx.user.count({
-          where: { workshopId: user.workshopId, role: "owner", isActive: true },
-        })
-        if (activeOwners <= 1) {
-          throw new Error("Son aktif sahibi devre dışı bırakamazsınız.")
-        }
-      }
-      // Reactivating a member consumes a seat — enforce the limit.
-      if (isActive) {
-        await assertSeatAvailableTx(tx, user.workshopId)
-      }
+      await guardMemberActiveChangeTx(tx, { workshopId: user.workshopId, role: target!.role, isActive })
       await dropForeignPendingEmailVerification(tx, userId)
       await tx.user.update({ where: { id: userId }, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
-      if (target!.technicianId) {
-        await tx.technician.update({ where: { id: target!.technicianId }, data: { isActive } })
-      }
+      await syncTechnicianActiveTx(tx, target!.technicianId, isActive)
     })
     await AuditLogAction(
       user.workshopId,

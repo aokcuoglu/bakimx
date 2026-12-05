@@ -32,7 +32,7 @@ import {
 import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
-import type { AcquisitionSource } from "@prisma/client"
+import { Prisma, type AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "@/lib/billing/account-lock"
 import { clampPaidBranchSlots, currentPaidBranchSlots } from "@/lib/billing/branch-slots"
@@ -52,6 +52,12 @@ import { resolveBillingAccount } from "@/lib/billing/account"
 import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
+import {
+  guardMemberActiveChangeTx,
+  guardMemberRoleChangeTx,
+  syncTechnicianActiveTx,
+  syncTechnicianRoleTx,
+} from "@/lib/member-mutations"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAdminAddMemberEmail,
@@ -993,28 +999,39 @@ export async function sendUserPasswordReset(workshopId: string, userId: string):
   return { ok: true }
 }
 
+/** Ortak kapıların fırlattığı iş kuralı hatalarını (son sahip, koltuk) sonuca çevirir; beklenmeyenler yeniden fırlar. */
+function memberMutationFailure(e: unknown): Result {
+  if (e instanceof Error && !(e instanceof Prisma.PrismaClientKnownRequestError)) {
+    return { ok: false, error: e.message }
+  }
+  throw e
+}
+
 /** Yönetim konsolundaki ekip satırı aksiyonları. Son aktif yönetici korunur;
  * tenant ve e-posta gereksinimleri sunucuda yeniden doğrulanır. */
 export async function updateWorkshopUserRole(workshopId: string, userId: string, role: UserRole): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId || !userId || !ASSIGNABLE_ROLES.includes(role)) return { ok: false, error: "Geçersiz kullanıcı veya rol." }
-  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true } })
+  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true, technicianId: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
   if (roleRequiresEmail(role) && !user.email) return { ok: false, error: `${ROLE_LABELS[role]} rolü için e-posta adresi zorunludur. Önce kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyin.` }
-  if (user.role === "owner" && role !== "owner" && user.isActive) {
-    const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
-    if (owners <= 1) return { ok: false, error: "Son aktif yönetici farklı bir role alınamaz." }
-  }
   if (user.role === role) {
     // Aynı rolü yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
     await prisma.$transaction((tx) => syncMembershipRole(tx, { userId: user.id, workshopId, role }))
     return { ok: true }
   }
-  await prisma.$transaction(async (tx) => {
-    await dropForeignPendingEmailVerification(tx, user.id)
-    await tx.user.update({ where: { id: user.id }, data: { role } })
-    await syncMembershipRole(tx, { userId: user.id, workshopId, role })
-  })
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Kilit, son-sahip koruması ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
+      await guardMemberRoleChangeTx(tx, { workshopId, currentRole: user.role, newRole: role, targetIsActive: user.isActive })
+      await dropForeignPendingEmailVerification(tx, user.id)
+      await tx.user.update({ where: { id: user.id }, data: { role } })
+      await syncMembershipRole(tx, { userId: user.id, workshopId, role })
+      await syncTechnicianRoleTx(tx, user.technicianId, role)
+    })
+  } catch (e) {
+    return memberMutationFailure(e)
+  }
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: user.role, after: role }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
@@ -1023,22 +1040,25 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
 export async function setWorkshopUserActive(workshopId: string, userId: string, isActive: boolean): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
-  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true } })
+  const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true, technicianId: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
-  if (user.role === "owner" && user.isActive && !isActive) {
-    const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
-    if (owners <= 1) return { ok: false, error: "Son aktif yönetici pasifleştirilemez." }
-  }
   if (user.isActive === isActive) {
     // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
     await prisma.$transaction((tx) => syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive }))
     return { ok: true }
   }
-  await prisma.$transaction(async (tx) => {
-    await dropForeignPendingEmailVerification(tx, user.id)
-    await tx.user.update({ where: { id: user.id }, data: { isActive } })
-    await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
-  })
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Kilit, son-sahip koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
+      await guardMemberActiveChangeTx(tx, { workshopId, role: user.role, isActive })
+      await dropForeignPendingEmailVerification(tx, user.id)
+      await tx.user.update({ where: { id: user.id }, data: { isActive } })
+      await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
+      await syncTechnicianActiveTx(tx, user.technicianId, isActive)
+    })
+  } catch (e) {
+    return memberMutationFailure(e)
+  }
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_active_changed", JSON.stringify({ isActive }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
