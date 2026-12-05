@@ -49,6 +49,7 @@ function receivable(i: number) {
 
 const call = (qs: string) => GET(new Request(`http://localhost/api/cashbox/export${qs}`))
 const NOTE = "Liste 5000 satırla sınırlandı, dönemi daraltın"
+const RECEIVABLES_NOTE = "Liste en yeni 5000 açık alacakla sınırlandı, tümü için yaşlandırma raporunu kullanın"
 
 beforeEach(() => {
   collectionRows = []
@@ -96,14 +97,14 @@ describe("GET /api/cashbox/export", () => {
     expect(lines.at(-1)).toBe(NOTE)
   })
 
-  it("açık alacaklarda da aynı kesilme davranışı", async () => {
+  it("açık alacaklarda da kesilme davranışı, alacağa özel not (#1480)", async () => {
     receivableRows = Array.from({ length: 5001 }, (_, i) => receivable(i))
     const res = await call("?type=receivables")
     expect(requestedLimits).toEqual([5001])
     expect(res.headers.get("X-Export-Truncated")).toBe("1")
     const lines = (await res.text()).split("\r\n").filter(Boolean)
     expect(lines).toHaveLength(1 + 5000 + 1)
-    expect(lines.at(-1)).toBe(NOTE)
+    expect(lines.at(-1)).toBe(RECEIVABLES_NOTE)
   })
 
   it("kimlik kapısı tür doğrulamasından önce çalışır: oturumsuz + geçersiz type 401", async () => {

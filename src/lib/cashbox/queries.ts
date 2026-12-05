@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { agingCustomerEntry } from "@/lib/cashbox/aging-customer"
+import { COLLECTION_LIST_ORDER, OPEN_RECEIVABLE_ORDER } from "@/lib/cashbox/list-order"
 import { calculateOrderTotalsFromMinimal, ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { istanbulDayKey, istanbulDayStart, istanbulMonthStart, istanbulRecentDays } from "@/lib/istanbul-time"
 
@@ -227,7 +228,7 @@ export async function getOpenReceivables(workshopId: string, limit = 50): Promis
         },
       },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: OPEN_RECEIVABLE_ORDER,
     take: limit,
   })
 
@@ -381,7 +382,7 @@ export async function getCollections(
           },
         },
       },
-      orderBy: { paymentDate: "desc" },
+      orderBy: COLLECTION_LIST_ORDER,
       take: limit,
       skip: offset,
     }),
