@@ -69,11 +69,25 @@ export function buildCashboxCsv(headers: readonly string[], rows: CsvCell[][]): 
   return BOM + generateCSV([...headers], rows, CASHBOX_CSV_DELIMITER, CASHBOX_CSV_OPTIONS) + CASHBOX_CSV_OPTIONS.eol
 }
 
-export const collectionsCsv = (rows: CollectionListRow[]): string =>
-  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.collections, rows.map(collectionCsvRow))
+/** Liste dışa aktarma satır sınırı (tahsilatlar, açık alacaklar). */
+export const CASHBOX_EXPORT_LIMIT = 5000
 
-export const receivablesCsv = (rows: OpenReceivable[]): string =>
-  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.receivables, rows.map(receivableCsvRow))
+export const CASHBOX_EXPORT_TRUNCATED_NOTE = `Liste ${CASHBOX_EXPORT_LIMIT} satırla sınırlandı, dönemi daraltın`
+
+/** Sınırdan bir fazlası istenir (`limit + 1`); fazla satır varsa liste kesilmiştir. */
+export function applyExportLimit<T>(rows: T[], limit: number = CASHBOX_EXPORT_LIMIT): { rows: T[]; truncated: boolean } {
+  return rows.length > limit ? { rows: rows.slice(0, limit), truncated: true } : { rows, truncated: false }
+}
+
+function withTruncationNote(rows: CsvCell[][], truncated: boolean): CsvCell[][] {
+  return truncated ? [...rows, [CASHBOX_EXPORT_TRUNCATED_NOTE]] : rows
+}
+
+export const collectionsCsv = (rows: CollectionListRow[], truncated = false): string =>
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.collections, withTruncationNote(rows.map(collectionCsvRow), truncated))
+
+export const receivablesCsv = (rows: OpenReceivable[], truncated = false): string =>
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.receivables, withTruncationNote(rows.map(receivableCsvRow), truncated))
 
 export const agingCsv = (buckets: AgingBucket[]): string =>
   buildCashboxCsv(CASHBOX_EXPORT_HEADERS.aging, buckets.flatMap(agingCsvRows))

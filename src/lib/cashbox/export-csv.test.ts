@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs"
 import type { AgingBucket, CollectionListRow, OpenReceivable } from "@/lib/cashbox/queries"
 import {
   CASHBOX_EXPORT_HEADERS,
+  CASHBOX_EXPORT_TRUNCATED_NOTE,
+  applyExportLimit,
   agingCsv,
   agingCsvRows,
   collectionCsvRow,
@@ -137,5 +139,21 @@ describe("cashbox csv", () => {
     expect(src).not.toContain('.join(",")')
     expect(src).not.toContain('.join("\\n")')
     expect(src).not.toContain('replace(/"/g')
+  })
+})
+
+describe("applyExportLimit (#1476)", () => {
+  test("sınırı aşmayan listeyi olduğu gibi bırakır", () => {
+    expect(applyExportLimit([1, 2, 3], 3)).toEqual({ rows: [1, 2, 3], truncated: false })
+  })
+
+  test("sınırı aşınca keser ve truncated işaretler", () => {
+    expect(applyExportLimit([1, 2, 3, 4], 3)).toEqual({ rows: [1, 2, 3], truncated: true })
+  })
+
+  test("kesilmiş CSV son satırda uyarıyı taşır; yoksa taşımaz", () => {
+    const cut = collectionsCsv([collection()], true)
+    expect(cut.trimEnd().split("\r\n").at(-1)).toBe(CASHBOX_EXPORT_TRUNCATED_NOTE)
+    expect(collectionsCsv([collection()]).includes(CASHBOX_EXPORT_TRUNCATED_NOTE)).toBe(false)
   })
 })
