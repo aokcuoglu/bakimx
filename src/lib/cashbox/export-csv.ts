@@ -1,0 +1,79 @@
+import type { AgingBucket, CollectionListRow, OpenReceivable } from "@/lib/cashbox/queries"
+import { COLLECTION_STATUS_LABELS, EXTENDED_PAYMENT_STATUS, PAYMENT_METHOD_LABELS } from "@/lib/cashbox/status"
+import { csvPhone, kurusToCsvAmount } from "@/lib/branches/branch-export"
+import { customerDisplayName } from "@/lib/format"
+import { istanbulDayKey } from "@/lib/istanbul-time"
+import { generateCSV, type CsvCell, type CsvOptions } from "@/lib/reports/export"
+
+/** Türkçe Excel çift tıklamayla `;` ayraçlı dosyayı sütunlara böler. */
+export const CASHBOX_CSV_DELIMITER = ";"
+
+/** Formül etkisizleştirme (#1469) ve Excel için CRLF. */
+export const CASHBOX_CSV_OPTIONS = { neutralizeFormulas: true, eol: "\r\n" } as const satisfies CsvOptions
+
+const BOM = "\uFEFF"
+
+export const CASHBOX_EXPORT_HEADERS = {
+  collections: ["Tarih", "Müşteri", "Telefon", "Araç Kabul", "Tutar", "Yöntem", "Durum", "Referans No", "Not"],
+  receivables: ["Araç Kabul No", "Müşteri", "Telefon", "Araç", "Toplam", "Ödenen", "Kalan", "Ödeme Durumu", "Oluşturma Tarihi"],
+  aging: ["Vade Grubu", "Toplam Tutar", "Müşteri Sayısı", "Müşteri", "Tutar"],
+} as const
+
+function label(map: Record<string, string>, key: string): string {
+  return map[key] ?? key
+}
+
+export function collectionCsvRow(r: CollectionListRow): CsvCell[] {
+  return [
+    istanbulDayKey(new Date(r.paymentDate)),
+    customerDisplayName(r.customer),
+    csvPhone(r.customer.phone),
+    r.serviceOrder?.workOrderNo || "",
+    kurusToCsvAmount(r.amount),
+    label(PAYMENT_METHOD_LABELS, r.method),
+    label(COLLECTION_STATUS_LABELS, r.status),
+    r.referenceNo || "",
+    r.note || "",
+  ]
+}
+
+export function receivableCsvRow(r: OpenReceivable): CsvCell[] {
+  return [
+    r.workOrderNo || "",
+    customerDisplayName(r.customer),
+    csvPhone(r.customer.phone),
+    `${r.vehicle.plate} ${r.vehicle.brand} ${r.vehicle.model}`,
+    kurusToCsvAmount(r.grandTotal),
+    kurusToCsvAmount(r.paidAmount),
+    kurusToCsvAmount(r.remainingAmount),
+    EXTENDED_PAYMENT_STATUS[r.paymentStatus as keyof typeof EXTENDED_PAYMENT_STATUS]?.label ?? r.paymentStatus,
+    istanbulDayKey(new Date(r.createdAt)),
+  ]
+}
+
+/** Vade grubu toplamı ve sayısı yalnız grubun ilk satırında; boş grup tek satır. */
+export function agingCsvRows(bucket: AgingBucket): CsvCell[][] {
+  if (bucket.customers.length === 0) {
+    return [[bucket.label, kurusToCsvAmount(bucket.totalAmount), bucket.count, "", ""]]
+  }
+  return bucket.customers.map((c, i) => [
+    bucket.label,
+    i === 0 ? kurusToCsvAmount(bucket.totalAmount) : "",
+    i === 0 ? bucket.count : "",
+    c.customerName,
+    kurusToCsvAmount(c.amount),
+  ])
+}
+
+export function buildCashboxCsv(headers: readonly string[], rows: CsvCell[][]): string {
+  return BOM + generateCSV([...headers], rows, CASHBOX_CSV_DELIMITER, CASHBOX_CSV_OPTIONS) + CASHBOX_CSV_OPTIONS.eol
+}
+
+export const collectionsCsv = (rows: CollectionListRow[]): string =>
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.collections, rows.map(collectionCsvRow))
+
+export const receivablesCsv = (rows: OpenReceivable[]): string =>
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.receivables, rows.map(receivableCsvRow))
+
+export const agingCsv = (buckets: AgingBucket[]): string =>
+  buildCashboxCsv(CASHBOX_EXPORT_HEADERS.aging, buckets.flatMap(agingCsvRows))
