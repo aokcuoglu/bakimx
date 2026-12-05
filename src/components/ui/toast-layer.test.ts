@@ -14,6 +14,8 @@ import {
   TOAST_TOP_WHEN_MODAL_QUERY,
   toastHotkeyHint,
   toastPosition,
+  toastVisibleCount,
+  TOAST_VISIBLE_DEFAULT,
   nextHintPhase,
   toastHintAnchor,
   TOAST_TOP_LANE_PX,
@@ -425,5 +427,26 @@ describe("duplicateToastIds (#1345)", () => {
       { id: 1, title: "A" },
     ]
     expect(duplicateToastIds(toasts, ["A", "B"]).sort()).toEqual([3, 4])
+  })
+})
+
+describe("toastVisibleCount (#1454)", () => {
+  test("<1024px + modal açık: tek toast", () => {
+    expect(toastVisibleCount({ modalOpen: true, belowDesktop: true })).toBe(1)
+  })
+
+  test("modal kapalı ya da ≥1024px: sonner varsayılanı", () => {
+    expect(toastVisibleCount({ modalOpen: false, belowDesktop: true })).toBe(TOAST_VISIBLE_DEFAULT)
+    expect(toastVisibleCount({ modalOpen: true, belowDesktop: false })).toBe(TOAST_VISIBLE_DEFAULT)
+    expect(toastVisibleCount({ modalOpen: false, belowDesktop: false })).toBe(TOAST_VISIBLE_DEFAULT)
+  })
+
+  test("tek görünür toast yalnız toastPosition üst-orta iken", () => {
+    for (const modalOpen of [true, false]) {
+      for (const belowDesktop of [true, false]) {
+        const top = toastPosition({ modalOpen, belowDesktop, rightSheetOpen: false }) === "top-center"
+        expect(toastVisibleCount({ modalOpen, belowDesktop }) === 1).toBe(top)
+      }
+    }
   })
 })
