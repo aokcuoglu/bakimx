@@ -1,0 +1,115 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { CheckCircle2, MailCheck } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { BrandSpinner } from "@/components/shared/brand-spinner"
+
+const FALLBACK_ERROR = "E-posta doğrulanamadı. Lütfen tekrar deneyin."
+const NETWORK_ERROR = "Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin."
+
+/**
+ * Üye e-postası doğrulama onayı (#1447). Adres yalnız bu düğmeyle gelen POST
+ * ile hesaba bağlanır; sayfanın açılması tek başına bir şey yazmaz.
+ */
+export function ConfirmMemberEmailForm({
+  token,
+  email,
+  workshopName,
+  username,
+}: {
+  token: string
+  email: string
+  workshopName: string
+  username: string | null
+}) {
+  const [loading, setLoading] = useState(false)
+  const [verified, setVerified] = useState(false)
+  const [error, setError] = useState("")
+
+  async function confirm() {
+    setError("")
+    setLoading(true)
+    try {
+      const res = await fetch("/api/auth/confirm-member-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      })
+      const data: unknown = await res.json().catch(() => null)
+      if (res.ok && data && typeof data === "object" && "ok" in data && data.ok === true) {
+        setVerified(true)
+        return
+      }
+      const serverError =
+        data && typeof data === "object" && "error" in data && typeof data.error === "string"
+          ? data.error
+          : ""
+      setError(serverError || FALLBACK_ERROR)
+    } catch {
+      setError(NETWORK_ERROR)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (verified) {
+    return (
+      <div>
+        <Alert variant="success">
+          <CheckCircle2 />
+          <AlertTitle>E-posta adresiniz doğrulandı</AlertTitle>
+          <AlertDescription>
+            Kullanıcı adınızla girişiniz aynen devam eder; şifrenizi unutursanız “Şifremi unuttum” ile
+            yenileyebilirsiniz.
+          </AlertDescription>
+        </Alert>
+        <Button asChild variant="foreground" size="xl" className="mt-6 w-full">
+          <Link href="/login">Giriş sayfasına git</Link>
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">E-postanızı doğrulayın</h1>
+        <p className="text-sm leading-6 text-muted-foreground">
+          <strong className="break-all font-medium text-foreground">{email}</strong> adresini{" "}
+          <strong className="font-medium text-foreground">{workshopName}</strong> hesabınıza
+          {username ? (
+            <>
+              {" "}(kullanıcı adı: <strong className="font-medium text-foreground">{username}</strong>)
+            </>
+          ) : null}{" "}
+          bağlamak üzeresiniz.
+        </p>
+      </div>
+
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Button
+        type="button"
+        variant="foreground"
+        size="xl"
+        disabled={loading}
+        onClick={confirm}
+        className="w-full"
+      >
+        {loading ? <BrandSpinner size={18} /> : <MailCheck className="size-4" />}
+        {loading ? "Doğrulanıyor…" : "E-postamı doğrula"}
+      </Button>
+
+      <p className="text-center text-sm text-muted-foreground">
+        Bu talebi siz yapmadıysanız bu sayfayı kapatabilirsiniz; adres hesabınıza bağlanmaz.
+      </p>
+    </div>
+  )
+}

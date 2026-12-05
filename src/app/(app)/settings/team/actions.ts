@@ -38,9 +38,20 @@ import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAddMemberEmail,
   memberEmailConflictMessage,
+  MEMBER_EDIT_FORBIDDEN,
   MEMBER_EMAIL_ALREADY_SET,
-  MEMBER_EMAIL_OTHER_ACCOUNT,
+  MEMBER_EMAIL_SELF,
 } from "@/lib/member-email-rules"
+import {
+  MEMBER_EMAIL_PENDING_VERIFICATION,
+  MEMBER_EMAIL_VERIFICATION_NOT_FOUND,
+} from "@/lib/member-email-verification"
+import {
+  cancelMemberEmailVerification,
+  requestMemberEmailVerification,
+  resendMemberEmailVerification,
+} from "@/lib/member-email-verification-service"
+import { formatCooldownWait } from "@/lib/password-reset"
 
 function requireWritableWorkshop(permission: Permission) {
   return requireWritableFeatureWorkshop(permission, "team")
@@ -51,7 +62,7 @@ function revalidateMembers() {
   revalidatePath("/settings/members-and-teams/teams")
 }
 
-type Ok = { ok: true; inviteUrl?: string }
+type Ok = { ok: true; inviteUrl?: string; emailDelivered?: boolean }
 type Result = Ok | Err | GateOkFalse
 
 /** Geçici şifre YALNIZ bu cevapta görünür; DB'de bcrypt özeti durur, log'a hiç düşmez. */
@@ -147,6 +158,13 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
       select: { workshopId: true },
     })
     if (existing) return fail(memberEmailConflictMessage(existing.workshopId, user.workshopId))
+    // #1447: aynı adres bu atölyede bir üye için doğrulama bekliyorsa davet
+    // kabul edilince ikinci bir hesap açılır, doğrulama da boşa düşerdi.
+    const pendingVerification = await prisma.memberEmailVerification.findFirst({
+      where: { email, expiresAt: { gt: new Date() }, user: { workshopId: user.workshopId } },
+      select: { id: true },
+    })
+    if (pendingVerification) return fail(MEMBER_EMAIL_PENDING_VERIFICATION)
 
     const ws = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
@@ -331,6 +349,17 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     // ve sistem bildirimleri oraya gidiyor. DB'deki CHECK aynı kuralı zorluyor;
     // burası kullanıcıya ham kısıt hatası yerine anlaşılır bir cevap verir.
     if (!roleAllowedForUser(newRole, target!)) {
+      // #1447: doğrulanmamış adres `User.email`'e yazılmaz, yani bu kapı bekleyen
+      // adresi görmez — sahibe neyi beklediğini söyleyelim.
+      const pending = await prisma.memberEmailVerification.findUnique({
+        where: { userId },
+        select: { email: true },
+      })
+      if (pending) {
+        return fail(
+          `${ROLE_LABELS[newRole]} rolü için doğrulanmış e-posta zorunludur. ${pending.email} için doğrulama bekleniyor; üye bağlantıya tıkladıktan sonra tekrar deneyin.`
+        )
+      }
       return fail(
         `${ROLE_LABELS[newRole]} rolü için e-posta adresi zorunludur. Kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile e-posta ekleyip tekrar deneyin.`
       )
@@ -377,34 +406,46 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
 /**
  * Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekler (#1442).
  *
- * Böylece üye Servis Danışmanı/Yönetici rolüne yükseltilebilir (BAK-40 kuralı)
- * ve şifresini "Şifremi unuttum" ile kendisi sıfırlar. Kullanıcı adı ve şifre
- * DOKUNULMAZ: atölye kodu + kullanıcı adıyla giriş çalışmaya devam eder.
- * Kapsam yalnız ekleme — mevcut e-postayı değiştirmek/silmek ayrı bir akış.
+ * #1447: adres DOĞRUDAN `User.email`'e yazılmaz. Bekleyen doğrulama olarak
+ * saklanır ve adrese süreli, tek kullanımlık bir bağlantı gider; üye tıklayınca
+ * adres hesaba bağlanır. O zamana kadar giriş, şifre sıfırlama ve rol kuralı
+ * (BAK-40) adresi görmez. Aynı üyeye yeni istek öncekinin üzerine yazar.
+ * Kullanıcı adı ve şifre DOKUNULMAZ.
  */
 export async function addMemberEmailAction(userId: string, email: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
   if (!gate.ok) return gateOkFalse(gate.result)
   const { user } = gate.value
-  let normalizedEmail = ""
   try {
     assertCanManageTeam(user)
     const parsed = addMemberEmailSchema.safeParse({ email })
     if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Geçersiz e-posta")
-    normalizedEmail = parsed.data.email
+    const normalizedEmail = parsed.data.email
+
+    if (!(await rateLimit(`member-email-verify:${user.workshopId}`, 10, 15 * 60_000)).allowed) {
+      return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
+    }
 
     const target = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, workshopId: true, role: true, email: true, username: true },
+      select: {
+        id: true,
+        workshopId: true,
+        role: true,
+        email: true,
+        username: true,
+        firstName: true,
+      },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
 
-    const [emailOwner, invite] = await Promise.all([
+    const [emailOwner, invite, ws] = await Promise.all([
       prisma.user.findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } }),
       prisma.invite.findUnique({
         where: { workshopId_email: { workshopId: user.workshopId, email: normalizedEmail } },
         select: { status: true, expiresAt: true },
       }),
+      prisma.workshop.findUnique({ where: { id: user.workshopId }, select: { name: true } }),
     ])
     const reason = evaluateAddMemberEmail({
       actor: { id: user.id, role: user.role, workshopId: user.workshopId },
@@ -414,36 +455,122 @@ export async function addMemberEmailAction(userId: string, email: string): Promi
     })
     if (reason) return fail(reason)
 
-    // `email: null` koşulu yarışı kapatır: iki sekme aynı anda eklerse ikincisi
-    // mevcut adresin üzerine yazmaz.
-    const { count } = await prisma.user.updateMany({
-      where: { id: userId, workshopId: user.workshopId, email: null },
-      data: { email: normalizedEmail },
+    const { delivered } = await requestMemberEmailVerification({
+      user: {
+        id: target!.id,
+        email: target!.email,
+        firstName: target!.firstName,
+        workshopId: target!.workshopId,
+      },
+      email: normalizedEmail,
+      workshopName: ws?.name ?? "BakimX",
     })
-    if (count === 0) return fail(MEMBER_EMAIL_ALREADY_SET)
 
     await AuditLogAction(
       user.workshopId,
       user.id,
       "User",
       userId,
-      "member_email_added",
-      JSON.stringify({ email: normalizedEmail, username: target!.username })
+      "member_email_verification_sent",
+      JSON.stringify({ email: normalizedEmail, username: target!.username, delivered })
+    )
+    revalidateMembers()
+    return { ok: true, emailDelivered: delivered }
+  } catch (e) {
+    return toErr(e, "E-posta eklenemedi")
+  }
+}
+
+/**
+ * Hedef üye bekleyen doğrulama üzerinde işlem yapılabilir mi? (#1447)
+ * Kiracı sınırı, kendi hesabı ve üst rütbe — `evaluateAddMemberEmail` ile aynı.
+ */
+async function loadVerificationTarget(
+  userId: string,
+  actor: { id: string; role: UserRole; workshopId: string }
+): Promise<{ username: string | null } | Err> {
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, workshopId: true, role: true, username: true },
+  })
+  assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
+  if (target!.id === actor.id) return fail(MEMBER_EMAIL_SELF)
+  if (ROLE_RANK[target!.role] > ROLE_RANK[actor.role]) return fail(MEMBER_EDIT_FORBIDDEN)
+  return { username: target!.username }
+}
+
+/** Bekleyen e-posta doğrulaması için yeni bağlantı gönderir (#1447). */
+export async function resendMemberEmailVerificationAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    const target = await loadVerificationTarget(userId, user)
+    if ("ok" in target) return target
+
+    if (!(await rateLimit(`member-email-verify:${user.workshopId}`, 10, 15 * 60_000)).allowed) {
+      return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
+    }
+
+    const ws = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { name: true },
+    })
+    const result = await resendMemberEmailVerification(userId, ws?.name ?? "BakimX")
+    if (result.status === "not_found") return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
+    if (result.status === "cooldown") {
+      return fail(`Yeni bağlantı için ${formatCooldownWait(result.remainingMs)} bekleyin.`)
+    }
+    if (result.status === "stale") {
+      revalidateMembers()
+      return fail(MEMBER_EMAIL_ALREADY_SET)
+    }
+    if (result.status === "email_taken") {
+      revalidateMembers()
+      return fail(memberEmailConflictMessage(result.ownerWorkshopId, user.workshopId))
+    }
+
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      userId,
+      "member_email_verification_resent",
+      JSON.stringify({ email: result.email, username: target.username, delivered: result.delivered })
+    )
+    revalidateMembers()
+    return { ok: true, emailDelivered: result.delivered }
+  } catch (e) {
+    return toErr(e, "Doğrulama e-postası gönderilemedi")
+  }
+}
+
+/** Bekleyen e-posta doğrulamasını iptal eder; bağlantı hemen ölür (#1447). */
+export async function cancelMemberEmailVerificationAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    const target = await loadVerificationTarget(userId, user)
+    if ("ok" in target) return target
+
+    const { email } = await cancelMemberEmailVerification(userId)
+    if (!email) return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
+
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      userId,
+      "member_email_verification_cancelled",
+      JSON.stringify({ email, username: target.username })
     )
     revalidateMembers()
     return { ok: true }
   } catch (e) {
-    // Okuma ile yazma arasında adres başka bir hesaba bağlandıysa (P2002) aynı
-    // anlamlı mesaj döner, ham kısıt metni değil.
-    if (normalizedEmail && isUniqueConstraintError(e, "email")) {
-      const owner = await prisma.user
-        .findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } })
-        .catch(() => null)
-      return fail(
-        owner ? memberEmailConflictMessage(owner.workshopId, user.workshopId) : MEMBER_EMAIL_OTHER_ACCOUNT
-      )
-    }
-    return toErr(e, "E-posta eklenemedi")
+    return toErr(e, "Doğrulama iptal edilemedi")
   }
 }
 

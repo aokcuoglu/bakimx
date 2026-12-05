@@ -31,6 +31,8 @@ const calls: [string, () => Promise<unknown>][] = [
   ["setMemberTechnicianAction", () => team.setMemberTechnicianAction("u2", null)],
   ["assignMemberTeamAction", () => team.assignMemberTeamAction("u2", "t1")],
   ["addMemberEmailAction", () => team.addMemberEmailAction("u2", "a@b.com")],
+  ["resendMemberEmailVerificationAction", () => team.resendMemberEmailVerificationAction("u2")],
+  ["cancelMemberEmailVerificationAction", () => team.cancelMemberEmailVerificationAction("u2")],
   [
     "saveWorkshopTeamAction",
     () => teams.saveWorkshopTeamAction({ name: "Kaporta", description: "", permissions: [] }),

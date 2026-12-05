@@ -1,0 +1,96 @@
+import { randomBytes, createHash } from "node:crypto"
+
+/**
+ * Ekip üyesine eklenen e-postanın doğrulaması (#1447) — saf yardımcılar.
+ *
+ * Doğrulanmamış adres `User.email`'e YAZILMAZ: `MemberEmailVerification`
+ * satırında bekler, üye bağlantıya tıklayınca `User.email`'e taşınır. Böylece
+ * giriş, şifre sıfırlama ve rol kuralı (BAK-40) yalnız doğrulanmış adresi görür.
+ *
+ * Ham token yalnız e-postadaki bağlantıda durur; veritabanında `sha256(token)`
+ * (hex) saklanır — `src/lib/invite.ts` ile aynı desen. Prisma yok: karar mantığı
+ * `@/lib/db` sahtelenmeden test edilir (repo-guardrails §7).
+ */
+
+export const MEMBER_EMAIL_VERIFICATION_TTL_DAYS = 7
+export const MEMBER_EMAIL_VERIFICATION_TTL_MS = MEMBER_EMAIL_VERIFICATION_TTL_DAYS * 24 * 60 * 60 * 1000
+
+export const MEMBER_EMAIL_VERIFICATION_NOT_FOUND = "Bekleyen bir e-posta doğrulaması yok."
+export const MEMBER_EMAIL_PENDING_VERIFICATION =
+  "Bu adres bir üye için doğrulama bekliyor. Önce doğrulamayı iptal edin."
+
+/** Doğrulama sayfası ve onay ucunun kullanıcıya gösterdiği metinler. */
+export const CONFIRM_MEMBER_EMAIL_MESSAGES = {
+  invalid: "Bu doğrulama bağlantısı geçersiz ya da daha önce kullanılmış.",
+  expired:
+    "Bu doğrulama bağlantısının süresi dolmuş. İş yerinizden yeni bir doğrulama bağlantısı isteyin.",
+  stale:
+    "Bu bağlantı artık geçerli değil: hesabınızın e-posta adresi bu arada değişti. Gerekirse iş yerinizden yeni bir bağlantı isteyin.",
+  email_taken:
+    "Bu e-posta adresi başka bir hesaba bağlandı. İş yerinizden farklı bir adres eklemesini isteyin.",
+} as const
+
+export type ConfirmMemberEmailFailure = keyof typeof CONFIRM_MEMBER_EMAIL_MESSAGES
+export type ConfirmMemberEmailDecision = "ok" | ConfirmMemberEmailFailure
+
+export function hashMemberEmailToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex")
+}
+
+export function generateMemberEmailToken(): { token: string; tokenHash: string } {
+  const token = randomBytes(32).toString("base64url")
+  return { token, tokenHash: hashMemberEmailToken(token) }
+}
+
+export function memberEmailVerificationExpiry(from: Date = new Date()): Date {
+  return new Date(from.getTime() + MEMBER_EMAIL_VERIFICATION_TTL_MS)
+}
+
+export function isMemberEmailVerificationExpired(expiresAt: Date, now: Date = new Date()): boolean {
+  return expiresAt.getTime() <= now.getTime()
+}
+
+/** E-postadaki mutlak doğrulama adresi. `appUrl` sunucu yapılandırmasından gelir. */
+export function buildMemberEmailVerificationUrl(appUrl: string, token: string): string {
+  return `${appUrl.replace(/\/$/, "")}/confirm-email/${token}`
+}
+
+export type PendingVerificationState = "none" | "pending" | "expired"
+
+/** Ekip listesindeki rozet: bekleyen satır yoksa `none`. */
+export function pendingVerificationState(
+  row: { expiresAt: Date } | null | undefined,
+  now: Date = new Date()
+): PendingVerificationState {
+  if (!row) return "none"
+  return isMemberEmailVerificationExpired(row.expiresAt, now) ? "expired" : "pending"
+}
+
+export type ConfirmMemberEmailInput = {
+  row: { userId: string; email: string; previousEmail: string | null; expiresAt: Date } | null
+  /** Hedef kullanıcının ŞU ANKİ `User.email`'i. */
+  currentUserEmail: string | null
+  /** Bekleyen adresi şu an taşıyan kullanıcının kimliği (varsa). */
+  emailOwnerId: string | null
+  now?: Date
+}
+
+/**
+ * Bağlantı onaylanabilir mi?
+ *
+ * - `stale`: istekten bu yana kullanıcının e-postası değişti (ör. destek
+ *   konsolu doğrudan yazdı) — eski bağlantı yeni adresin üzerine yazmamalı.
+ * - `email_taken`: adres bu arada başka bir hesaba bağlandı (`User.email` tekil).
+ */
+export function evaluateConfirmMemberEmail({
+  row,
+  currentUserEmail,
+  emailOwnerId,
+  now = new Date(),
+}: ConfirmMemberEmailInput): ConfirmMemberEmailDecision {
+  if (!row) return "invalid"
+  if (isMemberEmailVerificationExpired(row.expiresAt, now)) return "expired"
+  if ((currentUserEmail ?? null) !== (row.previousEmail ?? null)) return "stale"
+  if (emailOwnerId && emailOwnerId !== row.userId) return "email_taken"
+  return "ok"
+}

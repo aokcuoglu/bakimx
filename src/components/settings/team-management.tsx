@@ -4,6 +4,7 @@ import { useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
+import { toast } from "sonner"
 import {
   Users,
   UserPlus,
@@ -69,6 +70,8 @@ import {
   assignMemberTeamAction,
   updateMemberRoleAction,
   setMemberActiveAction,
+  resendMemberEmailVerificationAction,
+  cancelMemberEmailVerificationAction,
 } from "@/app/(app)/settings/team/actions"
 import { AddLocalMemberForm } from "@/components/settings/add-local-member-form"
 import {
@@ -100,6 +103,11 @@ export type TeamMember = {
   technicianId: string | null
   teamId?: string | null
   teamName?: string | null
+  /**
+   * #1447: sahibin eklediği, üyenin henüz doğrulamadığı adres. `email`'e
+   * yazılmaz; doğrulanınca `email`'e taşınır ve bu alan düşer.
+   */
+  pendingEmail?: { email: string; expired: boolean } | null
 }
 export type PendingInvite = {
   id: string
@@ -220,6 +228,7 @@ export function TeamManagement({
     lockReason?: string | null
     inviteUrl?: string
     credentials?: IssuedCredentials
+    emailDelivered?: boolean
   }
 
   function run(fn: () => Promise<ActionResult>, onOk?: (r: ActionResult) => void) {
@@ -272,6 +281,13 @@ export function TeamManagement({
     navigator.clipboard?.writeText(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
+  }
+
+  function openEmailDialog(m: TeamMember) {
+    clearError()
+    setEmailTarget({ id: m.id, name: memberName(m), username: m.username })
+    setEmailSession((n) => n + 1)
+    setEmailOpen(true)
   }
 
   function canManageMember(m: TeamMember) {
@@ -546,12 +562,26 @@ export function TeamManagement({
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-warning/15 text-[11px] font-semibold text-warning-strong">
                   {initial}
                 </span>
-                <span className={cn("truncate text-sm font-medium", m.isActive ? "text-foreground" : "text-muted-foreground")}>
-                  {memberName(m)}
-                  {isSelf ? <span className="ml-1 font-normal text-muted-foreground">(Siz)</span> : null}
-                </span>
-                <span className="hidden truncate text-sm text-muted-foreground sm:inline">{memberIdentity(m)}</span>
-                {!m.isActive ? <span className="text-[10px] text-muted-foreground">Pasif</span> : null}
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className={cn("truncate text-sm font-medium", m.isActive ? "text-foreground" : "text-muted-foreground")}>
+                      {memberName(m)}
+                      {isSelf ? <span className="ml-1 font-normal text-muted-foreground">(Siz)</span> : null}
+                    </span>
+                    <span className="hidden truncate text-sm text-muted-foreground sm:inline">{memberIdentity(m)}</span>
+                    {!m.isActive ? <span className="text-[10px] text-muted-foreground">Pasif</span> : null}
+                  </div>
+                  {m.pendingEmail ? (
+                    <span
+                      className={cn(
+                        "truncate text-xs",
+                        m.pendingEmail.expired ? "text-warning-strong" : "text-muted-foreground",
+                      )}
+                    >
+                      {m.pendingEmail.expired ? "Doğrulama süresi doldu" : "Doğrulama bekleniyor"} · {m.pendingEmail.email}
+                    </span>
+                  ) : null}
+                </div>
               </div>
               <span className={cn("inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-medium border", ROLE_BADGE[m.role])}>
                 {ROLE_LABELS[m.role]}
@@ -588,15 +618,38 @@ export function TeamManagement({
                       </DropdownMenuSub>
                     ) : null}
                     <DropdownMenuSeparator />
-                    {!m.email ? (
-                      <DropdownMenuItem
-                        onClick={() => {
-                          clearError()
-                          setEmailTarget({ id: m.id, name: memberName(m), username: m.username })
-                          setEmailSession((n) => n + 1)
-                          setEmailOpen(true)
-                        }}
-                      >
+                    {!m.email && m.pendingEmail ? (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            run(
+                              () => resendMemberEmailVerificationAction(m.id),
+                              (result) =>
+                                result.emailDelivered === false
+                                  ? toast.warning("Bağlantı yenilendi ancak e-posta gönderilemedi. Biraz sonra yeniden deneyin.")
+                                  : toast.success("Doğrulama e-postası yeniden gönderildi"),
+                            )
+                          }
+                        >
+                          <RotateCw className="size-3.5" /> Doğrulamayı yeniden gönder
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => openEmailDialog(m)}>
+                          <Mail className="size-3.5" /> Farklı adres gir
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            run(
+                              () => cancelMemberEmailVerificationAction(m.id),
+                              () => toast.success("Doğrulama iptal edildi"),
+                            )
+                          }
+                        >
+                          <X className="size-3.5" /> Doğrulamayı iptal et
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                    {!m.email && !m.pendingEmail ? (
+                      <DropdownMenuItem onClick={() => openEmailDialog(m)}>
                         <Mail className="size-3.5" /> E-posta ekle
                       </DropdownMenuItem>
                     ) : null}

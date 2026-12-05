@@ -91,6 +91,7 @@ Yönlendirme sayfaları hedefin başlığını alır. Filtre, sıralama, modal v
 | `/vehicles` | Araçlar \| BakımX |
 | `/workshop` | Yönlendirme hedefinin başlığı |
 | `/admin-login` | Personel Girişi \| BakımX |
+| `/confirm-email/[token]` | E-posta Doğrulama \| BakımX |
 | `/forgot-password` | Şifremi Unuttum \| BakımX |
 | `/login` | Giriş Yap \| BakımX |
 | `/register` | Ücretsiz Hesap Oluştur \| BakımX |

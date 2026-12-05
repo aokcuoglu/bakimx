@@ -10,6 +10,7 @@ import {
   addonCancellationClearedEmail,
   passwordResetEmail,
   verifyEmailEmail,
+  memberEmailVerificationEmail,
 } from "./system-emails"
 
 test("workshopApprovedEmail: giriş CTA'sı + 7 gün deneme mesajı", () => {
@@ -226,4 +227,26 @@ test("addonCancellationClearedEmail: kalemi, tarihi ve plan bağlantısını iç
   expect(built.html).toContain("yenilenir")
   expect(built.html).toContain("Usta &lt;Oto&gt;")
   expect(built.html).not.toContain("Usta <Oto>")
+})
+
+test("memberEmailVerificationEmail: doğrulama bağlantısı CTA'da, atölye ve isim escape edilir, 7 gün geçerli (#1447)", () => {
+  const built = memberEmailVerificationEmail({
+    verifyUrl: "https://bakimx.com/confirm-email/tok123",
+    firstName: "Ali<x>",
+    workshopName: "Usta & <Oto>",
+  })
+  expect(built.subject).toBe("BakimX — e-posta adresinizi doğrulayın")
+  expect(built.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+  expect(built.html).toContain("E-postamı Doğrula")
+  expect(built.html).toContain("<strong>7 gün</strong>")
+  expect(built.html).toContain("adres hesaba bağlanmaz")
+  expect(built.html).not.toContain("Ali<x>")
+  expect(built.html).toContain("Merhaba Ali&lt;x&gt;,")
+  expect(built.html).not.toContain("<Oto>")
+  expect(built.html).toContain("Usta &amp; &lt;Oto&gt;")
+})
+
+test("memberEmailVerificationEmail: ad yoksa düz selamlama kullanılır", () => {
+  const built = memberEmailVerificationEmail({ verifyUrl: "https://x/y", workshopName: "Usta Oto" })
+  expect(built.html).toContain("Merhaba,")
 })
