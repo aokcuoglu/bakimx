@@ -1,6 +1,6 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { technicianRoleForUser } from "@/lib/personnel"
-import { assertSeatAvailableTx } from "@/lib/rbac"
+import { assertCanModifyMember, assertSeatAvailableTx } from "@/lib/rbac"
 
 /**
  * Üye rolü / aktifliği değiştiren işlemlerin ortak değişmezleri (#1491).
@@ -11,11 +11,18 @@ import { assertSeatAvailableTx } from "@/lib/rbac"
  */
 
 type LockTx = Pick<Prisma.TransactionClient, "$queryRaw">
-type TargetRow = { role: UserRole; isActive: boolean; technicianId: string | null; teamId: string | null }
+type TargetRow = {
+  role: UserRole
+  isActive: boolean
+  technicianId: string | null
+  teamId: string | null
+  email: string | null
+  username: string | null
+}
 type MemberTx = LockTx & {
   user: {
     count(args: { where: { workshopId: string; role: "owner"; isActive: true } }): Promise<number>
-    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true; teamId: true } }): Promise<TargetRow | null>
+    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true; teamId: true; email: true; username: true } }): Promise<TargetRow | null>
   }
 }
 type TechnicianTx = {
@@ -63,7 +70,7 @@ async function assertNotLastActiveOwnerTx(tx: MemberTx, workshopId: string, kind
  * yazım `writeMemberTx` ile (`where: { id, workshopId }`) yapılır.
  */
 async function readTargetTx(tx: MemberTx, workshopId: string, userId: string): Promise<TargetRow> {
-  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true, teamId: true } })
+  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true, teamId: true, email: true, username: true } })
   if (!row) throw new MemberTargetMissingError()
   return row
 }
@@ -81,16 +88,33 @@ export async function writeMemberTx(
 }
 
 /**
- * Rol değişimi kapısı: atölye satırını kilitler, hedefi kilit altında yeniden
- * okur, sahibi düşürüyorsa son aktif sahip olmadığını işlem içinde doğrular.
- * Zaten pasif (sayılmayan) sahip için sayım atlanır. Güncel satırı döner.
+ * Üyeye tek alanlık işlem kapısı (şifre sıfırlama, ekip, personel bağlantısı…):
+ * kilit, taze okuma, rütbe kontrolü. Aktör rolü zorunludur — konsol bunu
+ * çağırmaz. Rütbe bayat okumaya değil kilit altındaki satıra göre denetlenir (#1498).
  */
-export async function guardMemberRoleChangeTx(
+export async function guardMemberEditTx(
   tx: MemberTx,
-  args: { workshopId: string; userId: string; newRole: UserRole }
+  args: { workshopId: string; userId: string; actorRole: UserRole }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
   const target = await readTargetTx(tx, args.workshopId, args.userId)
+  assertCanModifyMember(args.actorRole, target.role)
+  return target
+}
+
+/**
+ * Rol değişimi kapısı: atölye satırını kilitler, hedefi kilit altında yeniden
+ * okur, sahibi düşürüyorsa son aktif sahip olmadığını işlem içinde doğrular.
+ * Zaten pasif (sayılmayan) sahip için sayım atlanır. `actorRole` verilirse (atölye
+ * tarafı) hedef rütbesi de kilit altında denetlenir; konsol vermez. Güncel satırı döner.
+ */
+export async function guardMemberRoleChangeTx(
+  tx: MemberTx,
+  args: { workshopId: string; userId: string; newRole: UserRole; actorRole?: UserRole }
+): Promise<TargetRow> {
+  await lockWorkshopTx(tx, args.workshopId)
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
+  if (args.actorRole) assertCanModifyMember(args.actorRole, target.role)
   if (target.role === "owner" && args.newRole !== "owner" && target.isActive) {
     await assertNotLastActiveOwnerTx(tx, args.workshopId, "demote")
   }
@@ -104,10 +128,11 @@ export async function guardMemberRoleChangeTx(
  */
 export async function guardMemberActiveChangeTx(
   tx: MemberTx & Parameters<typeof assertSeatAvailableTx>[0],
-  args: { workshopId: string; userId: string; isActive: boolean }
+  args: { workshopId: string; userId: string; isActive: boolean; actorRole?: UserRole }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
   const target = await readTargetTx(tx, args.workshopId, args.userId)
+  if (args.actorRole) assertCanModifyMember(args.actorRole, target.role)
   if (!args.isActive && target.role === "owner" && target.isActive) {
     await assertNotLastActiveOwnerTx(tx, args.workshopId, "deactivate")
   }

@@ -1,5 +1,7 @@
 import type { UserRole } from "@prisma/client"
-import { ROLE_LABELS, ROLE_RANK, roleRequiresEmail } from "@/lib/roles"
+import { MEMBER_EDIT_FORBIDDEN, ROLE_LABELS, canActOnMember, roleRequiresEmail } from "@/lib/roles"
+
+export { MEMBER_EDIT_FORBIDDEN }
 
 /**
  * Kullanıcı adıyla açılmış üyeye e-posta ekleme kuralları (#1442).
@@ -14,7 +16,6 @@ export const MEMBER_EMAIL_ALREADY_SET = "Bu kullanıcının zaten bir e-posta ad
 export const MEMBER_EMAIL_PENDING_INVITE =
   "Bu e-posta için bekleyen bir davet var. Önce daveti iptal edin."
 export const MEMBER_EMAIL_SELF = "Kendi e-postanızı buradan ekleyemezsiniz."
-export const MEMBER_EDIT_FORBIDDEN = "Bu kullanıcıyı düzenleme yetkiniz yok."
 
 /**
  * `User.email` global tekildir: aynı adres bu atölyede mi, başka bir hesapta mı
@@ -41,8 +42,8 @@ export function evaluateAddMemberEmail({
   hasLiveInvite,
 }: AddMemberEmailInput): string | null {
   if (target.id === actor.id) return MEMBER_EMAIL_SELF
-  // Kendinden üst rütbeli üye düzenlenemez (ör. müdür → yönetici).
-  if (ROLE_RANK[target.role] > ROLE_RANK[actor.role]) return MEMBER_EDIT_FORBIDDEN
+  // Eşit ya da üst rütbeli üye düzenlenemez (müdür → müdür/yönetici); yalnız yönetici eşitine dokunur.
+  if (!canActOnMember(actor.role, target.role)) return MEMBER_EDIT_FORBIDDEN
   // Kapsam yalnız EKLEME: mevcut e-postayı değiştirmek ayrı bir akış.
   if (target.email) return MEMBER_EMAIL_ALREADY_SET
   if (emailOwner) return memberEmailConflictMessage(emailOwner.workshopId, actor.workshopId)
@@ -70,9 +71,7 @@ export const MEMBER_EMAIL_REMOVE_NEEDS_USERNAME =
  * işlem yapar. Müdür başka bir müdürün adresini kendi adresiyle değiştirip
  * "Şifremi unuttum" ile hesabı ele geçiremesin (#1448).
  */
-export function canEditMemberEmail(actorRole: UserRole, targetRole: UserRole): boolean {
-  return actorRole === "owner" || ROLE_RANK[targetRole] < ROLE_RANK[actorRole]
-}
+export const canEditMemberEmail = canActOnMember
 
 /** E-posta zorunlu rolde (BAK-40) kaldırma reddi. */
 export function memberEmailRemoveRoleMessage(role: UserRole): string {

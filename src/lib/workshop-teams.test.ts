@@ -208,7 +208,7 @@ describe("ekip bağlama kablolaması (#1489)", () => {
   test("toplu ekleme ve çıkarma rütbe kontrolü ve AuditLog taşır", () => {
     for (const name of ["addTeamMembersAction", "removeTeamMemberAction"]) {
       const body = functionBody(teamsActions, name)
-      expect(body).toContain("ROLE_RANK")
+      expect(body).toMatch(/canActOnMember\(|assertCanModifyMember\(/)
       expect(body).toMatch(/AuditLogAction\(|auditLog\.createMany\(/)
     }
   })
@@ -282,6 +282,26 @@ describe("assertCanModifyMember (#1489)", () => {
     const { assertCanModifyMember } = await import("@/lib/rbac")
     expect(() => assertCanModifyMember("manager", "owner")).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
     expect(() => assertCanModifyMember("manager", "usta")).not.toThrow()
+  })
+  test("eşit rütbeye dokunulamaz, yalnız yönetici eşitine dokunur (#1498)", async () => {
+    const { assertCanModifyMember } = await import("@/lib/rbac")
+    expect(() => assertCanModifyMember("manager", "manager")).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
+    expect(() => assertCanModifyMember("usta", "staff")).toThrow("Bu kullanıcıyı düzenleme yetkiniz yok.")
+    expect(() => assertCanModifyMember("owner", "owner")).not.toThrow()
+  })
+  test("üç tek-alan action'ı kilit altında rütbeyi yeniden sınar (#1498)", () => {
+    const teamActions = source("src/app/(app)/settings/team/actions.ts")
+    const teamsActions = source("src/app/(app)/settings/members-and-teams/teams/actions.ts")
+    for (const [src, name] of [
+      [teamActions, "resetMemberPasswordAction"],
+      [teamActions, "setMemberTechnicianAction"],
+      [teamActions, "assignMemberTeamAction"],
+      [teamsActions, "removeTeamMemberAction"],
+    ] as const) {
+      const body = functionBody(src, name)
+      expect(body.indexOf("guardMemberEditTx(tx")).toBeGreaterThan(-1)
+      expect(body.indexOf("guardMemberEditTx(tx")).toBeLessThan(body.indexOf("writeMemberTx(tx"))
+    }
   })
 })
 
@@ -416,11 +436,24 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
   })
   test("ekip atama yolları teamId yazmadan önce Workshop kilidini alır", () => {
     const add = functionBody(teamsActions, "addTeamMembersAction")
-    expect(add.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
-    expect(add.indexOf("FOR UPDATE")).toBeLessThan(add.indexOf("tx.user.updateMany("))
+    expect(add.indexOf("lockWorkshopTx(tx")).toBeGreaterThan(-1)
+    expect(add.indexOf("lockWorkshopTx(tx")).toBeLessThan(add.indexOf("tx.user.updateMany("))
     const assign = functionBody(teamActions, "assignMemberTeamAction")
-    expect(assign.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
-    expect(assign.indexOf("FOR UPDATE")).toBeLessThan(assign.indexOf("tx.user.update("))
+    expect(assign.indexOf("guardMemberEditTx(tx")).toBeGreaterThan(-1)
+    expect(assign.indexOf("guardMemberEditTx(tx")).toBeLessThan(assign.indexOf("writeMemberTx(tx"))
+  })
+  test("addTeamMembersAction kilit sonrası satırları yeniden okuyup rütbeyi yeniden sınar (#1498)", () => {
+    const add = functionBody(teamsActions, "addTeamMembersAction")
+    const lock = add.indexOf("lockWorkshopTx(tx")
+    const write = add.indexOf("tx.user.updateMany(")
+    const reread = add.indexOf("tx.user.findMany(", lock)
+    const recheck = add.indexOf("canActOnMember(", lock)
+    expect(lock).toBeGreaterThan(-1)
+    expect(reread).toBeGreaterThan(lock)
+    expect(reread).toBeLessThan(write)
+    expect(recheck).toBeGreaterThan(lock)
+    expect(recheck).toBeLessThan(write)
+    expect(add.slice(write)).toContain("id: { in: fresh.map(")
   })
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")
