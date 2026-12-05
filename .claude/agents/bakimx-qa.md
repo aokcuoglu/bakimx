@@ -44,6 +44,7 @@ Browser: <server status/port> · database: <AWS dev | isolated> · role: <owner/
 Verdict: ✅ Pass / ❌ Fail (blockers: …)
 Preview for the user: http://localhost:<port> (stopped / still running)
 Test data created: … or "none"
-Follow-ups (non-blocking): …
+Follow-ups (non-blocking): [security | data | tenancy | user-facing | polish] <observation> — route/step, or "none"
 ```
+Tag each follow-up with one class; `user-facing` only when a user really hits it (broken step, wrong data, AA failure), otherwise `polish`. The orchestrator turns only the first four classes into Issues (`/ship` follow-up rule, #1482); never open Issues yourself.
 Report only what you observed. If a step could not run (server did not start, tunnel down, no Chrome), say so in the Verdict; do not guess.
