@@ -27,3 +27,15 @@ export const addMemberEmailSchema = z.object({
 })
 
 export type AddMemberEmailFormValues = z.infer<typeof addMemberEmailSchema>
+
+/**
+ * Kullanıcının kendi e-postasını profilden eklemesi (#1449). Adres kuralı ekip
+ * paneliyle aynı; ek olarak mevcut şifre yeniden sorulur — açık kalmış bir
+ * oturumu ele geçiren biri hesaba kendi adresini bağlayıp şifre sıfırlamayla
+ * hesabı devralamasın.
+ */
+export const addOwnEmailSchema = addMemberEmailSchema.extend({
+  currentPassword: z.string().min(1, "Mevcut şifre gerekli"),
+})
+
+export type AddOwnEmailFormValues = z.infer<typeof addOwnEmailSchema>

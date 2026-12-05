@@ -252,6 +252,26 @@ test("memberEmailVerificationEmail: ad yoksa düz selamlama kullanılır", () =>
   expect(built.html).toContain("Merhaba,")
 })
 
+test("memberEmailVerificationEmail: varsayılan iş yeri metni, self kullanıcının kendi isteği (#1449)", () => {
+  const base = { verifyUrl: "https://bakimx.com/confirm-email/tok123", workshopName: "Usta & Oto" }
+  const workshop = memberEmailVerificationEmail(base)
+  expect(memberEmailVerificationEmail({ ...base, initiatedBy: "workshop" }).html).toBe(workshop.html)
+  expect(workshop.html).toContain("bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor")
+  expect(workshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için")
+
+  const self = memberEmailVerificationEmail({ ...base, initiatedBy: "self" })
+  expect(self.subject).toBe(workshop.subject)
+  expect(self.html).toContain(
+    "<strong>Usta &amp; Oto</strong> iş yerindeki BakimX kullanıcı hesabınıza bu e-posta adresini eklemek istediniz."
+  )
+  expect(self.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına eklemek istediği için")
+  expect(self.html).not.toContain("eklemek istiyor")
+  expect(self.html).not.toContain("ekip üyesi hesabına")
+  expect(self.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+  expect(self.html).toContain("<strong>7 gün</strong>")
+  expect(self.html).toContain("Bu talebi siz yapmadıysanız")
+})
+
 test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML kaçırılır (#1450)", () => {
   const built = memberEmailAddedBySupportEmail({
     workshopName: "Usta <Oto>",

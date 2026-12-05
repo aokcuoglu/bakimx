@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test"
 import {
   evaluateAddMemberEmail,
+  evaluateAddOwnEmail,
+  evaluateOwnEmailSelfServiceBlock,
   memberEmailConflictMessage,
   MEMBER_EDIT_FORBIDDEN,
   MEMBER_EMAIL_ALREADY_SET,
   MEMBER_EMAIL_OTHER_ACCOUNT,
   MEMBER_EMAIL_PENDING_INVITE,
   MEMBER_EMAIL_SAME_WORKSHOP,
+  MEMBER_EMAIL_OWN_ALREADY_SET,
+  MEMBER_EMAIL_OWN_PENDING_INVITE,
   MEMBER_EMAIL_SELF,
+  MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION,
+  MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE,
   type AddMemberEmailInput,
+  type AddOwnEmailInput,
+  type OwnEmailSelfServiceSession,
 } from "@/lib/member-email-rules"
 
 const base: AddMemberEmailInput = {
@@ -83,5 +91,71 @@ describe("memberEmailConflictMessage (#1442)", () => {
 
   test("başka atölye", () => {
     expect(memberEmailConflictMessage("ws-2", "ws-1")).toBe(MEMBER_EMAIL_OTHER_ACCOUNT)
+  })
+})
+
+describe("evaluateAddOwnEmail (#1449)", () => {
+  const own: AddOwnEmailInput = {
+    user: { email: null, workshopId: "ws-1" },
+    emailOwner: null,
+    hasLiveInvite: false,
+  }
+  const evaluateOwn = (patch: Partial<AddOwnEmailInput>) => evaluateAddOwnEmail({ ...own, ...patch })
+
+  test("engel yoksa null döner", () => {
+    expect(evaluateOwn({})).toBeNull()
+  })
+
+  test("hesapta zaten e-posta varsa eklenemez (önce gelir)", () => {
+    expect(
+      evaluateOwn({
+        user: { email: "ali@ornek.com", workshopId: "ws-1" },
+        emailOwner: { workshopId: "ws-2" },
+        hasLiveInvite: true,
+      })
+    ).toBe(MEMBER_EMAIL_OWN_ALREADY_SET)
+  })
+
+  test("adres aynı iş yerinde başka kullanıcıdaysa ekip mesajı", () => {
+    expect(evaluateOwn({ emailOwner: { workshopId: "ws-1" }, hasLiveInvite: true })).toBe(
+      MEMBER_EMAIL_SAME_WORKSHOP
+    )
+  })
+
+  test("adres başka hesaptaysa iş yeri sızdırılmadan genel mesaj", () => {
+    expect(evaluateOwn({ emailOwner: { workshopId: "ws-2" } })).toBe(MEMBER_EMAIL_OTHER_ACCOUNT)
+  })
+
+  test("iş yerinde aynı adrese canlı davet varsa yöneticiye yönlendirir", () => {
+    expect(evaluateOwn({ hasLiveInvite: true })).toBe(MEMBER_EMAIL_OWN_PENDING_INVITE)
+  })
+})
+
+describe("evaluateOwnEmailSelfServiceBlock (#1449)", () => {
+  const session: OwnEmailSelfServiceSession = { impersonatorAdminId: undefined, mustChangePassword: false, email: null }
+
+  test("e-postasız, kendi oturumundaki kullanıcı engellenmez", () => {
+    expect(evaluateOwnEmailSelfServiceBlock(session)).toBeNull()
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, impersonatorAdminId: null })).toBeNull()
+  })
+
+  test("destek oturumu reddedilir (diğer engellerden önce)", () => {
+    expect(
+      evaluateOwnEmailSelfServiceBlock({
+        impersonatorAdminId: "admin-1",
+        mustChangePassword: true,
+        email: "ali@ornek.com",
+      })
+    ).toBe(MEMBER_EMAIL_SELF_SERVICE_IMPERSONATION)
+  })
+
+  test("geçici şifreli hesap önce şifresini değiştirmeli", () => {
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, mustChangePassword: true, email: "ali@ornek.com" })).toBe(
+      MEMBER_EMAIL_SELF_SERVICE_PASSWORD_CHANGE
+    )
+  })
+
+  test("e-postası olan hesap profil akışını kullanamaz (yalnız ekleme; sahibin değişikliği korunur)", () => {
+    expect(evaluateOwnEmailSelfServiceBlock({ ...session, email: "ali@ornek.com" })).toBe(MEMBER_EMAIL_OWN_ALREADY_SET)
   })
 })

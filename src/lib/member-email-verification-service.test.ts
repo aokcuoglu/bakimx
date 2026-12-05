@@ -399,3 +399,39 @@ describe("onay", () => {
     expect(state.rows).toHaveLength(1)
   })
 })
+
+describe("başlatan tarafa göre e-posta metni (#1449)", () => {
+  const SELF_INTRO = "kullanıcı hesabınıza bu e-posta adresini eklemek istediniz"
+  const WORKSHOP_INTRO = "bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor"
+
+  test("varsayılan istek ve yeniden gönderim iş yeri metnini kullanır", async () => {
+    const { sent, state, deps } = await requested()
+    expect(sent[0].html).toContain(WORKSHOP_INTRO)
+    // Bekleme süresini atla: yeniden gönderim de varsayılanla çağrılır.
+    state.rows[0].lastSentAt = null
+    await resendMemberEmailVerification("u1", "Usta Oto", deps)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].html).toContain(WORKSHOP_INTRO)
+    expect(sent[1].html).not.toContain(SELF_INTRO)
+  })
+
+  test("initiatedBy self istek ve yeniden gönderimde kullanıcının kendi isteği metnini kullanır", async () => {
+    const fake = fakeDb({ users: [ali] })
+    const mail = fakeSend()
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    const result = await requestMemberEmailVerification(
+      { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", initiatedBy: "self" },
+      deps
+    )
+    expect(result).toEqual({ status: "sent", delivered: true })
+    expect(mail.sent[0].html).toContain(SELF_INTRO)
+    expect(mail.sent[0].html).not.toContain(WORKSHOP_INTRO)
+
+    fake.state.rows[0].lastSentAt = null
+    const resend = await resendMemberEmailVerification("u1", "Usta Oto", deps, { initiatedBy: "self" })
+    expect(resend).toMatchObject({ status: "sent", delivered: true })
+    expect(mail.sent).toHaveLength(2)
+    expect(mail.sent[1].html).toContain(SELF_INTRO)
+    expect(mail.sent[1].html).not.toContain(WORKSHOP_INTRO)
+  })
+})
