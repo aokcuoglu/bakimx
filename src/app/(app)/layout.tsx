@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { getCurrentUser } from "@/lib/auth"
 import { prisma } from "@/lib/db"
@@ -18,6 +18,7 @@ import {
   SESSION_INVALID_REASON,
 } from "@/lib/session-recovery"
 import { getAppHomeRoute } from "@/lib/technician-route-access"
+import { PATHNAME_HEADER, technicianGateRedirect } from "@/lib/technician-route-gate"
 import { planClosedSessionRecovery } from "@/lib/branches/closed-session"
 import { BranchClosedScreen, type BranchClosedTarget } from "@/components/branches/branch-closed-screen"
 import { BranchClosedNotice } from "@/components/branches/branch-closed-notice"
@@ -119,6 +120,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (workshop.kind === "internal") {
     redirect("/admin/sales")
   }
+
+  // Teknisyen rota kapısı veritabanı rolüyle (#1490): çerezdeki `session.role` 7 gün
+  // bayat kalabilir (rolü düşürülen müdür ofis sayfalarını açabilirdi). Middleware
+  // çerez kapısını hızlı yol olarak sürdürür; asıl karar burada. Yol başlığını
+  // middleware her istekte kendisi yazar.
+  const technicianRedirect = technicianGateRedirect({
+    dbRole: user.role,
+    impersonating: impersonation,
+    pathname: (await headers()).get(PATHNAME_HEADER),
+  })
+  if (technicianRedirect) redirect(technicianRedirect)
 
   // Kapalı şubede kalmış oturum (#1210): `getCurrentUser` kapalı şubeyi sessizce ev
   // atölyesine düşürür, bu yüzden kapalılık burada çözülür. Yumuşak gezinmede layout
