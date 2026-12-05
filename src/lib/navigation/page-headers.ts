@@ -110,7 +110,7 @@ export const PAGE_HEADERS: Readonly<Record<string, PageHeaderConfig>> = {
     dynamicSubtitle: true,
     actions: [
       { label: "Yeni Müşteri", href: "/customers/new", icon: Plus, primary: true, permission: "records.create" },
-      { label: "Bakiye Özeti", href: "/customers/balances", icon: Wallet },
+      { label: "Bakiye Özeti", href: "/customers/balances", icon: Wallet, permission: "cashbox.manage" },
       { label: "Olası Mükerrerler", href: "/customers/duplicates", icon: Users, permission: "records.manage" },
     ],
   },

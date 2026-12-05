@@ -629,6 +629,7 @@ export function PaymentHistoryCard({
   orderId,
   collectionsLocked,
   canSendReminder,
+  canCollect,
   grandTotal,
   hasAnyPrice,
   paidAmount,
@@ -644,6 +645,8 @@ export function PaymentHistoryCard({
   collectionsLocked: boolean
   /** `cashbox.manage`; hatırlatma route'u aynı izinle 403 döner, burada yalnız görünürlük. */
   canSendReminder: boolean
+  /** `cashbox.manage`; tahsilat action'ı aynı izinle reddeder, burada yalnız görünürlük (#1492). */
+  canCollect: boolean
   grandTotal: number
   hasAnyPrice: boolean
   paidAmount: number
@@ -710,7 +713,7 @@ export function PaymentHistoryCard({
         )}
       </DetailPanel>
 
-      {!collectionsLocked && (
+      {canCollect && !collectionsLocked && (
         <CollectionQuickModal
           open={collectionModalOpen}
           onOpenChange={onCollectionModalOpenChange}

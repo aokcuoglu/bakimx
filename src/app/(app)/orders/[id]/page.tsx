@@ -423,6 +423,7 @@ export default async function OrderDetailPage({
         canEditInfo={actorCan(user, "order.edit")}
         canPurchase={canPurchase}
         canSendReminder={actorCan(user, "cashbox.manage")}
+        canCollect={actorCan(user, "cashbox.manage")}
         canToggleShare={actorCan(user, "order.status")}
         suppliers={suppliers}
       />
