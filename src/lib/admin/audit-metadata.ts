@@ -212,7 +212,7 @@ const SUBSCRIPTION_STATUS_LABELS: Record<string, string> = {
 }
 
 const BILLING_CYCLE_LABELS: Record<string, string> = { monthly: "Aylık", yearly: "Yıllık" }
-/** `member_email_change_notice` (#1448): eski adrese giden bildirimin türü. */
+/** `member_email_change_notice` (#1448) ve `workshop_user_email_notice`: eski/sahip adrese giden bildirimin türü. */
 const MEMBER_EMAIL_NOTICE_KIND_LABELS: Record<string, string> = {
   added: "E-posta eklendi",
   changed: "E-posta değiştirildi",

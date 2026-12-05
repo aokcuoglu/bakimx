@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
-import { isAdminEmail } from "@/lib/admin-membership"
 import { AuditLogAction } from "@/lib/audit"
 import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
 import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
@@ -58,6 +57,7 @@ import {
   evaluateAdminChangeMemberEmail,
   evaluateAdminRemoveMemberEmail,
 } from "@/lib/admin/member-email"
+import { isPlatformAdminAddress } from "@/lib/admin/platform-admin-address"
 import { changeAdminMemberEmail, writeAdminMemberEmail } from "@/lib/admin/member-email-write"
 import {
   notifyOwnersMemberEmailAdded,
@@ -1042,19 +1042,6 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
 }
 
 /**
- * Adres bir platform yöneticisine mi ait? `ADMIN_EMAILS` listesi ya da
- * `PlatformAdmin` satırı olan bir kullanıcının e-postası (harf duyarsız, #1474).
- */
-async function isPlatformAdminAddress(email: string): Promise<boolean> {
-  if (isAdminEmail(email)) return true
-  const row = await prisma.user.findFirst({
-    where: { email: { equals: email, mode: "insensitive" }, platformAdmin: { isNot: null } },
-    select: { id: true },
-  })
-  return row !== null
-}
-
-/**
  * Yönetim konsolundan kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekle
  * (#1450). Kiracı tarafındaki `addMemberEmailAction` (#1442) ile aynı kurallar:
  * yalnız EKLEME, adres global tekil, bekleyen davetle çakışmaz. Kullanıcı adı ve
@@ -1096,7 +1083,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   ])
   const reason = evaluateAdminAddMemberEmail({
     workshopId,
-    newEmailIsPlatformAdmin: await isPlatformAdminAddress(normalizedEmail),
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
     target: { email: target.email },
     emailOwner,
     hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
@@ -1210,7 +1197,7 @@ export async function changeWorkshopUserEmail(workshopId: string, userId: string
   ])
   const reason = evaluateAdminChangeMemberEmail({
     workshopId,
-    newEmailIsPlatformAdmin: await isPlatformAdminAddress(normalizedEmail),
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
     actorUserId: ctx.user.id,
     target: { id: target.id, email: target.email, isPlatformAdmin: target.platformAdmin !== null },
     newEmail: normalizedEmail,

@@ -126,16 +126,17 @@ test("e-posta maddeleri sunucunun reddettiği durumda kapalı; gerekçe maddenin
 
 test("platform yöneticisi adresi ekleme ve değiştirmede yazımdan önce reddedilir (#1474)", () => {
   const src = actions()
-  const lookup = fnBody(src, "async function isPlatformAdminAddress")
-  expect(lookup).toContain("isAdminEmail(email)")
-  expect(lookup).toContain('mode: "insensitive"')
-  expect(lookup).toContain("platformAdmin: { isNot: null }")
+  expect(src).toContain('from "@/lib/admin/platform-admin-address"')
+  const helper = read("src/lib/admin/platform-admin-address.ts")
+  expect(helper).toContain("isAdminEmail(email)")
+  expect(helper).toContain('mode: "insensitive"')
+  expect(helper).toContain("platformAdmin: { isNot: null }")
   for (const [name, evaluate, write] of [
     ["addWorkshopUserEmail", "evaluateAdminAddMemberEmail(", "writeAdminMemberEmail("],
     ["changeWorkshopUserEmail", "evaluateAdminChangeMemberEmail(", "changeAdminMemberEmail("],
   ] as const) {
     const fn = fnBody(src, `export async function ${name}`)
-    expect(fn).toContain("newEmailIsPlatformAdmin: await isPlatformAdminAddress(normalizedEmail)")
+    expect(fn).toContain("newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail)")
     expect(fn.indexOf("isPlatformAdminAddress(")).toBeLessThan(fn.indexOf(write))
     expect(fn.indexOf(evaluate)).toBeLessThan(fn.indexOf(write))
   }

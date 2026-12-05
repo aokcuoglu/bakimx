@@ -243,4 +243,5 @@ test("eski adrese bildirim kaydı tür ve sonuçla Türkçe görünür (#1448)",
     { key: "sent", label: "Gönderilen", value: "Hayır" },
   ])
   expect(parseAuditMetadata(JSON.stringify({ kind: "changed" })).details[0].value).toBe("E-posta değiştirildi")
+  expect(parseAuditMetadata(JSON.stringify({ kind: "added" })).details[0].value).toBe("E-posta eklendi")
 })
