@@ -112,7 +112,7 @@ describe("kablolama", () => {
 })
 
 describe("technicianApiGateDenied (#1497)", () => {
-  const DENIED = ["/api/cashbox/export", "/api/settings/branding", "/api/branches", "/api/billing/orders/1/receipt"]
+  const DENIED = ["/api/cashbox/export", "/api/settings/branding", "/api/branches", "/api/onboarding"]
   const ALLOWED = [
     "/api/technician/push",
     "/api/orders/items",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readdirSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import {
   TECHNICIAN_ALLOWED_API_PREFIXES,
@@ -27,6 +27,15 @@ const OFFICE_ONLY: Record<string, string> = {
   workshop: "atölye profili ve ayarları; yönetici işi",
 }
 
+/**
+ * `requireIdentity` kapısına ulaşmayan route'lar: dizin izinli listede olmasa da kapı
+ * burada uygulanmaz. Anahtar = repo köküne göre route dosyası.
+ */
+const GATE_BYPASS: Record<string, string> = {
+  "src/app/api/billing/orders/[id]/receipt/route.ts":
+    "getSession ile kimlik doğrular, requireIdentity'ye ulaşmaz; rol kontrolü ayrı takip konusu",
+}
+
 const apiDirs = readdirSync(join(import.meta.dir, "../app/api"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -50,6 +59,13 @@ describe("teknisyen /api kapısı kapsamı (#1497)", () => {
     expect(TECHNICIAN_ALLOWED_API_PREFIXES.filter((p) => p.startsWith("/api/branches"))).toEqual([
       "/api/branches/switch",
     ])
+  })
+
+  test("GATE_BYPASS girdisi gerekçeli ve dosya mevcut (bayat girdi yok)", () => {
+    for (const [file, reason] of Object.entries(GATE_BYPASS)) {
+      expect(reason.length).toBeGreaterThanOrEqual(20)
+      expect(existsSync(join(import.meta.dir, "../..", file))).toBe(true)
+    }
   })
 
   test("izinli ön eklerin dizini mevcut (bayat girdi yok)", () => {
