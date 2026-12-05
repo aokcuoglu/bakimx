@@ -9,11 +9,12 @@ let collectionRows: unknown[] = []
 let receivableRows: unknown[] = []
 const requestedLimits: number[] = []
 let authFailure: Error | null = null
+let authUser: { workshopId: string; role: string; teamPermissions?: string[] | null } = { workshopId: "ws-1", role: "owner" }
 
 await installTransparentMock(mock, "@/lib/cashbox/feature-auth", {
   requireAuth: async () => {
     if (authFailure) throw authFailure
-    return { workshopId: "ws-1" }
+    return authUser
   },
 }, { beforeEach, afterAll })
 
@@ -56,6 +57,7 @@ beforeEach(() => {
   receivableRows = []
   requestedLimits.length = 0
   authFailure = null
+  authUser = { workshopId: "ws-1", role: "owner" }
 })
 
 describe("GET /api/cashbox/export", () => {
@@ -117,5 +119,34 @@ describe("GET /api/cashbox/export", () => {
     authFailure = new PermissionError("billing.manage")
     const res = await call("?type=foo")
     expect(res.status).toBe(403)
+  })
+
+  it("yetkisiz rol (usta, çırak) 403 + no-store alır (#1485)", async () => {
+    for (const role of ["usta", "staff", "cirak"]) {
+      authUser = { workshopId: "ws-1", role }
+      const res = await call("?type=collections")
+      expect(res.status).toBe(403)
+      expect(res.headers.get("Cache-Control")).toBe("no-store")
+      expect((await res.json()).error).toBe("Bu işlem için yetkiniz yok.")
+    }
+  })
+
+  it("ekip izinleri kutulara göre karar verir: izinsiz ekip 403, cashbox.manage taşıyan 200", async () => {
+    authUser = { workshopId: "ws-1", role: "manager", teamPermissions: ["records.manage"] }
+    expect((await call("?type=aging")).status).toBe(403)
+    authUser = { workshopId: "ws-1", role: "usta", teamPermissions: ["cashbox.manage"] }
+    expect((await call("?type=aging")).status).toBe(200)
+  })
+
+  it("owner ve manager 200 alır", async () => {
+    for (const role of ["owner", "manager"]) {
+      authUser = { workshopId: "ws-1", role }
+      expect((await call("?type=aging")).status).toBe(200)
+    }
+  })
+
+  it("izin kapısı tür doğrulamasından önce çalışır: usta + geçersiz type 403", async () => {
+    authUser = { workshopId: "ws-1", role: "usta" }
+    expect((await call("?type=foo")).status).toBe(403)
   })
 })
