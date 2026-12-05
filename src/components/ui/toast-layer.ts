@@ -92,8 +92,25 @@ export function toastHotkeyHint(phase: HintPhase): string {
   return phase === "announcing" ? TOAST_HOTKEY_HINT : ""
 }
 
-/** Telefonda palet bu şeridin altından başlar (#1318); `global-search-box.module.css` ile aynı sayı. */
-export const TOAST_TOP_LANE_PX = 72
+/**
+ * Telefonda palet bu şeridin altından başlar (#1318, #1334);
+ * `global-search-box.module.css` ile aynı sayı.
+ */
+export const TOAST_TOP_LANE_PX = 100
+
+/**
+ * Üstteki toast'ın telefonda azami yüksekliği (#1334): üst pay 12px + bu değer + 4px
+ * nefes = şerit. `globals.css` aynı sayıyı kullanır; başlık 2, açıklama 1 satıra
+ * kırpılır (2×20 + 4 gap + 20 + 12 padding + 2 kenarlık = 78 ≤ 84).
+ */
+export const TOAST_TOP_MAX_HEIGHT_PX = 84
+
+/**
+ * Üstteki toast'ın üst payı (#1334). sonner `mobileOffset`i yalnız <600px'te,
+ * `offset`i ≥600px'te okur; `sonner.tsx` ikisine de aynı payı verir, yani
+ * <1024px'lik tüm bantta pay 12px'tir ve şerit (12 + 84 + 4) tutar.
+ */
+export const TOAST_TOP_OFFSET_PX = 12
 
 /** sonner kenar boşluğu ve genişliği: `Toaster` aynı değerleri `--width` ve ipucu konumuna verir. */
 export const TOAST_EDGE_PX = 24
