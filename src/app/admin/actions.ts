@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
+import { isAdminEmail } from "@/lib/admin-membership"
 import { AuditLogAction } from "@/lib/audit"
 import { planActivationAuditMetadata } from "@/lib/admin/plan-activation-audit"
 import { resolveManualActivationPeriod } from "@/lib/admin/manual-plan-activation"
@@ -1041,6 +1042,19 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
 }
 
 /**
+ * Adres bir platform yöneticisine mi ait? `ADMIN_EMAILS` listesi ya da
+ * `PlatformAdmin` satırı olan bir kullanıcının e-postası (harf duyarsız, #1474).
+ */
+async function isPlatformAdminAddress(email: string): Promise<boolean> {
+  if (isAdminEmail(email)) return true
+  const row = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" }, platformAdmin: { isNot: null } },
+    select: { id: true },
+  })
+  return row !== null
+}
+
+/**
  * Yönetim konsolundan kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekle
  * (#1450). Kiracı tarafındaki `addMemberEmailAction` (#1442) ile aynı kurallar:
  * yalnız EKLEME, adres global tekil, bekleyen davetle çakışmaz. Kullanıcı adı ve
@@ -1082,6 +1096,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   ])
   const reason = evaluateAdminAddMemberEmail({
     workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(normalizedEmail),
     target: { email: target.email },
     emailOwner,
     hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
@@ -1101,35 +1116,17 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   // Sahip bildirimi işlem DIŞINDA, kayıttan sonra: e-posta gönderimi geri
   // alınamaz ve uzun sürebilir. Sonucu ayrı bir denetim satırına düşer —
   // tespit kontrolü sessizce başarısız olmasın.
-  const memberLabel =
-    [target.firstName, target.lastName].filter(Boolean).join(" ") || target.username || "Kullanıcı"
-  let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
-  try {
-    notice = await notifyOwnersMemberEmailAdded(prisma, {
-      workshopId,
-      targetUserId: userId,
-      memberLabel,
-      email: normalizedEmail,
-    })
-  } catch (e) {
-    // Bildirim en-iyi-çabadır; adres zaten yazıldı ve denetime düştü.
-    console.error("[addWorkshopUserEmail] owner notice failed:", e instanceof Error ? e.message : e)
-  }
-  if (notice.recipients === 0 || notice.sent < notice.recipients) {
-    console.error("[addWorkshopUserEmail] owner notice not fully delivered", { workshopId, targetUserId: userId, ...notice })
-  }
-  try {
-    await AuditLogAction(
-      workshopId,
-      ctx.user.id,
-      "User",
-      userId,
-      "workshop_user_email_notice",
-      JSON.stringify({ targetUserId: userId, recipients: notice.recipients, sent: notice.sent }),
-    )
-  } catch (e) {
-    console.error("[addWorkshopUserEmail] notice audit failed:", e instanceof Error ? e.message : e)
-  }
+  await recordOwnerEmailNotice(
+    "addWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "added" },
+    () =>
+      notifyOwnersMemberEmailAdded(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        email: normalizedEmail,
+      }),
+  )
 
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
@@ -1141,7 +1138,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
  */
 async function recordOwnerEmailNotice(
   tag: string,
-  i: { workshopId: string; actorUserId: string; userId: string; kind: "changed" | "removed" },
+  i: { workshopId: string; actorUserId: string; userId: string; kind: "added" | "changed" | "removed" },
   send: () => Promise<MemberEmailNoticeResult>,
 ): Promise<void> {
   let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
@@ -1213,6 +1210,7 @@ export async function changeWorkshopUserEmail(workshopId: string, userId: string
   ])
   const reason = evaluateAdminChangeMemberEmail({
     workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(normalizedEmail),
     actorUserId: ctx.user.id,
     target: { id: target.id, email: target.email, isPlatformAdmin: target.platformAdmin !== null },
     newEmail: normalizedEmail,

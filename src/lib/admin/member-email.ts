@@ -32,6 +32,9 @@ export function adminMemberEmailConflictMessage(ownerWorkshopId: string, worksho
   return ownerWorkshopId === workshopId ? ADMIN_MEMBER_EMAIL_SAME_WORKSHOP : ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT
 }
 
+export const ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS =
+  "Bu adres bir platform yöneticisine ait; iş yeri üyesine atanamaz."
+
 export type AdminAddMemberEmailInput = {
   /** Hedef kullanıcının iş yeri (sunucuda `findFirst({ id, workshopId })` ile eşlenmiş). */
   workshopId: string
@@ -45,6 +48,8 @@ export type AdminAddMemberEmailInput = {
    * (#1447) bekliyor mu? Doğrudan yazım o doğrulamayı sessizce öldürürdü.
    */
   hasPendingVerificationForOther?: boolean
+  /** Adres `ADMIN_EMAILS`te ya da bir platform yöneticisinin e-postası mı? (#1474) */
+  newEmailIsPlatformAdmin?: boolean
 }
 
 /** Engel varsa yöneticiye gösterilecek Türkçe mesaj, yoksa `null`. */
@@ -54,9 +59,11 @@ export function evaluateAdminAddMemberEmail({
   emailOwner,
   hasLiveInvite,
   hasPendingVerificationForOther = false,
+  newEmailIsPlatformAdmin = false,
 }: AdminAddMemberEmailInput): string | null {
   // Kapsam yalnız EKLEME: mevcut e-postayı değiştirmek ayrı bir akış.
   if (target.email) return MEMBER_EMAIL_ALREADY_SET
+  if (newEmailIsPlatformAdmin) return ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS
   if (emailOwner) return adminMemberEmailConflictMessage(emailOwner.workshopId, workshopId)
   // Davet kabul edilince aynı adresle ikinci bir hesap açılmaya çalışılırdı.
   if (hasLiveInvite) return ADMIN_MEMBER_EMAIL_PENDING_INVITE
@@ -78,6 +85,7 @@ export type AdminChangeMemberEmailInput = {
   emailOwner: { id: string; workshopId: string } | null
   hasLiveInvite: boolean
   hasPendingVerificationForOther?: boolean
+  newEmailIsPlatformAdmin?: boolean
 }
 
 /**
@@ -92,10 +100,12 @@ export function evaluateAdminChangeMemberEmail({
   emailOwner,
   hasLiveInvite,
   hasPendingVerificationForOther = false,
+  newEmailIsPlatformAdmin = false,
 }: AdminChangeMemberEmailInput): string | null {
   if (target.id === actorUserId || target.isPlatformAdmin) return ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN
   if (!target.email) return MEMBER_EMAIL_NOT_SET
   if (newEmail === target.email) return MEMBER_EMAIL_UNCHANGED
+  if (newEmailIsPlatformAdmin) return ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS
   if (emailOwner && emailOwner.id !== target.id) {
     return adminMemberEmailConflictMessage(emailOwner.workshopId, workshopId)
   }
