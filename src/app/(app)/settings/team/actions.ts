@@ -38,11 +38,15 @@ import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import { addMemberEmailSchema } from "@/lib/validations/member-email"
 import {
   evaluateAddMemberEmail,
+  evaluateChangeMemberEmail,
+  evaluateRemoveMemberEmail,
   memberEmailConflictMessage,
   MEMBER_EDIT_FORBIDDEN,
-  MEMBER_EMAIL_ALREADY_SET,
+  MEMBER_EMAIL_CHANGED_MEANWHILE,
   MEMBER_EMAIL_SELF,
 } from "@/lib/member-email-rules"
+import { removeMemberEmail } from "@/lib/member-email-removal"
+import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 import {
   isMemberEmailVerificationExpired,
   MEMBER_EMAIL_PENDING_VERIFICATION,
@@ -412,85 +416,176 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
 }
 
 /**
- * Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekler (#1442).
+ * Yeni adres için doğrulama isteği — ekleme (#1442) ve değiştirme (#1448) ortak
+ * gövdesi. Kapı ve `assertCanManageTeam` çağıranda.
  *
  * #1447: adres DOĞRUDAN `User.email`'e yazılmaz. Bekleyen doğrulama olarak
  * saklanır ve adrese süreli, tek kullanımlık bir bağlantı gider; üye tıklayınca
  * adres hesaba bağlanır. O zamana kadar giriş, şifre sıfırlama ve rol kuralı
- * (BAK-40) adresi görmez. Aynı üyeye yeni istek öncekinin üzerine yazar.
- * Kullanıcı adı ve şifre DOKUNULMAZ.
+ * (BAK-40) adresi görmez — değiştirmede eski adres geçerli kalır. Aynı üyeye
+ * yeni istek öncekinin üzerine yazar. Kullanıcı adı ve şifre DOKUNULMAZ.
  */
+async function requestMemberEmail(
+  actor: { id: string; role: UserRole; workshopId: string },
+  userId: string,
+  email: string,
+  mode: "add" | "change"
+): Promise<Result> {
+  const parsed = addMemberEmailSchema.safeParse({ email })
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Geçersiz e-posta")
+  const normalizedEmail = parsed.data.email
+
+  if (!(await rateLimit(`member-email-verify:${actor.workshopId}`, 10, 15 * 60_000)).allowed) {
+    return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      workshopId: true,
+      role: true,
+      email: true,
+      username: true,
+      firstName: true,
+    },
+  })
+  assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
+
+  const [emailOwner, invite, ws] = await Promise.all([
+    prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, workshopId: true },
+    }),
+    prisma.invite.findUnique({
+      where: { workshopId_email: { workshopId: actor.workshopId, email: normalizedEmail } },
+      select: { status: true, expiresAt: true },
+    }),
+    prisma.workshop.findUnique({ where: { id: actor.workshopId }, select: { name: true } }),
+  ])
+  const hasLiveInvite = invite?.status === "pending" && !isInviteExpired(invite.expiresAt)
+  const targetRule = { id: target!.id, role: target!.role, email: target!.email }
+  const reason =
+    mode === "add"
+      ? evaluateAddMemberEmail({ actor, target: targetRule, emailOwner, hasLiveInvite })
+      : evaluateChangeMemberEmail({
+          actor,
+          target: targetRule,
+          newEmail: normalizedEmail,
+          emailOwner,
+          hasLiveInvite,
+        })
+  if (reason) return fail(reason)
+
+  const requested = await requestMemberEmailVerification({
+    user: {
+      id: target!.id,
+      email: target!.email,
+      firstName: target!.firstName,
+      workshopId: target!.workshopId,
+    },
+    email: normalizedEmail,
+    workshopName: ws?.name ?? "BakimX",
+  })
+  // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
+  if (requested.status === "cooldown") {
+    return fail(`Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.`)
+  }
+  const { delivered } = requested
+
+  await AuditLogAction(
+    actor.workshopId,
+    actor.id,
+    "User",
+    userId,
+    mode === "add" ? "member_email_verification_sent" : "member_email_change_requested",
+    JSON.stringify(
+      mode === "add"
+        ? { email: normalizedEmail, username: target!.username, delivered }
+        : { previousEmail: target!.email, email: normalizedEmail, username: target!.username, delivered }
+    )
+  )
+  revalidateMembers()
+  return { ok: true, emailDelivered: delivered }
+}
+
+/** Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekler (#1442, #1447). */
 export async function addMemberEmailAction(userId: string, email: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
   if (!gate.ok) return gateOkFalse(gate.result)
   const { user } = gate.value
   try {
     assertCanManageTeam(user)
-    const parsed = addMemberEmailSchema.safeParse({ email })
-    if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Geçersiz e-posta")
-    const normalizedEmail = parsed.data.email
+    return await requestMemberEmail(user, userId, email, "add")
+  } catch (e) {
+    return toErr(e, "E-posta eklenemedi")
+  }
+}
 
-    if (!(await rateLimit(`member-email-verify:${user.workshopId}`, 10, 15 * 60_000)).allowed) {
-      return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
-    }
+/**
+ * E-postası olan üyenin adresini değiştirir (#1448). Yeni adres doğrulama
+ * akışından geçer (#1447); üye onaylayana kadar mevcut adres geçerli kalır.
+ * Onayda kullanılmamış şifre sıfırlama bağlantıları ölür, oturumlar sürer.
+ */
+export async function changeMemberEmailAction(userId: string, email: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    return await requestMemberEmail(user, userId, email, "change")
+  } catch (e) {
+    return toErr(e, "E-posta değiştirilemedi")
+  }
+}
 
+/**
+ * Üyenin e-postasını kaldırır (#1448). Yalnız kullanıcı adı olan ve e-posta
+ * zorunlu rolde (BAK-40) OLMAYAN, aktörden düşük rütbeli üyede; üye bundan
+ * sonra kullanıcı adıyla girer. Bekleyen doğrulama ve kullanılmamış şifre
+ * sıfırlama bağlantıları aynı işlemde ölür; açık oturumlar sürer. Kaldırılan
+ * adrese bildirim gider.
+ */
+export async function removeMemberEmailAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
     const target = await prisma.user.findUnique({
       where: { id: userId },
-      select: {
-        id: true,
-        workshopId: true,
-        role: true,
-        email: true,
-        username: true,
-        firstName: true,
-      },
+      select: { id: true, workshopId: true, role: true, email: true, username: true },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-
-    const [emailOwner, invite, ws] = await Promise.all([
-      prisma.user.findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } }),
-      prisma.invite.findUnique({
-        where: { workshopId_email: { workshopId: user.workshopId, email: normalizedEmail } },
-        select: { status: true, expiresAt: true },
-      }),
-      prisma.workshop.findUnique({ where: { id: user.workshopId }, select: { name: true } }),
-    ])
-    const reason = evaluateAddMemberEmail({
+    const reason = evaluateRemoveMemberEmail({
       actor: { id: user.id, role: user.role, workshopId: user.workshopId },
-      target: { id: target!.id, role: target!.role, email: target!.email },
-      emailOwner,
-      hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+      target: { id: target!.id, role: target!.role, email: target!.email, username: target!.username },
     })
     if (reason) return fail(reason)
 
-    const requested = await requestMemberEmailVerification({
-      user: {
-        id: target!.id,
-        email: target!.email,
-        firstName: target!.firstName,
-        workshopId: target!.workshopId,
-      },
-      email: normalizedEmail,
-      workshopName: ws?.name ?? "BakimX",
+    const removedEmail = target!.email!
+    const removed = await removeMemberEmail(prisma, {
+      workshopId: user.workshopId,
+      userId: target!.id,
+      actorUserId: user.id,
+      email: removedEmail,
+      username: target!.username,
+      now: new Date(),
     })
-    // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
-    if (requested.status === "cooldown") {
-      return fail(`Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.`)
-    }
-    const { delivered } = requested
-
-    await AuditLogAction(
-      user.workshopId,
-      user.id,
-      "User",
-      userId,
-      "member_email_verification_sent",
-      JSON.stringify({ email: normalizedEmail, username: target!.username, delivered })
-    )
     revalidateMembers()
-    return { ok: true, emailDelivered: delivered }
+    if (!removed.ok) return fail(removed.error)
+    // Kaldırılan adrese bildirim: kayıttan SONRA, en-iyi-çaba (fırlatmaz);
+    // sonucu ayrı denetim satırına düşer. Gönderim hatası kaldırmayı geri almaz.
+    await sendMemberEmailChangeNotice({
+      kind: "removed",
+      to: removedEmail,
+      workshopId: user.workshopId,
+      targetUserId: target!.id,
+      actorUserId: user.id,
+    })
+    return { ok: true }
   } catch (e) {
-    return toErr(e, "E-posta eklenemedi")
+    return toErr(e, "E-posta kaldırılamadı")
   }
 }
 
@@ -537,7 +632,7 @@ export async function resendMemberEmailVerificationAction(userId: string): Promi
     }
     if (result.status === "stale") {
       revalidateMembers()
-      return fail(MEMBER_EMAIL_ALREADY_SET)
+      return fail(MEMBER_EMAIL_CHANGED_MEANWHILE)
     }
     if (result.status === "email_taken") {
       revalidateMembers()
@@ -810,9 +905,12 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
  * E-postasız bir üyenin şifresini sıfırlar: yeni geçici şifre üretilir ve
  * `mustChangePassword` tekrar dolar (BAK-37).
  *
- * Bu yol e-posta davetiyle gelmiş üyeler için KAPALIDIR — onların "şifremi
- * unuttum" akışı var ve panelden şifre üretmek, e-postası olan bir hesabı
- * sahibine haber vermeden devralmanın kısa yolu olurdu.
+ * Bu yol e-postası olan üyeler için KAPALIDIR — onların "şifremi unuttum"
+ * akışı var ve panelden şifre üretmek, e-postası olan bir hesabı sahibine
+ * haber vermeden devralmanın kısa yolu olurdu. E-postayı kaldırmak
+ * (`removeMemberEmailAction`, #1448) bu yolu BİLEREK açar: kullanıcı adıyla
+ * giren üyenin şifresini artık panel sıfırlar. Kaldırma rütbe kapısından geçer
+ * ve kaldırılan adrese bildirim gider — üye habersiz kalmaz.
  */
 export async function resetMemberPasswordAction(userId: string): Promise<CredentialsResult> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))

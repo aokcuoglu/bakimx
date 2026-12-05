@@ -49,6 +49,7 @@ export default async function ConfirmMemberEmailPage({
               email={view.email}
               workshopName={view.workshopName}
               username={view.username}
+              replacesExisting={view.replacesExisting}
             />
           ) : (
             <div className="space-y-6">

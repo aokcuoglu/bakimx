@@ -12,6 +12,7 @@ import {
   passwordResetEmail,
   verifyEmailEmail,
   memberEmailVerificationEmail,
+  memberEmailChangedNoticeEmail,
 } from "./system-emails"
 
 test("workshopApprovedEmail: giriş CTA'sı + 7 gün deneme mesajı", () => {
@@ -252,6 +253,26 @@ test("memberEmailVerificationEmail: ad yoksa düz selamlama kullanılır", () =>
   expect(built.html).toContain("Merhaba,")
 })
 
+test("memberEmailVerificationEmail: değişiklikte adresin değişeceği söylenir, kullanıcı adı cümlesi düşer (#1448)", () => {
+  const built = memberEmailVerificationEmail({
+    verifyUrl: "https://bakimx.com/confirm-email/tok123",
+    workshopName: "Usta Oto",
+    replacesEmail: true,
+  })
+  expect(built.html).toContain("BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor")
+  expect(built.html).toContain("eski adresiniz hesaptan çıkar")
+  expect(built.html).not.toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+  expect(built.html).not.toContain("hesabınıza eklemek istiyor")
+  expect(built.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+})
+
+test("memberEmailVerificationEmail: replacesEmail verilmezse çıktı ekleme diliyle aynı kalır", () => {
+  const base = { verifyUrl: "https://x/y", firstName: "Ali", workshopName: "Usta Oto" }
+  const plain = memberEmailVerificationEmail(base)
+  expect(memberEmailVerificationEmail({ ...base, replacesEmail: false })).toEqual(plain)
+  expect(plain.html).toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+})
+
 test("memberEmailVerificationEmail: varsayılan iş yeri metni, self kullanıcının kendi isteği (#1449)", () => {
   const base = { verifyUrl: "https://bakimx.com/confirm-email/tok123", workshopName: "Usta & Oto" }
   const workshop = memberEmailVerificationEmail(base)
@@ -272,6 +293,42 @@ test("memberEmailVerificationEmail: varsayılan iş yeri metni, self kullanıcı
   expect(self.html).toContain("Bu talebi siz yapmadıysanız")
 })
 
+test("memberEmailVerificationEmail: 2×2 metin — ekleme/değiştirme × iş yeri/kendisi (#1448, #1449)", () => {
+  const base = { verifyUrl: "https://bakimx.com/confirm-email/tok123", workshopName: "Usta Oto" }
+  const cells = {
+    addWorkshop: memberEmailVerificationEmail({ ...base }),
+    addSelf: memberEmailVerificationEmail({ ...base, initiatedBy: "self" }),
+    changeWorkshop: memberEmailVerificationEmail({ ...base, replacesEmail: true }),
+    changeSelf: memberEmailVerificationEmail({ ...base, replacesEmail: true, initiatedBy: "self" }),
+  }
+  const intro = {
+    addWorkshop: "bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor.",
+    addSelf: "iş yerindeki BakimX kullanıcı hesabınıza bu e-posta adresini eklemek istediniz.",
+    changeWorkshop: "BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor.",
+    changeSelf: "iş yerindeki BakimX hesabınızın e-posta adresini bu adresle değiştirmek istediniz.",
+  }
+  for (const [cell, built] of Object.entries(cells) as [keyof typeof cells, (typeof cells)["addSelf"]][]) {
+    expect(built.html).toContain(intro[cell])
+    // Her hücre yalnız kendi giriş cümlesini taşır.
+    for (const [other, text] of Object.entries(intro)) if (other !== cell) expect(built.html).not.toContain(text)
+    expect(built.subject).toBe("BakimX — e-posta adresinizi doğrulayın")
+    expect(built.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+    expect(built.html).toContain("Bu talebi siz yapmadıysanız")
+  }
+  for (const built of [cells.changeWorkshop, cells.changeSelf]) {
+    expect(built.html).toContain("eski adresiniz hesaptan çıkar")
+    expect(built.html).not.toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+  }
+  for (const built of [cells.addWorkshop, cells.addSelf]) {
+    expect(built.html).toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+    expect(built.html).not.toContain("eski adresiniz hesaptan çıkar")
+  }
+  expect(cells.addWorkshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için")
+  expect(cells.addSelf.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına eklemek istediği için")
+  expect(cells.changeWorkshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına bağlamak istediği için")
+  expect(cells.changeSelf.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına bağlamak istediği için")
+})
+
 test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML kaçırılır (#1450)", () => {
   const built = memberEmailAddedBySupportEmail({
     workshopName: "Usta <Oto>",
@@ -285,4 +342,17 @@ test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML ka
   expect(built.html).toContain("Usta &lt;Oto&gt;")
   expect(built.html).toContain("Ali &lt;b&gt;Usta&lt;/b&gt;")
   expect(built.html).not.toContain("<b>Usta</b>")
+})
+
+test("memberEmailChangedNoticeEmail: değişiklik ve kaldırma dili, atölye escape edilir, CTA yok (#1448)", () => {
+  const changed = memberEmailChangedNoticeEmail({ kind: "changed", workshopName: "Usta & <Oto>" })
+  expect(changed.subject).toBe("BakimX — hesabınızın e-posta adresi değiştirildi")
+  expect(changed.html).toContain("Usta &amp; &lt;Oto&gt;</strong> iş yerindeki")
+  expect(changed.html).toContain("Bu adres artık hesabınıza bağlı değil.")
+  expect(changed.html).toContain("iş yerinizin yöneticisiyle hemen iletişime geçin")
+  expect(changed.html).not.toContain("href=")
+  const removed = memberEmailChangedNoticeEmail({ kind: "removed", workshopName: "Usta Oto", firstName: "Ayşe" })
+  expect(removed.subject).toBe("BakimX — e-posta adresiniz hesabınızdan kaldırıldı")
+  expect(removed.html).toContain("Merhaba Ayşe,")
+  expect(removed.html).toContain("bu e-posta adresi kaldırıldı")
 })

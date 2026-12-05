@@ -78,6 +78,12 @@ export type MemberEmailVerificationTx = {
       data: { email: string }
     }): Promise<{ count: number }>
   }
+  passwordResetToken: {
+    updateMany(args: {
+      where: { userId: string; usedAt: null }
+      data: { usedAt: Date }
+    }): Promise<{ count: number }>
+  }
   auditLog: {
     create(args: {
       data: {
@@ -175,6 +181,7 @@ async function deliverVerificationEmail(
     firstName: string | null
     workshopName: string
     workshopId: string
+    replacesEmail: boolean
     initiatedBy?: MemberEmailInitiator
   }
 ): Promise<boolean> {
@@ -182,6 +189,7 @@ async function deliverVerificationEmail(
     verifyUrl: buildMemberEmailVerificationUrl(appUrl(), opts.token),
     firstName: opts.firstName ?? undefined,
     workshopName: opts.workshopName,
+    replacesEmail: opts.replacesEmail,
     initiatedBy: opts.initiatedBy ?? "workshop",
   })
   try {
@@ -273,6 +281,7 @@ export async function requestMemberEmailVerification(
     firstName: opts.user.firstName,
     workshopName: opts.workshopName,
     workshopId: opts.user.workshopId,
+    replacesEmail: opts.user.email !== null,
     initiatedBy: opts.initiatedBy,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
@@ -329,6 +338,7 @@ export async function resendMemberEmailVerification(
     firstName: row.user.firstName,
     workshopName,
     workshopId: row.user.workshopId,
+    replacesEmail: row.previousEmail !== null,
     initiatedBy: options.initiatedBy,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
@@ -355,6 +365,8 @@ export type MemberEmailVerificationView =
       workshopName: string
       username: string | null
       firstName: string | null
+      /** Hesabın mevcut adresi bu adresle değişecek mi? (Eski adres açıklanmaz, #1448.) */
+      replacesExisting: boolean
     }
 
 /** Doğrulama sayfası için: bağlantı onaylanabilir mi, kime ait? (Yazmaz.) */
@@ -385,11 +397,19 @@ export async function loadMemberEmailVerificationByToken(
     workshopName: row.user.workshop.name,
     username: row.user.username,
     firstName: row.user.firstName,
+    replacesExisting: row.previousEmail !== null,
   }
 }
 
 export type ConfirmMemberEmailResult =
-  | { status: "verified"; userId: string; workshopId: string; email: string }
+  | {
+      status: "verified"
+      userId: string
+      workshopId: string
+      email: string
+      /** Değiştirilen eski adres (ilk eklemede `null`) — eski adrese bildirim için (#1448). */
+      previousEmail: string | null
+    }
   | { status: ConfirmMemberEmailFailure }
 
 /**
@@ -442,6 +462,14 @@ export async function confirmMemberEmailVerification(
         data: { email: row.email },
       })
       if (updated.count === 0) return "stale"
+      // #1448: adres DEĞİŞTİYSE eski adrese gitmiş, kullanılmamış şifre
+      // sıfırlama bağlantıları ölür. İlk eklemede öldürülecek bağlantı yoktur.
+      if (row.previousEmail !== null) {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: row.userId, usedAt: null },
+          data: { usedAt: d.now() },
+        })
+      }
       await tx.memberEmailVerification.deleteMany({ where: { email: row.email } })
       await tx.auditLog.create({
         data: {
@@ -450,7 +478,11 @@ export async function confirmMemberEmailVerification(
           entityType: "User",
           entityId: row.userId,
           action: "member_email_verified",
-          metadataJson: JSON.stringify({ email: row.email, username: row.user.username }),
+          metadataJson: JSON.stringify(
+            row.previousEmail !== null
+              ? { email: row.email, previousEmail: row.previousEmail, username: row.user.username }
+              : { email: row.email, username: row.user.username }
+          ),
         },
       })
       return "verified"
@@ -463,5 +495,11 @@ export async function confirmMemberEmailVerification(
     throw e
   }
   if (outcome !== "verified") return { status: outcome }
-  return { status: "verified", userId: row.userId, workshopId: row.user.workshopId, email: row.email }
+  return {
+    status: "verified",
+    userId: row.userId,
+    workshopId: row.user.workshopId,
+    email: row.email,
+    previousEmail: row.previousEmail,
+  }
 }

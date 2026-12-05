@@ -30,7 +30,8 @@ type UserRow = {
 }
 type Row = Omit<StoredMemberEmailVerification, "user">
 type Audit = Parameters<MemberEmailVerificationTx["auditLog"]["create"]>[0]["data"]
-type State = { users: UserRow[]; rows: Row[]; audits: Audit[] }
+type ResetToken = { userId: string; usedAt: Date | null }
+type State = { users: UserRow[]; rows: Row[]; audits: Audit[]; tokens: ResetToken[] }
 
 const P2002 = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["email"] } })
 
@@ -47,10 +48,15 @@ function matches(row: Row, where: Record<string, unknown>, now: Date): boolean {
 }
 
 function fakeDb(
-  initial: { users: UserRow[]; rows?: Row[] },
+  initial: { users: UserRow[]; rows?: Row[]; tokens?: ResetToken[] },
   hooks: { userUpdateError?: unknown; auditError?: unknown; beforeTransaction?: (s: State) => void } = {}
 ) {
-  const state: State = { users: initial.users.map((u) => ({ ...u })), rows: [...(initial.rows ?? [])], audits: [] }
+  const state: State = {
+    users: initial.users.map((u) => ({ ...u })),
+    rows: [...(initial.rows ?? [])],
+    audits: [],
+    tokens: (initial.tokens ?? []).map((t) => ({ ...t })),
+  }
   let nextId = 1
   const now = new Date()
 
@@ -85,6 +91,13 @@ function fakeDb(
         return { count: 1 }
       },
     },
+    passwordResetToken: {
+      async updateMany({ where, data }) {
+        const hit = state.tokens.filter((t) => t.userId === where.userId && t.usedAt === null)
+        for (const t of hit) t.usedAt = data.usedAt
+        return { count: hit.length }
+      },
+    },
     auditLog: {
       async create({ data }) {
         if (hooks.auditError) throw hooks.auditError
@@ -104,6 +117,7 @@ function fakeDb(
         state.users = snapshot.users
         state.rows = snapshot.rows
         state.audits = snapshot.audits
+        state.tokens = snapshot.tokens
         throw e
       }
     },
@@ -286,12 +300,14 @@ describe("onay", () => {
       workshopName: "Usta Oto",
       username: "ali",
       firstName: "Ali",
+      replacesExisting: false,
     })
     expect(await confirmMemberEmailVerification(token, deps)).toEqual({
       status: "verified",
       userId: "u1",
       workshopId: "w1",
       email: "ali@ornek.com",
+      previousEmail: null,
     })
     expect(state.users.find((u) => u.id === "u1")!.email).toBe("ali@ornek.com")
     expect(state.rows).toHaveLength(0)
@@ -397,6 +413,130 @@ describe("onay", () => {
     await expect(confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).rejects.toThrow("db down")
     expect(state.users.find((u) => u.id === "u1")!.email).toBeNull()
     expect(state.rows).toHaveLength(1)
+  })
+})
+
+describe("e-posta değiştirme (#1448)", () => {
+  const ayse: UserRow = {
+    id: "u3",
+    email: "eski@ornek.com",
+    username: null,
+    firstName: "Ayşe",
+    workshopId: "w1",
+    workshopName: "Usta Oto",
+  }
+  const ayseTarget = { id: "u3", email: "eski@ornek.com", firstName: "Ayşe", workshopId: "w1" }
+  const earlier = new Date(Date.now() - 60_000)
+
+  async function changeRequested(opts: { ok?: boolean } = {}) {
+    const fake = fakeDb({
+      users: [ayse, ali],
+      tokens: [
+        { userId: "u3", usedAt: null },
+        { userId: "u3", usedAt: earlier },
+        { userId: "u1", usedAt: null },
+      ],
+    })
+    const mail = fakeSend(opts.ok ?? true)
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send: mail.send }
+    const result = await requestMemberEmailVerification(
+      { user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto" },
+      deps
+    )
+    return { ...fake, ...mail, deps, result }
+  }
+
+  test("istek mevcut adresi previousEmail olarak saklar; adres değişmez, posta değişiklik dilini taşır", async () => {
+    const { state, sent, result } = await changeRequested()
+    expect(result).toEqual({ status: "sent", delivered: true })
+    expect(state.rows[0]).toMatchObject({ userId: "u3", email: "yeni@ornek.com", previousEmail: "eski@ornek.com" })
+    expect(state.users.find((u) => u.id === "u3")!.email).toBe("eski@ornek.com")
+    expect(sent[0].to).toBe("yeni@ornek.com")
+    expect(sent[0].html).toContain("e-posta adresini bu adresle değiştirmek istiyor")
+    // Eski adres yeni adrese giden postada açıklanmaz.
+    expect(sent[0].html).not.toContain("eski@ornek.com")
+  })
+
+  test("yeniden gönderim de değişiklik dilini taşır", async () => {
+    const { deps, sent } = await changeRequested({ ok: false })
+    expect(await resendMemberEmailVerification("u3", "Usta Oto", deps)).toMatchObject({ status: "sent" })
+    expect(sent[1].html).toContain("e-posta adresini bu adresle değiştirmek istiyor")
+  })
+
+  test("doğrulama sayfası değişikliği bildirir ama eski adresi açıklamaz", async () => {
+    const { deps, sent } = await changeRequested()
+    const view = await loadMemberEmailVerificationByToken(tokenFrom(sent[0]), deps)
+    expect(view).toEqual({
+      state: "valid",
+      email: "yeni@ornek.com",
+      workshopName: "Usta Oto",
+      username: null,
+      firstName: "Ayşe",
+      replacesExisting: true,
+    })
+    expect(JSON.stringify(view)).not.toContain("eski@ornek.com")
+  })
+
+  test("onay adresi değiştirir, kullanılmamış sıfırlama bağlantılarını öldürür, denetime önceki adresi yazar", async () => {
+    const { deps, sent, state } = await changeRequested()
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toMatchObject({
+      status: "verified",
+      userId: "u3",
+      email: "yeni@ornek.com",
+      previousEmail: "eski@ornek.com",
+    })
+    expect(state.users.find((u) => u.id === "u3")!.email).toBe("yeni@ornek.com")
+    const [unused, used, other] = state.tokens
+    expect(unused.usedAt).toBeInstanceOf(Date)
+    // Kullanılmış bağlantının damgası ezilmez; başka üyeninkine dokunulmaz.
+    expect(used.usedAt).toBe(earlier)
+    expect(other.usedAt).toBeNull()
+    expect(state.audits).toEqual([
+      {
+        workshopId: "w1",
+        actorUserId: "u3",
+        entityType: "User",
+        entityId: "u3",
+        action: "member_email_verified",
+        metadataJson: JSON.stringify({ email: "yeni@ornek.com", previousEmail: "eski@ornek.com", username: null }),
+      },
+    ])
+  })
+
+  test("ilk eklemenin onayı sıfırlama bağlantılarına dokunmaz; denetim kaydı eskisiyle aynı", async () => {
+    const fake = fakeDb({ users: [ali], tokens: [{ userId: "u1", usedAt: null }] })
+    const mail = fakeSend()
+    const deps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ user: target, email: "ali@ornek.com", workshopName: "Usta Oto" }, deps)
+    expect(mail.sent[0].html).toContain("kullanıcı hesabınıza eklemek istiyor")
+    expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).status).toBe("verified")
+    expect(fake.state.tokens).toEqual([{ userId: "u1", usedAt: null }])
+    expect(fake.state.audits[0].metadataJson).toBe(JSON.stringify({ email: "ali@ornek.com", username: "ali" }))
+  })
+
+  test("istekten beri adres değiştiyse stale: yazılmaz, bağlantılar ölmez", async () => {
+    const { deps, sent, state } = await changeRequested()
+    state.users.find((u) => u.id === "u3")!.email = "arada@ornek.com"
+    expect(await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).toEqual({ status: "stale" })
+    expect(state.users.find((u) => u.id === "u3")!.email).toBe("arada@ornek.com")
+    expect(state.tokens[0].usedAt).toBeNull()
+    expect(state.audits).toEqual([])
+  })
+
+  test("onay işlemi yarışta stale dönerse bağlantılar ölmez (CAS önce)", async () => {
+    const fake = fakeDb(
+      { users: [ayse], tokens: [{ userId: "u3", usedAt: null }] },
+      {
+        beforeTransaction: (s) => {
+          s.users.find((u) => u.id === "u3")!.email = "arada@ornek.com"
+        },
+      }
+    )
+    const mail = fakeSend()
+    const deps = { db: fake.db, send: mail.send }
+    await requestMemberEmailVerification({ user: ayseTarget, email: "yeni@ornek.com", workshopName: "Usta Oto" }, deps)
+    expect(await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).toEqual({ status: "stale" })
+    expect(fake.state.tokens[0].usedAt).toBeNull()
   })
 })
 

@@ -43,6 +43,12 @@ const FIELD_LABELS: Record<string, string> = {
   // ve doğrulaması (`member_email_verification_*`, `member_email_verified`, #1447).
   email: "E-posta",
   username: "Kullanıcı adı",
+  // E-posta değişikliği ve kaldırma (`member_email_change_requested`,
+  // `member_email_removed`, onayda `member_email_verified`, #1448).
+  previousEmail: "Önceki e-posta",
+  // Eski adrese bildirim türü (`member_email_change_notice`, #1448; OCR kayıtlarında da
+  // geçer, bu yüzden genel ad); `sent` aşağıda.
+  kind: "Tür",
   // Sahip bildirimi sonucu (`workshop_user_email_notice`, #1450).
   recipients: "Alıcı sayısı",
   sent: "Gönderilen",
@@ -206,6 +212,11 @@ const SUBSCRIPTION_STATUS_LABELS: Record<string, string> = {
 }
 
 const BILLING_CYCLE_LABELS: Record<string, string> = { monthly: "Aylık", yearly: "Yıllık" }
+/** `member_email_change_notice` (#1448): eski adrese giden bildirimin türü. */
+const MEMBER_EMAIL_NOTICE_KIND_LABELS: Record<string, string> = {
+  changed: "E-posta değiştirildi",
+  removed: "E-posta kaldırıldı",
+}
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -296,6 +307,10 @@ export function formatAuditValue(value: unknown, key = "", names?: AuditNames): 
 
   if (/(?:^|\.)cycle$/.test(key) && typeof value === "string" && value in BILLING_CYCLE_LABELS) {
     return BILLING_CYCLE_LABELS[value]
+  }
+
+  if (/(?:^|\.)kind$/.test(key) && typeof value === "string" && value in MEMBER_EMAIL_NOTICE_KIND_LABELS) {
+    return MEMBER_EMAIL_NOTICE_KIND_LABELS[value]
   }
 
   // Bekleyen dönem sonu iptali (`admin_addon_cancellation_cleared`, #1174): anahtar ve durum okunur adla.

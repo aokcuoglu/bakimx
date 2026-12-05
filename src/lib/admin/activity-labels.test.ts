@@ -30,6 +30,13 @@ test("üye e-postası doğrulama kayıtları Türkçe etiketlenir (#1447)", () =
   expect(communicationSubjectLabel("email", "member_email_verification")).toBe("E-posta · Üye E-posta Doğrulama")
 })
 
+test("üye e-postası değiştirme ve kaldırma kayıtları Türkçe etiketlenir (#1448)", () => {
+  expect(auditActionLabel("member_email_change_requested")).toBe("Ekip üyesi için e-posta değişikliği istendi")
+  expect(auditActionLabel("member_email_removed")).toBe("Ekip üyesinin e-postası kaldırıldı")
+  expect(auditActionLabel("member_email_change_notice")).toBe("Üyenin eski e-posta adresine bildirim gönderildi")
+  expect(communicationSubjectLabel("email", "member_email_change_notice")).toBe("E-posta · Üye E-posta Değişikliği Bildirimi")
+})
+
 test("self-servis şube kapatma denetim kaydı Türkçe etiketlenir (#1176)", () => {
   expect(auditActionLabel("branch_closed")).toBe("Şube kapatıldı")
   expect(auditActionLabel("branch_reopened")).toBe("Şube yeniden açıldı")

@@ -12,7 +12,7 @@ import {
   MEMBER_EMAIL_VERIFICATION_TTL_DAYS,
   type AddMemberEmailFormValues,
 } from "@/lib/validations/member-email"
-import { addMemberEmailAction } from "@/app/(app)/settings/team/actions"
+import { addMemberEmailAction, changeMemberEmailAction } from "@/app/(app)/settings/team/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -26,11 +26,20 @@ import {
 } from "@/components/ui/dialog"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 
-export type AddMemberEmailTarget = { id: string; name: string; username: string | null }
+export type AddMemberEmailTarget = {
+  id: string
+  name: string
+  username: string | null
+  email: string | null
+  /** Bekleyen bir doğrulama var mı? ("Farklı adres gir" — yeni istek onu değiştirir.) */
+  hasPending?: boolean
+}
 
 /**
  * Kullanıcı adıyla açılmış üyeye e-posta ekleme penceresi (#1442). Adres
  * doğrudan hesaba yazılmaz; doğrulama bağlantısı gönderilir (#1447).
+ * `mode="change"`: e-postası olan üyenin adresini değiştirir (#1448); üye
+ * onaylayana kadar mevcut adres (`currentEmail`) geçerli kalır.
  *
  * Açıklık (`open`) ile hedef üye (`member`) ayrı tutulur: kapanırken üye bilgisi
  * yerinde kalır, kapanış animasyonu boş içerikle oynamaz. Çağrı yeri her açılışta
@@ -41,11 +50,15 @@ export function AddMemberEmailDialog({
   member,
   onClose,
   onAdded,
+  mode = "add",
+  currentEmail,
 }: {
   open: boolean
   member: AddMemberEmailTarget | null
   onClose: () => void
   onAdded: () => void
+  mode?: "add" | "change"
+  currentEmail?: string
 }) {
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
@@ -64,7 +77,10 @@ export function AddMemberEmailDialog({
     setLockReason(undefined)
     startTransition(async () => {
       try {
-        const res = await addMemberEmailAction(member.id, values.email)
+        const res =
+          mode === "change"
+            ? await changeMemberEmailAction(member.id, values.email)
+            : await addMemberEmailAction(member.id, values.email)
         if (!res.ok) {
           setError(res.error || GENERIC_ACTION_ERROR)
           setErrorCode(res.code)
@@ -97,12 +113,22 @@ export function AddMemberEmailDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>E-posta ekle</DialogTitle>
-          <DialogDescription>
-            {member?.name} için girdiğiniz adrese doğrulama bağlantısı gönderilir; üye tıklayınca
-            adres hesabına bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir,
-            kullanıcı adıyla girişi değişmez.
-          </DialogDescription>
+          <DialogTitle>{mode === "change" ? "E-postayı değiştir" : "E-posta ekle"}</DialogTitle>
+          {mode === "change" ? (
+            <DialogDescription>
+              {member?.name} için yeni adrese doğrulama bağlantısı gönderilir; bağlantı{" "}
+              {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir. Üye onaylayana kadar mevcut adres
+              {currentEmail ? <> (<span className="break-all">{currentEmail}</span>)</> : null} geçerli
+              kalır.
+              {member?.hasPending ? " Bekleyen önceki değişiklik isteği bununla değiştirilir." : null}
+            </DialogDescription>
+          ) : (
+            <DialogDescription>
+              {member?.name} için girdiğiniz adrese doğrulama bağlantısı gönderilir; üye tıklayınca
+              adres hesabına bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir,
+              kullanıcı adıyla girişi değişmez.
+            </DialogDescription>
+          )}
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
@@ -123,7 +149,7 @@ export function AddMemberEmailDialog({
               name="email"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>E-posta</FormLabel>
+                  <FormLabel>{mode === "change" ? "Yeni e-posta" : "E-posta"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}

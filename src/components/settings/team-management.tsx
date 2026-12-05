@@ -18,6 +18,7 @@ import {
   RotateCw,
   X,
   TriangleAlert,
+  MailX,
 } from "lucide-react"
 import type { UserRole } from "@prisma/client"
 import { PLAN_LABELS, PLAN_SEATS, type PlanTier } from "@/lib/plan"
@@ -34,6 +35,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,7 +70,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_RANK, rolesUpTo } from "@/lib/roles"
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_RANK, roleRequiresEmail, rolesUpTo } from "@/lib/roles"
+import { canEditMemberEmail } from "@/lib/member-email-rules"
 import { typedResolver } from "@/lib/validations/resolver"
 import { inviteMemberSchema, type InviteMemberFormValues } from "@/lib/validations/settings"
 import {
@@ -72,6 +84,7 @@ import {
   setMemberActiveAction,
   resendMemberEmailVerificationAction,
   cancelMemberEmailVerificationAction,
+  removeMemberEmailAction,
 } from "@/app/(app)/settings/team/actions"
 import { AddLocalMemberForm } from "@/components/settings/add-local-member-form"
 import {
@@ -203,6 +216,9 @@ export function TeamManagement({
   const [emailTarget, setEmailTarget] = useState<AddMemberEmailTarget | null>(null)
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailSession, setEmailSession] = useState(0)
+  /** E-postası kaldırılacak üye (#1448); aynı hedef/açıklık deseni. */
+  const [removeTarget, setRemoveTarget] = useState<TeamMember | null>(null)
+  const [removeOpen, setRemoveOpen] = useState(false)
   const [lastInviteUrl, setLastInviteUrl] = useState("")
   const [copied, setCopied] = useState(false)
   const [query, setQuery] = useState("")
@@ -285,7 +301,13 @@ export function TeamManagement({
 
   function openEmailDialog(m: TeamMember) {
     clearError()
-    setEmailTarget({ id: m.id, name: memberName(m), username: m.username })
+    setEmailTarget({
+      id: m.id,
+      name: memberName(m),
+      username: m.username,
+      email: m.email,
+      hasPending: Boolean(m.pendingEmail),
+    })
     setEmailSession((n) => n + 1)
     setEmailOpen(true)
   }
@@ -550,6 +572,9 @@ export function TeamManagement({
           return true
         }).map((m) => {
           const manageable = canManageMember(m)
+          // E-posta değiştirme/kaldırma daha sıkı: hedef kesinlikle düşük rütbede
+          // olmalı, eşit rütbede yalnız yönetici (#1448; sunucu kuralıyla aynı).
+          const emailEditable = canEditMemberEmail(currentUserRole, m.role)
           const isSelf = m.id === currentUserId
           const initial = memberName(m).slice(0, 1).toLocaleUpperCase("tr")
           return (
@@ -583,7 +608,14 @@ export function TeamManagement({
                         m.pendingEmail.expired ? "text-warning-strong" : "text-muted-foreground",
                       )}
                     >
-                      {m.pendingEmail.expired ? "Doğrulama süresi doldu" : "Doğrulama bekleniyor"} · {m.pendingEmail.email}
+                      {m.email
+                        ? m.pendingEmail.expired
+                          ? "Yeni adres doğrulamasının süresi doldu"
+                          : "Yeni adres doğrulama bekliyor"
+                        : m.pendingEmail.expired
+                          ? "Doğrulama süresi doldu"
+                          : "Doğrulama bekleniyor"}{" "}
+                      · {m.pendingEmail.email}
                     </span>
                   ) : null}
                 </div>
@@ -623,7 +655,7 @@ export function TeamManagement({
                       </DropdownMenuSub>
                     ) : null}
                     <DropdownMenuSeparator />
-                    {!m.email && m.pendingEmail ? (
+                    {m.pendingEmail ? (
                       <>
                         <DropdownMenuItem
                           disabled={isPending}
@@ -639,21 +671,41 @@ export function TeamManagement({
                         >
                           <RotateCw className="size-3.5" /> Doğrulamayı yeniden gönder
                         </DropdownMenuItem>
-                        <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
-                          <Mail className="size-3.5" /> Farklı adres gir
-                        </DropdownMenuItem>
+                        {!m.email || emailEditable ? (
+                          <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
+                            <Mail className="size-3.5" /> Farklı adres gir
+                          </DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuItem
                           disabled={isPending}
                           onClick={() =>
                             run(
                               () => cancelMemberEmailVerificationAction(m.id),
-                              () => toast.success("Doğrulama iptal edildi"),
+                              () => toast.success(m.email ? "Değişiklik iptal edildi" : "Doğrulama iptal edildi"),
                             )
                           }
                         >
-                          <X className="size-3.5" /> Doğrulamayı iptal et
+                          <X className="size-3.5" /> {m.email ? "Değişikliği iptal et" : "Doğrulamayı iptal et"}
                         </DropdownMenuItem>
                       </>
+                    ) : null}
+                    {m.email && !m.pendingEmail && emailEditable ? (
+                      <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
+                        <Mail className="size-3.5" /> E-postayı değiştir
+                      </DropdownMenuItem>
+                    ) : null}
+                    {m.email && m.username && !m.pendingEmail && emailEditable && !roleRequiresEmail(m.role) ? (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={isPending}
+                        onClick={() => {
+                          clearError()
+                          setRemoveTarget(m)
+                          setRemoveOpen(true)
+                        }}
+                      >
+                        <MailX className="size-3.5" /> E-postayı kaldır
+                      </DropdownMenuItem>
                     ) : null}
                     {!m.email && !m.pendingEmail ? (
                       <DropdownMenuItem onClick={() => openEmailDialog(m)}>
@@ -777,7 +829,46 @@ export function TeamManagement({
             setEmailOpen(false)
             router.refresh()
           }}
+          mode={emailTarget?.email ? "change" : "add"}
+          currentEmail={emailTarget?.email ?? undefined}
         />
+        <AlertDialog
+          open={removeOpen && removeTarget !== null}
+          onOpenChange={(next) => {
+            if (!next && !isPending) setRemoveOpen(false)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>E-postayı kaldır</AlertDialogTitle>
+              <AlertDialogDescription>
+                <span className="break-all">{removeTarget ? memberName(removeTarget) : ""}</span> için{" "}
+                <span className="break-all">{removeTarget?.email}</span> kaldırılsın mı? Üye bundan
+                sonra yalnız kullanıcı adıyla (<span className="break-all">{removeTarget?.username}</span>)
+                giriş yapar; şifresi değişmez.
+                “Şifremi unuttum” kullanamaz, şifresini siz sıfırlarsınız.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={isPending}>Vazgeç</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={isPending}
+                onClick={() => {
+                  if (!removeTarget) return
+                  const id = removeTarget.id
+                  setRemoveOpen(false)
+                  run(
+                    () => removeMemberEmailAction(id),
+                    () => toast.success("E-posta kaldırıldı"),
+                  )
+                }}
+              >
+                E-postayı kaldır
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   )
