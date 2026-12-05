@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Check, Copy, Info } from "lucide-react"
 import { toast } from "sonner"
+import { AccountEmailSection, type AccountPendingEmail } from "@/components/account/account-email-section"
 import { AccountPasswordForm } from "@/components/account/account-password-form"
 import { AccountProfileForm } from "@/components/account/account-profile-form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -23,6 +24,8 @@ export function AccountProfilePanel({
   username,
   roleLabel,
   workshopName,
+  pendingEmail,
+  canAddEmail,
 }: {
   firstName: string
   lastName: string
@@ -30,6 +33,10 @@ export function AccountProfilePanel({
   username: string | null
   roleLabel: string
   workshopName: string | null
+  /** #1449: e-postasız hesapta bekleyen doğrulama (yoksa null). */
+  pendingEmail: AccountPendingEmail | null
+  /** #1449: kullanıcı kendi e-postasını ekleyebilir mi (e-postasız ve destek oturumu değil). */
+  canAddEmail: boolean
 }) {
   const identity = email || username || ""
   const [copied, setCopied] = useState(false)
@@ -86,6 +93,8 @@ export function AccountProfilePanel({
             </div>
           </div>
         ) : null}
+
+        {email ? null : <AccountEmailSection pendingEmail={pendingEmail} canAddEmail={canAddEmail} />}
       </section>
 
       <section aria-labelledby="password-heading" className="space-y-5">
