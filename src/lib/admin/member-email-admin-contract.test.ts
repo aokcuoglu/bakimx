@@ -35,15 +35,18 @@ test("konsoldan e-posta ekleme: yazım+denetim tek işlemde, bildirim işlem son
   expect(fn).toContain("writeAdminMemberEmail(prisma")
   expect(fn).not.toContain("prisma.user.update")
   const write = fn.indexOf("writeAdminMemberEmail(")
-  const notify = fn.indexOf("notifyOwnersMemberEmailAdded(")
+  // Sahip bildirimi ve denetim satırı paylaşılan yardımcıdan geçer (#1474); yazımdan sonra.
+  const notify = fn.indexOf("recordOwnerEmailNotice(")
   expect(notify).toBeGreaterThan(write)
-  // Bildirim try/catch içinde: hata yöneticiye "başarısız" dönmez, yazım zaten kalıcı.
-  expect(fn.lastIndexOf("try {", notify)).toBeGreaterThan(write)
-  expect(fn.indexOf("} catch", notify)).toBeGreaterThan(notify)
-  // Bildirim sonucu ayrı denetim satırına düşer; tespit kontrolü sessiz kalmaz.
-  const noticeAudit = fn.indexOf('"workshop_user_email_notice"')
-  expect(noticeAudit).toBeGreaterThan(notify)
-  expect(fn).toContain("console.error(")
+  expect(fn).toContain('kind: "added"')
+  expect(fn).toContain("notifyOwnersMemberEmailAdded(")
+  expect(fn).not.toContain('"workshop_user_email_notice"')
+  // Yardımcı bildirimi try/catch içinde yapar, sonucu denetime yazar ve sessiz kalmaz.
+  const recorder = fnBody(actions(), "async function recordOwnerEmailNotice")
+  expect(recorder.indexOf("} catch")).toBeGreaterThan(recorder.indexOf("await send()"))
+  expect(recorder.indexOf('"workshop_user_email_notice"')).toBeGreaterThan(recorder.indexOf("await send()"))
+  expect(recorder).toContain('kind: i.kind')
+  expect(recorder).toContain("console.error(")
 
   const helper = read("src/lib/admin/member-email-write.ts")
   expect(helper).toContain("$transaction(")
@@ -119,4 +122,22 @@ test("e-posta maddeleri sunucunun reddettiği durumda kapalı; gerekçe maddenin
   // Gerekçe devre dışı maddenin içinde değil (opacity-50 kontrastı düşürür) ve tek kez basılır.
   expect(ui).toContain('<p id={emailReasonId} className="px-2 py-1.5 text-xs text-muted-foreground">{removeBlock}</p>')
   expect(ui.match(/\{removeBlock\}/g)?.length).toBe(1)
+})
+
+test("platform yöneticisi adresi ekleme ve değiştirmede yazımdan önce reddedilir (#1474)", () => {
+  const src = actions()
+  expect(src).toContain('from "@/lib/admin/platform-admin-address"')
+  const helper = read("src/lib/admin/platform-admin-address.ts")
+  expect(helper).toContain("isAdminEmail(email)")
+  expect(helper).toContain('mode: "insensitive"')
+  expect(helper).toContain("platformAdmin: { isNot: null }")
+  for (const [name, evaluate, write] of [
+    ["addWorkshopUserEmail", "evaluateAdminAddMemberEmail(", "writeAdminMemberEmail("],
+    ["changeWorkshopUserEmail", "evaluateAdminChangeMemberEmail(", "changeAdminMemberEmail("],
+  ] as const) {
+    const fn = fnBody(src, `export async function ${name}`)
+    expect(fn).toContain("newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail)")
+    expect(fn.indexOf("isPlatformAdminAddress(")).toBeLessThan(fn.indexOf(write))
+    expect(fn.indexOf(evaluate)).toBeLessThan(fn.indexOf(write))
+  }
 })

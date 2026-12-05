@@ -9,6 +9,7 @@ import {
 import {
   ADMIN_MEMBER_EMAIL_OTHER_ACCOUNT,
   ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN,
+  ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS,
   ADMIN_MEMBER_EMAIL_PENDING_INVITE,
   ADMIN_MEMBER_EMAIL_PENDING_VERIFICATION,
   ADMIN_MEMBER_EMAIL_SAME_WORKSHOP,
@@ -143,4 +144,26 @@ test("kaldırma: platform yöneticisi, e-postasız, kullanıcı adsız ve e-post
   expect(evaluateAdminRemoveMemberEmail({ ...remove, target: { ...remove.target, role: "manager" } })).toBe(
     memberEmailRemoveRoleMessage("manager"),
   )
+})
+
+test("platform yöneticisi adresi eklemede reddedilir; normal adres geçer (#1474)", () => {
+  expect(evaluateAdminAddMemberEmail({ ...base, newEmailIsPlatformAdmin: true })).toBe(
+    ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS,
+  )
+  expect(evaluateAdminAddMemberEmail({ ...base, newEmailIsPlatformAdmin: false })).toBeNull()
+})
+
+test("platform yöneticisi adresi değiştirmede reddedilir; normal adres geçer (#1474)", () => {
+  const input = {
+    workshopId: "w1",
+    actorUserId: "actor",
+    target: { id: "u1", email: "old@x.com", isPlatformAdmin: false },
+    newEmail: "new@x.com",
+    emailOwner: null,
+    hasLiveInvite: false,
+  }
+  expect(evaluateAdminChangeMemberEmail({ ...input, newEmailIsPlatformAdmin: true })).toBe(
+    ADMIN_MEMBER_EMAIL_PLATFORM_ADMIN_ADDRESS,
+  )
+  expect(evaluateAdminChangeMemberEmail(input)).toBeNull()
 })

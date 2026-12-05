@@ -57,6 +57,7 @@ import {
   evaluateAdminChangeMemberEmail,
   evaluateAdminRemoveMemberEmail,
 } from "@/lib/admin/member-email"
+import { isPlatformAdminAddress } from "@/lib/admin/platform-admin-address"
 import { changeAdminMemberEmail, writeAdminMemberEmail } from "@/lib/admin/member-email-write"
 import {
   notifyOwnersMemberEmailAdded,
@@ -1082,6 +1083,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   ])
   const reason = evaluateAdminAddMemberEmail({
     workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
     target: { email: target.email },
     emailOwner,
     hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
@@ -1101,35 +1103,17 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
   // Sahip bildirimi işlem DIŞINDA, kayıttan sonra: e-posta gönderimi geri
   // alınamaz ve uzun sürebilir. Sonucu ayrı bir denetim satırına düşer —
   // tespit kontrolü sessizce başarısız olmasın.
-  const memberLabel =
-    [target.firstName, target.lastName].filter(Boolean).join(" ") || target.username || "Kullanıcı"
-  let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
-  try {
-    notice = await notifyOwnersMemberEmailAdded(prisma, {
-      workshopId,
-      targetUserId: userId,
-      memberLabel,
-      email: normalizedEmail,
-    })
-  } catch (e) {
-    // Bildirim en-iyi-çabadır; adres zaten yazıldı ve denetime düştü.
-    console.error("[addWorkshopUserEmail] owner notice failed:", e instanceof Error ? e.message : e)
-  }
-  if (notice.recipients === 0 || notice.sent < notice.recipients) {
-    console.error("[addWorkshopUserEmail] owner notice not fully delivered", { workshopId, targetUserId: userId, ...notice })
-  }
-  try {
-    await AuditLogAction(
-      workshopId,
-      ctx.user.id,
-      "User",
-      userId,
-      "workshop_user_email_notice",
-      JSON.stringify({ targetUserId: userId, recipients: notice.recipients, sent: notice.sent }),
-    )
-  } catch (e) {
-    console.error("[addWorkshopUserEmail] notice audit failed:", e instanceof Error ? e.message : e)
-  }
+  await recordOwnerEmailNotice(
+    "addWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "added" },
+    () =>
+      notifyOwnersMemberEmailAdded(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        email: normalizedEmail,
+      }),
+  )
 
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
@@ -1141,7 +1125,7 @@ export async function addWorkshopUserEmail(workshopId: string, userId: string, e
  */
 async function recordOwnerEmailNotice(
   tag: string,
-  i: { workshopId: string; actorUserId: string; userId: string; kind: "changed" | "removed" },
+  i: { workshopId: string; actorUserId: string; userId: string; kind: "added" | "changed" | "removed" },
   send: () => Promise<MemberEmailNoticeResult>,
 ): Promise<void> {
   let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
@@ -1213,6 +1197,7 @@ export async function changeWorkshopUserEmail(workshopId: string, userId: string
   ])
   const reason = evaluateAdminChangeMemberEmail({
     workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
     actorUserId: ctx.user.id,
     target: { id: target.id, email: target.email, isPlatformAdmin: target.platformAdmin !== null },
     newEmail: normalizedEmail,
