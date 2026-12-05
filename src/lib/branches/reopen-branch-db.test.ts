@@ -64,8 +64,14 @@ const db = {
           m.isActive === where.isActive &&
           (where.role === undefined || userActive(m.userId)),
       ),
-    count: async ({ where }: { where: { id: IdFilter; workshopId: string; isActive: boolean } }) =>
-      memberships.filter((m) => matchId(m.id, where.id) && m.workshopId === where.workshopId && m.isActive === where.isActive).length,
+    count: async ({ where }: { where: { id?: IdFilter; workshopId: string; role?: string; isActive: boolean } }) =>
+      memberships.filter(
+        (m) =>
+          matchId(m.id, where.id) &&
+          m.workshopId === where.workshopId &&
+          (where.role === undefined || (m.role === where.role && userActive(m.userId))) &&
+          m.isActive === where.isActive,
+      ).length,
     upsert: async ({
       where,
       create,
@@ -182,7 +188,7 @@ beforeEach(() => {
 })
 
 const reopen = (branchId = "b1", restoreAccess = true) =>
-  reopenBranchTx(db as never, { actorUserId: "admin", branchId, restoreAccess, now })
+  reopenBranchTx(db as never, { actorUserId: "admin", source: "admin", branchId, restoreAccess, now })
 const writes = () => ops.filter((op) => op.startsWith("write:"))
 const closedAt = (id: string) => workshops.find((w) => w.id === id)?.closedAt
 
@@ -206,7 +212,15 @@ describe("reopenBranchTx", () => {
 
   test("başarı: closedAt temizlenir, hak kullanımı bir artar, denetim aynı işlemde yazılır", async () => {
     const res = await reopen()
-    expect(res).toEqual({ ok: true, branchName: "Şube b1", usedAfter: 2, limit: 2 })
+    expect(res).toEqual({
+      ok: true,
+      branchName: "Şube b1",
+      usedAfter: 2,
+      limit: 2,
+      accountWorkshopId: "acc",
+      ownerCount: 1,
+      reactivated: { memberships: 1, users: 2 },
+    })
     expect(closedAt("b1")).toBeNull()
     const created = audits.filter((a) => a.action === "branch_reopened")
     expect(created).toHaveLength(1)
@@ -217,6 +231,7 @@ describe("reopenBranchTx", () => {
       usedAfter: 2,
       limit: 2,
       restoreAccess: true,
+      source: "admin",
       sourceAuditId: "audit-closed",
       // Sahip üyeliği önce ayrıca açıldığı için "geri açılan" listesinde değil.
       reactivatedMembershipIds: ["m-staff-b1"],
@@ -224,6 +239,20 @@ describe("reopenBranchTx", () => {
       ownerMembershipUserIds: ["owner"],
       notRestored: { revokedInvites: true },
     })
+  })
+
+  test("CLI: actorUserId null ve source cli denetim kaydına yazılır (#1216)", async () => {
+    const res = await reopenBranchTx(db as never, {
+      actorUserId: null,
+      source: "cli",
+      branchId: "b1",
+      restoreAccess: true,
+      now,
+    })
+    expect(res.ok).toBe(true)
+    const created = audits.find((a) => a.action === "branch_reopened") as A & { actorUserId?: string | null }
+    expect(created.actorUserId).toBeNull()
+    expect(JSON.parse(created.metadataJson as string).source).toBe("cli")
   })
 
   test("geri açma yalnız bu şubenin pasif satırlarına dokunur; yabancı kimlik yok sayılır", async () => {
@@ -346,8 +375,14 @@ describe("getBranchReopenPreview", () => {
       slots: { used: 1, limit: 2, pendingCancel: 0, canCreate: true },
       // m-foreign-id başka şubenin satırı, u-foreign başka şubenin kullanıcısı: sayılmaz.
       restorable: { memberships: 2, users: 2 },
+      activeOwners: 1,
     })
     expect(writes()).toEqual([])
+  })
+
+  test("hesabın aktif sahibi yoksa activeOwners 0 (#1216)", async () => {
+    users[0].isActive = false
+    expect((await getBranchReopenPreview("b1"))?.activeOwners).toBe(0)
   })
 
   test("açık şube için null", async () => {

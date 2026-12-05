@@ -1,5 +1,6 @@
 import type { $Enums, Prisma } from "@prisma/client"
 import { ACQUISITION_SOURCES } from "@/lib/acquisition-sources"
+import type { BranchStatus } from "@/lib/branches/branch-status"
 
 /** Yönetici konsolu iş yeri listesinde bir sayfada gösterilen kayıt sayısı. */
 export const WORKSHOP_PAGE_SIZE = 20
@@ -9,6 +10,7 @@ const MAX_QUERY_LENGTH = 100
 
 const APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const satisfies
   readonly $Enums.WorkshopApprovalStatus[]
+const BRANCH_STATUSES = ["open", "closed"] as const satisfies readonly BranchStatus[]
 const SUBSCRIPTION_STATUSES = ["trialing", "active", "past_due", "canceled"] as const satisfies
   readonly $Enums.SubscriptionStatus[]
 
@@ -35,6 +37,7 @@ export interface WorkshopListSearchParams {
   page?: string
   acquisitionSource?: string
   acquisitionAdvisorId?: string
+  branchStatus?: string
 }
 
 /** Doğrulanmış liste durumu. Sorgu ve bağlantı üretimi yalnız bunu kullanır. */
@@ -45,6 +48,7 @@ export interface WorkshopListQuery {
   page: number
   acquisitionSource: $Enums.AcquisitionSource | null
   acquisitionAdvisorId: string | null
+  branchStatus: BranchStatus | null
 }
 
 function pick<T extends string>(allowed: readonly T[], value: string | undefined): T | null {
@@ -65,12 +69,13 @@ export function parseWorkshopListParams(sp: WorkshopListSearchParams): WorkshopL
     page: Number.isFinite(page) ? Math.max(1, page) : 1,
     acquisitionSource: pick(ACQUISITION_SOURCES, sp.acquisitionSource),
     acquisitionAdvisorId: sp.acquisitionAdvisorId?.trim() || null,
+    branchStatus: pick(BRANCH_STATUSES, sp.branchStatus),
   }
 }
 
 /** Filtre uygulanmış mı — boş sonuç metnini ve "Temizle" düğmesini belirler. */
 export function isWorkshopListFiltered(query: WorkshopListQuery): boolean {
-  return Boolean(query.q || query.approval || query.subscription || query.acquisitionSource || query.acquisitionAdvisorId)
+  return Boolean(query.q || query.approval || query.subscription || query.acquisitionSource || query.acquisitionAdvisorId || query.branchStatus)
 }
 
 /**
@@ -86,6 +91,7 @@ export function buildWorkshopWhere(query: WorkshopListQuery): Prisma.WorkshopWhe
   if (query.subscription) where.subscriptionStatus = query.subscription
   if (query.acquisitionSource) where.acquisitionSource = query.acquisitionSource
   if (query.acquisitionAdvisorId) where.acquisitionAdvisorId = query.acquisitionAdvisorId
+  if (query.branchStatus) where.closedAt = query.branchStatus === "closed" ? { not: null } : null
   if (query.q) {
     where.OR = [
       { name: { contains: query.q, mode: "insensitive" } },
@@ -106,6 +112,7 @@ export function buildWorkshopListHref(query: WorkshopListQuery, page: number = q
   if (query.subscription) qs.set("subscription", query.subscription)
   if (query.acquisitionSource) qs.set("acquisitionSource", query.acquisitionSource)
   if (query.acquisitionAdvisorId) qs.set("acquisitionAdvisorId", query.acquisitionAdvisorId)
+  if (query.branchStatus) qs.set("branchStatus", query.branchStatus)
   if (page > 1) qs.set("page", String(page))
   const search = qs.toString()
   return search ? `/admin/workshops?${search}` : "/admin/workshops"

@@ -14,6 +14,7 @@ import {
   type WorkshopListQuery,
   type WorkshopListSearchParams,
 } from "@/lib/admin-workshop-filters"
+import { BRANCH_STATUS_FILTER_OPTIONS } from "@/lib/branches/branch-status"
 import { ACQUISITION_SOURCE_OPTIONS } from "@/lib/acquisition-sources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -150,6 +151,16 @@ export default async function AdminWorkshopsPage({
             defaultValue={query.subscription ?? ""}
             placeholder="Tümü"
             options={WORKSHOP_SUBSCRIPTION_OPTIONS}
+            className="w-full sm:w-44"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Şube durumu
+          <FilterSelect
+            name="branchStatus"
+            defaultValue={query.branchStatus ?? ""}
+            placeholder="Tümü"
+            options={BRANCH_STATUS_FILTER_OPTIONS}
             className="w-full sm:w-44"
           />
         </label>
