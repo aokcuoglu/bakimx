@@ -432,7 +432,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                   <TableCell className={cn("max-w-48 truncate font-medium", !u.isActive && "text-muted-foreground line-through")}>{u.email ?? u.username ?? "—"}</TableCell>
                   <TableCell><Badge variant="outline" className="bg-muted text-muted-foreground">{ROLE_LABELS[u.role]}</Badge></TableCell>
                   <TableCell><Badge variant={u.isActive ? "success-tint" : "destructive-tint"}>{u.isActive ? "Aktif" : "Pasif"}</Badge></TableCell>
-                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} user={{ id: u.id, email: u.email, isActive: u.isActive, role: u.role }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
+                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} user={{ id: u.id, label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "Kullanıcı", email: u.email, isActive: u.isActive, role: u.role }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>

@@ -27,3 +27,7 @@ test("boş anahtar tire, tanınmayan anahtar ham hâliyle döner", () => {
 test("ek özellik iptali kaldırıldı e-postası Türkçe etiketlenir (#1194)", () => {
   expect(communicationTemplateLabel("addon_cancellation_cleared")).toBe("Ek Özellik İptali Kaldırıldı")
 })
+
+test("destekten üyeye e-posta eklendi bildirimi Türkçe etiketlenir (#1450)", () => {
+  expect(communicationTemplateLabel("member_email_added_by_support")).toBe("Kullanıcıya E-posta Eklendi")
+})
