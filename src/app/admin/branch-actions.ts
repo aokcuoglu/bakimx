@@ -22,6 +22,7 @@ export async function reopenBranch(input: unknown): Promise<ReopenBranchResult> 
     result = await prisma.$transaction((tx) =>
       reopenBranchTx(tx, {
         actorUserId: ctx.user.id,
+        source: "admin",
         branchId: parsed.data.workshopId,
         restoreAccess: parsed.data.restoreAccess,
         now: new Date(),

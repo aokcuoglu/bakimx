@@ -37,7 +37,7 @@ test("closeBranchTx kilitten SONRA sayar ve yazar; denetim kaydı aynı işlemde
 })
 
 test("kullanılan şube hakkı yalnız açık şubelerden sayılır (#1176)", () => {
-  const account = read("src/lib/billing/account.ts")
+  const account = read("src/lib/billing/account-resolve.ts")
   expect(account).toContain("closedAt: true")
   expect(account).toContain("openWorkshopIds: rows.filter((r) => r.closedAt == null).map((r) => r.id)")
 
