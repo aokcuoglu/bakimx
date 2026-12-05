@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import { hashInviteToken, isInviteExpired } from "@/lib/invite"
 import { assertSeatAvailableTx } from "@/lib/rbac"
+import { assertInviterCanStillGrant } from "@/lib/workshop-teams"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 
 type Result = { ok: true } | { ok: false; error: string }
@@ -58,6 +59,10 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
       // multiple invitees accept concurrently and overshoot the seat limit).
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${fresh.workshopId} FOR UPDATE`
 
+      // #1489: hedef ekip, daveti açanın ŞİMDİKİ yetkisine karşı kabul anında
+      // yeniden sınanır (varsayılan ekip davetten sonra değişmiş olabilir).
+      const teamId = await assertInviterCanStillGrant(tx, fresh.workshopId, fresh.createdByUserId, fresh.role)
+
       // A workshop rejected after the invite was sent must not gain a user.
       const ws = await tx.workshop.findUnique({
         where: { id: fresh.workshopId },
@@ -90,6 +95,7 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
       })
       const created = await tx.user.create({
         data: {
+          teamId,
           email: fresh.email,
           password: passwordHash,
           firstName: parsed.data.firstName,

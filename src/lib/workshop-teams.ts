@@ -1,6 +1,7 @@
-import type { UserRole } from "@prisma/client"
+import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
-import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, actorCan, parsePermissions, type Permission } from "@/lib/roles"
+import { UserFacingError } from "@/lib/user-error"
+import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, ROLE_RANK, actorCan, parsePermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
   id: string
@@ -15,6 +16,151 @@ const DEFAULT_NAMES: Record<"manager" | "usta" | "cirak", string> = {
   manager: "Servis danışmanı",
   usta: "Usta",
   cirak: "Çırak",
+}
+
+/** Rolün varsayılan ekibinin adı; ekipsiz kalması gereken rol (`owner`) için `null`. */
+export function defaultTeamNameForRole(role: UserRole): string | null {
+  if (role === "manager") return DEFAULT_NAMES.manager
+  if (role === "usta" || role === "staff") return DEFAULT_NAMES.usta
+  if (role === "cirak") return DEFAULT_NAMES.cirak
+  return null
+}
+
+/**
+ * Rolün varsayılan ekibi ve o rolle gelecek etkin izinler (#1489). Rol değişimi,
+ * yeni yerel üye ve davet bunu kullanır: ekipli üyede etkin yetki ekipten gelir.
+ * `owner` için ya da varsayılan ekip yoksa (silinmiş/yeniden adlandırılmış)
+ * `teamId` null ve izinler statik rol matrisidir. Sorgu atölyeye kapsanır.
+ */
+export async function resolveRoleDestination(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  workshopId: string,
+  role: UserRole,
+): Promise<{ teamId: string | null; permissions: readonly Permission[] }> {
+  const name = defaultTeamNameForRole(role)
+  const team = name
+    ? await tx.workshopTeam.findFirst({
+        where: { workshopId, name },
+        select: { id: true, permissions: true },
+      })
+    : null
+  if (!team) return { teamId: null, permissions: ROLE_PERMISSIONS[role] }
+  return { teamId: team.id, permissions: parsePermissions(team.permissions) }
+}
+
+export async function defaultTeamIdForRole(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  workshopId: string,
+  role: UserRole,
+): Promise<string | null> {
+  return (await resolveRoleDestination(tx, workshopId, role)).teamId
+}
+
+/**
+ * Rol atama/oluşturma kapısı: rolün varsayılan ekibinin (yoksa statik matrisin)
+ * izinleri aktörün yetkisini aşıyorsa fırlatır. Yeni rolün ekibine taşınan üye
+ * o izinleri kazanır. Ekibin id'sini döndürür.
+ */
+export async function assertCanGrantRole(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam">,
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  workshopId: string,
+  role: UserRole,
+): Promise<string | null> {
+  const destination = await resolveRoleDestination(tx, workshopId, role)
+  assertCanGrantTeam(actor, destination.permissions)
+  return destination.teamId
+}
+
+export const INVITE_NO_LONGER_VALID =
+  "Bu davet artık geçerli değil. Yöneticinizden yeni bir davet isteyin."
+
+/**
+ * Davet kabulü kapısı (#1489): davetin hedef ekibi KABUL anında, daveti açanın
+ * ŞİMDİKİ yetkisine karşı yeniden sınanır. Davet anındaki sınama, sonradan
+ * yeniden adlandırılan/silinen varsayılan ekip yüzünden statik rol matrisine
+ * (daha geniş) düşülerek aşılabilirdi. Davet eden sahipse her zaman geçer;
+ * yoksa, pasifse, atölyeden ayrıldıysa ya da hedef izinler artık onu aşıyorsa
+ * `UserFacingError` fırlatır. Workshop kilidi alındıktan sonra, aynı işlemde
+ * çağrılmalı. Hedef ekibin id'sini döndürür.
+ */
+export async function assertInviterCanStillGrant(
+  tx: Pick<Prisma.TransactionClient, "workshopTeam" | "user" | "workshopMembership">,
+  workshopId: string,
+  inviterId: string | null,
+  role: UserRole,
+): Promise<string | null> {
+  if (!inviterId) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  // User.workshopId son etkin şubeyi yansıtır (şube geçişinde yeniden yazılır).
+  // Yansıma eşleşiyorsa kullanıcı rolü + ekibi; değilse etkin üyelik rolü ve
+  // ekipsiz statik matris (auth.ts ile aynı), üyelik yoksa ret.
+  const inviter = await tx.user.findFirst({
+    where: { id: inviterId, isActive: true },
+    select: { role: true, workshopId: true, team: { select: { workshopId: true, permissions: true } } },
+  })
+  if (!inviter) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  let actor: { role: UserRole; teamPermissions: Permission[] | null }
+  if (inviter.workshopId === workshopId) {
+    actor = {
+      role: inviter.role,
+      teamPermissions:
+        inviter.team && inviter.team.workshopId === workshopId
+          ? parsePermissions(inviter.team.permissions)
+          : null,
+    }
+  } else {
+    const membership = await tx.workshopMembership.findFirst({
+      where: { userId: inviterId, workshopId, isActive: true },
+      select: { role: true },
+    })
+    if (!membership) throw new UserFacingError(INVITE_NO_LONGER_VALID)
+    // Ekip ev atölyesine bağlı kalır ve şube geçişinde silinmez; bu atölyenin
+    // ekibiyse etkin yetki oradan gelir, değilse statik matris.
+    actor = {
+      role: membership.role,
+      teamPermissions:
+        inviter.team && inviter.team.workshopId === workshopId
+          ? parsePermissions(inviter.team.permissions)
+          : null,
+    }
+  }
+  const destination = await resolveRoleDestination(tx, workshopId, role)
+  if (destination.permissions.some((permission) => !actorCan(actor, permission))) {
+    throw new UserFacingError(INVITE_NO_LONGER_VALID)
+  }
+  return destination.teamId
+}
+
+/**
+ * Ekip düzenleme kapısı: ekibin mevcut izinleri aktörün yetkisinde olmalı ve
+ * üyelerinden hiçbiri aktörden yüksek rütbeli olmamalı. Aksi halde `team.manage`
+ * taşıyan bir usta müdürlerin ekibini kısabilir/yeniden adlandırabilir.
+ */
+export function assertCanEditTeam(
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  existingPermissions: readonly Permission[],
+  memberRoles: readonly UserRole[],
+): void {
+  if (actor.role === "owner") return
+  for (const memberRole of memberRoles) {
+    if (ROLE_RANK[memberRole] > ROLE_RANK[actor.role]) {
+      throw new UserFacingError("Bu ekipte sizden üst rütbeli üye var; ekibi düzenleyemezsiniz.")
+    }
+  }
+  assertCanGrantTeam(actor, existingPermissions)
+}
+
+/**
+ * Ekibin izinlerinden birini aktör kendisi taşımıyorsa fırlatır: kimse kendi
+ * yetkisini aşan bir yetkiyi ekip aracılığıyla da veremez. Sahip her zaman geçer.
+ */
+export function assertCanGrantTeam(
+  actor: { role: UserRole; teamPermissions?: readonly string[] | null },
+  permissions: readonly Permission[],
+): void {
+  if (permissions.some((permission) => !actorCan(actor, permission))) {
+    throw new UserFacingError("Kendi yetkiniz dışında bir yetki veremezsiniz.")
+  }
 }
 
 async function readTeams(workshopId: string): Promise<WorkshopTeamRecord[]> {

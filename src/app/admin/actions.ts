@@ -31,6 +31,7 @@ import {
 } from "@/lib/password-reset"
 import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
+import { defaultTeamIdForRole } from "@/lib/workshop-teams"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
@@ -1012,7 +1013,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
   }
   await prisma.$transaction(async (tx) => {
     await dropForeignPendingEmailVerification(tx, user.id)
-    await tx.user.update({ where: { id: user.id }, data: { role } })
+    await tx.user.update({ where: { id: user.id }, data: { role, teamId: await defaultTeamIdForRole(tx, workshopId, role) } })
     await syncMembershipRole(tx, { userId: user.id, workshopId, role })
   })
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: user.role, after: role }))
