@@ -41,7 +41,7 @@ export default async function MembersSettingsPage({
             technicianId: true,
             teamId: true,
             team: { select: { name: true } },
-            emailVerification: { select: { email: true, expiresAt: true } },
+            emailVerification: { select: { email: true, previousEmail: true, expiresAt: true } },
           },
           orderBy: { createdAt: "asc" },
         }),
@@ -96,10 +96,12 @@ export default async function MembersSettingsPage({
           technicianId: member.technicianId,
           teamId: member.teamId,
           teamName: member.team?.name ?? null,
-          // #1447: doğrulanmamış adres `email`'de değil, burada bekler. Adresi
-          // zaten doğrulanmış üyede bekleyen satır anlamsızdır, gösterilmez.
+          // #1447: doğrulanmamış adres `email`'de değil, burada bekler. #1448:
+          // e-postası olan üyede bekleyen satır bir DEĞİŞİKLİKTİR. İstekten beri
+          // adresi değişmiş üyenin satırı onaylanamaz (bayat), gösterilmez.
           pendingEmail:
-            member.email || !member.emailVerification
+            !member.emailVerification ||
+            (member.emailVerification.previousEmail ?? null) !== (member.email ?? null)
               ? null
               : {
                   email: member.emailVerification.email,

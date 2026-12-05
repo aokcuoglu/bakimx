@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { clientIpFromHeaders } from "@/lib/auth-login"
 import { CONFIRM_MEMBER_EMAIL_MESSAGES } from "@/lib/member-email-verification"
 import { confirmMemberEmailVerification } from "@/lib/member-email-verification-service"
+import { changeNoticeAfterVerified, sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 
 const bodySchema = z.object({ token: z.string().min(20).max(200) })
 
@@ -15,6 +16,9 @@ const bodySchema = z.object({ token: z.string().min(20).max(200) })
  * hesaba ancak sayfadaki düğmeyle gelen bu POST ile bağlanır. GET ile yazmak
  * e-posta istemcilerinin bağlantı ön-yoklamasında doğrulamayı kendiliğinden
  * tamamlardı. Oturum okunmaz: kanıt token'ın kendisidir.
+ *
+ * #1448: onay bir DEĞİŞİKLİKSE eski adrese bildirim gider — kayıttan sonra,
+ * en-iyi-çaba; gönderim hatası onayı geri almaz (fonksiyon fırlatmaz).
  */
 export async function POST(request: Request) {
   const ip = clientIpFromHeaders(request.headers)
@@ -41,6 +45,9 @@ export async function POST(request: Request) {
   if (result.status !== "verified") {
     return NextResponse.json({ error: CONFIRM_MEMBER_EMAIL_MESSAGES[result.status] }, { status: 400 })
   }
+
+  const notice = changeNoticeAfterVerified(result)
+  if (notice) await sendMemberEmailChangeNotice(notice)
 
   revalidatePath("/settings/members-and-teams/members")
   // #1449: profilden eklenen adres onaylanınca profil sayfası da güncel görünsün.

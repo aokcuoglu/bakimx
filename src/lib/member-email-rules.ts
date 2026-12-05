@@ -1,5 +1,5 @@
 import type { UserRole } from "@prisma/client"
-import { ROLE_RANK } from "@/lib/roles"
+import { ROLE_LABELS, ROLE_RANK, roleRequiresEmail } from "@/lib/roles"
 
 /**
  * Kullanıcı adıyla açılmış üyeye e-posta ekleme kuralları (#1442).
@@ -48,6 +48,89 @@ export function evaluateAddMemberEmail({
   if (emailOwner) return memberEmailConflictMessage(emailOwner.workshopId, actor.workshopId)
   // Davet kabul edilince aynı adresle ikinci bir hesap açılmaya çalışılırdı.
   if (hasLiveInvite) return MEMBER_EMAIL_PENDING_INVITE
+  return null
+}
+
+// ── E-posta değiştirme ve kaldırma (#1448) ────────────────────────────────
+
+export const MEMBER_EMAIL_NOT_SET =
+  "Bu kullanıcının e-posta adresi yok. Önce “E-posta ekle” ile ekleyin."
+export const MEMBER_EMAIL_UNCHANGED = "Yeni adres mevcut adresle aynı."
+export const MEMBER_EMAIL_CHANGED_MEANWHILE =
+  "Üyenin e-posta adresi bu arada değişti. Sayfayı yenileyip tekrar deneyin."
+export const MEMBER_DETAILS_CHANGED_MEANWHILE =
+  "Üye bilgileri bu arada değişti. Sayfayı yenileyip tekrar deneyin."
+export const MEMBER_EMAIL_SELF_EDIT = "Kendi e-postanızı buradan değiştiremezsiniz."
+export const MEMBER_EMAIL_REMOVE_NEEDS_USERNAME =
+  "Bu üyenin kullanıcı adı yok; e-posta kaldırılırsa giriş yapamaz. E-postayı kaldırmak yerine değiştirin."
+
+/**
+ * E-posta değiştirme/kaldırma için rütbe kapısı: hedef aktörden KESİNLİKLE
+ * düşük rütbede olmalı; yalnız iş yeri yöneticisi (owner) eşit rütbede de
+ * işlem yapar. Müdür başka bir müdürün adresini kendi adresiyle değiştirip
+ * "Şifremi unuttum" ile hesabı ele geçiremesin (#1448).
+ */
+export function canEditMemberEmail(actorRole: UserRole, targetRole: UserRole): boolean {
+  return actorRole === "owner" || ROLE_RANK[targetRole] < ROLE_RANK[actorRole]
+}
+
+/** E-posta zorunlu rolde (BAK-40) kaldırma reddi. */
+export function memberEmailRemoveRoleMessage(role: UserRole): string {
+  return `${ROLE_LABELS[role]} rolü için e-posta zorunludur. Önce rolü Usta ya da Çırak yapın.`
+}
+
+export type ChangeMemberEmailInput = {
+  actor: { id: string; role: UserRole; workshopId: string }
+  target: { id: string; role: UserRole; email: string | null }
+  /** Normalize edilmiş yeni adres. */
+  newEmail: string
+  /** Yeni adresi zaten taşıyan kullanıcı (varsa). */
+  emailOwner: { id: string; workshopId: string } | null
+  /** Bu atölyede yeni adrese açılmış, süresi dolmamış bekleyen davet var mı? */
+  hasLiveInvite: boolean
+}
+
+/**
+ * E-postası OLAN üyenin adresini değiştirme kuralları. Yeni adres doğrudan
+ * yazılmaz; #1447 doğrulama akışından geçer, üye onaylayana kadar eski adres
+ * geçerli kalır. Engel varsa Türkçe mesaj, yoksa `null`.
+ */
+export function evaluateChangeMemberEmail({
+  actor,
+  target,
+  newEmail,
+  emailOwner,
+  hasLiveInvite,
+}: ChangeMemberEmailInput): string | null {
+  if (target.id === actor.id) return MEMBER_EMAIL_SELF_EDIT
+  if (!canEditMemberEmail(actor.role, target.role)) return MEMBER_EDIT_FORBIDDEN
+  // E-postasız üyeye adres "E-posta ekle" ile verilir (#1442).
+  if (!target.email) return MEMBER_EMAIL_NOT_SET
+  if (newEmail === target.email) return MEMBER_EMAIL_UNCHANGED
+  if (emailOwner && emailOwner.id !== target.id) {
+    return memberEmailConflictMessage(emailOwner.workshopId, actor.workshopId)
+  }
+  if (hasLiveInvite) return MEMBER_EMAIL_PENDING_INVITE
+  return null
+}
+
+export type RemoveMemberEmailInput = {
+  actor: { id: string; role: UserRole; workshopId: string }
+  target: { id: string; role: UserRole; email: string | null; username: string | null }
+}
+
+/**
+ * E-posta kaldırma kuralları. İki DB CHECK'inin uygulama tarafı ikizi:
+ * `User_identity_present` (e-posta YA DA kullanıcı adı) ve
+ * `User_privileged_role_requires_email` (BAK-40). Davetle gelen (kullanıcı adı
+ * olmayan) üyede kaldırma yok — giriş yolu kalmazdı.
+ */
+export function evaluateRemoveMemberEmail({ actor, target }: RemoveMemberEmailInput): string | null {
+  if (target.id === actor.id) return MEMBER_EMAIL_SELF_EDIT
+  if (!canEditMemberEmail(actor.role, target.role)) return MEMBER_EDIT_FORBIDDEN
+  if (!target.email) return MEMBER_EMAIL_NOT_SET
+  if (!target.username) return MEMBER_EMAIL_REMOVE_NEEDS_USERNAME
+  if (roleRequiresEmail(target.role)) return memberEmailRemoveRoleMessage(target.role)
   return null
 }
 

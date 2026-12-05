@@ -224,3 +224,23 @@ test("acquisitionAdvisorId (before/after) temsilci adıyla çözülür; çözül
   const unresolved = parseAuditMetadata(json, { users: {}, workshops: {}, advisors: {} })
   expect(unresolved.changes.find((c) => c.key === "acquisitionAdvisorId")?.after).toBe("advisor-aaaa-1111")
 })
+
+test("e-posta değişikliği kaydında önceki adres Türkçe etiketle görünür (#1448)", () => {
+  const metadata = parseAuditMetadata(
+    JSON.stringify({ previousEmail: "eski@ornek.com", email: "yeni@ornek.com", username: "ali" }),
+  )
+  expect(metadata.details).toEqual([
+    { key: "previousEmail", label: "Önceki e-posta", value: "eski@ornek.com" },
+    { key: "email", label: "E-posta", value: "yeni@ornek.com" },
+    { key: "username", label: "Kullanıcı adı", value: "ali" },
+  ])
+})
+
+test("eski adrese bildirim kaydı tür ve sonuçla Türkçe görünür (#1448)", () => {
+  const metadata = parseAuditMetadata(JSON.stringify({ kind: "removed", sent: false }))
+  expect(metadata.details).toEqual([
+    { key: "kind", label: "Tür", value: "E-posta kaldırıldı" },
+    { key: "sent", label: "Gönderilen", value: "Hayır" },
+  ])
+  expect(parseAuditMetadata(JSON.stringify({ kind: "changed" })).details[0].value).toBe("E-posta değiştirildi")
+})
