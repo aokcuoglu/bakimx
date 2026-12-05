@@ -2,17 +2,27 @@ import { NextResponse } from "next/server"
 import { gateErrorResponse } from "@/lib/api-errors"
 import { requireAuth } from "@/lib/cashbox/feature-auth"
 import { getCollections, getOpenReceivables, getReceivableAging } from "@/lib/cashbox/queries"
-import { agingCsv, collectionsCsv, receivablesCsv } from "@/lib/cashbox/export-csv"
+import { agingCsv, applyExportLimit, CASHBOX_EXPORT_LIMIT, collectionsCsv, receivablesCsv } from "@/lib/cashbox/export-csv"
 import { collectionPeriodFromSearchParams, resolveCollectionRange } from "@/lib/cashbox/period"
 import { istanbulDayKey } from "@/lib/istanbul-time"
+
+const EXPORT_TYPES = ["collections", "receivables", "aging"] as const
 
 export async function GET(request: Request) {
   try {
     const user = await requireAuth()
     const { searchParams } = new URL(request.url)
-    const type = searchParams.get("type") || "collections"
+    const type = searchParams.get("type")
+
+    if (type !== "collections" && type !== "receivables" && type !== "aging") {
+      return NextResponse.json(
+        { error: `Geçersiz dışa aktarma türü. Geçerli türler: ${EXPORT_TYPES.join(", ")}` },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      )
+    }
 
     let csv = ""
+    let truncated = false
 
     if (type === "collections") {
       const q = searchParams.get("q") || undefined
@@ -27,24 +37,29 @@ export async function GET(request: Request) {
         status,
         rangeStart: range.start,
         rangeEnd: range.end,
-        limit: 5000,
+        limit: CASHBOX_EXPORT_LIMIT + 1,
       })
 
-      csv = collectionsCsv(rows)
+      const limited = applyExportLimit(rows)
+      truncated = limited.truncated
+      csv = collectionsCsv(limited.rows, truncated)
     } else if (type === "receivables") {
-      const receivables = await getOpenReceivables(user.workshopId, 5000)
-      csv = receivablesCsv(receivables)
-    } else if (type === "aging") {
+      const limited = applyExportLimit(await getOpenReceivables(user.workshopId, CASHBOX_EXPORT_LIMIT + 1))
+      truncated = limited.truncated
+      csv = receivablesCsv(limited.rows, truncated)
+    } else {
       const aging = await getReceivableAging(user.workshopId)
       csv = agingCsv(aging)
     }
 
-    return new NextResponse(csv, {
-      headers: {
-        "Content-Type": "text/csv;charset=utf-8",
-        "Content-Disposition": `attachment; filename="bakimx-${type}-${istanbulDayKey(new Date())}.csv"`,
-      },
-    })
+    const headers: Record<string, string> = {
+      "Content-Type": "text/csv;charset=utf-8",
+      "Content-Disposition": `attachment; filename="bakimx-${type}-${istanbulDayKey(new Date())}.csv"`,
+      "Cache-Control": "no-store",
+    }
+    if (truncated) headers["X-Export-Truncated"] = "1"
+
+    return new NextResponse(csv, { headers })
   } catch (error) {
     const gate = gateErrorResponse(error)
     if (gate) return gate
