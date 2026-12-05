@@ -60,5 +60,5 @@ test("sayaçlar süzgeçli listeye gider; uyarı ve e-posta metni sabit (#1216)"
 test("bildirim alıcısı tek sahip tanımından gelir; toast kime gittiğini ayırır (#1466)", () => {
   expect(read("src/lib/admin/branch-reopen-notice.ts")).toContain("resolveBranchReopenRecipient(")
   expect(read("src/app/admin/reopen-branch-button.tsx")).toContain("notifiedTo")
-  expect(read("src/app/admin/branch-actions.ts")).not.toContain("recipient.email")
+  expect(read("src/app/admin/branch-actions.ts")).not.toContain("notice.to")
 })

@@ -24,7 +24,7 @@ function fakeDb(members: Member[]): BranchReopenRecipientDb {
               m.role === args.where.role &&
               m.isActive === args.where.isActive &&
               m.user.isActive === args.where.user.isActive &&
-              m.user.email !== null,
+              (args.where.user.email.not === null ? m.user.email !== null : true),
           )
           .sort((a, b) => a.createdAt - b.createdAt || a.user.createdAt - b.user.createdAt || a.id.localeCompare(b.id))
           .slice(0, args.take)

@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, describeDbTarget, isRealEmailProvider, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -305,56 +305,67 @@ describe("reopen-branch (#1216)", () => {
   })
 
   describe("reopenBranchNotifyLines", () => {
-    const base = { provider: "mock", appUrl: "http://x" }
+    const base = { provider: "mock", appUrl: "http://x", dbUrl: "postgresql://u:secret@db.local:5432/q?sslmode=require" }
+    const failSend = async () => ({ notified: false as const, reason: "x" })
+    const noOwner = async () => ({ email: null, kind: null })
     test("kuru çalıştırma yalnız çözer, göndermez", async () => {
       let resolves = 0
       let sends = 0
+      const printed: string[] = []
       const lines = await reopenBranchNotifyLines(
         { ...base, apply: false },
         {
+          print: (l) => printed.push(l),
           resolve: async () => {
             resolves++
             return { email: "s@x.com", kind: "owner" as const }
           },
           send: async () => {
             sends++
-            return { notified: false as const, reason: "x" }
+            return failSend()
           },
         }
       )
       expect(resolves).toBe(1)
       expect(sends).toBe(0)
       expect(lines).toContain("Bildirim (kuru çalıştırma, gönderilmedi): alıcı s@x.com (iş yeri sahibi)")
-      expect(lines[0]).toBe("Sağlayıcı: mock · APP_URL: http://x (mock: gerçek e-posta gitmez)")
+      expect(printed[0]).toBe("Sağlayıcı: mock · APP_URL: http://x · DB: db.local:5432/q (mock: gerçek e-posta gitmez)")
     })
     test("kuru çalıştırmada alıcı yok", async () => {
-      const lines = await reopenBranchNotifyLines(
-        { ...base, apply: false },
-        { resolve: async () => ({ email: null, kind: null }), send: async () => ({ notified: false as const, reason: "x" }) }
-      )
+      const lines = await reopenBranchNotifyLines({ ...base, apply: false }, { print: () => {}, resolve: noOwner, send: failSend })
       expect(lines).toContain("Bildirim (kuru çalıştırma): alıcı yok")
     })
-    test("uygulamada gönderir", async () => {
+    test("uygulamada sağlayıcı satırı gönderimden ÖNCE basılır; DB hedefi kimlik bilgisi içermez", async () => {
+      const events: string[] = []
       const lines = await reopenBranchNotifyLines(
-        { provider: "resend", appUrl: "http://x", apply: true },
+        { ...base, provider: "resend", apply: true },
         {
-          resolve: async () => ({ email: null, kind: null }),
-          send: async () => ({ notified: true as const, to: "w@x.com", recipientKind: "workshop" as const }),
+          print: (l) => events.push(`print:${l}`),
+          resolve: noOwner,
+          send: async () => {
+            events.push("send")
+            return { notified: true as const, to: "w@x.com", recipientKind: "workshop" as const }
+          },
         }
       )
+      expect(events[0]).toStartWith("print:Sağlayıcı: resend")
+      expect(events[1]).toBe("send")
+      expect(events[0]).not.toContain("mock")
+      for (const secret of ["secret", "u:", "@", "sslmode"]) expect(events[0].replace("@x", "")).not.toContain(secret)
+      expect(events[0]).toContain("DB: db.local:5432/q")
       expect(lines).toContain("Bildirim gönderildi: w@x.com (iş yeri e-postası)")
-      expect(lines[0]).not.toContain("mock")
     })
     test("send_failed ve fırlatma uyarı yazar, fırlatmaz", async () => {
       const failed = await reopenBranchNotifyLines(
         { ...base, apply: true },
-        { resolve: async () => ({ email: null, kind: null }), send: async () => ({ notified: false as const, reason: "send_failed", error: "smtp" }) }
+        { print: () => {}, resolve: noOwner, send: async () => ({ notified: false as const, reason: "send_failed", error: "smtp" }) }
       )
       expect(failed.join("\n")).toContain("UYARI: bildirim gönderilemedi (smtp); yeniden açma geri alınmadı.")
       const thrown = await reopenBranchNotifyLines(
         { ...base, apply: true },
         {
-          resolve: async () => ({ email: null, kind: null }),
+          print: () => {},
+          resolve: noOwner,
           send: async () => {
             throw new Error("boom")
           },
@@ -362,6 +373,20 @@ describe("reopen-branch (#1216)", () => {
       )
       expect(thrown.join("\n")).toContain("UYARI: bildirim gönderilemedi (boom)")
     })
+  })
+
+  test("describeDbTarget yalnız host:port/db; ayrıştırılamazsa ?", () => {
+    expect(describeDbTarget("postgresql://u:p@h:5433/d?x=1")).toBe("h:5433/d")
+    expect(describeDbTarget("postgresql://h/d")).toBe("h/d")
+    expect(describeDbTarget("not a url")).toBe("?")
+    expect(describeDbTarget(undefined)).toBe("?")
+  })
+
+  test("mock notu getEmailProvider kuralını izler: bilinmeyen değer de mock sayılır", () => {
+    expect(isRealEmailProvider("resend")).toBe(true)
+    expect(isRealEmailProvider("gmail")).toBe(true)
+    expect(isRealEmailProvider("mock")).toBe(false)
+    expect(isRealEmailProvider("sendgrid")).toBe(false)
   })
 
   test("kaynak: bildirim işlemden SONRA, yalnız --notify ile, CLI sendSystemEmail çağırmaz (#1466)", () => {

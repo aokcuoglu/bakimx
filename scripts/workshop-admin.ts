@@ -234,9 +234,26 @@ const REOPEN_RECIPIENT_LABELS = { owner: "iş yeri sahibi", workshop: "iş yeri 
  * `reopen-branch --notify` çıktısı (#1466). Kuru çalıştırmada yalnız alıcı çözülür, hiçbir şey
  * gönderilmez; uygulamada gönderim en-iyi-çabadır (hata fırlatmaz, yeniden açma geri alınmaz).
  */
+/** Veritabanı hedefi yalnız `host:port/dbname`; kullanıcı, parola ve sorgu dizesi ASLA basılmaz. */
+export function describeDbTarget(url: string | undefined): string {
+  try {
+    const u = new URL(url ?? "")
+    return `${u.hostname}${u.port ? `:${u.port}` : ""}${u.pathname}`
+  } catch {
+    return "?"
+  }
+}
+
+/** `getEmailProvider()` ile aynı kural: yalnız resend ve gmail gerçek e-posta gönderir. */
+export function isRealEmailProvider(provider: string): boolean {
+  return provider === "resend" || provider === "gmail"
+}
+
 export async function reopenBranchNotifyLines(
-  opts: { apply: boolean; provider: string; appUrl: string },
+  opts: { apply: boolean; provider: string; appUrl: string; dbUrl?: string },
   deps: {
+    /** Sağlayıcı/DB satırı gönderimden ÖNCE basılır (gerçek e-posta gidecekse operatör görsün). */
+    print: (line: string) => void
     resolve: () => Promise<BranchReopenRecipient>
     send: () => Promise<
       | { notified: true; to: string; recipientKind: "owner" | "workshop" }
@@ -244,7 +261,10 @@ export async function reopenBranchNotifyLines(
     >
   }
 ): Promise<string[]> {
-  const lines = [`Sağlayıcı: ${opts.provider} · APP_URL: ${opts.appUrl}${opts.provider === "mock" ? " (mock: gerçek e-posta gitmez)" : ""}`]
+  deps.print(
+    `Sağlayıcı: ${opts.provider} · APP_URL: ${opts.appUrl} · DB: ${describeDbTarget(opts.dbUrl)}${isRealEmailProvider(opts.provider) ? "" : " (mock: gerçek e-posta gitmez)"}`
+  )
+  const lines: string[] = []
   if (!opts.apply) {
     const r = await deps.resolve()
     lines.push(
@@ -851,17 +871,24 @@ async function reopenBranchCli(args: ReopenBranchArgs) {
   const accountWorkshopId = result.accountWorkshopId
   const branchName = result.branchName
   const lines = await reopenBranchNotifyLines(
-    { apply: args.apply, provider: process.env.EMAIL_PROVIDER || "mock", appUrl: process.env.APP_URL || "http://localhost:3001" },
     {
+      apply: args.apply,
+      provider: process.env.EMAIL_PROVIDER || "mock",
+      appUrl: process.env.APP_URL || "http://localhost:3001",
+      dbUrl: process.env.DATABASE_URL,
+    },
+    {
+      print: (line) => console.log(line),
       resolve: async () => {
         const ws = await prisma.workshop.findUnique({ where: { id: accountWorkshopId }, select: { email: true } })
         return resolveBranchReopenRecipient(prisma, accountWorkshopId, ws?.email ?? null)
       },
       send: async () => {
         // Dinamik: e-posta zinciri (`@/` takma adları) yalnız --notify --apply yolunda yüklenir.
+        // `@/lib/db` bu yolda yüklenir ama ASLA sorgulanmaz (kayıt aşağıda CLI istemcisiyle
+        // yazılır); `sendEmailDirect` içine sorgu girerse bu bir CLI gerilemesi sayılmalıdır.
         const { notifyBranchReopened } = await import("../src/lib/admin/branch-reopen-notice")
         return notifyBranchReopened(prisma, { accountWorkshopId, branchName }, {
-          // Uygulamanın havuzunu açmamak için kayıt CLI'nin kendi istemcisiyle yazılır.
           log: async (entry) => {
             await prisma.communicationLog.create({
               data: {
@@ -993,6 +1020,7 @@ async function main() {
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
           "  reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]",
           "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli; e-posta yalnız --notify ile, işlemden sonra; kuru çalıştırmada yalnız alıcıyı yazar)",
+          "              test/geçici veritabanlarında EMAIL_PROVIDER=mock ile çalıştırın (--notify --apply gerçek sağlayıcıyla gerçek e-posta gönderir)",
           "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
