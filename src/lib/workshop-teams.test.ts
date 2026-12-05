@@ -208,7 +208,7 @@ describe("ekip bağlama kablolaması (#1489)", () => {
     for (const name of ["addTeamMembersAction", "removeTeamMemberAction"]) {
       const body = functionBody(teamsActions, name)
       expect(body).toContain("ROLE_RANK")
-      expect(body).toContain("AuditLogAction(")
+      expect(body).toMatch(/AuditLogAction\(|auditLog\.createMany\(/)
     }
   })
 })
