@@ -167,6 +167,12 @@ function appUrl(): string {
   return (process.env.APP_URL || "http://localhost:3001").replace(/\/$/, "")
 }
 
+/**
+ * Doğrulamayı kim başlattı (#1449): iş yeri ekip panelinden (`workshop`) ya da
+ * kullanıcı kendi profilinden (`self`). Yalnız e-postanın metnini değiştirir.
+ */
+export type MemberEmailInitiator = "workshop" | "self"
+
 async function deliverVerificationEmail(
   d: Resolved,
   opts: {
@@ -176,6 +182,7 @@ async function deliverVerificationEmail(
     workshopName: string
     workshopId: string
     replacesEmail: boolean
+    initiatedBy?: MemberEmailInitiator
   }
 ): Promise<boolean> {
   const mail = memberEmailVerificationEmail({
@@ -183,6 +190,7 @@ async function deliverVerificationEmail(
     firstName: opts.firstName ?? undefined,
     workshopName: opts.workshopName,
     replacesEmail: opts.replacesEmail,
+    initiatedBy: opts.initiatedBy ?? "workshop",
   })
   try {
     const result = await d.send({
@@ -231,7 +239,12 @@ export type RequestMemberEmailVerificationResult =
  * aynı adresi girmek süreyi atlatmasın).
  */
 export async function requestMemberEmailVerification(
-  opts: { user: MemberEmailVerificationTarget; email: string; workshopName: string },
+  opts: {
+    user: MemberEmailVerificationTarget
+    email: string
+    workshopName: string
+    initiatedBy?: MemberEmailInitiator
+  },
   deps: MemberEmailVerificationDeps = {}
 ): Promise<RequestMemberEmailVerificationResult> {
   const d = resolveDeps(deps)
@@ -269,6 +282,7 @@ export async function requestMemberEmailVerification(
     workshopName: opts.workshopName,
     workshopId: opts.user.workshopId,
     replacesEmail: opts.user.email !== null,
+    initiatedBy: opts.initiatedBy,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
   return { status: "sent", delivered }
@@ -290,7 +304,8 @@ export type ResendMemberEmailVerificationResult =
 export async function resendMemberEmailVerification(
   userId: string,
   workshopName: string,
-  deps: MemberEmailVerificationDeps = {}
+  deps: MemberEmailVerificationDeps = {},
+  options: { initiatedBy?: MemberEmailInitiator } = {}
 ): Promise<ResendMemberEmailVerificationResult> {
   const d = resolveDeps(deps)
   const row = await d.db.memberEmailVerification.findUnique({ where: { userId }, select: ROW_SELECT })
@@ -324,6 +339,7 @@ export async function resendMemberEmailVerification(
     workshopName,
     workshopId: row.user.workshopId,
     replacesEmail: row.previousEmail !== null,
+    initiatedBy: options.initiatedBy,
   })
   if (delivered) await markSent(d, row.id, tokenHash)
   return { status: "sent", delivered, email: row.email }

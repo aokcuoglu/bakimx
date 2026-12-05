@@ -273,6 +273,62 @@ test("memberEmailVerificationEmail: replacesEmail verilmezse çıktı ekleme dil
   expect(plain.html).toContain("Kullanıcı adınızla girişiniz aynen devam eder")
 })
 
+test("memberEmailVerificationEmail: varsayılan iş yeri metni, self kullanıcının kendi isteği (#1449)", () => {
+  const base = { verifyUrl: "https://bakimx.com/confirm-email/tok123", workshopName: "Usta & Oto" }
+  const workshop = memberEmailVerificationEmail(base)
+  expect(memberEmailVerificationEmail({ ...base, initiatedBy: "workshop" }).html).toBe(workshop.html)
+  expect(workshop.html).toContain("bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor")
+  expect(workshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için")
+
+  const self = memberEmailVerificationEmail({ ...base, initiatedBy: "self" })
+  expect(self.subject).toBe(workshop.subject)
+  expect(self.html).toContain(
+    "<strong>Usta &amp; Oto</strong> iş yerindeki BakimX kullanıcı hesabınıza bu e-posta adresini eklemek istediniz."
+  )
+  expect(self.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına eklemek istediği için")
+  expect(self.html).not.toContain("eklemek istiyor")
+  expect(self.html).not.toContain("ekip üyesi hesabına")
+  expect(self.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+  expect(self.html).toContain("<strong>7 gün</strong>")
+  expect(self.html).toContain("Bu talebi siz yapmadıysanız")
+})
+
+test("memberEmailVerificationEmail: 2×2 metin — ekleme/değiştirme × iş yeri/kendisi (#1448, #1449)", () => {
+  const base = { verifyUrl: "https://bakimx.com/confirm-email/tok123", workshopName: "Usta Oto" }
+  const cells = {
+    addWorkshop: memberEmailVerificationEmail({ ...base }),
+    addSelf: memberEmailVerificationEmail({ ...base, initiatedBy: "self" }),
+    changeWorkshop: memberEmailVerificationEmail({ ...base, replacesEmail: true }),
+    changeSelf: memberEmailVerificationEmail({ ...base, replacesEmail: true, initiatedBy: "self" }),
+  }
+  const intro = {
+    addWorkshop: "bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor.",
+    addSelf: "iş yerindeki BakimX kullanıcı hesabınıza bu e-posta adresini eklemek istediniz.",
+    changeWorkshop: "BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor.",
+    changeSelf: "iş yerindeki BakimX hesabınızın e-posta adresini bu adresle değiştirmek istediniz.",
+  }
+  for (const [cell, built] of Object.entries(cells) as [keyof typeof cells, (typeof cells)["addSelf"]][]) {
+    expect(built.html).toContain(intro[cell])
+    // Her hücre yalnız kendi giriş cümlesini taşır.
+    for (const [other, text] of Object.entries(intro)) if (other !== cell) expect(built.html).not.toContain(text)
+    expect(built.subject).toBe("BakimX — e-posta adresinizi doğrulayın")
+    expect(built.html).toContain('href="https://bakimx.com/confirm-email/tok123"')
+    expect(built.html).toContain("Bu talebi siz yapmadıysanız")
+  }
+  for (const built of [cells.changeWorkshop, cells.changeSelf]) {
+    expect(built.html).toContain("eski adresiniz hesaptan çıkar")
+    expect(built.html).not.toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+  }
+  for (const built of [cells.addWorkshop, cells.addSelf]) {
+    expect(built.html).toContain("Kullanıcı adınızla girişiniz aynen devam eder")
+    expect(built.html).not.toContain("eski adresiniz hesaptan çıkar")
+  }
+  expect(cells.addWorkshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için")
+  expect(cells.addSelf.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına eklemek istediği için")
+  expect(cells.changeWorkshop.html).toContain("bir BakimX iş yeri bu adresi ekip üyesi hesabına bağlamak istediği için")
+  expect(cells.changeSelf.html).toContain("bir BakimX kullanıcısı bu adresi kendi hesabına bağlamak istediği için")
+})
+
 test("memberEmailAddedBySupportEmail: üye, adres ve ekip bağlantısı; HTML kaçırılır (#1450)", () => {
   const built = memberEmailAddedBySupportEmail({
     workshopName: "Usta <Oto>",

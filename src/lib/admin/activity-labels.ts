@@ -44,7 +44,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   email_verified_trial_started: "E-posta doğrulandı ve deneme başlatıldı",
   member_created_local: "Ekip üyesi oluşturuldu",
   member_email_added: "Ekip üyesine e-posta eklendi",
-  member_email_verification_sent: "Ekip üyesine e-posta doğrulama bağlantısı gönderildi",
+  member_email_verification_sent: "E-posta doğrulama bağlantısı gönderildi",
   member_email_verification_resent: "E-posta doğrulama bağlantısı yeniden gönderildi",
   member_email_verification_cancelled: "E-posta doğrulaması iptal edildi",
   member_email_verified: "Ekip üyesi e-posta adresini doğruladı",

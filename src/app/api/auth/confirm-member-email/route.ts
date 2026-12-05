@@ -50,5 +50,7 @@ export async function POST(request: Request) {
   if (notice) await sendMemberEmailChangeNotice(notice)
 
   revalidatePath("/settings/members-and-teams/members")
+  // #1449: profilden eklenen adres onaylanınca profil sayfası da güncel görünsün.
+  revalidatePath("/settings/account")
   return NextResponse.json({ ok: true })
 }
