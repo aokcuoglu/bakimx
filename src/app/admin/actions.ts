@@ -55,6 +55,7 @@ import { SeatLimitError } from "@/lib/rbac"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import {
   guardMemberActiveChangeTx,
+  MemberTargetMissingError,
   LastActiveOwnerError,
   guardMemberRoleChangeTx,
   syncTechnicianActiveTx,
@@ -1012,6 +1013,7 @@ function memberMutationFailure(e: unknown): Result {
           : "İş yerinin son aktif yöneticisi devre dışı bırakılamaz.",
     }
   }
+  if (e instanceof MemberTargetMissingError) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
   if (e instanceof SeatLimitError) {
     return { ok: false, error: `İş yerinin koltuk limiti dolu (${e.used}/${e.limit}); önce ek koltuk tanımlayın.` }
   }
@@ -1032,10 +1034,12 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
     await prisma.$transaction((tx) => syncMembershipRole(tx, { userId: user.id, workshopId, role }))
     return { ok: true }
   }
+  let previousRole: UserRole = user.role
   try {
     await prisma.$transaction(async (tx) => {
       // Kilit, son-sahip koruması ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
       const fresh = await guardMemberRoleChangeTx(tx, { workshopId, userId: user.id, newRole: role })
+      previousRole = fresh.role
       await dropForeignPendingEmailVerification(tx, user.id)
       await tx.user.update({ where: { id: user.id }, data: { role } })
       await syncMembershipRole(tx, { userId: user.id, workshopId, role })
@@ -1044,7 +1048,7 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
   } catch (e) {
     return memberMutationFailure(e)
   }
-  await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: user.role, after: role }))
+  await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: previousRole, after: role }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }

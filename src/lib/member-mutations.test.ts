@@ -8,14 +8,14 @@ import {
 import { SeatLimitError } from "./rbac"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { LastActiveOwnerError } from "./member-mutations"
+import { LastActiveOwnerError, MemberTargetMissingError } from "./member-mutations"
 
 const OWNER = { role: "owner", isActive: true, technicianId: null }
 
 type Calls = { locked: string[]; techUpdates: unknown[] }
 
 function fakeTx(
-  opts: { activeOwners?: number; activeUsers?: number; seatLimit?: number; target?: { role: string; isActive: boolean; technicianId: string | null } } = {}
+  opts: { memberOf?: string; activeOwners?: number; activeUsers?: number; seatLimit?: number; target?: { role: string; isActive: boolean; technicianId: string | null } } = {}
 ) {
   const calls: Calls = { locked: [], techUpdates: [] }
   const tx = {
@@ -24,8 +24,10 @@ function fakeTx(
       return []
     },
     user: {
-      findUnique: async (args: { where: { id: string } }) =>
-        args.where.id === "u2" ? { role: "usta", isActive: true, technicianId: null } : (opts.target ?? { role: "usta", isActive: true, technicianId: "t1" }),
+      findFirst: async (args: { where: { id: string; workshopId: string } }) =>
+        args.where.workshopId !== (opts.memberOf ?? "w1")
+          ? null
+          : args.where.id === "u2" ? { role: "usta", isActive: true, technicianId: null } : (opts.target ?? { role: "usta", isActive: true, technicianId: "t1" }),
       count: async (args: { where: { role?: string } }) =>
         args.where.role === "owner" ? (opts.activeOwners ?? 2) : (opts.activeUsers ?? 1),
     },
@@ -82,6 +84,34 @@ describe("guardMemberRoleChangeTx (#1491)", () => {
       userId: "u1",
       newRole: "manager",
     })
+  })
+})
+
+describe("hedef bu atölyede değilse (#1491)", () => {
+  test("rol kapısı MemberTargetMissingError fırlatır", async () => {
+    const { tx } = fakeTx({ memberOf: "w2" })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "manager" })
+    ).rejects.toBeInstanceOf(MemberTargetMissingError)
+  })
+
+  test("aktiflik kapısı MemberTargetMissingError fırlatır", async () => {
+    const { tx } = fakeTx({ memberOf: "w2" })
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: false })
+    ).rejects.toBeInstanceOf(MemberTargetMissingError)
+  })
+
+  test("atölye tarafı mesajı korunur; konsol hatayı yeniden fırlatmadan eşler", () => {
+    expect(new MemberTargetMissingError().message).toBe("Kullanıcı bulunamadı.")
+    expect(new MemberTargetMissingError()).toBeInstanceOf(Error)
+    const src = readFileSync(join(process.cwd(), "src/app/admin/actions.ts"), "utf8")
+    const start = src.indexOf("function memberMutationFailure(")
+    const body = src.slice(start, src.indexOf("\n}\n", start))
+    expect(body).toContain("e instanceof MemberTargetMissingError")
+    expect(body).toContain("Kullanıcı bu iş yerinde bulunamadı.")
   })
 })
 

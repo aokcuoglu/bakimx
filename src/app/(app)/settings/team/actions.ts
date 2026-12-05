@@ -386,8 +386,10 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     }
 
     // Kilit, son-sahip koruması ve Technician eşitlemesi konsolla ortak (#1491).
+    let previousRole = target!.role
     await prisma.$transaction(async (tx) => {
       const fresh = await guardMemberRoleChangeTx(tx, { workshopId: user.workshopId, userId, newRole })
+      previousRole = fresh.role
       await dropForeignPendingEmailVerification(tx, userId)
       await tx.user.update({ where: { id: userId }, data: { role: newRole } })
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
@@ -399,7 +401,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       "User",
       userId,
       "member_role_changed",
-      JSON.stringify({ from: target!.role, to: newRole })
+      JSON.stringify({ from: previousRole, to: newRole })
     )
     revalidateMembers()
     return { ok: true }

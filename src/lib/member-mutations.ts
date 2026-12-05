@@ -15,7 +15,7 @@ type TargetRow = { role: UserRole; isActive: boolean; technicianId: string | nul
 type MemberTx = LockTx & {
   user: {
     count(args: { where: { workshopId: string; role: "owner"; isActive: true } }): Promise<number>
-    findUnique(args: { where: { id: string }; select: { role: true; isActive: true; technicianId: true } }): Promise<TargetRow | null>
+    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true } }): Promise<TargetRow | null>
   }
 }
 type TechnicianTx = {
@@ -37,6 +37,14 @@ export class LastActiveOwnerError extends Error {
   }
 }
 
+/** Hedef kullanıcı kilit altında bu atölyede bulunamadı (silinmiş ya da şube geçişiyle taşınmış). */
+export class MemberTargetMissingError extends Error {
+  constructor() {
+    super("Kullanıcı bulunamadı.")
+    this.name = "MemberTargetMissingError"
+  }
+}
+
 /** Sahip/koltuk değişikliklerini tek kaynakta (Workshop satırı) sıraya dizer. */
 export async function lockWorkshopTx(tx: LockTx, workshopId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${workshopId} FOR UPDATE`
@@ -47,10 +55,15 @@ async function assertNotLastActiveOwnerTx(tx: MemberTx, workshopId: string, kind
   if (activeOwners <= 1) throw new LastActiveOwnerError(kind)
 }
 
-/** Kilit ALTINDA hedefin güncel halini okur: karar bayat okumaya dayanmaz. */
-async function readTargetTx(tx: MemberTx, userId: string): Promise<TargetRow> {
-  const row = await tx.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true, technicianId: true } })
-  if (!row) throw new Error("Kullanıcı bulunamadı.")
+/**
+ * Kilit ALTINDA hedefin güncel halini okur: karar bayat okumaya dayanmaz.
+ * `User.workshopId` şube geçişinde taşınır; okuma atölyeyle kapsanır. Çağıranların
+ * sonraki `tx.user.update({ where: { id } })`i bu okumadan sonra gelir ve atölye
+ * kilidi aynı atölyedeki eşzamanlı üye değişikliklerini sıraya dizdiği için güvenlidir.
+ */
+async function readTargetTx(tx: MemberTx, workshopId: string, userId: string): Promise<TargetRow> {
+  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true } })
+  if (!row) throw new MemberTargetMissingError()
   return row
 }
 
@@ -64,7 +77,7 @@ export async function guardMemberRoleChangeTx(
   args: { workshopId: string; userId: string; newRole: UserRole }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
-  const target = await readTargetTx(tx, args.userId)
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
   if (target.role === "owner" && args.newRole !== "owner" && target.isActive) {
     await assertNotLastActiveOwnerTx(tx, args.workshopId, "demote")
   }
@@ -81,7 +94,7 @@ export async function guardMemberActiveChangeTx(
   args: { workshopId: string; userId: string; isActive: boolean }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
-  const target = await readTargetTx(tx, args.userId)
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
   if (!args.isActive && target.role === "owner") {
     await assertNotLastActiveOwnerTx(tx, args.workshopId, "deactivate")
   }
