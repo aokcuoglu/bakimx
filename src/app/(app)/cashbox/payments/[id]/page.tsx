@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { prisma } from "@/lib/db"
@@ -20,6 +21,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
   if (paywall) return paywall
   const { id } = await params
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
 
   const collection = await prisma.collectionPayment.findFirst({
     where: { id, workshopId: user.workshopId },

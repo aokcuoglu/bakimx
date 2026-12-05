@@ -31,6 +31,7 @@ import {
 } from "@/lib/password-reset"
 import { canReceivePasswordReset } from "@/lib/user-identity"
 import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
+import { defaultTeamIdForRole } from "@/lib/workshop-teams"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
@@ -1041,7 +1042,9 @@ export async function updateWorkshopUserRole(workshopId: string, userId: string,
       const fresh = await guardMemberRoleChangeTx(tx, { workshopId, userId: user.id, newRole: role })
       previousRole = fresh.role
       await dropForeignPendingEmailVerification(tx, user.id)
-      await tx.user.update({ where: { id: user.id }, data: { role } })
+      // #1489: rol değişince üye yeni rolün varsayılan ekibine taşınır.
+      const teamId = fresh.role === role ? fresh.teamId : await defaultTeamIdForRole(tx, workshopId, role)
+      await tx.user.update({ where: { id: user.id }, data: { role, teamId } })
       await syncMembershipRole(tx, { userId: user.id, workshopId, role })
       await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, role })
     })

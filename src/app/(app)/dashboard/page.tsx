@@ -1,4 +1,5 @@
 import { formatTodayTr } from "@/lib/format-date"
+import { actorCan } from "@/lib/roles"
 import { getAppData } from "@/app/(app)/data"
 import { AppShell } from "@/components/layout/app-shell"
 import Link from "next/link"
@@ -40,7 +41,8 @@ export default async function DashboardPage() {
   const canAppointments = hasFeature(accessTier, "appointments")
   const canReminders = hasFeature(accessTier, "automatedReminders")
   const canInventory = hasFeature(accessTier, "partsInventory")
-  const canCashbox = hasFeature(accessTier, "cashbox")
+  // Kasa rakamları `cashbox.manage` ister; izinsiz kullanıcıya ne sorgulanır ne gösterilir (#1488).
+  const canCashbox = hasFeature(accessTier, "cashbox") && actorCan(user, "cashbox.manage")
   const canTeam = hasFeature(accessTier, "team")
   const canAnalytics = hasFeature(accessTier, "analytics")
 

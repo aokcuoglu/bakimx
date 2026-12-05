@@ -11,11 +11,11 @@ import { assertSeatAvailableTx } from "@/lib/rbac"
  */
 
 type LockTx = Pick<Prisma.TransactionClient, "$queryRaw">
-type TargetRow = { role: UserRole; isActive: boolean; technicianId: string | null }
+type TargetRow = { role: UserRole; isActive: boolean; technicianId: string | null; teamId: string | null }
 type MemberTx = LockTx & {
   user: {
     count(args: { where: { workshopId: string; role: "owner"; isActive: true } }): Promise<number>
-    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true } }): Promise<TargetRow | null>
+    findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true; teamId: true } }): Promise<TargetRow | null>
   }
 }
 type TechnicianTx = {
@@ -62,7 +62,7 @@ async function assertNotLastActiveOwnerTx(tx: MemberTx, workshopId: string, kind
  * kilidi aynı atölyedeki eşzamanlı üye değişikliklerini sıraya dizdiği için güvenlidir.
  */
 async function readTargetTx(tx: MemberTx, workshopId: string, userId: string): Promise<TargetRow> {
-  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true } })
+  const row = await tx.user.findFirst({ where: { id: userId, workshopId }, select: { role: true, isActive: true, technicianId: true, teamId: true } })
   if (!row) throw new MemberTargetMissingError()
   return row
 }

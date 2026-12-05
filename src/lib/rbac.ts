@@ -40,10 +40,6 @@ export {
   type Permission,
 } from "@/lib/roles"
 
-export function canManageTeam(role: UserRole): boolean {
-  return roleCan(role, "team.manage")
-}
-
 export function canManageBilling(role: UserRole): boolean {
   return roleCan(role, "billing.manage")
 }
@@ -81,7 +77,7 @@ export function permissionError(
 
 /** Throws if the user may not manage the team. */
 export function assertCanManageTeam(user: AuthUser): void {
-  if (!canManageTeam(user.role)) {
+  if (!actorCan(user, "team.manage")) {
     throw new UserFacingError("Bu işlem için yetkiniz yok.")
   }
 }
@@ -94,6 +90,13 @@ export function assertCanManageTeam(user: AuthUser): void {
 export function assertCanAssignRole(actorRole: UserRole, targetRole: UserRole): void {
   if (ROLE_RANK[targetRole] > ROLE_RANK[actorRole]) {
     throw new UserFacingError("Kendinizden yüksek bir rol atayamazsınız.")
+  }
+}
+
+/** Aktörden yüksek rütbeli üyeye dokunulamaz (müdür → sahip gibi). */
+export function assertCanModifyMember(actorRole: UserRole, targetRole: UserRole): void {
+  if (ROLE_RANK[targetRole] > ROLE_RANK[actorRole]) {
+    throw new UserFacingError("Bu kullanıcıyı düzenleme yetkiniz yok.")
   }
 }
 
