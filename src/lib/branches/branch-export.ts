@@ -16,7 +16,7 @@ import {
   computePaymentStatus,
   computeRemainingAmount,
 } from "@/lib/cashbox/status"
-import { customerDisplayName } from "@/lib/format"
+import { customerDisplayName, formatPhoneTR, normalizePhone } from "@/lib/format"
 import { formatTrDate, formatTrDateTime } from "@/lib/format-date"
 import { istanbulDayKey } from "@/lib/istanbul-time"
 import { ORDER_ITEM_UNIT_LABELS, quantityToNumber, type QuantityLike } from "@/lib/orders/quantity"
@@ -101,6 +101,16 @@ export function bpsToCsvPercent(bps: number | null | undefined): string {
 
 export const csvDate = (d: Date | null | undefined): string => (d ? formatTrDate(d) : "")
 export const csvDateTime = (d: Date | null | undefined): string => (d ? formatTrDateTime(d) : "")
+/**
+ * Telefon sütunları: 10 haneli Türk numarası (`+90…`, `0…`, boşluklu) `0544 515 74 08`
+ * biçimine gelir — `+` ile başlayan değer formül nötrleyicisine takılıp `'` almasın.
+ * Başka her değer olduğu gibi geçer (nötrleyici yine uygulanır).
+ */
+export function csvPhone(value: string | null | undefined): string | null {
+  if (value == null) return null
+  return normalizePhone(value).length === 10 ? formatPhoneTR(value) : value
+}
+
 const yesNo = (v: boolean): string => (v ? "Evet" : "Hayır")
 
 function mapLabel(map: Record<string, { label: string }>, value: string | null | undefined): string {
@@ -157,8 +167,8 @@ export function customerExportRow(c: CustomerExportInput): CsvCell[] {
     mapLabel(CUSTOMER_TYPES, c.type),
     customerDisplayName(c),
     c.contactName ?? null,
-    c.phone,
-    c.phone2,
+    csvPhone(c.phone),
+    csvPhone(c.phone2),
     c.email,
     c.city,
     c.district,
@@ -223,7 +233,7 @@ export function vehicleExportRow(v: VehicleExportInput): CsvCell[] {
     v.enginePower,
     v.inspectionValidUntil,
     customerDisplayName(v.customer),
-    v.customer.phone,
+    csvPhone(v.customer.phone),
     v.customer.id,
     v.notes,
     csvDateTime(v.createdAt),
@@ -286,7 +296,7 @@ export function orderExportRows(o: OrderExportInput): CsvCell[][] {
     `${vehicle.brand} ${vehicle.model}`.trim(),
     o.intakeForm.mileageAtIntake,
     customerDisplayName(customer),
-    customer.phone,
+    csvPhone(customer.phone),
     customer.id,
     o.intakeForm.customerComplaint,
     o.assignedTechnician?.fullName ?? o.technicianName,
@@ -336,7 +346,7 @@ export function collectionExportRow(c: CollectionExportInput): CsvCell[] {
     c.id,
     csvDateTime(c.paymentDate),
     customerDisplayName(c.customer),
-    c.customer.phone,
+    csvPhone(c.customer.phone),
     c.customer.id,
     c.serviceOrder?.workOrderNo ?? "",
     kurusToCsvAmount(c.amount),

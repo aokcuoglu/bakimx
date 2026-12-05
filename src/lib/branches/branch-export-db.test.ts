@@ -10,6 +10,26 @@ mock.module("server-only", () => ({}))
 type W = { id: string; name: string; organizationId: string | null; kind: "customer"; createdAt: Date; closedAt: Date | null }
 let workshops: W[] = []
 let customerCount = 0
+let failOnCall: number | null = null
+const deleted = new Set<string>()
+
+type Where = { workshopId?: string; AND?: [{ workshopId: string }, { OR: [{ createdAt: { gt: Date } }, { createdAt: Date; id: { gt: string } }] }] }
+const keysetAfter = (w: Where): { at: Date; id: string } | null => {
+  if (!w.AND) return null
+  const [, { OR }] = w.AND
+  return { at: OR[0].createdAt.gt, id: OR[1].id.gt }
+}
+/** Çok satır aynı `createdAt`'i paylaşır (20'şerli gruplar); sıra (createdAt, id). */
+function customerRows() {
+  return Array.from({ length: customerCount }, (_, i) => ({
+    ...person,
+    id: `c${String(i).padStart(5, "0")}`,
+    phone2: null, email: null, city: null, district: null, address: null, identityNumber: null,
+    taxNumber: null, taxOffice: null, notes: null, tag: "standard", source: null, priceGroup: "standard",
+    discountRate: 0, riskNote: null, whatsappConsent: false, smsConsent: false, emailConsent: false,
+    kvkkApprovedAt: null, createdAt: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 20) * 1000),
+  })).filter((r) => !deleted.has(r.id))
+}
 const wheres: { model: string; where: unknown }[] = []
 const pageSizes: number[] = []
 
@@ -23,19 +43,14 @@ const db = {
       workshops.find((w) => w.id === where.id && w.organizationId === where.organizationId) ?? null,
   },
   customer: {
-    findMany: async ({ where, take, cursor, skip }: { where: unknown; take: number; cursor?: { id: string }; skip?: number }) => {
+    findMany: async ({ where, take }: { where: Where; take: number }) => {
       wheres.push({ model: "customer", where })
       pageSizes.push(take)
-      const start = cursor ? Number(cursor.id.slice(1)) + (skip ?? 0) : 0
-      const end = Math.min(customerCount, start + take)
-      return Array.from({ length: Math.max(0, end - start) }, (_, i) => ({
-        ...person,
-        id: `c${start + i}`,
-        phone2: null, email: null, city: null, district: null, address: null, identityNumber: null,
-        taxNumber: null, taxOffice: null, notes: null, tag: "standard", source: null, priceGroup: "standard",
-        discountRate: 0, riskNote: null, whatsappConsent: false, smsConsent: false, emailConsent: false,
-        kvkkApprovedAt: null, createdAt: new Date("2026-01-01T00:00:00Z"),
-      }))
+      if (failOnCall !== null && pageSizes.length === failOnCall) throw new Error("db down")
+      const after = keysetAfter(where)
+      return customerRows()
+        .filter((r) => !after || r.createdAt > after.at || (r.createdAt.getTime() === after.at.getTime() && r.id > after.id))
+        .slice(0, take)
     },
   },
   vehicle: { findMany: async ({ where }: { where: unknown }) => (wheres.push({ model: "vehicle", where }), []) },
@@ -52,6 +67,8 @@ beforeEach(() => {
   wheres.length = 0
   pageSizes.length = 0
   customerCount = 0
+  failOnCall = null
+  deleted.clear()
   workshops = [
     { id: "main", name: "Merkez", organizationId: "org", kind: "customer", createdAt: at(1), closedAt: null },
     { id: "b1", name: "Kadıköy", organizationId: "org", kind: "customer", createdAt: at(2), closedAt: null },
@@ -104,6 +121,32 @@ describe("sorgular ve akış", () => {
     expect(n).toBe(2500)
     expect(ids.size).toBe(2500)
     expect(pageSizes).toEqual([1000, 1000, 1000])
+    expect([...ids].sort()).toEqual(customerRows().map((r) => r.id))
+    // Sonraki sayfalar da kiracı kapsamını AND içinde taşır.
+    for (const w of wheres) expect(JSON.stringify(w.where)).toContain('"workshopId":"b1"')
+  })
+
+  test("sayfalama sırasında kayıt silinse de kayma olmaz (imleç satırına bağlı değil)", async () => {
+    customerCount = 1500
+    const seen: string[] = []
+    for await (const row of branchExportRows("customers", "b1", db as never)) {
+      seen.push(String(row[0]))
+      if (seen.length === 1000) deleted.add(row[0] as string) // imleç satırı silinir
+    }
+    expect(seen.length).toBe(1500)
+    expect(new Set(seen).size).toBe(1500)
+  })
+
+  test("ikinci sayfa hata verirse akış reddedilir (yarım dosya başarı sayılmaz)", async () => {
+    customerCount = 2500
+    failOnCall = 2
+    const quiet = console.error
+    console.error = () => {}
+    try {
+      await expect(new Response(branchExportStream("customers", "b1", db as never)).arrayBuffer()).rejects.toThrow()
+    } finally {
+      console.error = quiet
+    }
   })
 
   test("akış BOM + başlıkla başlar, CRLF ve ; kullanır", async () => {
@@ -113,7 +156,7 @@ describe("sorgular ve akış", () => {
     const lines = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes).split("\r\n")
     expect(lines[0].slice(1).startsWith("Müşteri Kimliği;Tür;")).toBe(true)
     expect(lines.length).toBe(4) // başlık + 2 satır + sondaki boş
-    expect(lines[1].startsWith("c0;Bireysel;A B;")).toBe(true)
+    expect(lines[1].startsWith("c00000;Bireysel;A B;")).toBe(true)
   })
 
   test("boş küme yalnız başlık yazar", async () => {

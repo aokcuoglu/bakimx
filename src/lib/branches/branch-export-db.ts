@@ -64,17 +64,37 @@ const CUSTOMER_NAME_SELECT = {
   phone: true,
 } as const
 
-/** Anahtar kümeli sayfalama: imleç = son kimlik, `skip: 1`; satır sınırı yok. */
+type KeysetField = "createdAt" | "paymentDate"
+type Keyset = { at: Date; id: string }
+
+/**
+ * Anahtar kümeli sayfalama: son satırın `(alan, id)` çifti hatırlanır ve sonraki
+ * sayfa `alan > son` ya da (`alan = son` ve `id > son`) ile istenir. Prisma
+ * `cursor` kullanılmaz: imleç satırı arada silinse de sayfalama kaymaz. Satır sınırı yok.
+ */
 async function* paged<T extends { id: string }>(
   size: number,
-  fetchPage: (page: { take: number; cursor?: { id: string }; skip?: number }) => Promise<T[]>,
+  branchId: string,
+  field: KeysetField,
+  fetchPage: (page: { take: number; where: Prisma.CustomerWhereInput }) => Promise<T[]>,
+  keyOf: (row: T) => Date,
 ): AsyncGenerator<T> {
-  let last: string | undefined
+  let last: Keyset | undefined
   for (;;) {
-    const rows = await fetchPage({ take: size, ...(last ? { cursor: { id: last }, skip: 1 } : {}) })
+    const scope = { workshopId: branchId }
+    const where: Prisma.CustomerWhereInput = last
+      ? {
+          AND: [
+            scope,
+            { OR: [{ [field]: { gt: last.at } }, { [field]: last.at, id: { gt: last.id } }] },
+          ],
+        }
+      : scope
+    const rows = await fetchPage({ take: size, where })
     for (const row of rows) yield row
     if (rows.length < size) return
-    last = rows[rows.length - 1].id
+    const tail = rows[rows.length - 1]
+    last = { at: keyOf(tail), id: tail.id }
   }
 }
 
@@ -88,12 +108,14 @@ export async function* branchExportRows(
   db: Db = prisma,
 ): AsyncGenerator<CsvCell[]> {
   const where = { workshopId: branchId }
+  const byCreated = { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] }
   switch (dataset) {
     case "customers": {
-      const rows = paged(BATCH, (page) =>
+      const rows = paged(BATCH, branchId, "createdAt", (page) =>
         db.customer.findMany({
-          where,
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: page.where,
+          take: page.take,
+          ...byCreated,
           select: {
             ...CUSTOMER_NAME_SELECT,
             phone2: true,
@@ -116,17 +138,18 @@ export async function* branchExportRows(
             kvkkApprovedAt: true,
             createdAt: true,
           },
-          ...page,
         }),
+        (r) => r.createdAt,
       )
       for await (const row of rows) yield customerExportRow(row)
       return
     }
     case "vehicles": {
-      const rows = paged(BATCH, (page) =>
+      const rows = paged(BATCH, branchId, "createdAt", (page) =>
         db.vehicle.findMany({
-          where,
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: page.where as Prisma.VehicleWhereInput,
+          take: page.take,
+          ...byCreated,
           select: {
             id: true,
             plate: true,
@@ -149,17 +172,18 @@ export async function* branchExportRows(
             createdAt: true,
             customer: { select: CUSTOMER_NAME_SELECT },
           },
-          ...page,
         }),
+        (r) => r.createdAt,
       )
       for await (const row of rows) yield vehicleExportRow(row)
       return
     }
     case "orders": {
-      const rows = paged(ORDER_BATCH, (page) =>
+      const rows = paged(ORDER_BATCH, branchId, "createdAt", (page) =>
         db.serviceOrder.findMany({
-          where,
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: page.where as Prisma.ServiceOrderWhereInput,
+          take: page.take,
+          ...byCreated,
           select: {
             id: true,
             workOrderNo: true,
@@ -201,16 +225,17 @@ export async function* branchExportRows(
             },
             collections: { where, select: { amount: true, status: true } },
           },
-          ...page,
         }),
+        (r) => r.createdAt,
       )
       for await (const order of rows) for (const row of orderExportRows(order)) yield row
       return
     }
     case "cashbox": {
-      const rows = paged(BATCH, (page) =>
+      const rows = paged(BATCH, branchId, "paymentDate", (page) =>
         db.collectionPayment.findMany({
-          where,
+          where: page.where as Prisma.CollectionPaymentWhereInput,
+          take: page.take,
           orderBy: [{ paymentDate: "asc" }, { id: "asc" }],
           select: {
             id: true,
@@ -226,8 +251,8 @@ export async function* branchExportRows(
             customer: { select: CUSTOMER_NAME_SELECT },
             serviceOrder: { select: { workOrderNo: true } },
           },
-          ...page,
         }),
+        (r) => r.paymentDate,
       )
       for await (const row of rows) yield collectionExportRow(row)
       return
@@ -236,6 +261,7 @@ export async function* branchExportRows(
 }
 
 const CSV_OPTIONS = { neutralizeFormulas: true } as const
+const BOM = "\uFEFF"
 const encoder = new TextEncoder()
 
 /**
@@ -256,7 +282,7 @@ export function branchExportStream(
         let chunk = ""
         if (!headerSent) {
           headerSent = true
-          chunk = `﻿${csvLine(BRANCH_EXPORT_META[dataset].headers, ";", CSV_OPTIONS)}\r\n`
+          chunk = `${BOM}${csvLine(BRANCH_EXPORT_META[dataset].headers, ";", CSV_OPTIONS)}\r\n`
         }
         let count = 0
         while (count < CHUNK_ROWS) {
@@ -271,6 +297,7 @@ export function branchExportStream(
         }
         controller.enqueue(encoder.encode(chunk))
       } catch (err) {
+        console.error("[branch-export] stream failed:", err)
         controller.error(err)
       }
     },

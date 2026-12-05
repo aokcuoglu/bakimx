@@ -4,6 +4,7 @@ import {
   bpsToCsvPercent,
   branchExportFilename,
   collectionExportRow,
+  csvPhone,
   csvDateTime,
   customerExportRow,
   kurusToCsvAmount,
@@ -217,5 +218,30 @@ describe("biçimleyiciler", () => {
     expect(name.endsWith("-is-emirleri-2026-12-01.csv")).toBe(true)
     expect(/^[\x20-\x7e]+$/.test(name)).toBe(true)
     expect(branchExportFilename("!!!", "cashbox", created)).toBe("bakimx-sube-kasa-hareketleri-2026-12-01.csv")
+  })
+})
+
+describe("telefon biçimi", () => {
+  test("10 haneli Türk numarası 0544 515 74 08 biçimine gelir (+90 dahil)", () => {
+    expect(csvPhone("05445157408")).toBe("0544 515 74 08")
+    expect(csvPhone("+905445157408")).toBe("0544 515 74 08")
+    expect(csvPhone("5445157408")).toBe("0544 515 74 08")
+    expect(csvPhone("0544 515 74 08")).toBe("0544 515 74 08")
+  })
+  test("başka değerler olduğu gibi geçer", () => {
+    expect(csvPhone("+4915112345678")).toBe("+4915112345678")
+    expect(csvPhone("123")).toBe("123")
+    expect(csvPhone(null)).toBeNull()
+  })
+  test("dört telefon sütunu da biçimlenir", () => {
+    const withPhone = { ...individual, phone: "+905445157408" }
+    expect(customerExportRow({ ...customerInput, phone: "+905445157408", phone2: "05445157409" }).slice(4, 6)).toEqual([
+      "0544 515 74 08",
+      "0544 515 74 09",
+    ])
+    expect(vehicleExportRow({ ...vehicleInput, customer: withPhone })[18]).toBe("0544 515 74 08")
+    const [order] = orderExportRows(orderInput([], { intakeForm: { ...orderInput([]).intakeForm, customer: withPhone } }))
+    expect(order[BRANCH_EXPORT_META.orders.headers.indexOf("Müşteri Telefonu")]).toBe("0544 515 74 08")
+    expect(collectionExportRow({ ...collectionInput, customer: { ...corporate, phone: "+905445157408" } })[3]).toBe("0544 515 74 08")
   })
 })

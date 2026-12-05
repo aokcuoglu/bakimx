@@ -83,6 +83,7 @@ export function BranchCloseSection({
 }) {
   const router = useRouter()
   const headingId = useId()
+  const exportTitleId = useId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const keepRef = useRef<HTMLButtonElement>(null)
   // Başarıdan sonra tetikleyici satır listeden düşer; odak bölüm başlığına taşınır.
@@ -191,8 +192,7 @@ export function BranchCloseSection({
 
           <div className="space-y-2 text-sm text-muted-foreground">
             <p>
-              Şubenin kayıtları (iş emirleri, müşteriler, stok) silinmez ama şube kapalıyken görüntülenemez;
-              ihtiyacınız olan verileri kapatmadan önce indirin.
+              Şubenin kayıtları silinmez ama şube kapalıyken görüntülenemez.
             </p>
             <p>
               Yalnız bu şubede çalışan kullanıcılar ve şubenin kullanıcı adıyla giren ustaları artık giriş yapamaz;
@@ -220,11 +220,26 @@ export function BranchCloseSection({
             )}
           </div>
 
-          {selected && !pending && (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-foreground">Kapatmadan önce verileri indirin</p>
+          {blocked && (
+            <Alert variant="warning">
+              <AlertTitle>Şube şu an kapatılamaz</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc space-y-1 pl-4">
+                  {blockers.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {selected && (
+            <div role="group" aria-labelledby={exportTitleId} className="space-y-2">
+              <p id={exportTitleId} className="text-sm font-medium text-foreground">
+                Kapatmadan önce verileri indirin
+              </p>
               <p className="text-sm text-muted-foreground">
-                Her dosya yalnız bu şubenin kayıtlarını içerir. Dosyalar Excel’de açılır (CSV).
+                Müşteriler, araçlar, iş emirleri ve kasa hareketleri; her dosya yalnız bu şubenin kayıtlarını içerir. CSV (Excel’de açılır).
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {BRANCH_EXPORT_DATASETS.map((dataset) => (
@@ -238,19 +253,6 @@ export function BranchCloseSection({
                 ))}
               </div>
             </div>
-          )}
-
-          {blocked && (
-            <Alert variant="warning">
-              <AlertTitle>Şube şu an kapatılamaz</AlertTitle>
-              <AlertDescription>
-                <ul className="list-disc space-y-1 pl-4">
-                  {blockers.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </AlertDescription>
-            </Alert>
           )}
 
           {!blocked && warnings.length > 0 && (
