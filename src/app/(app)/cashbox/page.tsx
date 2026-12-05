@@ -4,6 +4,7 @@ import { AppShell } from "@/components/layout/app-shell"
 import { getCashboxStats, getRecentCollections, getOpenReceivables, getPaymentMethodBreakdown, getCashboxDailyCollections } from "@/lib/cashbox/queries"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { actorCan } from "@/lib/roles"
 import { formatTRY } from "@/lib/format"
 import { formatDate } from "@/lib/utils-client"
 import { PrintButton } from "@/components/shared/print-button"
@@ -30,6 +31,7 @@ export default async function CashboxPage() {
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  const canExport = actorCan(user, "cashbox.manage")
 
   const [stats, recentCollections, openReceivables, methodBreakdown, dailyCollections] = await Promise.all([
     getCashboxStats(user.workshopId),
@@ -106,9 +108,13 @@ export default async function CashboxPage() {
         <DailyChartSection dailyCollections={dailyCollections} />
 
         <div className="flex flex-wrap gap-2">
-          <ExportButton type="collections" label="Tahsilatlar CSV" />
-          <ExportButton type="receivables" label="Alacaklar CSV" />
-          <ExportButton type="aging" label="Yaşlandırma CSV" />
+          {canExport && (
+            <>
+              <ExportButton type="collections" label="Tahsilatlar CSV" />
+              <ExportButton type="receivables" label="Alacaklar CSV" />
+              <ExportButton type="aging" label="Yaşlandırma CSV" />
+            </>
+          )}
           <PrintButton />
         </div>
       </div>
