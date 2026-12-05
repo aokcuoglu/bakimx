@@ -295,4 +295,5 @@ test("branchReopenedEmail: konu, kaçırılmış adlar ve plan bağlantısı (#1
   expect(built.html).toContain("Şube &lt;1&gt;")
   expect(built.html).not.toContain("Usta <Oto>")
   expect(built.html).toContain("/settings/plans")
+  expect(built.html).toContain("Bu şube, hesabınızdaki şube haklarından birini kullanır.")
 })

@@ -283,7 +283,7 @@ export function branchReopenedEmail(p: { workshopName: string; branchName: strin
       bodyHtml:
         `<p style="margin:0 0 12px;">Merhaba,</p>` +
         `<p style="margin:0 0 12px;"><strong>${ws}</strong> hesabınızdaki <strong>${branch}</strong> şubesi BakimX destek ekibi tarafından yeniden açıldı.</p>` +
-        `<p style="margin:0 0 12px;">Şube, hesabınızın şube hakkından yeniden bir hak kullanır. Plan ve şube haklarınızı dilediğiniz zaman Planlar sayfasından yönetebilirsiniz.</p>`,
+        `<p style="margin:0 0 12px;">Bu şube, hesabınızdaki şube haklarından birini kullanır. Plan ve şube haklarınızı dilediğiniz zaman Planlar sayfasından yönetebilirsiniz.</p>`,
       cta: { label: "Planlara Git", url: `${appUrl()}/settings/plans` },
       footerNote: "Bu e-postayı, iş yerinizin şube durumu değiştiği için aldınız.",
     }),

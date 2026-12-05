@@ -47,3 +47,12 @@ test("e-posta işlemden SONRA gider ve geri almaz (#1216)", () => {
   expect(src.indexOf("prisma.$transaction(")).toBeLessThan(src.indexOf("notifyBranchReopened("))
   expect(src).toContain(".catch(")
 })
+
+test("sayaçlar süzgeçli listeye gider; uyarı ve e-posta metni sabit (#1216)", () => {
+  const page = read("src/app/admin/page.tsx")
+  expect(page).toContain("/admin/workshops?branchStatus=open")
+  expect(page).toContain("/admin/workshops?branchStatus=closed")
+  expect(read("src/app/admin/reopen-branch-button.tsx")).toContain(
+    "Şube açılacak ancak sahip erişimi geri verilemez; önce ana şubede bir sahibi etkinleştirin.",
+  )
+})

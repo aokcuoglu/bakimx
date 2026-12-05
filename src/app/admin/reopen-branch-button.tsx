@@ -114,8 +114,7 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
             {noOwner && (
               <Alert variant="warning">
                 <AlertDescription>
-                  Hesabın ana şubesinde aktif iş yeri sahibi yok. Şube yeniden açılır ama sahip erişimi açılamaz;
-                  önce ana şubede bir sahibi etkinleştirin.
+                  Hesabın ana şubesinde aktif iş yeri sahibi yok. Şube açılacak ancak sahip erişimi geri verilemez; önce ana şubede bir sahibi etkinleştirin.
                 </AlertDescription>
               </Alert>
             )}

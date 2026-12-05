@@ -275,6 +275,9 @@ describe("reopen-branch (#1216)", () => {
   test("uygulama çıktısı denetim kaydını ve sahipsiz uyarısını gösterir; --no-restore satırı", () => {
     const lines = formatReopenBranchLines({ ...ok, ownerCount: 0 }, { branchId: "b1", apply: true, restoreAccess: false })
     expect(lines[0]).toBe("✅ Şube yeniden açıldı: b1 | Kadıköy · hesap acc")
+    expect(
+      formatReopenBranchLines(ok, { branchId: "b1", apply: true, restoreAccess: true })
+    ).toContain("Geri açıldı: 2 üyelik, 1 kullanıcı")
     expect(lines).toContain("Geri açma kapalı (--no-restore): yalnız sahip erişimi")
     expect(lines).toContain("UYARI: hesapta aktif sahip yok; şubeye erişecek kimse kalmaz.")
     expect(lines).toContain("Denetim kaydı: branch_reopened (source: cli)")
