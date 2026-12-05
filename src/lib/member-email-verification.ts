@@ -1,4 +1,5 @@
 import { randomBytes, createHash } from "node:crypto"
+import { MEMBER_EMAIL_VERIFICATION_TTL_DAYS } from "@/lib/validations/member-email"
 
 /**
  * Ekip üyesine eklenen e-postanın doğrulaması (#1447) — saf yardımcılar.
@@ -12,7 +13,7 @@ import { randomBytes, createHash } from "node:crypto"
  * `@/lib/db` sahtelenmeden test edilir (repo-guardrails §7).
  */
 
-export const MEMBER_EMAIL_VERIFICATION_TTL_DAYS = 7
+export { MEMBER_EMAIL_VERIFICATION_TTL_DAYS }
 export const MEMBER_EMAIL_VERIFICATION_TTL_MS = MEMBER_EMAIL_VERIFICATION_TTL_DAYS * 24 * 60 * 60 * 1000
 
 export const MEMBER_EMAIL_VERIFICATION_NOT_FOUND = "Bekleyen bir e-posta doğrulaması yok."

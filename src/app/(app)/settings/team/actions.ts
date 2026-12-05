@@ -43,6 +43,7 @@ import {
   MEMBER_EMAIL_SELF,
 } from "@/lib/member-email-rules"
 import {
+  isMemberEmailVerificationExpired,
   MEMBER_EMAIL_PENDING_VERIFICATION,
   MEMBER_EMAIL_VERIFICATION_NOT_FOUND,
 } from "@/lib/member-email-verification"
@@ -353,8 +354,13 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       // adresi görmez — sahibe neyi beklediğini söyleyelim.
       const pending = await prisma.memberEmailVerification.findUnique({
         where: { userId },
-        select: { email: true },
+        select: { email: true, expiresAt: true },
       })
+      if (pending && isMemberEmailVerificationExpired(pending.expiresAt)) {
+        return fail(
+          `${ROLE_LABELS[newRole]} rolü için doğrulanmış e-posta zorunludur. ${pending.email} için doğrulama bağlantısının süresi doldu; ⋯ menüsünden “Doğrulamayı yeniden gönder” ile yeni bağlantı gönderin.`
+        )
+      }
       if (pending) {
         return fail(
           `${ROLE_LABELS[newRole]} rolü için doğrulanmış e-posta zorunludur. ${pending.email} için doğrulama bekleniyor; üye bağlantıya tıkladıktan sonra tekrar deneyin.`
@@ -455,7 +461,7 @@ export async function addMemberEmailAction(userId: string, email: string): Promi
     })
     if (reason) return fail(reason)
 
-    const { delivered } = await requestMemberEmailVerification({
+    const requested = await requestMemberEmailVerification({
       user: {
         id: target!.id,
         email: target!.email,
@@ -465,6 +471,11 @@ export async function addMemberEmailAction(userId: string, email: string): Promi
       email: normalizedEmail,
       workshopName: ws?.name ?? "BakimX",
     })
+    // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
+    if (requested.status === "cooldown") {
+      return fail(`Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.`)
+    }
+    const { delivered } = requested
 
     await AuditLogAction(
       user.workshopId,

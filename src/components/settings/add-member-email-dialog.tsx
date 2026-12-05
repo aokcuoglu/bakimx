@@ -7,7 +7,11 @@ import { Loader2, Mail } from "lucide-react"
 import { toast } from "sonner"
 import { GENERIC_ACTION_ERROR, gateCtaFor, isNextRedirectError } from "@/lib/action-client-error"
 import { typedResolver } from "@/lib/validations/resolver"
-import { addMemberEmailSchema, type AddMemberEmailFormValues } from "@/lib/validations/member-email"
+import {
+  addMemberEmailSchema,
+  MEMBER_EMAIL_VERIFICATION_TTL_DAYS,
+  type AddMemberEmailFormValues,
+} from "@/lib/validations/member-email"
 import { addMemberEmailAction } from "@/app/(app)/settings/team/actions"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -95,9 +99,9 @@ export function AddMemberEmailDialog({
         <DialogHeader>
           <DialogTitle>E-posta ekle</DialogTitle>
           <DialogDescription>
-            {member?.name} için e-posta adresi girin. Adrese doğrulama bağlantısı gönderilir; üye
-            bağlantıya tıklayınca e-posta hesabına bağlanır. Bağlantı 7 gün geçerlidir. Kullanıcı
-            adıyla girişi aynen devam eder.
+            {member?.name} için girdiğiniz adrese doğrulama bağlantısı gönderilir; üye tıklayınca
+            adres hesabına bağlanır. Bağlantı {MEMBER_EMAIL_VERIFICATION_TTL_DAYS} gün geçerlidir,
+            kullanıcı adıyla girişi değişmez.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, MailCheck } from "lucide-react"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { BrandSpinner } from "@/components/shared/brand-spinner"
 
@@ -28,6 +28,13 @@ export function ConfirmMemberEmailForm({
   const [loading, setLoading] = useState(false)
   const [verified, setVerified] = useState(false)
   const [error, setError] = useState("")
+  const successHeading = useRef<HTMLHeadingElement>(null)
+
+  // Başarı görünümü yerini alınca odak düğmeyle birlikte kaybolurdu: yeni
+  // başlığa taşınır, ekran okuyucu da sonucu `role="status"` ile duyurur.
+  useEffect(() => {
+    if (verified) successHeading.current?.focus()
+  }, [verified])
 
   async function confirm() {
     setError("")
@@ -57,16 +64,22 @@ export function ConfirmMemberEmailForm({
 
   if (verified) {
     return (
-      <div>
+      <div role="status" aria-live="polite" className="space-y-6">
+        <h1
+          ref={successHeading}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight text-foreground outline-none"
+        >
+          E-posta adresiniz doğrulandı
+        </h1>
         <Alert variant="success">
           <CheckCircle2 />
-          <AlertTitle>E-posta adresiniz doğrulandı</AlertTitle>
           <AlertDescription>
             Kullanıcı adınızla girişiniz aynen devam eder; şifrenizi unutursanız “Şifremi unuttum” ile
             yenileyebilirsiniz.
           </AlertDescription>
         </Alert>
-        <Button asChild variant="foreground" size="xl" className="mt-6 w-full">
+        <Button asChild variant="foreground" size="xl" className="w-full">
           <Link href="/login">Giriş sayfasına git</Link>
         </Button>
       </div>

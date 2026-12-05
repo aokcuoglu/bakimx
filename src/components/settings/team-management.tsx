@@ -534,10 +534,12 @@ export function TeamManagement({
       <p className="mb-3 text-xs text-muted-foreground">{seatUsed} / {seatLimit} koltuk</p>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="grid grid-cols-[1fr_8rem_8rem_2.5rem] items-center gap-3 border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground">
+        {/* Telefonda (390 px) dört sütun ad hücresine yer bırakmıyordu: Ekip sütunu
+            sm altında ad hücresine iner, rol rozeti kendi genişliğini alır (#1447). */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_2.5rem] items-center gap-3 border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground sm:grid-cols-[1fr_8rem_8rem_2.5rem]">
           <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" /> Kullanıcı</span>
           <span>Rol</span>
-          <span>Ekip</span>
+          <span className="hidden sm:block">Ekip</span>
           <span />
         </div>
         {members.filter((member) => {
@@ -554,7 +556,7 @@ export function TeamManagement({
             <div
               key={m.id}
               className={cn(
-                "grid grid-cols-[1fr_8rem_8rem_2.5rem] items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0",
+                "grid grid-cols-[minmax(0,1fr)_auto_2.5rem] items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0 sm:grid-cols-[1fr_8rem_8rem_2.5rem]",
                 m.isActive ? "bg-card" : "bg-muted",
               )}
             >
@@ -571,10 +573,13 @@ export function TeamManagement({
                     <span className="hidden truncate text-sm text-muted-foreground sm:inline">{memberIdentity(m)}</span>
                     {!m.isActive ? <span className="text-[10px] text-muted-foreground">Pasif</span> : null}
                   </div>
+                  {m.teamName ? (
+                    <span className="truncate text-xs text-muted-foreground sm:hidden">Ekip: {m.teamName}</span>
+                  ) : null}
                   {m.pendingEmail ? (
                     <span
                       className={cn(
-                        "truncate text-xs",
+                        "break-all text-xs",
                         m.pendingEmail.expired ? "text-warning-strong" : "text-muted-foreground",
                       )}
                     >
@@ -586,7 +591,7 @@ export function TeamManagement({
               <span className={cn("inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-medium border", ROLE_BADGE[m.role])}>
                 {ROLE_LABELS[m.role]}
               </span>
-              <span className="truncate text-sm text-foreground">{m.teamName ?? "—"}</span>
+              <span className="hidden truncate text-sm text-foreground sm:block">{m.teamName ?? "—"}</span>
               {manageable ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -621,6 +626,7 @@ export function TeamManagement({
                     {!m.email && m.pendingEmail ? (
                       <>
                         <DropdownMenuItem
+                          disabled={isPending}
                           onClick={() =>
                             run(
                               () => resendMemberEmailVerificationAction(m.id),
@@ -633,10 +639,11 @@ export function TeamManagement({
                         >
                           <RotateCw className="size-3.5" /> Doğrulamayı yeniden gönder
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => openEmailDialog(m)}>
+                        <DropdownMenuItem disabled={isPending} onClick={() => openEmailDialog(m)}>
                           <Mail className="size-3.5" /> Farklı adres gir
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          disabled={isPending}
                           onClick={() =>
                             run(
                               () => cancelMemberEmailVerificationAction(m.id),

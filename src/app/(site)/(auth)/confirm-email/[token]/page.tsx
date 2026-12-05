@@ -3,14 +3,14 @@ import Link from "next/link"
 import { TriangleAlert } from "lucide-react"
 import { AuthVisualPanel } from "@/components/auth/auth-visual-panel"
 import { ConfirmMemberEmailForm } from "@/components/auth/confirm-member-email-form"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CONFIRM_MEMBER_EMAIL_MESSAGES } from "@/lib/member-email-verification"
 import { loadMemberEmailVerificationByToken } from "@/lib/member-email-verification-service"
 
 export const metadata: Metadata = {
   title: "E-posta Doğrulama",
-  description: "BakimX hesabınıza eklenen e-posta adresini doğrulayın.",
+  description: "BakımX hesabınıza eklenen e-posta adresini doğrulayın.",
 }
 
 const FAILURE_TITLES = {
@@ -51,13 +51,15 @@ export default async function ConfirmMemberEmailPage({
               username={view.username}
             />
           ) : (
-            <div>
+            <div className="space-y-6">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                {FAILURE_TITLES[view.state]}
+              </h1>
               <Alert variant="warning">
                 <TriangleAlert />
-                <AlertTitle>{FAILURE_TITLES[view.state]}</AlertTitle>
                 <AlertDescription>{CONFIRM_MEMBER_EMAIL_MESSAGES[view.state]}</AlertDescription>
               </Alert>
-              <Button asChild variant="foreground" size="xl" className="mt-6 w-full sm:w-auto">
+              <Button asChild variant="foreground" size="xl" className="w-full sm:w-auto">
                 <Link href="/login">Giriş sayfasına git</Link>
               </Button>
             </div>
