@@ -442,6 +442,19 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
     expect(assign.indexOf("guardMemberEditTx(tx")).toBeGreaterThan(-1)
     expect(assign.indexOf("guardMemberEditTx(tx")).toBeLessThan(assign.indexOf("writeMemberTx(tx"))
   })
+  test("addTeamMembersAction kilit sonrası satırları yeniden okuyup rütbeyi yeniden sınar (#1498)", () => {
+    const add = functionBody(teamsActions, "addTeamMembersAction")
+    const lock = add.indexOf("lockWorkshopTx(tx")
+    const write = add.indexOf("tx.user.updateMany(")
+    const reread = add.indexOf("tx.user.findMany(", lock)
+    const recheck = add.indexOf("canActOnMember(", lock)
+    expect(lock).toBeGreaterThan(-1)
+    expect(reread).toBeGreaterThan(lock)
+    expect(reread).toBeLessThan(write)
+    expect(recheck).toBeGreaterThan(lock)
+    expect(recheck).toBeLessThan(write)
+    expect(add.slice(write)).toContain("id: { in: fresh.map(")
+  })
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")
     // Kilit + taze okuma ortak kapıda (#1491); karar o taze satırdan kurulur.

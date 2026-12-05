@@ -10,8 +10,10 @@ import { AuditLogAction } from "@/lib/audit"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam, assertCanModifyMember } from "@/lib/rbac"
 import { MEMBER_EDIT_FORBIDDEN, PERMISSIONS, ROLE_PERMISSIONS, canActOnMember, parsePermissions } from "@/lib/roles"
-import { guardMemberEditTx, lockWorkshopTx, writeMemberTx } from "@/lib/member-mutations"
+import { MemberTargetMissingError, guardMemberEditTx, lockWorkshopTx, writeMemberTx } from "@/lib/member-mutations"
 import { assertCanEditTeam, assertCanGrantTeam } from "@/lib/workshop-teams"
+
+const MEMBER_TARGET_MISSING = new MemberTargetMissingError().message
 
 type Result = { ok: true; id?: string } | { ok: false; error: string } | GateOkFalse
 
@@ -189,6 +191,7 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     revalidateTeams()
     return { ok: true, id: team.id }
   } catch (error) {
+    if (error instanceof MemberTargetMissingError) return { ok: false, error: MEMBER_TARGET_MISSING }
     return { ok: false, error: userErrorMessage(error, "Üyeler eklenemedi.") }
   }
 }
@@ -225,6 +228,7 @@ export async function removeTeamMemberAction(teamId: string, userId: string): Pr
     revalidateTeams()
     return { ok: true }
   } catch (error) {
+    if (error instanceof MemberTargetMissingError) return { ok: false, error: MEMBER_TARGET_MISSING }
     return { ok: false, error: userErrorMessage(error, "Üye çıkarılamadı.") }
   }
 }

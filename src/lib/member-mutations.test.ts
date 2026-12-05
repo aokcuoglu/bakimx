@@ -151,6 +151,12 @@ describe("rütbe kapısı kilit altında (#1498)", () => {
     await guardMemberRoleChangeTx(tx as any, { workshopId: "w1", userId: "u1", newRole: "usta" })
   })
 
+  test("konsol: actorRole yok, yönetici hedefi pasifleştirmek geçer", async () => {
+    const { tx } = fakeTx({ target: MANAGER })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await guardMemberActiveChangeTx(tx as any, { workshopId: "w1", userId: "u1", isActive: false })
+  })
+
   test("guardMemberEditTx: kilit okumadan önce, taze satırı döner, eşiti reddeder", async () => {
     const { tx, calls } = fakeTx({ target: { role: "usta", isActive: true, technicianId: null } })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi

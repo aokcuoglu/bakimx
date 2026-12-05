@@ -71,7 +71,7 @@ export function TeamMembersPanel({
       ) : null}
       <div className="overflow-hidden rounded-xl border border-border">
         {members.map((member) => (
-          <div key={member.id} className="flex items-center justify-between gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
+          <div key={member.id} className="flex min-h-14 items-center justify-between gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-foreground">{member.name}</p>
               <p className="truncate text-xs text-muted-foreground">{member.identity}</p>
@@ -111,7 +111,7 @@ export function TeamMembersPanel({
             <DialogTitle>Üye ekle</DialogTitle>
           </DialogHeader>
           {candidates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Eklenebilecek başka üye yok.</p>
+            <p className="text-sm text-muted-foreground">Eklenebilecek üye yok. Sizinle aynı veya daha yüksek rütbedeki üyeleri yalnız daha üst rütbeli bir yönetici ekleyebilir.</p>
           ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto">
               {candidates.map((candidate) => (

@@ -724,7 +724,7 @@ export function TeamManagement({
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ) : <span />}
+              ) : <span aria-hidden="true" />}
             </div>
           )
         })}
