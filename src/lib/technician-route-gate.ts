@@ -1,6 +1,7 @@
 import { isPublicPage } from "@/lib/public-pages"
 import {
   getAppHomeRoute,
+  isApiRouteAllowedForTechnician,
   isRouteAllowedForTechnician,
   isTechnicianRestrictedRole,
   type SessionSurface,
@@ -14,6 +15,21 @@ import {
  */
 export const PATHNAME_HEADER = "x-bakimx-pathname"
 
+/**
+ * `/api` istekleri için yol başlığı (#1497). Sayfa başlığından ayrıdır: `PATHNAME_HEADER`
+ * sayfa kapısını `/api` isteklerinde devre dışı bırakır, bu başlık yalnız `/api`
+ * isteklerinde yazılır ve sayfa isteklerinde silinir.
+ */
+export const API_PATHNAME_HEADER = "x-bakimx-api-pathname"
+
+/** `/api` istekleri için: istemci kaynaklı sayfa başlığını atar, API yolunu middleware'in bildiği değerle ezer. */
+export function apiRequestHeaders(incoming: Headers, pathname: string): Headers {
+  const headers = new Headers(incoming)
+  headers.delete(PATHNAME_HEADER)
+  headers.set(API_PATHNAME_HEADER, pathname)
+  return headers
+}
+
 /** `/api` istekleri için: istemcinin gönderdiği yol başlığını atar. */
 export function requestHeadersWithoutPathname(incoming: Headers): Headers {
   const headers = new Headers(incoming)
@@ -24,8 +40,26 @@ export function requestHeadersWithoutPathname(incoming: Headers): Headers {
 /** Gelen başlıkları kopyalar, yol başlığını middleware'in bildiği değerle ezer. */
 export function forwardedRequestHeaders(incoming: Headers, pathname: string): Headers {
   const headers = new Headers(incoming)
+  headers.delete(API_PATHNAME_HEADER)
   headers.set(PATHNAME_HEADER, pathname)
   return headers
+}
+
+/**
+ * `/api` kapısı (#1497): çerezdeki bayat rol yerine veritabanı rolü. Teknisyen
+ * kısıtlı rol yalnız `TECHNICIAN_ALLOWED_API_PREFIXES` ön eklerine erişir; true = reddet.
+ * Başlık yoksa (middleware çalışmadı, cron/betik/test) karar verilmez.
+ */
+export function technicianApiGateDenied(input: {
+  dbRole: string | null | undefined
+  impersonating?: boolean
+  apiPathname: string | null | undefined
+}): boolean {
+  const { dbRole, impersonating, apiPathname } = input
+  if (!apiPathname || !apiPathname.startsWith("/api/")) return false
+  if (impersonating) return false
+  if (!isTechnicianRestrictedRole(dbRole)) return false
+  return !isApiRouteAllowedForTechnician(apiPathname)
 }
 
 /**

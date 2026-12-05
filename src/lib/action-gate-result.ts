@@ -1,6 +1,10 @@
 import { PermissionError, SeatLimitError } from "@/lib/rbac"
 import { PlanFeatureLockedError, PlanWriteLockedError } from "@/lib/plan"
-import { InternalWorkshopAccessError, PasswordChangeRequiredError } from "@/lib/auth-errors"
+import {
+  InternalWorkshopAccessError,
+  PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
+} from "@/lib/auth-errors"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
 
 /**
@@ -51,6 +55,9 @@ export const GATE_ACTION_STATUS: Record<GateActionCode, number> = {
 
 export function gateActionError(err: unknown): GateActionError | null {
   if (err instanceof PermissionError) {
+    return { error: err.message, code: "permission_denied", gate: true }
+  }
+  if (err instanceof TechnicianApiForbiddenError) {
     return { error: err.message, code: "permission_denied", gate: true }
   }
   if (err instanceof PlanWriteLockedError) {

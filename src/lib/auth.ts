@@ -1,7 +1,12 @@
 import { cache } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
-import { PATHNAME_HEADER, technicianGateRedirect } from "@/lib/technician-route-gate"
+import {
+  API_PATHNAME_HEADER,
+  PATHNAME_HEADER,
+  technicianApiGateDenied,
+  technicianGateRedirect,
+} from "@/lib/technician-route-gate"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
@@ -17,6 +22,7 @@ import {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
   assertPasswordChanged,
 } from "@/lib/auth-errors"
@@ -25,6 +31,7 @@ export {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
   assertPasswordChanged,
 }
@@ -312,6 +319,25 @@ async function enforceTechnicianPageGate(user: AuthUser | null) {
   if (target) redirect(target)
 }
 
+/**
+ * Teknisyen `/api` kapısı (#1497): middleware `/api` isteklerinde yolu `API_PATHNAME_HEADER`
+ * ile iletir; DB rolü usta/cirak/staff ise teknisyene açık olmayan uç 403 olur (redirect değil,
+ * route handler'da yönlendirme anlamsız). `getCurrentUser`/`resolveCurrentUser`ın fırlatmama
+ * sözleşmesi korunur: kapı yalnız `requireIdentity`de. Taklit ve iç atölye oturumları muaftır.
+ */
+async function enforceTechnicianApiGate(user: AuthUser) {
+  if (user.impersonatorAdminId || !isCustomerWorkshopKind(user.workshopKind)) return
+  let apiPathname: string | null = null
+  try {
+    apiPathname = (await headers()).get(API_PATHNAME_HEADER)
+  } catch {
+    return // istek kapsamı dışı (cron, betik, test): karar yok
+  }
+  if (technicianApiGateDenied({ dbRole: user.role, apiPathname })) {
+    throw new TechnicianApiForbiddenError()
+  }
+}
+
 export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthUser | null> {
   const user = await resolveCurrentUser()
   await enforceTechnicianPageGate(user)
@@ -332,6 +358,7 @@ export async function requireIdentity(): Promise<AuthUser> {
     if (user.homeWorkshopClosed) throw new BranchClosedError()
     throw new AccountDeactivatedError()
   }
+  await enforceTechnicianApiGate(user)
   return user
 }
 
