@@ -8,6 +8,7 @@ import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import { istanbulDayKey } from "../src/lib/istanbul-time"
 import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
+import { BRANCH_STATUS_LABELS, closedBranchTag } from "../src/lib/branches/branch-status"
 import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
@@ -283,7 +284,7 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
-    const closed = w.closedAt ? `  [KAPALI ${istanbulDayKey(w.closedAt)}]` : ""
+    const closed = w.closedAt ? `  ${closedBranchTag(istanbulDayKey(w.closedAt))}` : ""
     console.log(
       `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )
@@ -402,7 +403,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
-  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; kapalı şube: ${account.closedCount})`
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; ${BRANCH_STATUS_LABELS.closed.toLocaleLowerCase("tr-TR")} şube: ${account.closedCount})`
   if (!apply) {
     // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
     const preview = pruneBranchSlotCancellation(

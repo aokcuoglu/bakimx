@@ -13,6 +13,7 @@ import { formatMinor } from "@/lib/billing/pricing"
 import { cn } from "@/lib/utils"
 import { ROLE_LABELS } from "@/lib/roles"
 import { Badge } from "@/components/ui/badge"
+import { BranchStatusBadge } from "@/app/admin/branch-status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WorkshopActions } from "@/app/admin/workshop-actions"
@@ -261,7 +262,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[workshop.subscriptionStatus] ?? "bg-muted")}>
                 {SUB_LABELS[workshop.subscriptionStatus] ?? workshop.subscriptionStatus}
               </Badge>
-              {workshop.closedAt && <Badge variant="secondary" className="text-[11px]">Kapalı</Badge>}
+              {workshop.closedAt && <BranchStatusBadge kind="closed" className="text-[11px]" />}
               {isIndefiniteAccess({ ...workshop, lifetimeLite: hasLifetimeLite(workshop) }) && <IndefiniteAccessBadge />}
               <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
                 {planLabel(workshop.planTier)}
