@@ -71,3 +71,38 @@ describe("kasa kapıları kaynakta (#1488)", () => {
     expect(panel).toContain("href={canSendReminder ? `/cashbox/payments/${c.id}` : undefined}")
   })
 })
+
+describe("para yüzeyleri kaynakta (#1492)", () => {
+  const app = join(import.meta.dir, "../..")
+  const read = (rel: string) => readFileSync(join(app, rel), "utf8")
+
+  test("bakiyeler ve tahsilat raporu sayfaları paywall → getAppData → requireCashboxView → sorgu sırasını izler", () => {
+    for (const [rel, query] of [
+      ["app/(app)/customers/balances/page.tsx", /prisma\./],
+      ["app/(app)/reports/collections/page.tsx", /Promise\.all\(/],
+    ] as const) {
+      const src = read(rel)
+      const paywall = src.indexOf("getFeaturePaywall(")
+      const data = src.indexOf("await getAppData()")
+      const gate = src.indexOf("requireCashboxView(user)")
+      expect(paywall, rel).toBeGreaterThan(-1)
+      expect(data, rel).toBeGreaterThan(paywall)
+      expect(gate, rel).toBeGreaterThan(data)
+      expect(src.search(query), rel).toBeGreaterThan(gate)
+    }
+  })
+
+  test("analitik sayfası gelir sorgusunu ve bölümünü kasa iznine bağlar", () => {
+    const src = read("app/(app)/analytics/page.tsx")
+    expect(src).toContain('actorCan(user, "cashbox.manage")')
+    expect(src).toContain("canCashbox ? getRevenueAnalytics(user.workshopId) : Promise.resolve(null)")
+    expect(src.match(/getRevenueAnalytics\(/g)).toHaveLength(1)
+    expect(src).toContain("{revenueAnalytics && (")
+    expect(src).toContain("<HealthMetricCards health={health} canCashbox={canCashbox} />")
+    expect(read("components/analytics/health-score-card.tsx")).toContain("{canCashbox && (\n        <MetricCard\n          label=\"Açık Alacak\"")
+  })
+
+  test("müşteri detayındaki bakiye listesi bağlantısı kasa iznine bağlı", () => {
+    expect(read("components/customers/customer-detail.tsx")).toContain("{canCashbox && (\n        <DetailItem href=\"/customers/balances\"")
+  })
+})

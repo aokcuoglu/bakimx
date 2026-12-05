@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { actorCan } from "@/lib/roles"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { RecommendationsList } from "@/components/analytics/recommendations-list"
@@ -26,6 +27,7 @@ export default async function AnalyticsPage() {
   const paywall = await getFeaturePaywall("analytics")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  const canCashbox = actorCan(user, "cashbox.manage")
 
   const [
     health,
@@ -42,7 +44,7 @@ export default async function AnalyticsPage() {
     getTechnicianAnalytics(user.workshopId),
     getCustomerAnalytics(user.workshopId),
     getPartsAnalytics(user.workshopId),
-    getRevenueAnalytics(user.workshopId),
+    canCashbox ? getRevenueAnalytics(user.workshopId) : Promise.resolve(null),
     getServiceAnalytics(user.workshopId),
     getRecommendations(user.workshopId),
   ])
@@ -57,7 +59,7 @@ export default async function AnalyticsPage() {
         <section className="min-w-0">
           <HealthScoreCard health={health} />
           <div className="mt-4">
-            <HealthMetricCards health={health} />
+            <HealthMetricCards health={health} canCashbox={canCashbox} />
           </div>
         </section>
 
@@ -80,10 +82,12 @@ export default async function AnalyticsPage() {
           <PartsAnalyticsSection analytics={partsAnalytics} />
         </section>
 
-        <section className="min-w-0">
-          <h2 className="text-base font-semibold text-foreground mb-3">Gelir Analizi</h2>
-          <RevenueAnalyticsSection analytics={revenueAnalytics} />
-        </section>
+        {revenueAnalytics && (
+          <section className="min-w-0">
+            <h2 className="text-base font-semibold text-foreground mb-3">Gelir Analizi</h2>
+            <RevenueAnalyticsSection analytics={revenueAnalytics} />
+          </section>
+        )}
 
         <section className="min-w-0">
           <h2 className="text-base font-semibold text-foreground mb-3">Servis Analizi</h2>

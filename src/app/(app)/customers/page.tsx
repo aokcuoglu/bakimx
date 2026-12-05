@@ -2,6 +2,7 @@ import { ORDER_TOTALS_ITEM_SELECT } from "@/lib/totals"
 import { getAppData } from "@/app/(app)/data"
 import { AppShell } from "@/components/layout/app-shell"
 import { prisma } from "@/lib/db"
+import { actorCan } from "@/lib/roles"
 import { Info } from "lucide-react"
 import { CustomerListWithDelete } from "@/components/customers/customer-list-with-delete"
 import { type CustomerRow } from "@/components/customers/customer-list"
@@ -126,10 +127,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   return (
     <AppShell workshopName={workshop?.name} subtitle={`${total} müşteri kayıtlı`}>
       <div className="space-y-5 sm:space-y-6">
-        <div className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
-          <Info className="size-3.5 mt-0.5 shrink-0" />
-          <span>Bakiye Özeti sayfası henüz temel düzeydedir ve ödeme/tahsilat modülü aktifleştiğinde gerçek değerlere geçecektir.</span>
-        </div>
+        {actorCan(user, "cashbox.manage") && (
+          <div className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
+            <Info className="size-3.5 mt-0.5 shrink-0" />
+            <span>Bakiye Özeti sayfası henüz temel düzeydedir ve ödeme/tahsilat modülü aktifleştiğinde gerçek değerlere geçecektir.</span>
+          </div>
+        )}
 
         <CustomerListWithDelete
           customers={rows}

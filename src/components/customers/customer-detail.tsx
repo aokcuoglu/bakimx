@@ -466,7 +466,9 @@ function BalancePanel({ balance, totalPaid, customerId, canCashbox }: { balance:
         <span className={actualRemaining > 0 ? "text-destructive-strong" : undefined}>{formatTRY(actualRemaining)}</span>
       </DetailField>
       {/* Başlıkta iki bağlantı telefonda sığmıyor (dokunma katmanları çakışırdı): liste kartın son satırı. */}
-      <DetailItem href="/customers/balances" title="Bakiye listesi" sub="Tüm müşterilerin açık bakiyeleri" />
+      {canCashbox && (
+        <DetailItem href="/customers/balances" title="Bakiye listesi" sub="Tüm müşterilerin açık bakiyeleri" />
+      )}
     </DetailPanel>
   )
 }
