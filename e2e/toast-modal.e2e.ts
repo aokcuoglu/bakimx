@@ -222,6 +222,12 @@ for (const height of [844, 667]) {
         toast.querySelector("[data-content]")?.appendChild(d)
       }
     })
+    // Giriş animasyonu (~400 ms, translateY −22 → 12 px) bitmeden ölçülürse toast ve
+    // kapatma düğmesi geçici olarak ekranın üstünde görünür: yerleşimi önce bekle.
+    await expect(page.locator('[data-sonner-toast][data-mounted="true"]')).toHaveCount(1)
+    await expect
+      .poll(() => page.locator("[data-sonner-toast]").first().evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+      .toBe(true)
     const toastBox = await box(page, "[data-sonner-toast]")
     const searchBox = (await dialog.getByRole("combobox").boundingBox())!
     await expect(dialog).toBeVisible()
