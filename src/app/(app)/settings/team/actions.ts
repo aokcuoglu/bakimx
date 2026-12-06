@@ -41,6 +41,7 @@ import {
   guardMemberActiveChangeAsActorTx,
   guardMemberEditAsActorTx,
   guardMemberRoleChangeAsActorTx,
+  lockWorkshopTx,
   readActorTx,
   writeMemberTx,
   assertTechnicianLinkableTx,
@@ -334,18 +335,39 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
   }
 }
 
+const INVITE_NO_LONGER_VALID = "Bu davet artık geçerli değil."
+
 /** Revoke a pending invite (its link dies immediately). */
 export async function revokeInviteAction(inviteId: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
   if (!gate.ok) return gateOkFalse(gate.result)
   const { user } = gate.value
   try {
+    // Fast path on the session; the locked re-read below is authoritative (#1517).
     assertCanManageTeam(user)
     const invite = await prisma.invite.findUnique({ where: { id: inviteId } })
     assertWorkshopAccess(invite, user.workshopId, "Davet")
     assertCanAssignRole(user.role, invite!.role)
+    if (invite!.status !== "pending") return fail(INVITE_NO_LONGER_VALID)
 
-    await prisma.invite.update({ where: { id: inviteId }, data: { status: "revoked" } })
+    const revoked = await prisma.$transaction(async (tx) => {
+      await lockWorkshopTx(tx, user.workshopId)
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
+      const fresh = await tx.invite.findFirst({
+        where: { id: inviteId, workshopId: user.workshopId },
+        select: { role: true, status: true },
+      })
+      if (!fresh) throw new UserFacingError("Davet bulunamadı")
+      assertCanAssignRole(actor.role, fresh.role)
+      if (fresh.status !== "pending") return false
+      const { count } = await tx.invite.updateMany({
+        where: { id: inviteId, workshopId: user.workshopId, status: "pending" },
+        data: { status: "revoked" },
+      })
+      return count === 1
+    })
+    if (!revoked) return fail(INVITE_NO_LONGER_VALID)
     await AuditLogAction(user.workshopId, user.id, "Invite", inviteId, "invite_revoked")
     revalidateMembers()
     return { ok: true }

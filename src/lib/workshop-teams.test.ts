@@ -481,6 +481,13 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
     expect(body).toContain("assertCanGrantRole(")
     expect(body).toContain("createdByUserId: user.id")
   })
+  test("revokeInviteAction denetim kaydını yalnız başarılı geri almadan sonra yazar (#1517)", () => {
+    const body = functionBody(teamActions, "revokeInviteAction")
+    expect(body).toContain("invite_revoked")
+    expect(body.indexOf("$transaction(")).toBeGreaterThan(-1)
+    expect(body.indexOf("$transaction(")).toBeLessThan(body.indexOf("if (!revoked) return fail("))
+    expect(body.indexOf("if (!revoked) return fail(")).toBeLessThan(body.indexOf("AuditLogAction("))
+  })
   test("deleteWorkshopTeamAction düzenleme kapısı ve denetim kaydı taşır", () => {
     const body = functionBody(teamsActions, "deleteWorkshopTeamAction")
     expect(body).toContain("assertCanEditTeam(")
