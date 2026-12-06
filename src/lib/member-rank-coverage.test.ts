@@ -15,10 +15,11 @@ const NO_RAW_RANK = [
   TEAM_ACTIONS,
   TEAMS_ACTIONS,
   "src/lib/member-email-rules.ts",
+  "src/lib/workshop-teams.ts",
   "src/components/settings/team-management.tsx",
   "src/components/settings/team-members-panel.tsx",
 ]
-const RANK_CHECK = /canActOnMember\(|assertCanModifyMember\(|guardMember(?:Role|Active)ChangeTx\(|guardMemberEditTx\(|evaluate(?:Add|Change|Remove)MemberEmail\(|loadVerificationTarget\(|requestMemberEmail\(/
+const RANK_CHECK = /canActOnMember\(|assertCanModifyMember\(|guardMember(?:Role|Active)ChangeTx\(|guardMemberEditTx\(|guardMemberEditAsActorTx\(|memberEmailScope\(|evaluate(?:Add|Change|Remove)MemberEmail\(|loadVerificationTarget\(|requestMemberEmail\(/
 
 /** Mevcut üyeyi userId/userIds ile hedefleyen export'lar — rütbe kapısı zorunlu. */
 const MEMBER_TARGETING: Array<{ file: string; fns: string[] }> = [

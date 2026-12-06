@@ -39,6 +39,7 @@ import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import {
   guardMemberActiveChangeTx,
+  guardMemberEditAsActorTx,
   guardMemberEditTx,
   guardMemberRoleChangeTx,
   writeMemberTx,
@@ -56,7 +57,7 @@ import {
   MEMBER_EMAIL_CHANGED_MEANWHILE,
   MEMBER_EMAIL_SELF,
 } from "@/lib/member-email-rules"
-import { removeMemberEmail } from "@/lib/member-email-removal"
+import { removeMemberEmailTx } from "@/lib/member-email-removal"
 import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
 import {
   isMemberEmailVerificationExpired,
@@ -68,6 +69,7 @@ import {
   cancelMemberEmailVerification,
   requestMemberEmailVerification,
   resendMemberEmailVerification,
+  type MemberEmailVerificationScope,
 } from "@/lib/member-email-verification-service"
 import { dropForeignPendingEmailVerification } from "@/lib/member-email-verification-cleanup"
 import { formatCooldownWait } from "@/lib/password-reset"
@@ -443,6 +445,29 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
   }
 }
 
+type MemberEditFresh = Awaited<ReturnType<typeof guardMemberEditAsActorTx>>
+
+/**
+ * Üye e-posta işlemlerinin kapsamı (#1507): Workshop kilidini alan bir işlem
+ * açar, aktörün ve hedefin rolünü kilit altında yeniden okuyup rütbeyi sınar
+ * (`guardMemberEditAsActorTx`), varsa ek kontrolü taze satırla koşar, sonra
+ * doğrulama satırının okuma/yazımını AYNI işlemde yapar. Kilit öncesi okumalar
+ * yalnız hızlı yoldur; yarışta eski rütbe kararıyla yazılmaz. Posta kapsam
+ * dışında (kilit bırakıldıktan sonra) gönderilir.
+ */
+function memberEmailScope(
+  actor: { id: string; workshopId: string },
+  userId: string,
+  check?: (fresh: MemberEditFresh) => void
+): MemberEmailVerificationScope {
+  return (run) =>
+    prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditAsActorTx(tx, { workshopId: actor.workshopId, userId, actorId: actor.id })
+      check?.(fresh)
+      return run(tx)
+    })
+}
+
 /**
  * Yeni adres için doğrulama isteği — ekleme (#1442) ve değiştirme (#1448) ortak
  * gövdesi. Kapı ve `assertCanManageTeam` çağıranda.
@@ -492,19 +517,27 @@ async function requestMemberEmail(
     prisma.workshop.findUnique({ where: { id: actor.workshopId }, select: { name: true } }),
   ])
   const hasLiveInvite = invite?.status === "pending" && !isInviteExpired(invite.expiresAt)
-  const targetRule = { id: target!.id, role: target!.role, email: target!.email }
-  const reason =
-    mode === "add"
-      ? evaluateAddMemberEmail({ actor, target: targetRule, emailOwner, hasLiveInvite })
+  const evaluate = (actorRole: UserRole, targetRule: { id: string; role: UserRole; email: string | null }) => {
+    const ruleActor = { id: actor.id, role: actorRole, workshopId: actor.workshopId }
+    return mode === "add"
+      ? evaluateAddMemberEmail({ actor: ruleActor, target: targetRule, emailOwner, hasLiveInvite })
       : evaluateChangeMemberEmail({
-          actor,
+          actor: ruleActor,
           target: targetRule,
           newEmail: normalizedEmail,
           emailOwner,
           hasLiveInvite,
         })
+  }
+  const reason = evaluate(actor.role, { id: target!.id, role: target!.role, email: target!.email })
   if (reason) return fail(reason)
 
+  // Kilit altında: aktörün ve hedefin GÜNCEL rolüyle aynı kural yeniden koşar (#1507).
+  const scope = memberEmailScope(actor, userId, (fresh) => {
+    if (fresh.target.email !== target!.email) throw new UserFacingError(MEMBER_EMAIL_CHANGED_MEANWHILE)
+    const freshReason = evaluate(fresh.actorRole, { id: target!.id, role: fresh.target.role, email: fresh.target.email })
+    if (freshReason) throw new UserFacingError(freshReason)
+  })
   const requested = await requestMemberEmailVerification({
     user: {
       id: target!.id,
@@ -515,7 +548,7 @@ async function requestMemberEmail(
     email: normalizedEmail,
     workshopName: ws?.name ?? "BakimX",
     requestedById: actor.id,
-  })
+  }, { scope })
   // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
   if (requested.status === "cooldown") {
     return fail(`Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.`)
@@ -592,14 +625,25 @@ export async function removeMemberEmailAction(userId: string): Promise<Result> {
     })
     if (reason) return fail(reason)
 
-    const removedEmail = target!.email!
-    const removed = await removeMemberEmail(prisma, {
-      workshopId: user.workshopId,
-      userId: target!.id,
-      actorUserId: user.id,
-      email: removedEmail,
-      username: target!.username,
-      now: new Date(),
+    // Kilit altında aktörün ve hedefin güncel rolüyle yeniden sınanır; yazım
+    // aynı işlemde, taze satırdaki adresle yapılır (#1507).
+    const removed = await prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId: target!.id, actorId: user.id })
+      const freshReason = evaluateRemoveMemberEmail({
+        actor: { id: user.id, role: fresh.actorRole, workshopId: user.workshopId },
+        target: { id: target!.id, role: fresh.target.role, email: fresh.target.email, username: fresh.target.username },
+      })
+      if (freshReason) return { ok: false as const, error: freshReason }
+      const email = fresh.target.email!
+      const result = await removeMemberEmailTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        actorUserId: user.id,
+        email,
+        username: fresh.target.username,
+        now: new Date(),
+      })
+      return result.ok ? { ok: true as const, email } : result
     })
     revalidateMembers()
     if (!removed.ok) return fail(removed.error)
@@ -607,7 +651,7 @@ export async function removeMemberEmailAction(userId: string): Promise<Result> {
     // sonucu ayrı denetim satırına düşer. Gönderim hatası kaldırmayı geri almaz.
     await sendMemberEmailChangeNotice({
       kind: "removed",
-      to: removedEmail,
+      to: removed.email,
       workshopId: user.workshopId,
       targetUserId: target!.id,
       actorUserId: user.id,
@@ -654,7 +698,9 @@ export async function resendMemberEmailVerificationAction(userId: string): Promi
       where: { id: user.workshopId },
       select: { name: true },
     })
-    const result = await resendMemberEmailVerification(userId, ws?.name ?? "BakimX")
+    const result = await resendMemberEmailVerification(userId, ws?.name ?? "BakimX", {
+      scope: memberEmailScope(user, userId),
+    })
     if (result.status === "not_found") return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
     if (result.status === "cooldown") {
       return fail(`Yeni bağlantı için ${formatCooldownWait(result.remainingMs)} bekleyin.`)
@@ -697,7 +743,7 @@ export async function cancelMemberEmailVerificationAction(userId: string): Promi
     const target = await loadVerificationTarget(userId, user)
     if ("ok" in target) return target
 
-    const { email } = await cancelMemberEmailVerification(userId)
+    const { email } = await cancelMemberEmailVerification(userId, { scope: memberEmailScope(user, userId) })
     if (!email) return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
 
     await AuditLogAction(

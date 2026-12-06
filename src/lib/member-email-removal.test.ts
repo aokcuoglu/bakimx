@@ -3,6 +3,7 @@ import { MEMBER_DETAILS_CHANGED_MEANWHILE } from "@/lib/member-email-rules"
 import {
   MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
   removeMemberEmail,
+  removeMemberEmailTx,
   type MemberEmailRemovalDb,
   type MemberEmailRemovalTx,
 } from "./member-email-removal"
@@ -85,7 +86,7 @@ function fakeDb(user: Partial<State["user"]> = {}) {
       }
     },
   }
-  return { db, state }
+  return { db, tx, state }
 }
 
 const input = {
@@ -166,5 +167,42 @@ describe("removeMemberEmail auditAction (#1459)", () => {
     const { db, state } = fakeDb()
     await removeMemberEmail(db, input)
     expect(state.audits.map((a) => a.action)).toEqual([MEMBER_EMAIL_REMOVED_AUDIT_ACTION])
+  })
+})
+
+describe("removeMemberEmailTx — çağıranın işleminde (#1507)", () => {
+  test("verilen işlemle yazar, kendi işlemini açmaz", async () => {
+    const { db, tx, state } = fakeDb()
+    let opened = 0
+    const original = db.$transaction
+    db.$transaction = async (fn) => {
+      opened += 1
+      return original(fn)
+    }
+    expect(await removeMemberEmailTx(tx, input)).toEqual({ ok: true })
+    expect(opened).toBe(0)
+    expect(state.user.email).toBeNull()
+    expect(state.audits.map((a) => a.action)).toEqual([MEMBER_EMAIL_REMOVED_AUDIT_ACTION])
+  })
+
+  test("sarmalayıcı aynı gövdeyi tek işlemde koşar", async () => {
+    const { db, state } = fakeDb()
+    let opened = 0
+    const original = db.$transaction
+    db.$transaction = async (fn) => {
+      opened += 1
+      return original(fn)
+    }
+    expect(await removeMemberEmail(db, input)).toEqual({ ok: true })
+    expect(opened).toBe(1)
+    expect(state.user.email).toBeNull()
+  })
+
+  test("koşul tutmazsa işlem içinde de hiçbir şey yazılmaz", async () => {
+    const { tx, state } = fakeDb({ role: "manager" })
+    expect(await removeMemberEmailTx(tx, input)).toEqual({ ok: false, error: MEMBER_DETAILS_CHANGED_MEANWHILE })
+    expect(state.user.email).toBe("usta@ornek.com")
+    expect(state.verifications).toHaveLength(2)
+    expect(state.audits).toEqual([])
   })
 })

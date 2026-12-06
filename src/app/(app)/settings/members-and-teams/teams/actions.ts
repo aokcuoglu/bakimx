@@ -46,19 +46,25 @@ export async function saveWorkshopTeamAction(input: {
 
     let id = input.id
     if (id) {
-      const existing = await prisma.workshopTeam.findFirst({
-        where: { id, workshopId: user.workshopId },
-        select: { id: true, permissions: true, members: { select: { role: true } } },
-      })
-      if (!existing) return { ok: false, error: "Ekip bulunamadı." }
-      assertCanEditTeam(
-        user,
-        parsePermissions(existing.permissions),
-        existing.members.map((member) => member.role),
-      )
-      await prisma.workshopTeam.update({
-        where: { id: existing.id },
-        data: { name: name.data, description, permissions },
+      // Silme ile aynı Workshop kilidi: rütbe kararı kilit altındaki taze üye
+      // listesine dayanır, eşzamanlı rol yükseltmesi/ekip atamasıyla yarışmaz (#1507).
+      const teamId = id
+      await prisma.$transaction(async (tx) => {
+        await lockWorkshopTx(tx, user.workshopId)
+        const existing = await tx.workshopTeam.findFirst({
+          where: { id: teamId, workshopId: user.workshopId },
+          select: { id: true, permissions: true, members: { select: { id: true, role: true } } },
+        })
+        if (!existing) throw new UserFacingError("Ekip bulunamadı.")
+        assertCanEditTeam(
+          user,
+          parsePermissions(existing.permissions),
+          existing.members.filter((m) => m.id !== user.id).map((m) => m.role),
+        )
+        await tx.workshopTeam.update({
+          where: { id: existing.id },
+          data: { name: name.data, description, permissions },
+        })
       })
     } else {
       const created = await prisma.workshopTeam.create({
@@ -103,14 +109,14 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
       const team = await tx.workshopTeam.findFirst({
         where: { id, workshopId: user.workshopId },
-        select: { id: true, name: true, permissions: true, members: { select: { role: true } } },
+        select: { id: true, name: true, permissions: true, members: { select: { id: true, role: true } } },
       })
       if (!team) return "missing" as const
       const teamPermissions = parsePermissions(team.permissions)
       assertCanEditTeam(
         user,
         teamPermissions,
-        team.members.map((member) => member.role),
+        team.members.filter((m) => m.id !== user.id).map((m) => m.role),
       )
       if (team.members.length > 0) return "hasMembers" as const
       await tx.workshopTeam.delete({ where: { id: team.id } })

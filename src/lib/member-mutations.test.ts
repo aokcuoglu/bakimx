@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   guardMemberActiveChangeTx,
+  guardMemberEditAsActorTx,
   guardMemberEditTx,
   guardMemberRoleChangeTx,
   assertTechnicianLinkableTx,
@@ -10,6 +11,7 @@ import {
   writeMemberTx,
 } from "./member-mutations"
 import { SeatLimitError } from "./rbac"
+import { MEMBER_EDIT_FORBIDDEN } from "./roles"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { LastActiveOwnerError, MemberTargetMissingError } from "./member-mutations"
@@ -465,5 +467,141 @@ describe("çağrı yeri kapısı (#1500)", () => {
     const body = fnBody(read("src/app/(app)/settings/team/actions.ts"), "createLocalMemberAction")
     expect(body.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
     expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("linkedUsers: { none: {} }"))
+  })
+})
+
+describe("guardMemberEditAsActorTx — aktör rolü kilit altında (#1507)", () => {
+  const FORBIDDEN = "Bu kullanıcıyı düzenleme yetkiniz yok."
+  type ActorRow = { role: string; workshopId: string; isActive: boolean }
+
+  function actorTx(opts: {
+    actor?: ActorRow | null
+    membership?: { role: string; isActive: boolean } | null
+    target?: { role: string }
+  }) {
+    const order: string[] = []
+    const tx = {
+      $queryRaw: async () => {
+        order.push("lock")
+        return []
+      },
+      user: {
+        findFirst: async (args: { where: { id: string; workshopId?: string; isActive?: true } }) => {
+          if (args.where.workshopId === undefined) {
+            order.push("actor")
+            const a = opts.actor === undefined ? { role: "manager", workshopId: "w1", isActive: true } : opts.actor
+            return a && a.isActive ? { role: a.role, workshopId: a.workshopId } : null
+          }
+          order.push("target")
+          if (args.where.workshopId !== "w1") return null
+          return {
+            role: opts.target?.role ?? "usta",
+            isActive: true,
+            technicianId: null,
+            teamId: null,
+            email: "hedef@example.com",
+            username: null,
+          }
+        },
+      },
+      workshopMembership: {
+        findFirst: async (args: { where: { workshopId: string } }) => {
+          order.push("membership")
+          const m = opts.membership
+          return m && m.isActive && args.where.workshopId === "w1" ? { role: m.role } : null
+        },
+      },
+    }
+    return { tx, order }
+  }
+  const ARGS = { workshopId: "w1", userId: "u1", actorId: "a1" }
+
+  test("sıra: kilit → aktör → hedef; aktörün güncel rolünü döner", async () => {
+    const { tx, order } = actorTx({})
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    const fresh = await guardMemberEditAsActorTx(tx as any, ARGS)
+    expect(order).toEqual(["lock", "actor", "target"])
+    expect(fresh.actorRole).toBe("manager")
+    expect(fresh.target.role).toBe("usta")
+  })
+
+  test("rütbesi düşürülen aktör yönetici hedefi düzenleyemez", async () => {
+    const { tx } = actorTx({ actor: { role: "usta", workshopId: "w1", isActive: true }, target: { role: "manager" } })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await expect(guardMemberEditAsActorTx(tx as any, ARGS)).rejects.toThrow(FORBIDDEN)
+  })
+
+  test("eşit rütbeli hedef reddedilir; sahip eşitini geçer", async () => {
+    const eq = actorTx({ target: { role: "manager" } })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await expect(guardMemberEditAsActorTx(eq.tx as any, ARGS)).rejects.toThrow(FORBIDDEN)
+    const owner = actorTx({ actor: { role: "owner", workshopId: "w1", isActive: true }, target: { role: "owner" } })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    const fresh = await guardMemberEditAsActorTx(owner.tx as any, ARGS)
+    expect(fresh.actorRole).toBe("owner")
+  })
+
+  test("ayna başka atölyedeyse üyelik rolü kullanılır", async () => {
+    const { tx, order } = actorTx({
+      actor: { role: "owner", workshopId: "w-ev", isActive: true },
+      membership: { role: "usta", isActive: true },
+      target: { role: "manager" },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    await expect(guardMemberEditAsActorTx(tx as any, ARGS)).rejects.toThrow(FORBIDDEN)
+    expect(order).toEqual(["lock", "actor", "membership", "target"])
+    const ok = actorTx({
+      actor: { role: "usta", workshopId: "w-ev", isActive: true },
+      membership: { role: "manager", isActive: true },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+    expect((await guardMemberEditAsActorTx(ok.tx as any, ARGS)).actorRole).toBe("manager")
+  })
+
+  test("üyelik yok, üyelik pasif ya da aktör pasif → MEMBER_EDIT_FORBIDDEN, hedef okunmaz", async () => {
+    const cases = [
+      actorTx({ actor: { role: "owner", workshopId: "w-ev", isActive: true }, membership: null }),
+      actorTx({ actor: { role: "owner", workshopId: "w-ev", isActive: true }, membership: { role: "manager", isActive: false } }),
+      actorTx({ actor: { role: "owner", workshopId: "w1", isActive: false } }),
+    ]
+    for (const { tx, order } of cases) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- kısmi sahte işlem istemcisi
+      await expect(guardMemberEditAsActorTx(tx as any, ARGS)).rejects.toThrow(MEMBER_EDIT_FORBIDDEN)
+      expect(order).not.toContain("target")
+    }
+  })
+})
+
+describe("üye e-posta action'ları kilitli aktör kapısından geçer (#1507)", () => {
+  const src = readFileSync(join(process.cwd(), "src/app/(app)/settings/team/actions.ts"), "utf8")
+  const body = (fn: string, kw = "export async function") => {
+    const start = src.indexOf(`${kw} ${fn}(`)
+    expect(start).toBeGreaterThan(-1)
+    const next = src.indexOf("\nexport ", start + 1)
+    return src.slice(start, next === -1 ? undefined : next)
+  }
+
+  test("memberEmailScope kapıyı run'dan önce çağırır", () => {
+    const scope = body("memberEmailScope", "function")
+    const g = scope.indexOf("guardMemberEditAsActorTx(tx,")
+    expect(g).toBeGreaterThan(-1)
+    expect(g).toBeLessThan(scope.indexOf("return run(tx)"))
+  })
+
+  test("ekleme/değiştirme, yeniden gönderme ve iptal kapsamı verir", () => {
+    expect(body("requestMemberEmail", "async function")).toContain("{ scope }")
+    expect(body("resendMemberEmailVerificationAction")).toContain("scope: memberEmailScope(user, userId)")
+    expect(body("cancelMemberEmailVerificationAction")).toContain("scope: memberEmailScope(user, userId)")
+  })
+
+  test("kaldırma kilitli kapıyla aynı işlemde yazar, bildirim işlemden sonra", () => {
+    const remove = body("removeMemberEmailAction")
+    expect(src).not.toContain("removeMemberEmail(prisma")
+    const g = remove.indexOf("guardMemberEditAsActorTx(tx,")
+    const w = remove.indexOf("removeMemberEmailTx(tx,")
+    const n = remove.indexOf("sendMemberEmailChangeNotice(")
+    expect(g).toBeGreaterThan(-1)
+    expect(g).toBeLessThan(w)
+    expect(w).toBeLessThan(n)
   })
 })
