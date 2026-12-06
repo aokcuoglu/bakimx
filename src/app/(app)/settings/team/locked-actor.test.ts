@@ -197,15 +197,13 @@ describe("davet geri alma (#1517)", () => {
     dbResponses.set("invite.findFirst", () => ({ role: "usta", status: "accepted" }))
     expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
     noWrites()
-    expect(writes).not.toContain("auditLog.create")
   })
 
-  test("yarışı kaybeden geri alma (updateMany 0) denetim kaydı yazmaz", async () => {
+  test("yarışı kaybeden geri alma (updateMany 0) reddedilir", async () => {
     scenario({ role: "manager" })
     dbResponses.set("invite.updateMany", () => ({ count: 0 }))
     expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
     expect(writes).toContain("invite.updateMany")
-    expect(writes).not.toContain("auditLog.create")
   })
 
   test("kilit altında davet yoksa bulunamadı döner", async () => {
@@ -228,10 +226,18 @@ describe("davet geri alma (#1517)", () => {
     })
     // `revalidatePath` istek dışında fırlatır; sonuç değil yazma sırası denetlenir. Denetim kaydı denetlenmez:
     // başka test dosyaları `@/lib/audit`i süreç genelinde sahteler.
-    await team.revokeInviteAction("i1").catch(() => undefined)
+    const result = (await team.revokeInviteAction("i1")) as { error?: string }
     expect(writes).toContain("invite.updateMany")
     expect(writes.indexOf("$transaction")).toBeLessThan(writes.indexOf("invite.updateMany"))
     expect(seen.findFirst.where.workshopId).toBe("ws-1")
     expect(seen.updateMany.where.workshopId).toBe("ws-1")
+    expect([INVITE_GONE, NOT_ALLOWED, CANNOT_ASSIGN, MEMBER_EDIT_FORBIDDEN]).not.toContain(result.error)
+  })
+
+  test("hızlı yol: beklemede olmayan davet işleme girmeden reddedilir", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findUnique", () => ({ ...inviteRow, status: "accepted" }))
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(writes).not.toContain("$transaction")
   })
 })
