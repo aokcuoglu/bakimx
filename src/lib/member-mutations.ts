@@ -1,7 +1,7 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { technicianRoleForUser } from "@/lib/personnel"
-import { assertCanModifyMember, assertSeatAvailableTx } from "@/lib/rbac"
-import { MEMBER_EDIT_FORBIDDEN } from "@/lib/roles"
+import { assertCanAssignRole, assertCanManageTeam, assertCanModifyMember, assertSeatAvailableTx } from "@/lib/rbac"
+import { MEMBER_EDIT_FORBIDDEN, resolveTeamPermissions, type Permission } from "@/lib/roles"
 import { UserFacingError } from "@/lib/user-error"
 
 /**
@@ -30,7 +30,10 @@ type MemberTx = LockTx & {
 /** Aktörün bu atölyedeki güncel rolünü okumak için en küçük yüzey (#1507). */
 type ActorTx = {
   user: {
-    findFirst(args: { where: { id: string; isActive: true }; select: { role: true; workshopId: true } }): Promise<{ role: UserRole; workshopId: string } | null>
+    findFirst(args: {
+      where: { id: string; isActive: true }
+      select: { role: true; workshopId: true; team: { select: { workshopId: true; permissions: true } } }
+    }): Promise<{ role: UserRole; workshopId: string; team?: { workshopId: string; permissions: readonly string[] } | null } | null>
   }
   workshopMembership: {
     findFirst(args: { where: { userId: string; workshopId: string; isActive: true }; select: { role: true } }): Promise<{ role: UserRole } | null>
@@ -117,98 +120,142 @@ export async function writeMemberTx(
 }
 
 /**
- * Üyeye tek alanlık işlem kapısı (şifre sıfırlama, ekip, personel bağlantısı…):
- * kilit, taze okuma, rütbe kontrolü. Aktör rolü zorunludur — konsol bunu
- * çağırmaz. Rütbe bayat okumaya değil kilit altındaki satıra göre denetlenir (#1498).
+ * Kilit altında okunan aktör (#1510): rol VE ekip izinleri. `actorCan` ekip
+ * izinleri varsa onları kullanır; yalnız rol taze olsaydı rütbesi/ekibi daraltılan
+ * müdür oturum anındaki izin kümesiyle geçerdi.
  */
-export async function guardMemberEditTx(
-  tx: MemberTx,
-  args: { workshopId: string; userId: string; actorRole: UserRole }
-): Promise<TargetRow> {
-  await lockWorkshopTx(tx, args.workshopId)
-  const target = await readTargetTx(tx, args.workshopId, args.userId)
-  assertCanModifyMember(args.actorRole, target.role)
-  return target
+export type LockedActor = { role: UserRole; teamPermissions: Permission[] | null }
+
+/**
+ * Kilit altında okunan rol + ekip izinlerinden aktörü kurar. Ekip izinleri
+ * `resolveTeamPermissions` ile çözülür (auth.ts ve `assertInviterCanStillGrant`
+ * ile aynı kural: başka atölyenin ekibi yalnız kısıtlar, #1499).
+ */
+export function actorWithLockedRole(
+  role: UserRole,
+  team: { workshopId: string; permissions: readonly string[] } | null | undefined,
+  workshopId: string,
+): LockedActor {
+  return { role, teamPermissions: resolveTeamPermissions(team, workshopId, role) }
 }
 
 /**
- * Aktörün bu atölyedeki GÜNCEL rolü (#1507) — `resolveCurrentUser` (auth.ts) ve
- * `assertInviterCanStillGrant` ile aynı kural: `User.workshopId` aynası bu
- * atölyeyse kullanıcı rolü, değilse etkin üyelik rolü. Aktör pasifse ya da bu
- * atölyede etkin üyeliği yoksa `MEMBER_EDIT_FORBIDDEN`. Kilit altında çağrılır:
- * oturumdaki rol, işlem başladıktan sonra yapılan rütbe düşürmesini görmez.
+ * Üyeye tek alanlık işlem kapısı (şifre sıfırlama, ekip, personel bağlantısı,
+ * e-posta…): kilit, aktörün güncel rolü + ekip izinleri, hedefin taze satırı,
+ * rütbe ve `team.manage` kontrolü. Oturumdaki rol/izin yerine okunanlar kullanılır;
+ * eşzamanlı rol yükseltmesi (hedef) ya da rütbe/ekip düşürmesi (aktör) ile yarışan
+ * işlem eski karar ile yazamaz (#1507, #1510).
  */
-export async function readActorRoleTx(
+export async function guardMemberEditAsActorTx(
+  tx: MemberTx & ActorTx,
+  args: { workshopId: string; userId: string; actorId: string }
+): Promise<{ target: TargetRow; actor: LockedActor }> {
+  await lockWorkshopTx(tx, args.workshopId)
+  const actor = await readActorTx(tx, { workshopId: args.workshopId, actorId: args.actorId })
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
+  assertCanModifyMember(actor.role, target.role)
+  assertCanManageTeam(actor)
+  return { target, actor }
+}
+
+/**
+ * Aktörün bu atölyedeki GÜNCEL rolü ve ekip izinleri (#1507, #1510) —
+ * `resolveCurrentUser` (auth.ts) ve `assertInviterCanStillGrant` ile aynı kural:
+ * `User.workshopId` aynası bu atölyeyse kullanıcı rolü, değilse etkin üyelik rolü.
+ * Aktör pasifse ya da bu atölyede etkin üyeliği yoksa `MEMBER_EDIT_FORBIDDEN`.
+ * Kilit altında çağrılır: oturumdaki değerler, işlem başladıktan sonra yapılan
+ * rütbe/ekip düşürmesini görmez.
+ */
+export async function readActorTx(
   tx: ActorTx,
   args: { workshopId: string; actorId: string }
-): Promise<UserRole> {
+): Promise<LockedActor> {
   const actor = await tx.user.findFirst({
     where: { id: args.actorId, isActive: true },
-    select: { role: true, workshopId: true },
+    select: { role: true, workshopId: true, team: { select: { workshopId: true, permissions: true } } },
   })
   if (!actor) throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
-  if (actor.workshopId === args.workshopId) return actor.role
+  if (actor.workshopId === args.workshopId) return actorWithLockedRole(actor.role, actor.team, args.workshopId)
   const membership = await tx.workshopMembership.findFirst({
     where: { userId: args.actorId, workshopId: args.workshopId, isActive: true },
     select: { role: true },
   })
   if (!membership) throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
-  return membership.role
+  return actorWithLockedRole(membership.role, actor.team, args.workshopId)
+}
+
+/** Son aktif sahip korumasının rol değişimi yarısı; konsol ve atölye yolu ortak. */
+async function assertRoleChangeAllowedTx(tx: MemberTx, workshopId: string, target: TargetRow, newRole: UserRole): Promise<void> {
+  if (target.role === "owner" && newRole !== "owner" && target.isActive) {
+    await assertNotLastActiveOwnerTx(tx, workshopId, "demote")
+  }
+}
+
+/** Aktiflik değişiminin ortak değişmezleri: son aktif sahip + koltuk sınırı. */
+async function assertActiveChangeAllowedTx(
+  tx: MemberTx & Parameters<typeof assertSeatAvailableTx>[0],
+  workshopId: string,
+  target: TargetRow,
+  isActive: boolean
+): Promise<void> {
+  if (!isActive && target.role === "owner" && target.isActive) {
+    await assertNotLastActiveOwnerTx(tx, workshopId, "deactivate")
+  }
+  if (isActive && !target.isActive) await assertSeatAvailableTx(tx, workshopId)
 }
 
 /**
- * `guardMemberEditTx`in aktör rolünü de kilit altında okuyan hali (#1507): kilit,
- * aktörün güncel rolü, hedefin taze satırı, rütbe kontrolü. Oturumdaki rol yerine
- * okunan rol kullanılır; eşzamanlı rol yükseltmesi (hedef) ya da rütbe düşürmesi
- * (aktör) ile yarışan işlem eski rütbe kararıyla yazamaz. Üye e-posta işlemleri kullanır.
- */
-export async function guardMemberEditAsActorTx(
-  tx: MemberTx & ActorTx,
-  args: { workshopId: string; userId: string; actorId: string }
-): Promise<{ target: TargetRow; actorRole: UserRole }> {
-  await lockWorkshopTx(tx, args.workshopId)
-  const actorRole = await readActorRoleTx(tx, { workshopId: args.workshopId, actorId: args.actorId })
-  const target = await readTargetTx(tx, args.workshopId, args.userId)
-  assertCanModifyMember(actorRole, target.role)
-  return { target, actorRole }
-}
-
-/**
- * Rol değişimi kapısı: atölye satırını kilitler, hedefi kilit altında yeniden
- * okur, sahibi düşürüyorsa son aktif sahip olmadığını işlem içinde doğrular.
- * Zaten pasif (sayılmayan) sahip için sayım atlanır. `actorRole` verilirse (atölye
- * tarafı) hedef rütbesi de kilit altında denetlenir; konsol vermez. Güncel satırı döner.
+ * Konsol yolu: rol değişimi kapısı. Atölye satırını kilitler, hedefi kilit
+ * altında yeniden okur, sahibi düşürüyorsa son aktif sahip olmadığını doğrular.
+ * Aktör yoktur; atölye tarafı `guardMemberRoleChangeAsActorTx` kullanır. Güncel satırı döner.
  */
 export async function guardMemberRoleChangeTx(
   tx: MemberTx,
-  args: { workshopId: string; userId: string; newRole: UserRole; actorRole?: UserRole }
+  args: { workshopId: string; userId: string; newRole: UserRole }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
   const target = await readTargetTx(tx, args.workshopId, args.userId)
-  if (args.actorRole) assertCanModifyMember(args.actorRole, target.role)
-  if (target.role === "owner" && args.newRole !== "owner" && target.isActive) {
-    await assertNotLastActiveOwnerTx(tx, args.workshopId, "demote")
-  }
+  await assertRoleChangeAllowedTx(tx, args.workshopId, target, args.newRole)
   return target
 }
 
 /**
- * Aktiflik değişimi kapısı: atölye satırını kilitler, hedefi yeniden okur;
- * pasifleştirmede son aktif sahibi korur, yeniden aktifleştirmede koltuk
- * sınırını uygular (`SeatLimitError`). Güncel satırı döner.
+ * Atölye yolu: kilit, aktörün güncel rolü/izinleri, hedef, `assertCanModifyMember`,
+ * `assertCanAssignRole(yeni rol)`, `team.manage`, son aktif sahip (#1510).
+ */
+export async function guardMemberRoleChangeAsActorTx(
+  tx: MemberTx & ActorTx,
+  args: { workshopId: string; userId: string; newRole: UserRole; actorId: string }
+): Promise<{ target: TargetRow; actor: LockedActor }> {
+  const { target, actor } = await guardMemberEditAsActorTx(tx, args)
+  assertCanAssignRole(actor.role, args.newRole)
+  await assertRoleChangeAllowedTx(tx, args.workshopId, target, args.newRole)
+  return { target, actor }
+}
+
+/**
+ * Konsol yolu: aktiflik değişimi kapısı. Pasifleştirmede son aktif sahibi korur,
+ * yeniden aktifleştirmede koltuk sınırını uygular (`SeatLimitError`). Aktör yoktur;
+ * atölye tarafı `guardMemberActiveChangeAsActorTx` kullanır. Güncel satırı döner.
  */
 export async function guardMemberActiveChangeTx(
   tx: MemberTx & Parameters<typeof assertSeatAvailableTx>[0],
-  args: { workshopId: string; userId: string; isActive: boolean; actorRole?: UserRole }
+  args: { workshopId: string; userId: string; isActive: boolean }
 ): Promise<TargetRow> {
   await lockWorkshopTx(tx, args.workshopId)
   const target = await readTargetTx(tx, args.workshopId, args.userId)
-  if (args.actorRole) assertCanModifyMember(args.actorRole, target.role)
-  if (!args.isActive && target.role === "owner" && target.isActive) {
-    await assertNotLastActiveOwnerTx(tx, args.workshopId, "deactivate")
-  }
-  if (args.isActive && !target.isActive) await assertSeatAvailableTx(tx, args.workshopId)
+  await assertActiveChangeAllowedTx(tx, args.workshopId, target, args.isActive)
   return target
+}
+
+/** Atölye yolu: aktiflik kapısı, aktör rolü/izinleri kilit altında (#1510). */
+export async function guardMemberActiveChangeAsActorTx(
+  tx: MemberTx & ActorTx & Parameters<typeof assertSeatAvailableTx>[0],
+  args: { workshopId: string; userId: string; isActive: boolean; actorId: string }
+): Promise<{ target: TargetRow; actor: LockedActor }> {
+  const { target, actor } = await guardMemberEditAsActorTx(tx, args)
+  await assertActiveChangeAllowedTx(tx, args.workshopId, target, args.isActive)
+  return { target, actor }
 }
 
 /**

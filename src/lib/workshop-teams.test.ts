@@ -324,8 +324,8 @@ describe("assertCanModifyMember (#1489)", () => {
       [teamsActions, "removeTeamMemberAction"],
     ] as const) {
       const body = functionBody(src, name)
-      expect(body.indexOf("guardMemberEditTx(tx")).toBeGreaterThan(-1)
-      expect(body.indexOf("guardMemberEditTx(tx")).toBeLessThan(body.indexOf("writeMemberTx(tx"))
+      expect(body.indexOf("guardMemberEditAsActorTx(tx")).toBeGreaterThan(-1)
+      expect(body.indexOf("guardMemberEditAsActorTx(tx")).toBeLessThan(body.indexOf("writeMemberTx(tx"))
     }
   })
 })
@@ -493,8 +493,8 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
     expect(add.indexOf("lockWorkshopTx(tx")).toBeGreaterThan(-1)
     expect(add.indexOf("lockWorkshopTx(tx")).toBeLessThan(add.indexOf("tx.user.updateMany("))
     const assign = functionBody(teamActions, "assignMemberTeamAction")
-    expect(assign.indexOf("guardMemberEditTx(tx")).toBeGreaterThan(-1)
-    expect(assign.indexOf("guardMemberEditTx(tx")).toBeLessThan(assign.indexOf("writeMemberTx(tx"))
+    expect(assign.indexOf("guardMemberEditAsActorTx(tx")).toBeGreaterThan(-1)
+    expect(assign.indexOf("guardMemberEditAsActorTx(tx")).toBeLessThan(assign.indexOf("writeMemberTx(tx"))
   })
   test("addTeamMembersAction kilit sonrası satırları yeniden okuyup rütbeyi yeniden sınar (#1498)", () => {
     const add = functionBody(teamsActions, "addTeamMembersAction")
@@ -512,8 +512,8 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
   test("updateMemberRoleAction rol/ekibi kilit sonrası taze satırdan okur", () => {
     const body = functionBody(teamActions, "updateMemberRoleAction")
     // Kilit + taze okuma ortak kapıda (#1491); karar o taze satırdan kurulur.
-    expect(body).toContain("guardMemberRoleChangeTx(tx")
-    expect(body.indexOf("guardMemberRoleChangeTx(tx")).toBeLessThan(body.indexOf("resolveRoleDestination("))
+    expect(body).toContain("guardMemberRoleChangeAsActorTx(tx")
+    expect(body.indexOf("guardMemberRoleChangeAsActorTx(tx")).toBeLessThan(body.indexOf("resolveRoleDestination("))
     expect(body).toContain("from = { role: fresh.role, teamId: fresh.teamId }")
     expect(body).toContain("from.role !== newRole")
     expect(body).toContain("teamFrom: from.teamId")

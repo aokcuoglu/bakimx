@@ -38,10 +38,10 @@ import { generateTempPassword } from "@/lib/temp-password"
 import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
 import {
-  guardMemberActiveChangeTx,
+  guardMemberActiveChangeAsActorTx,
   guardMemberEditAsActorTx,
-  guardMemberEditTx,
-  guardMemberRoleChangeTx,
+  guardMemberRoleChangeAsActorTx,
+  readActorTx,
   writeMemberTx,
   assertTechnicianLinkableTx,
   syncTechnicianActiveTx,
@@ -209,6 +209,11 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
       // Serialize seat-consuming operations for this workshop (closes the race
       // where two concurrent invites both pass the limit check).
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      // Aktörün rolü ve ekip izinleri kilit altında yeniden okunur (#1510).
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanAssignRole(actor.role, role)
+      assertCanManageTeam(actor)
+      await assertCanGrantRole(tx, actor, user.workshopId, role)
 
       // Re-inviting an already-live pending invite reuses its reserved seat.
       const existing = await tx.invite.findUnique({
@@ -298,6 +303,10 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     const wasExpired = isInviteExpired(invite!.expiresAt)
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanAssignRole(actor.role, invite!.role)
+      assertCanManageTeam(actor)
+      await assertCanGrantRole(tx, actor, user.workshopId, invite!.role)
       if (wasExpired) {
         await assertSeatAvailableTx(tx, user.workshopId)
       }
@@ -405,11 +414,11 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
     let teamTo = target!.teamId
     await prisma.$transaction(async (tx) => {
       // Kilit + kilit altında taze satır + son-sahip koruması (#1491).
-      const fresh = await guardMemberRoleChangeTx(tx, {
+      const { target: fresh, actor } = await guardMemberRoleChangeAsActorTx(tx, {
         workshopId: user.workshopId,
         userId,
         newRole,
-        actorRole: user.role,
+        actorId: user.id,
       })
       from = { role: fresh.role, teamId: fresh.teamId }
       await dropForeignPendingEmailVerification(tx, userId)
@@ -420,7 +429,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       const destination = roleChanged
         ? await resolveRoleDestination(tx, user.workshopId, newRole)
         : null
-      if (destination) assertCanGrantTeam(user, destination.permissions)
+      if (destination) assertCanGrantTeam(actor, destination.permissions)
       await writeMemberTx(tx, {
         workshopId: user.workshopId,
         userId,
@@ -535,7 +544,7 @@ async function requestMemberEmail(
   // Kilit altında: aktörün ve hedefin GÜNCEL rolüyle aynı kural yeniden koşar (#1507).
   const scope = memberEmailScope(actor, userId, (fresh) => {
     if (fresh.target.email !== target!.email) throw new UserFacingError(MEMBER_EMAIL_CHANGED_MEANWHILE)
-    const freshReason = evaluate(fresh.actorRole, { id: target!.id, role: fresh.target.role, email: fresh.target.email })
+    const freshReason = evaluate(fresh.actor.role, { id: target!.id, role: fresh.target.role, email: fresh.target.email })
     if (freshReason) throw new UserFacingError(freshReason)
   })
   const requested = await requestMemberEmailVerification({
@@ -630,7 +639,7 @@ export async function removeMemberEmailAction(userId: string): Promise<Result> {
     const removed = await prisma.$transaction(async (tx) => {
       const fresh = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId: target!.id, actorId: user.id })
       const freshReason = evaluateRemoveMemberEmail({
-        actor: { id: user.id, role: fresh.actorRole, workshopId: user.workshopId },
+        actor: { id: user.id, role: fresh.actor.role, workshopId: user.workshopId },
         target: { id: target!.id, role: fresh.target.role, email: fresh.target.email, username: fresh.target.username },
       })
       if (freshReason) return { ok: false as const, error: freshReason }
@@ -778,11 +787,11 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
     assertCanModifyMember(user.role, target!.role)
 
     await prisma.$transaction(async (tx) => {
-      const fresh = await guardMemberActiveChangeTx(tx, {
+      const { target: fresh } = await guardMemberActiveChangeAsActorTx(tx, {
         workshopId: user.workshopId,
         userId,
         isActive,
-        actorRole: user.role,
+        actorId: user.id,
       })
       await dropForeignPendingEmailVerification(tx, userId)
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { isActive } })
@@ -890,6 +899,10 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
     const created = await prisma.$transaction(async (tx) => {
       // Koltuk tüketen tüm işlemler tek kaynağa serileşsin (mevcut desen).
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanAssignRole(actor.role, role)
+      assertCanManageTeam(actor)
+      await assertCanGrantRole(tx, actor, user.workshopId, role)
       await assertSeatAvailableTx(tx, user.workshopId)
 
       const technician = technicianId
@@ -1017,10 +1030,10 @@ export async function resetMemberPasswordAction(userId: string): Promise<Credent
     // Rütbe ve e-posta durumu kilit altındaki taze satırdan yeniden sınanır (#1498):
     // bu arada rol yükselmiş ya da e-posta eklenmiş olabilir.
     await prisma.$transaction(async (tx) => {
-      const fresh = await guardMemberEditTx(tx, {
+      const { target: fresh } = await guardMemberEditAsActorTx(tx, {
         workshopId: user.workshopId,
         userId: target!.id,
-        actorRole: user.role,
+        actorId: user.id,
       })
       if (fresh.email || !fresh.username) throw new UserFacingError(RESET_PASSWORD_HAS_EMAIL)
       await writeMemberTx(tx, {
@@ -1079,7 +1092,7 @@ export async function setMemberTechnicianAction(
     assertCanModifyMember(user.role, target!.role)
 
     await prisma.$transaction(async (tx) => {
-      await guardMemberEditTx(tx, { workshopId: user.workshopId, userId, actorRole: user.role })
+      await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId, actorId: user.id })
       // #1500: satır bu atölyede olmalı ve başka kullanıcıya bağlı olmamalı (kilit altında).
       if (technicianId) await assertTechnicianLinkableTx(tx, { workshopId: user.workshopId, technicianId, userId })
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { technicianId } })
@@ -1125,13 +1138,14 @@ export async function assignMemberTeamAction(userId: string, teamId: string): Pr
     assertCanModifyMember(user.role, target!.role)
     await prisma.$transaction(async (tx) => {
       // Ekip silme ile serileşir (#1489): kilit altında rütbe ve ekibin varlığı yeniden sınanır.
-      const fresh = await guardMemberEditTx(tx, { workshopId: user.workshopId, userId, actorRole: user.role })
+      const { target: fresh, actor } = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId, actorId: user.id })
       if (fresh.role === "owner") throw new UserFacingError("Yöneticinin yetkisi ekibe bağlanmaz.")
       const stillThere = await tx.workshopTeam.findFirst({
         where: { id: team.id, workshopId: user.workshopId },
-        select: { id: true },
+        select: { id: true, permissions: true },
       })
       if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
+      assertCanGrantTeam(actor, parsePermissions(stillThere.permissions))
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { teamId: team.id } })
     })
     await AuditLogAction(
