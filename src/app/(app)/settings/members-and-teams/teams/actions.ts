@@ -10,7 +10,7 @@ import { AuditLogAction } from "@/lib/audit"
 import { UserFacingError, userErrorMessage } from "@/lib/user-error"
 import { assertCanManageTeam, assertCanModifyMember } from "@/lib/rbac"
 import { MEMBER_EDIT_FORBIDDEN, PERMISSIONS, ROLE_PERMISSIONS, canActOnMember, parsePermissions } from "@/lib/roles"
-import { MemberTargetMissingError, guardMemberEditTx, lockWorkshopTx, writeMemberTx } from "@/lib/member-mutations"
+import { MemberTargetMissingError, guardMemberEditAsActorTx, lockWorkshopTx, readActorTx, writeMemberTx } from "@/lib/member-mutations"
 import { assertCanEditTeam, assertCanGrantTeam } from "@/lib/workshop-teams"
 
 const MEMBER_TARGET_MISSING = new MemberTargetMissingError().message
@@ -44,20 +44,22 @@ export async function saveWorkshopTeamAction(input: {
     assertCanGrantTeam(user, permissions)
     const description = input.description.trim().slice(0, 160) || null
 
-    let id = input.id
-    if (id) {
-      // Silme ile aynı Workshop kilidi: rütbe kararı kilit altındaki taze üye
-      // listesine dayanır, eşzamanlı rol yükseltmesi/ekip atamasıyla yarışmaz (#1507).
-      const teamId = id
-      await prisma.$transaction(async (tx) => {
-        await lockWorkshopTx(tx, user.workshopId)
+    // İki dal da tek işlemde: Workshop kilidi, sonra aktörün GÜNCEL rolü ve ekip
+    // izinleri (#1510); rütbe/izin kararı oturum anındaki değerlere değil kilit
+    // altında okunanlara dayanır, eşzamanlı rol yükseltmesi/ekip atamasıyla yarışmaz (#1507).
+    const id = await prisma.$transaction(async (tx) => {
+      await lockWorkshopTx(tx, user.workshopId)
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
+      assertCanGrantTeam(actor, permissions)
+      if (input.id) {
         const existing = await tx.workshopTeam.findFirst({
-          where: { id: teamId, workshopId: user.workshopId },
+          where: { id: input.id, workshopId: user.workshopId },
           select: { id: true, permissions: true, members: { select: { id: true, role: true } } },
         })
         if (!existing) throw new UserFacingError("Ekip bulunamadı.")
         assertCanEditTeam(
-          user,
+          actor,
           parsePermissions(existing.permissions),
           existing.members.filter((m) => m.id !== user.id).map((m) => m.role),
         )
@@ -65,9 +67,9 @@ export async function saveWorkshopTeamAction(input: {
           where: { id: existing.id },
           data: { name: name.data, description, permissions },
         })
-      })
-    } else {
-      const created = await prisma.workshopTeam.create({
+        return existing.id
+      }
+      const created = await tx.workshopTeam.create({
         data: {
           workshopId: user.workshopId,
           name: name.data,
@@ -76,8 +78,8 @@ export async function saveWorkshopTeamAction(input: {
         },
         select: { id: true },
       })
-      id = created.id
-    }
+      return created.id
+    })
     await AuditLogAction(
       user.workshopId,
       user.id,
@@ -107,6 +109,8 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
     // serileşir ve onDelete SetNull yeni teamId'yi silemez; sayım kilit altında yinelenir.
     const outcome = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
       const team = await tx.workshopTeam.findFirst({
         where: { id, workshopId: user.workshopId },
         select: { id: true, name: true, permissions: true, members: { select: { id: true, role: true } } },
@@ -114,7 +118,7 @@ export async function deleteWorkshopTeamAction(id: string): Promise<Result> {
       if (!team) return "missing" as const
       const teamPermissions = parsePermissions(team.permissions)
       assertCanEditTeam(
-        user,
+        actor,
         teamPermissions,
         team.members.filter((m) => m.id !== user.id).map((m) => m.role),
       )
@@ -165,17 +169,20 @@ export async function addTeamMembersAction(teamId: string, userIds: string[]): P
     if (targets.length === 0) return { ok: false, error: "Eklenecek üye bulunamadı." }
     await prisma.$transaction(async (tx) => {
       await lockWorkshopTx(tx, user.workshopId)
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
       const stillThere = await tx.workshopTeam.findFirst({
         where: { id: team.id, workshopId: user.workshopId },
-        select: { id: true },
+        select: { id: true, permissions: true },
       })
       if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
+      assertCanGrantTeam(actor, parsePermissions(stillThere.permissions))
       // Rütbe kilit altında taze satırlardan yeniden sınanır (#1498).
       const fresh = await tx.user.findMany({
         where: { id: { in: targets.map((target) => target.id) }, workshopId: user.workshopId, role: { not: "owner" } },
         select: { id: true, role: true },
       })
-      if (fresh.some((target) => !canActOnMember(user.role, target.role))) {
+      if (fresh.some((target) => !canActOnMember(actor.role, target.role))) {
         throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
       }
       if (fresh.length === 0) throw new UserFacingError("Eklenecek üye bulunamadı.")
@@ -218,9 +225,9 @@ export async function removeTeamMemberAction(teamId: string, userId: string): Pr
     // teamId boşalınca üye statik rol matrisine düşer; o matris atayanı aşabilir.
     assertCanGrantTeam(user, ROLE_PERMISSIONS[target.role])
     await prisma.$transaction(async (tx) => {
-      const fresh = await guardMemberEditTx(tx, { workshopId: user.workshopId, userId: target.id, actorRole: user.role })
+      const { target: fresh, actor } = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId: target.id, actorId: user.id })
       if (fresh.teamId !== teamId) throw new UserFacingError("Üye bu ekipte değil.")
-      assertCanGrantTeam(user, ROLE_PERMISSIONS[fresh.role])
+      assertCanGrantTeam(actor, ROLE_PERMISSIONS[fresh.role])
       await writeMemberTx(tx, { workshopId: user.workshopId, userId: target.id, data: { teamId: null } })
     })
     await AuditLogAction(

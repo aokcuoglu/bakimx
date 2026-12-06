@@ -77,7 +77,7 @@ export function permissionError(
 }
 
 /** Throws if the user may not manage the team. */
-export function assertCanManageTeam(user: AuthUser): void {
+export function assertCanManageTeam(user: { role: UserRole; teamPermissions?: readonly string[] | null }): void {
   if (!actorCan(user, "team.manage")) {
     throw new UserFacingError("Bu işlem için yetkiniz yok.")
   }
