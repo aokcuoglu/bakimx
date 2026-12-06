@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import { dbResponses, installGateMocks, sessionPatch, writes } from "@/lib/testing/gate-action-mocks"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 import { MEMBER_EDIT_FORBIDDEN } from "@/lib/roles"
 
 /**
@@ -11,6 +12,29 @@ import { MEMBER_EDIT_FORBIDDEN } from "@/lib/roles"
  */
 
 await installGateMocks(mock, { beforeEach, afterAll })
+
+// İstek kapsamı dışında `headers()`/`revalidatePath` fırlatır; denetim kaydı ve e-posta gözlenir.
+const sideEffects: { audit: string[]; mail: string[] } = { audit: [], mail: [] }
+beforeEach(() => {
+  sideEffects.audit = []
+  sideEffects.mail = []
+})
+await installTransparentMock(mock, "next/headers", { headers: async () => new Headers({ host: "localhost:3001" }) }, { beforeEach, afterAll })
+// `next/cache` ve `@/lib/audit` başka test dosyalarında ham sahtelendiği için burada şeffaf kurulamaz
+// (test-mock-isolation); ham sahte gerçek dışa aktarımları korur ve yalnız bu dosyada gözlem yapar.
+const realCache = await import("next/cache")
+const realAudit = await import("@/lib/audit")
+mock.module("next/cache", () => ({ ...realCache, revalidatePath: () => undefined }))
+mock.module("@/lib/audit", () => ({
+  ...realAudit,
+  AuditLogAction: async (...args: unknown[]) => void sideEffects.audit.push(String(args[4])),
+}))
+await installTransparentMock(
+  mock,
+  "@/lib/communications",
+  { sendEmailDirect: async (...args: unknown[]) => void sideEffects.mail.push(String(args[0])) },
+  { beforeEach, afterAll }
+)
 
 const team = await import("@/app/(app)/settings/team/actions")
 const teams = await import("@/app/(app)/settings/members-and-teams/teams/actions")
@@ -103,7 +127,7 @@ const calls: Call[] = [
     run: () => team.inviteMemberAction(form({ email: "yeni@example.com", role: "usta" })),
     demoted: CANNOT_ASSIGN,
   },
-  { name: "resendInviteAction", run: () => team.resendInviteAction("i1"), demoted: CANNOT_ASSIGN },
+  { name: "resendInviteAction", run: () => team.resendInviteAction("i1"), demoted: NOT_ALLOWED },
   { name: "revokeInviteAction", run: () => team.revokeInviteAction("i1"), demoted: NOT_ALLOWED },
 ]
 
@@ -249,12 +273,14 @@ describe("davet yeniden gönderme (#1520)", () => {
     expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
     expect(writes).toContain("$transaction")
     noWrites()
+    expect(sideEffects.audit).toEqual([])
+    expect(sideEffects.mail).toEqual([])
   })
 
   test("kilit altında davet yoksa reddedilir; yazma yok", async () => {
     scenario({ role: "manager" })
     dbResponses.set("invite.findFirst", () => null)
-    expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: "Davet bulunamadı" })
     noWrites()
   })
 
@@ -263,20 +289,26 @@ describe("davet yeniden gönderme (#1520)", () => {
     dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co" }))
     dbResponses.set("invite.updateMany", () => ({ count: 0 }))
     expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(sideEffects.audit).toEqual([])
+    expect(sideEffects.mail).toEqual([])
   })
 
   test("sağlıklı yol: atölye ve durum koşullu güncelleme işlem içinde yapılır", async () => {
     scenario({ role: "manager" })
     let where: { workshopId?: string; status?: string } = {}
+    dbResponses.set("invite.findUnique", () => ({ ...inviteRow, email: "stale@b.co" }))
     dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co" }))
     dbResponses.set("invite.updateMany", (args) => {
       where = (args as { where: typeof where }).where
       return { count: 1 }
     })
-    const result = (await team.resendInviteAction("i1")) as { error?: string }
+    const result = await team.resendInviteAction("i1")
+    expect(result).toMatchObject({ ok: true })
     expect(writes.indexOf("$transaction")).toBeLessThan(writes.indexOf("invite.updateMany"))
     expect(where).toMatchObject({ workshopId: "ws-1", status: "pending" })
-    expect([INVITE_GONE, NOT_ALLOWED, CANNOT_ASSIGN]).not.toContain(result.error)
+    expect(sideEffects.audit).toEqual(["invite_resent"])
+    // E-posta alıcısı kilitli satırdan gelir.
+    expect(sideEffects.mail).toEqual(["a@b.co"])
   })
 
   test("süresi dolmuş davet koltuk denetimine girer", async () => {

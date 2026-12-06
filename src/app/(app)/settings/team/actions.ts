@@ -294,7 +294,7 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     // keeping an owner invite alive).
     assertCanAssignRole(user.role, invite!.role)
     await assertCanGrantRole(prisma, user, user.workshopId, invite!.role)
-    if (invite!.status !== "pending") return fail("Bu davet yeniden gönderilemez.")
+    if (invite!.status !== "pending") return fail(INVITE_NO_LONGER_VALID)
 
     const ws = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
@@ -303,16 +303,17 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     const { token, tokenHash } = generateInviteToken()
     // Fast path on the session; the locked re-read below is authoritative (#1520).
     const reissued = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      await lockWorkshopTx(tx, user.workshopId)
       const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
       const fresh = await tx.invite.findFirst({
         where: { id: inviteId, workshopId: user.workshopId },
         select: { email: true, role: true, status: true, expiresAt: true },
       })
-      if (!fresh || fresh.status !== "pending") return null
+      if (!fresh) throw new UserFacingError("Davet bulunamadı")
       assertCanAssignRole(actor.role, fresh.role)
-      assertCanManageTeam(actor)
       await assertCanGrantRole(tx, actor, user.workshopId, fresh.role)
+      if (fresh.status !== "pending") return null
       // An expired invite no longer holds a seat — re-check the limit before
       // bringing it back to life. A still-live pending invite already holds its seat.
       if (isInviteExpired(fresh.expiresAt)) {
