@@ -27,14 +27,14 @@ type Props = {
   workshopId: string
   name: string
   slots: { used: number; limit: number; canCreate: boolean; pendingCancel: number }
-  restorable: { memberships: number; users: number }
+  restorable: { memberships: number; users: number; homes: number; links: number }
   /** Hesabın ana şubesindeki aktif sahip sayısı; 0 ise uyarı gösterilir. */
   activeOwners: number
 }
 
 const OWNER_ACCESS_NOTE = "İş yeri sahibinin erişimi her durumda açılır. "
 const NOTE =
-  "İptal edilen davetler geri gelmez; başka şubeye taşınan kullanıcılar yeni şubesinde kalır."
+  "İptal edilen davetler geri gelmez. Başka yere geçmiş ya da koşulu tutmayan kayıtlar atlanır; nedeni denetim kaydına yazılır."
 
 export function ReopenBranchButton({ workshopId, name, slots, restorable, activeOwners }: Props) {
   const router = useRouter()
@@ -43,7 +43,7 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
   const [pending, startTransition] = useTransition()
   const noOwner = activeOwners === 0
   const note = noOwner ? NOTE : OWNER_ACCESS_NOTE + NOTE
-  const hasRestorable = restorable.memberships + restorable.users > 0
+  const hasRestorable = restorable.memberships + restorable.users + restorable.homes + restorable.links > 0
   const form = useForm<ReopenBranchInput, unknown, ReopenBranchInput>({
     resolver: typedResolver(reopenBranchSchema),
     defaultValues: { workshopId, restoreAccess: true },
@@ -129,8 +129,9 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
                         <Checkbox checked={field.value} disabled={pending} onCheckedChange={(c) => field.onChange(c === true)} />
                       </FormControl>
                       <FormLabel className="font-normal">
-                        Kapatmada pasiflenen üyelik ve kullanıcıları geri aç ({restorable.memberships} üyelik,{" "}
-                        {restorable.users} kullanıcı)
+                        Kapatmada pasiflenen üyelik ve kullanıcıları, taşınan kullanıcıların ana şubesini ve
+                        ekip/personel bağlarını geri aç ({restorable.memberships} üyelik, {restorable.users}{" "}
+                        kullanıcı, {restorable.homes} taşınan kullanıcı, {restorable.links} bağ)
                       </FormLabel>
                     </FormItem>
                   )}
@@ -138,7 +139,7 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
                 <p className="text-xs text-muted-foreground">{note}</p>
               </>
             ) : (
-              <p className="text-xs text-muted-foreground">Geri açılacak üyelik yok. {note}</p>
+              <p className="text-xs text-muted-foreground">Geri açılacak kayıt yok. {note}</p>
             )}
             {error && (
               <Alert variant="destructive">

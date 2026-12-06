@@ -1,10 +1,11 @@
 import "server-only"
 import { prisma } from "@/lib/db"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { parseBranchClosedAudit } from "@/lib/branches/reopen-branch"
+import { parseBranchClosedAudit, planBranchReopenRestores } from "@/lib/branches/reopen-branch"
 import {
   activeAccountOwnerWhere,
   lastClosedAudit,
+  readReopenRestoreState,
   readSlots,
   type SlotState,
 } from "@/lib/branches/reopen-branch-tx"
@@ -15,7 +16,7 @@ export type { ReopenBranchTxInput, ReopenBranchTxResult } from "@/lib/branches/r
 export type BranchReopenPreview = {
   slots: SlotState
   /** Kapatmada pasiflenen ve hâlâ pasif olan, geri açılabilecek kayıtlar. */
-  restorable: { memberships: number; users: number }
+  restorable: { memberships: number; users: number; homes: number; links: number }
   /** Hesap atölyesinin aktif sahibi sayısı; 0 ise yeniden açılan şubeye erişecek sahip yoktur (#1216). */
   activeOwners: number
 }
@@ -31,16 +32,30 @@ export async function getBranchReopenPreview(branchId: string): Promise<BranchRe
   const slots = await readSlots(prisma, account)
   const closed = await lastClosedAudit(prisma, account.accountWorkshopId, branchId)
   const parsed = parseBranchClosedAudit(closed?.metadataJson)
-  const [memberships, users, activeOwners] = await Promise.all([
+  const [membershipRows, users, activeOwners] = await Promise.all([
     parsed.deactivatedMembershipIds.length
-      ? prisma.workshopMembership.count({
+      ? prisma.workshopMembership.findMany({
           where: { id: { in: parsed.deactivatedMembershipIds }, workshopId: branchId, isActive: false },
+          select: { id: true },
         })
-      : 0,
+      : [],
     parsed.deactivatedUserIds.length
       ? prisma.user.count({ where: { id: { in: parsed.deactivatedUserIds }, workshopId: branchId, isActive: false } })
       : 0,
     prisma.workshopMembership.count({ where: activeAccountOwnerWhere(account.accountWorkshopId) }),
   ])
-  return { slots, restorable: { memberships, users }, activeOwners }
+  // Aynı planlayıcı, üyelikler geri açılmış sayılarak: iletişim kutusu gerçek sonucu sayar.
+  const plan = planBranchReopenRestores(
+    await readReopenRestoreState(prisma, {
+      branchId,
+      accountWorkshopIds: account.workshopIds,
+      audit: parsed,
+      extraActiveMembershipIds: membershipRows.map((m) => m.id),
+    }),
+  )
+  return {
+    slots,
+    restorable: { memberships: membershipRows.length, users, homes: plan.homes.length, links: plan.links.length },
+    activeOwners,
+  }
 }

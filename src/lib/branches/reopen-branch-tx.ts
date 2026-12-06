@@ -8,7 +8,11 @@ import {
   BRANCH_REOPEN_ERRORS,
   evaluateBranchReopenEligibility,
   parseBranchClosedAudit,
+  planBranchReopenRestores,
+  type BranchClosedAudit,
   type BranchReopenReason,
+  type BranchReopenRestoreInput,
+  type BranchReopenRestorePlan,
 } from "./reopen-branch"
 
 type Db = Prisma.TransactionClient
@@ -53,6 +57,71 @@ export function activeAccountOwnerWhere(accountWorkshopId: string) {
   return { workshopId: accountWorkshopId, role: "owner" as const, isActive: true, user: { isActive: true } }
 }
 
+/**
+ * Geri yükleme planının girdisi (#1511). Hepsi kapsamlı okumadır: kullanıcılar denetim
+ * kimlikleriyle, üyelik/ekip/personel yalnız `branchId` ile. `extraActiveMembershipIds`
+ * salt-okunur önizleme içindir (üyelik henüz geri açılmadı; açılmış sayılır).
+ */
+export async function readReopenRestoreState(
+  db: Db,
+  args: { branchId: string; accountWorkshopIds: string[]; audit: BranchClosedAudit; extraActiveMembershipIds?: string[] },
+): Promise<BranchReopenRestoreInput> {
+  const { branchId, audit } = args
+  const userIds = [
+    ...new Set([...audit.repointedUsers.map((u) => u.userId), ...audit.clearedLinks.map((u) => u.userId)]),
+  ]
+  const teamIds = [
+    ...new Set(
+      [...audit.repointedUsers, ...audit.clearedLinks].flatMap((u) => (u.clearedTeamId ? [u.clearedTeamId] : [])),
+    ),
+  ]
+  const technicianIds = [
+    ...new Set(
+      [...audit.repointedUsers, ...audit.clearedLinks].flatMap((u) =>
+        u.clearedTechnicianId ? [u.clearedTechnicianId] : [],
+      ),
+    ),
+  ]
+  const extra = args.extraActiveMembershipIds ?? []
+  const [users, memberships, teams, technicians] = await Promise.all([
+    userIds.length
+      ? db.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, workshopId: true, isActive: true, username: true, teamId: true, technicianId: true },
+        })
+      : [],
+    audit.repointedUsers.length
+      ? db.workshopMembership.findMany({
+          where: {
+            workshopId: branchId,
+            userId: { in: audit.repointedUsers.map((u) => u.userId) },
+            OR: [{ isActive: true }, { id: { in: extra } }],
+          },
+          select: { userId: true, role: true },
+        })
+      : [],
+    teamIds.length
+      ? db.workshopTeam.findMany({ where: { id: { in: teamIds }, workshopId: branchId }, select: { id: true } })
+      : [],
+    technicianIds.length
+      ? db.technician.findMany({
+          where: { id: { in: technicianIds }, workshopId: branchId },
+          select: { id: true, linkedUsers: { select: { id: true }, take: 1 } },
+        })
+      : [],
+  ])
+  return {
+    branchId,
+    accountWorkshopIds: args.accountWorkshopIds,
+    audit,
+    users,
+    activeBranchMemberships: memberships,
+    branchTeamIds: teams.map((t) => t.id),
+    branchTechnicianIds: technicians.map((t) => t.id),
+    linkableTechnicianIds: technicians.filter((t) => t.linkedUsers.length === 0).map((t) => t.id),
+  }
+}
+
 export type ReopenBranchTxInput = {
   /** Yönetici arayüzünde oturum sahibi; CLI'da `null`. */
   actorUserId: string | null
@@ -71,7 +140,7 @@ export type ReopenBranchTxResult =
       limit: number
       accountWorkshopId: string
       ownerCount: number
-      reactivated: { memberships: number; users: number }
+      reactivated: { memberships: number; users: number; homes: number; links: number }
     }
   | { ok: false; reason: BranchReopenReason; error: string }
 
@@ -129,6 +198,7 @@ export async function reopenBranchTx(tx: Db, input: ReopenBranchTxInput): Promis
   let sourceAuditId: string | null = null
   let membershipIds: string[] = []
   let userIds: string[] = []
+  let restore: BranchReopenRestorePlan = { homes: [], links: [], skipped: [] }
   if (input.restoreAccess) {
     const closed = await lastClosedAudit(tx, account.accountWorkshopId, branchId)
     if (closed) {
@@ -161,6 +231,11 @@ export async function reopenBranchTx(tx: Db, input: ReopenBranchTxInput): Promis
           })
         }
       }
+      restore = await applyReopenRestores(tx, {
+        branchId,
+        accountWorkshopIds: account.workshopIds,
+        audit: parsed,
+      })
     }
   }
 
@@ -186,6 +261,9 @@ export async function reopenBranchTx(tx: Db, input: ReopenBranchTxInput): Promis
         reactivatedMembershipIds: membershipIds,
         reactivatedUserIds: userIds,
         ownerMembershipUserIds: owners.map((o) => o.userId),
+        restoredHomeUsers: restore.homes,
+        restoredLinks: restore.links,
+        skippedRestores: restore.skipped,
         notRestored: { revokedInvites: true },
       }),
     },
@@ -198,6 +276,72 @@ export async function reopenBranchTx(tx: Db, input: ReopenBranchTxInput): Promis
     limit: slots.limit,
     accountWorkshopId: account.accountWorkshopId,
     ownerCount: owners.length,
-    reactivated: { memberships: membershipIds.length, users: userIds.length },
+    reactivated: {
+      memberships: membershipIds.length,
+      users: userIds.length,
+      homes: restore.homes.length,
+      links: restore.links.length,
+    },
   }
+}
+
+/**
+ * Planı koşullu `updateMany` ile uygular: araya giren bir değişiklik (başka atölyede üye
+ * düzenleme) üzerine yazmak yerine `raced` atlaması olur. Diğer atölyeler KİLİTLENMEZ:
+ * hesap+şube kilidi zaten tutuluyor, sonradan sıra dışı kilit #1127 sırasını bozardı.
+ */
+async function applyReopenRestores(
+  tx: Db,
+  args: { branchId: string; accountWorkshopIds: string[]; audit: BranchClosedAudit },
+): Promise<BranchReopenRestorePlan> {
+  const { branchId } = args
+  const plan = planBranchReopenRestores(await readReopenRestoreState(tx, args))
+  const result: BranchReopenRestorePlan = { homes: [], links: [], skipped: [...plan.skipped] }
+  const homeFrom = new Map<string, string>()
+  const failedHomes = new Set<string>()
+
+  for (const home of plan.homes) {
+    const { count } = await tx.user.updateMany({
+      where: { id: home.userId, workshopId: home.fromWorkshopId, isActive: true, technicianId: null },
+      data: { workshopId: branchId, role: home.role },
+    })
+    if (count === 0) {
+      failedHomes.add(home.userId)
+      result.skipped.push({ userId: home.userId, kind: "home", reason: "raced" })
+    } else {
+      result.homes.push(home)
+      homeFrom.set(home.userId, branchId)
+    }
+  }
+
+  for (const link of plan.links) {
+    const expectedHome = homeFrom.get(link.userId)
+    const applied: { userId: string; teamId?: string; technicianId?: string } = { userId: link.userId }
+    if (link.teamId) {
+      if (failedHomes.has(link.userId)) {
+        result.skipped.push({ userId: link.userId, kind: "team", reason: "home_not_restored" })
+      } else {
+        const { count } = await tx.user.updateMany({
+          where: { id: link.userId, teamId: null, ...(expectedHome ? { workshopId: expectedHome } : { workshopId: { in: args.accountWorkshopIds } }) },
+          data: { teamId: link.teamId },
+        })
+        if (count === 0) result.skipped.push({ userId: link.userId, kind: "team", reason: "raced" })
+        else applied.teamId = link.teamId
+      }
+    }
+    if (link.technicianId) {
+      if (failedHomes.has(link.userId)) {
+        result.skipped.push({ userId: link.userId, kind: "technician", reason: "home_not_restored" })
+      } else {
+        const { count } = await tx.user.updateMany({
+          where: { id: link.userId, technicianId: null, workshopId: branchId },
+          data: { technicianId: link.technicianId },
+        })
+        if (count === 0) result.skipped.push({ userId: link.userId, kind: "technician", reason: "raced" })
+        else applied.technicianId = link.technicianId
+      }
+    }
+    if (applied.teamId || applied.technicianId) result.links.push(applied)
+  }
+  return result
 }

@@ -3,7 +3,11 @@ import {
   BRANCH_REOPEN_ERRORS,
   evaluateBranchReopenEligibility,
   parseBranchClosedAudit,
+  planBranchReopenRestores,
   splitBranchCounts,
+  type BranchClosedAudit,
+  type BranchReopenRestoreInput,
+  type BranchReopenUserRow,
 } from "./reopen-branch"
 
 const freeSlots = { used: 1, limit: 2, pendingCancel: 0, canCreate: true }
@@ -67,11 +71,13 @@ describe("parseBranchClosedAudit", () => {
       deactivatedMembershipIds: ["m1", "m2"],
       deactivatedUserIds: ["u1"],
       repointedUserIds: ["u2"],
+      repointedUsers: [{ userId: "u2", workshopId: "b2" }],
+      clearedLinks: [],
     })
   })
 
   test("bozuk, boş ve beklenmeyen biçim boş sonuç verir", () => {
-    const empty = { deactivatedMembershipIds: [], deactivatedUserIds: [], repointedUserIds: [] }
+    const empty = { deactivatedMembershipIds: [], deactivatedUserIds: [], repointedUserIds: [], repointedUsers: [], clearedLinks: [] }
     expect(parseBranchClosedAudit("{bozuk")).toEqual(empty)
     expect(parseBranchClosedAudit(null)).toEqual(empty)
     expect(parseBranchClosedAudit("42")).toEqual(empty)
@@ -86,5 +92,141 @@ describe("splitBranchCounts", () => {
       closed: 2,
     })
     expect(splitBranchCounts([])).toEqual({ open: 0, closed: 0 })
+  })
+})
+
+describe("parseBranchClosedAudit — #1511 alanları", () => {
+  test("taşınan kullanıcıları ve temizlenen bağları okur, bozuk girdiyi atar", () => {
+    const audit = parseBranchClosedAudit(
+      JSON.stringify({
+        repointedUsers: [
+          { userId: "u1", workshopId: "w2", clearedTeamId: "t1", clearedTechnicianId: 5 },
+          { userId: "u1", workshopId: "w3" },
+          { userId: "u2" },
+          { workshopId: "w2" },
+          "x",
+        ],
+        clearedLinks: [{ userId: "u3", clearedTechnicianId: "p1" }, { userId: 9 }, { userId: "u3" }],
+      }),
+    )
+    expect(audit.repointedUsers).toEqual([{ userId: "u1", workshopId: "w2", clearedTeamId: "t1" }])
+    expect(audit.clearedLinks).toEqual([{ userId: "u3", clearedTechnicianId: "p1" }])
+  })
+
+  test("#1504 öncesi kayıt clearedLinks olmadan boş okunur", () => {
+    expect(parseBranchClosedAudit(JSON.stringify({ repointedUsers: [{ userId: "u1", workshopId: "w2" }] })).clearedLinks).toEqual([])
+  })
+})
+
+describe("planBranchReopenRestores", () => {
+  const user = (over: Partial<BranchReopenUserRow> = {}): BranchReopenUserRow => ({
+    id: "u1",
+    workshopId: "w2",
+    isActive: true,
+    username: null,
+    teamId: null,
+    technicianId: null,
+    ...over,
+  })
+  const audit = (over: Partial<BranchClosedAudit> = {}): BranchClosedAudit => ({
+    deactivatedMembershipIds: [],
+    deactivatedUserIds: [],
+    repointedUserIds: [],
+    repointedUsers: [{ userId: "u1", workshopId: "w2", clearedTeamId: "t1", clearedTechnicianId: "p1" }],
+    clearedLinks: [],
+    ...over,
+  })
+  const plan = (over: Partial<BranchReopenRestoreInput> = {}) =>
+    planBranchReopenRestores({
+      branchId: "b",
+      accountWorkshopIds: ["acc", "b", "w2"],
+      audit: audit(),
+      users: [user()],
+      activeBranchMemberships: [{ userId: "u1", role: "usta" }],
+      branchTeamIds: ["t1"],
+      branchTechnicianIds: ["p1"],
+      linkableTechnicianIds: ["p1"],
+      ...over,
+    })
+
+  test("ev atölyesi üyelik rolüyle döner, ekip ve personel bağlanır", () => {
+    expect(plan()).toEqual({
+      homes: [{ userId: "u1", fromWorkshopId: "w2", role: "usta" }],
+      links: [{ userId: "u1", teamId: "t1", technicianId: "p1" }],
+      skipped: [],
+    })
+  })
+
+  const homeSkip = (over: Partial<BranchReopenRestoreInput>, reason: string) => {
+    const p = plan(over)
+    expect(p.homes).toEqual([])
+    expect(p.links).toEqual([])
+    expect(p.skipped[0]).toEqual({ userId: "u1", kind: "home", reason })
+  }
+
+  test("ev atölyesi dönmeyen kullanıcının bağları da dönmez", () => {
+    homeSkip({ users: [user({ workshopId: "x" })] }, "moved")
+    expect(plan({ users: [user({ workshopId: "x" })] }).skipped.map((s) => s.reason)).toEqual([
+      "moved",
+      "home_not_restored",
+      "home_not_restored",
+    ])
+  })
+
+  test("atlama nedenleri", () => {
+    homeSkip({ users: [] }, "missing_user")
+    homeSkip({ users: [user({ isActive: false })] }, "inactive")
+    homeSkip({ users: [user({ username: "usta1" })] }, "username_user")
+    homeSkip({ accountWorkshopIds: ["acc", "b"] }, "foreign_workshop")
+    homeSkip({ activeBranchMemberships: [] }, "no_branch_membership")
+    homeSkip({ users: [user({ technicianId: "other" })] }, "linked_elsewhere")
+  })
+
+  test("dolu ekip korunur, başka atölyenin ekibi bağlanmaz", () => {
+    expect(plan({ users: [user({ teamId: "mine" })] }).skipped).toContainEqual({ userId: "u1", kind: "team", reason: "occupied" })
+    expect(plan({ branchTeamIds: [] }).skipped).toContainEqual({ userId: "u1", kind: "team", reason: "not_in_branch" })
+  })
+
+  test("personel: başkasına bağlı 'taken', şubede olmayan 'not_in_branch', aynı kaydı iki kullanıcı isteyince ikincisi 'taken'", () => {
+    expect(plan({ linkableTechnicianIds: [] }).skipped).toContainEqual({ userId: "u1", kind: "technician", reason: "taken" })
+    expect(plan({ branchTechnicianIds: [], linkableTechnicianIds: [] }).skipped).toContainEqual({
+      userId: "u1",
+      kind: "technician",
+      reason: "not_in_branch",
+    })
+    const two = plan({
+      audit: audit({
+        repointedUsers: [
+          { userId: "u1", workshopId: "w2", clearedTechnicianId: "p1" },
+          { userId: "u2", workshopId: "w2", clearedTechnicianId: "p1" },
+        ],
+      }),
+      users: [user(), user({ id: "u2" })],
+      activeBranchMemberships: [
+        { userId: "u1", role: "usta" },
+        { userId: "u2", role: "usta" },
+      ],
+    })
+    expect(two.links).toEqual([{ userId: "u1", technicianId: "p1" }])
+    expect(two.skipped).toEqual([{ userId: "u2", kind: "technician", reason: "taken" }])
+  })
+
+  test("clearedLinks: ev atölyesi başka yerde, yalnız ekip döner; hesap dışı kullanıcı atlanır", () => {
+    const p = plan({
+      audit: audit({
+        repointedUsers: [],
+        clearedLinks: [
+          { userId: "u1", clearedTeamId: "t1", clearedTechnicianId: "p1" },
+          { userId: "u2", clearedTeamId: "t1" },
+        ],
+      }),
+      users: [user(), user({ id: "u2", workshopId: "outside" })],
+    })
+    expect(p.homes).toEqual([])
+    expect(p.links).toEqual([{ userId: "u1", teamId: "t1" }])
+    expect(p.skipped).toEqual([
+      { userId: "u2", kind: "team", reason: "foreign_workshop" },
+      { userId: "u1", kind: "technician", reason: "home_elsewhere" },
+    ])
   })
 })
