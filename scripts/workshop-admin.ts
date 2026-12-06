@@ -220,7 +220,7 @@ export function formatReopenBranchLines(
     opts.apply ? `✅ Şube yeniden açıldı: ${target}` : `KURU ÇALIŞTIRMA (yazılmadı): ${target}`,
     `Şube hakkı: ${result.usedAfter - 1}/${result.limit} → ${result.usedAfter}/${result.limit}`,
     opts.restoreAccess
-      ? `${opts.apply ? "Geri açıldı" : "Geri açılacak"}: ${result.reactivated.memberships} üyelik, ${result.reactivated.users} kullanıcı`
+      ? `${opts.apply ? "Geri açıldı" : "Geri açılacak"}: ${result.reactivated.memberships} üyelik, ${result.reactivated.users} kullanıcı, ${result.reactivated.homes} ana şubesine dönen kullanıcı, ${result.reactivated.links} ekip/personel bağı`
       : "Geri açma kapalı (--no-restore): yalnız sahip erişimi",
     result.ownerCount > 0
       ? `Sahip erişimi: ${result.ownerCount} sahip`

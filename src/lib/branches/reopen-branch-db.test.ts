@@ -20,7 +20,16 @@ type W = {
   addonCancellations: unknown
   subscriptionStatus: string
 }
-type U = { id: string; workshopId: string; isActive: boolean }
+type U = {
+  id: string
+  workshopId: string
+  isActive: boolean
+  role?: string
+  username?: string | null
+  teamId?: string | null
+  technicianId?: string | null
+}
+type T = { id: string; workshopId: string }
 type M = { id: string; userId: string; workshopId: string; role: string; isActive: boolean }
 type A = { id: string; workshopId: string; entityId: string; action: string; metadataJson: string | null; createdAt: Date }
 
@@ -28,10 +37,27 @@ let workshops: W[] = []
 let users: U[] = []
 let memberships: M[] = []
 let audits: A[] = []
+let teams: T[] = []
+let technicians: T[] = []
 let ops: string[] = []
+let beforeUserWrite: ((id: string, data: Partial<U>) => void) | null = null
 
 type IdFilter = string | { in?: string[] } | undefined
 const matchId = (value: string, f: IdFilter) => f === undefined || (typeof f === "string" ? value === f : !f.in || f.in.includes(value))
+type UserWhere = {
+  id?: IdFilter
+  workshopId?: string | { in: string[] }
+  isActive?: boolean
+  teamId?: null
+  technicianId?: null
+}
+const matchUser = (u: U, w: UserWhere) =>
+  matchId(u.id, w.id) &&
+  (w.workshopId === undefined ||
+    (typeof w.workshopId === "string" ? u.workshopId === w.workshopId : w.workshopId.in.includes(u.workshopId))) &&
+  (w.isActive === undefined || u.isActive === w.isActive) &&
+  (w.teamId === undefined || (u.teamId ?? null) === null) &&
+  (w.technicianId === undefined || (u.technicianId ?? null) === null)
 const userActive = (id: string) => users.find((u) => u.id === id)?.isActive === true
 
 const db = {
@@ -55,13 +81,27 @@ const db = {
     },
   },
   workshopMembership: {
-    findMany: async ({ where }: { where: { id?: IdFilter; workshopId: string; role?: string; isActive: boolean } }) =>
+    findMany: async ({
+      where,
+    }: {
+      where: {
+        id?: IdFilter
+        userId?: IdFilter
+        workshopId: string
+        role?: string
+        isActive?: boolean
+        OR?: { isActive?: boolean; id?: IdFilter }[]
+      }
+    }) =>
       memberships.filter(
         (m) =>
           matchId(m.id, where.id) &&
+          matchId(m.userId, where.userId) &&
           m.workshopId === where.workshopId &&
           (where.role === undefined || m.role === where.role) &&
-          m.isActive === where.isActive &&
+          (where.isActive === undefined || m.isActive === where.isActive) &&
+          (where.OR === undefined ||
+            where.OR.some((c) => (c.isActive !== undefined ? m.isActive === c.isActive : matchId(m.id, c.id)))) &&
           (where.role === undefined || userActive(m.userId)),
       ),
     count: async ({ where }: { where: { id?: IdFilter; workshopId: string; role?: string; isActive: boolean } }) =>
@@ -95,16 +135,25 @@ const db = {
     },
   },
   user: {
-    findMany: async ({ where }: { where: { id: IdFilter; workshopId: string; isActive: boolean } }) =>
-      users.filter((u) => matchId(u.id, where.id) && u.workshopId === where.workshopId && u.isActive === where.isActive),
-    count: async ({ where }: { where: { id: IdFilter; workshopId: string; isActive: boolean } }) =>
-      users.filter((u) => matchId(u.id, where.id) && u.workshopId === where.workshopId && u.isActive === where.isActive).length,
-    updateMany: async ({ where, data }: { where: { id: { in: string[] }; workshopId: string; isActive: boolean }; data: Partial<U> }) => {
-      ops.push(`write:user.updateMany:${where.id.in.join(",")}`)
-      for (const u of users) {
-        if (where.id.in.includes(u.id) && u.workshopId === where.workshopId && u.isActive === where.isActive) Object.assign(u, data)
-      }
+    findMany: async ({ where }: { where: UserWhere }) => users.filter((u) => matchUser(u, where)),
+    count: async ({ where }: { where: UserWhere }) => users.filter((u) => matchUser(u, where)).length,
+    updateMany: async ({ where, data }: { where: UserWhere; data: Partial<U> }) => {
+      ops.push(`write:user.updateMany:${typeof where.id === "string" ? where.id : where.id?.in?.join(",")}:${Object.keys(data).join("+")}`)
+      if (typeof where.id === "string") beforeUserWrite?.(where.id, data)
+      const hit = users.filter((u) => matchUser(u, where))
+      for (const u of hit) Object.assign(u, data)
+      return { count: hit.length }
     },
+  },
+  workshopTeam: {
+    findMany: async ({ where }: { where: { id: IdFilter; workshopId: string } }) =>
+      teams.filter((t) => matchId(t.id, where.id) && t.workshopId === where.workshopId),
+  },
+  technician: {
+    findMany: async ({ where }: { where: { id: IdFilter; workshopId: string } }) =>
+      technicians
+        .filter((t) => matchId(t.id, where.id) && t.workshopId === where.workshopId)
+        .map((t) => ({ id: t.id, linkedUsers: users.filter((u) => u.technicianId === t.id).map((u) => ({ id: u.id })) })),
   },
   auditLog: {
     findFirst: async ({ where }: { where: { workshopId: string; entityId: string; action: string } }) => {
@@ -184,7 +233,17 @@ beforeEach(() => {
     { id: "m-foreign-id", userId: "u-foreign", workshopId: "b2", role: "staff", isActive: false },
   ]
   audits = [closedAudit()]
+  teams = [
+    { id: "t1", workshopId: "b1" },
+    { id: "t-b2", workshopId: "b2" },
+  ]
+  technicians = [
+    { id: "tech1", workshopId: "b1" },
+    { id: "tech2", workshopId: "b1" },
+    { id: "tech-b2", workshopId: "b2" },
+  ]
   ops = []
+  beforeUserWrite = null
 })
 
 const reopen = (branchId = "b1", restoreAccess = true) =>
@@ -219,7 +278,7 @@ describe("reopenBranchTx", () => {
       limit: 2,
       accountWorkshopId: "acc",
       ownerCount: 1,
-      reactivated: { memberships: 1, users: 2 },
+      reactivated: { memberships: 1, users: 2, homes: 0, links: 0 },
     })
     expect(closedAt("b1")).toBeNull()
     const created = audits.filter((a) => a.action === "branch_reopened")
@@ -267,10 +326,14 @@ describe("reopenBranchTx", () => {
     expect(u("u-foreign").isActive).toBe(false)
   })
 
-  test("taşınan kullanıcının yeni ev atölyesi değişmez", async () => {
+  test("ev atölyesi başka yere geçmiş taşınan kullanıcıya dokunulmaz, atlama denetime yazılır", async () => {
+    users.find((x) => x.id === "u-moved")!.workshopId = "acc"
     await reopen()
-    expect(users.find((x) => x.id === "u-moved")).toEqual({ id: "u-moved", workshopId: "b2", isActive: true })
+    expect(users.find((x) => x.id === "u-moved")?.workshopId).toBe("acc")
     expect(ops.join("|")).not.toContain("u-moved")
+    const meta = JSON.parse(audits.find((a) => a.action === "branch_reopened")?.metadataJson as string)
+    expect(meta.skippedRestores).toEqual([{ userId: "u-moved", kind: "home", reason: "moved" }])
+    expect(meta.restoredHomeUsers).toEqual([])
   })
 
   test("restoreAccess kapalı: yalnız sahip erişimi açılır", async () => {
@@ -368,13 +431,163 @@ describe("reopenBranchTx", () => {
   })
 })
 
+describe("kapanışta silinen bağların ve ev atölyesinin geri verilmesi (#1511)", () => {
+  const user = (id: string) => users.find((x) => x.id === id) as U
+  const meta = () => JSON.parse(audits.find((a) => a.action === "branch_reopened")?.metadataJson as string)
+
+  beforeEach(() => {
+    users.push(
+      { id: "u-home", workshopId: "b2", isActive: true, role: "staff", username: null, teamId: null, technicianId: null },
+      { id: "u-away", workshopId: "b2", isActive: true, role: "owner", username: null, teamId: null, technicianId: null },
+    )
+    memberships.push({ id: "m-home-b1", userId: "u-home", workshopId: "b1", role: "usta", isActive: false })
+    audits = [
+      closedAudit({
+        deactivatedMembershipIds: ["m-owner-b1", "m-home-b1"],
+        repointedUsers: [
+          { userId: "u-home", workshopId: "b2", role: "staff", clearedTeamId: "t1", clearedTechnicianId: "tech1" },
+        ],
+        clearedLinks: [{ userId: "u-away", clearedTeamId: "t1", clearedTechnicianId: "tech2" }],
+      }),
+    ]
+  })
+
+  test("taşınan kullanıcı eve döner: ev atölyesi, üyelik rolü, ekip ve personel bağı", async () => {
+    const res = await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "b1", role: "usta", teamId: "t1", technicianId: "tech1" })
+    expect(res.ok && res.reactivated).toMatchObject({ homes: 1, links: 3 })
+    expect(meta()).toMatchObject({
+      restoredHomeUsers: [{ userId: "u-home", fromWorkshopId: "b2", role: "usta" }],
+      restoredLinks: [
+        { userId: "u-home", teamId: "t1", technicianId: "tech1" },
+        { userId: "u-away", teamId: "t1" },
+      ],
+      skippedRestores: [{ userId: "u-away", kind: "technician", reason: "home_elsewhere" }],
+    })
+  })
+
+  test("ev atölyesi başka yerde kalan kullanıcıda yalnız ekip döner", async () => {
+    await reopen()
+    expect(user("u-away")).toMatchObject({ workshopId: "b2", role: "owner", teamId: "t1", technicianId: null })
+  })
+
+  test("kullanıcı bu arada başka ekip aldıysa ona dokunulmaz", async () => {
+    user("u-away").teamId = "t-b2"
+    await reopen()
+    expect(user("u-away").teamId).toBe("t-b2")
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-away", kind: "team", reason: "occupied" })
+  })
+
+  test("başka atölyenin ekip/personel kimliği (sahte denetim) bağlanmaz", async () => {
+    audits = [
+      closedAudit({
+        deactivatedMembershipIds: ["m-home-b1"],
+        repointedUsers: [
+          { userId: "u-home", workshopId: "b2", clearedTeamId: "t-b2", clearedTechnicianId: "tech-b2" },
+        ],
+      }),
+    ]
+    await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "b1", teamId: null, technicianId: null })
+    expect(meta().skippedRestores).toEqual([
+      { userId: "u-home", kind: "team", reason: "not_in_branch" },
+      { userId: "u-home", kind: "technician", reason: "not_in_branch" },
+    ])
+  })
+
+  test("hesap kuruluşu dışındaki kullanıcıya dokunulmaz", async () => {
+    user("u-away").workshopId = "other-b"
+    await reopen()
+    expect(user("u-away")).toMatchObject({ workshopId: "other-b", teamId: null })
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-away", kind: "team", reason: "foreign_workshop" })
+  })
+
+  test("personel kaydı başka kullanıcıya bağlıysa bağlanmaz", async () => {
+    users.push({ id: "u-other", workshopId: "b1", isActive: true, technicianId: "tech1" })
+    await reopen()
+    expect(user("u-home").technicianId).toBeNull()
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "technician", reason: "taken" })
+  })
+
+  test("başka yerde personel bağı edinmiş kullanıcının ana şubesi taşınmaz", async () => {
+    user("u-home").technicianId = "tech-b2"
+    await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "b2", role: "staff" })
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "home", reason: "linked_elsewhere" })
+  })
+
+  test("şube üyeliği yoksa ana şube taşınmaz (rol uydurulmaz)", async () => {
+    memberships = memberships.filter((m) => m.id !== "m-home-b1")
+    await reopen()
+    expect(user("u-home").workshopId).toBe("b2")
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "home", reason: "no_branch_membership" })
+  })
+
+  test("yarış: ana şube yazımı sıfır satır etkilerse kullanıcı değişmez, bağları da atlanır", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-home" && data.workshopId === "b1") user("u-home").workshopId = "elsewhere"
+    }
+    const res = await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "elsewhere", role: "staff", teamId: null, technicianId: null })
+    expect(res.ok && res.reactivated.homes).toBe(0)
+    const m = meta()
+    expect(m.restoredHomeUsers).toEqual([])
+    expect(m.restoredLinks).toEqual([{ userId: "u-away", teamId: "t1" }])
+    expect(m.skippedRestores).toEqual(
+      expect.arrayContaining([
+        { userId: "u-home", kind: "home", reason: "raced" },
+        { userId: "u-home", kind: "team", reason: "home_not_restored" },
+        { userId: "u-home", kind: "technician", reason: "home_not_restored" },
+      ]),
+    )
+  })
+
+  test("yarış: personel bağı edinen kullanıcının ana şubesi taşınmaz (technicianId koruması)", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-home" && data.workshopId === "b1") user("u-home").technicianId = "tech-b2"
+    }
+    await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "b2", technicianId: "tech-b2", teamId: null })
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "home", reason: "raced" })
+    expect(meta().restoredHomeUsers).toEqual([])
+  })
+
+  test("yarış: clearedLinks kullanıcısının ekip yazımı sıfır satır etkilerse değişmez", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-away" && data.teamId === "t1") user("u-away").teamId = "t-b2"
+    }
+    await reopen()
+    expect(user("u-away").teamId).toBe("t-b2")
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-away", kind: "team", reason: "raced" })
+    expect(meta().restoredLinks).toEqual([{ userId: "u-home", teamId: "t1", technicianId: "tech1" }])
+  })
+
+  test("restoreAccess kapalı: ev atölyesi ve bağlara yazılmaz", async () => {
+    await reopen("b1", false)
+    expect(user("u-home")).toMatchObject({ workshopId: "b2", teamId: null })
+    expect(writes().some((op) => op.startsWith("write:user.updateMany"))).toBe(false)
+  })
+
+  test("yazımlar iki kilitten sonra gelir", async () => {
+    await reopen()
+    const lastLock = ops.lastIndexOf("lock:branches:b1")
+    expect(ops.findIndex((op) => op.startsWith("write:user.updateMany:u-home"))).toBeGreaterThan(lastLock)
+  })
+
+  test("önizleme taşınan kullanıcı ve bağ sayısını gösterir, yazmaz", async () => {
+    const preview = await getBranchReopenPreview("b1")
+    expect(preview?.restorable).toEqual({ memberships: 2, users: 2, homes: 1, links: 3 })
+    expect(writes()).toEqual([])
+  })
+})
+
 describe("getBranchReopenPreview", () => {
   test("hak durumu ve geri açılabilecek kayıt sayıları", async () => {
     const preview = await getBranchReopenPreview("b1")
     expect(preview).toEqual({
       slots: { used: 1, limit: 2, pendingCancel: 0, canCreate: true },
       // m-foreign-id başka şubenin satırı, u-foreign başka şubenin kullanıcısı: sayılmaz.
-      restorable: { memberships: 2, users: 2 },
+      restorable: { memberships: 2, users: 2, homes: 0, links: 0 },
       activeOwners: 1,
     })
     expect(writes()).toEqual([])
