@@ -3,7 +3,15 @@
 BakımX sürüm geçmişi. Her sürümün ayrıntılı notu [`docs/releases/`](./docs/releases/) altındadır. Sürümler [SemVer](https://semver.org/lang/tr/) ve dev→staging→main akışını izler (bkz. [docs/releasing.md](./docs/releasing.md)).
 
 ## Yayınlanmamış (Unreleased)
-Henüz yok — v0.24.0 hazırlandı.
+Henüz yok — v0.25.0 hazırlandı.
+
+## 0.25.x
+
+| Sürüm | Başlık | Not |
+|---|---|---|
+| 0.25.0 | Üye e-postası ekleme/doğrulama/değiştirme, şube kapatmadan önce CSV, kapalı şubeyi yeniden açma, yetki ve ekip kapılarının sıkılaşması, hızlı model araması | [v0.25.0](./docs/releases/v0.25.0.md) |
+
+0.25.0 öne çıkanlar: kullanıcı adıyla açılmış üyeye **e-posta eklenebiliyor**, adres **doğrulama bağlantısıyla** onaylanıyor, değiştirilip kaldırılabiliyor; kullanıcı kendi e-postasını profilinden ekleyebiliyor (#1442, #1447–#1450, #1458, #1459). Şube kapatmadan önce **CSV dışa aktarma** (#1201), kapalı şubeyi **yeniden açma** süzgeç, sahibe e-posta ve CLI ile (#1216, #1466, #1511). `/api` teknisyen kapısı veritabanı rolüyle ve **varsayılan-ret** (#1497); eşit rütbeye işlem yapılamıyor, üye/ekip/davet işlemleri aktörü **kilit altında** yeniden okuyor (#1498, #1507, #1510, #1517, #1520); kasa ve gelir raporları `cashbox.manage` istiyor (#1485, #1488, #1492). Model araması saklanan anahtarda (#1343). Oturumu düşmüş sekme hata ekranı yerine girişe geçiyor (#1516, #1521). **4 geriye uyumlu migration.** Elle eklenecek env yok. Prod sonrası `membership-role-drift` kuru koşusu (#1443).
 
 ## 0.24.x
 
