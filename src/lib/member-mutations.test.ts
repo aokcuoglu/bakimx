@@ -3,6 +3,8 @@ import {
   guardMemberActiveChangeTx,
   guardMemberEditTx,
   guardMemberRoleChangeTx,
+  assertTechnicianLinkableTx,
+  TechnicianLinkError,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
   writeMemberTx,
@@ -56,6 +58,7 @@ function fakeTx(
         calls.techUpdates.push(args)
         return {}
       },
+      findFirst: async () => null,
     },
   }
   return { tx, calls }
@@ -265,22 +268,22 @@ describe("guardMemberActiveChangeTx (#1491)", () => {
 describe("Technician eşitlemesi (#1491)", () => {
   test("pasifleştirme bağlı Technician'ı atölye filtresiyle pasifleştirir", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", isActive: false })
-    expect(calls.techUpdates).toEqual([{ where: { id: "t1", workshopId: "w1" }, data: { isActive: false } }])
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(calls.techUpdates).toEqual([{ where: { id: "t1", workshopId: "w1", linkedUsers: { none: { id: { not: "u1" }, isActive: true } } }, data: { isActive: false } }])
   })
 
   test("rol değişimi Technician.role alanını eşitler", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: "t1", role: "manager" })
+    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", role: "manager" })
     expect(calls.techUpdates).toEqual([
-      { where: { id: "t1", workshopId: "w1" }, data: { role: "servis_danismani" } },
+      { where: { id: "t1", workshopId: "w1", linkedUsers: { none: { id: { not: "u1" } } } }, data: { role: "servis_danismani" } },
     ])
   })
 
   test("bağlı Technician yoksa dokunmaz", async () => {
     const { tx, calls } = fakeTx()
-    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: null, isActive: false })
-    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: null, role: "usta" })
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: null, userId: "u1", isActive: false })
+    await syncTechnicianRoleTx(tx, { workshopId: "w1", technicianId: null, userId: "u1", role: "usta" })
     expect(calls.techUpdates).toEqual([])
   })
 
@@ -296,8 +299,46 @@ describe("Technician eşitlemesi (#1491)", () => {
         },
       },
     }
-    await syncTechnicianActiveTx(tx, { workshopId: "wB", technicianId: "t1", isActive: false })
+    await syncTechnicianActiveTx(tx, { workshopId: "wB", technicianId: "t1", userId: "u1", isActive: false })
     expect(rows[0].isActive).toBe(true)
+  })
+
+  // `linkedUsers.none` süzgecini onurlandıran sahte: gerçek davranış (#1500).
+  type ActiveWhere = { id: string; workshopId: string; linkedUsers?: { none: { id: { not: string }; isActive?: true } } }
+  const sharedRowTx = (linked: { id: string; isActive: boolean }[], techActive: boolean) => {
+    const row = { id: "t1", workshopId: "w1", isActive: techActive }
+    const tx = {
+      technician: {
+        findFirst: async () => null,
+        updateMany: async (a: { where: ActiveWhere; data: { isActive?: boolean } }) => {
+          const none = a.where.linkedUsers?.none
+          const blocked = none ? linked.some((u) => u.id !== none.id.not && (none.isActive === undefined || u.isActive === none.isActive)) : false
+          if (row.id === a.where.id && row.workshopId === a.where.workshopId && !blocked) Object.assign(row, a.data)
+        },
+      },
+    }
+    return { tx, row }
+  }
+
+  test("pasifleştirme: başka AKTİF kullanıcı satırı paylaşıyorsa Technician yazılmaz", async () => {
+    const { tx, row } = sharedRowTx([{ id: "u1", isActive: false }, { id: "u2", isActive: true }], true)
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(row.isActive).toBe(true)
+  })
+
+  test("pasifleştirme: yalnız pasif başka kullanıcı varsa ya da paylaşım yoksa Technician pasifleşir", async () => {
+    const a = sharedRowTx([{ id: "u1", isActive: false }, { id: "u2", isActive: false }], true)
+    await syncTechnicianActiveTx(a.tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(a.row.isActive).toBe(false)
+    const b = sharedRowTx([{ id: "u1", isActive: false }], true)
+    await syncTechnicianActiveTx(b.tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(b.row.isActive).toBe(false)
+  })
+
+  test("yeniden etkinleştirme: başka kullanıcı bağlı olsa da Technician etkinleşir", async () => {
+    const { tx, row } = sharedRowTx([{ id: "u1", isActive: true }, { id: "u2", isActive: true }], false)
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: true })
+    expect(row.isActive).toBe(true)
   })
 })
 
@@ -356,5 +397,73 @@ describe("konsol rol değişimi bağlantısı (#1491)", () => {
     expect(body.indexOf("guardMemberRoleChangeTx(")).toBeLessThan(body.indexOf("defaultTeamIdForRole("))
     expect(body).toContain("previousRole = fresh.role")
     expect(body).toContain("before: previousRole")
+  })
+})
+
+describe("assertTechnicianLinkableTx (#1500)", () => {
+  type FindArgs = { where: { id: string; workshopId: string }; select: { linkedUsers: { where: { id: { not: string } } } } }
+  const txWith = (row: { id: string; linkedUsers: { id: string }[] } | null) => {
+    const finds: FindArgs[] = []
+    const tx = {
+      technician: {
+        updateMany: async () => ({}),
+        findFirst: async (a: FindArgs) => {
+          finds.push(a)
+          return row
+        },
+      },
+    }
+    return { tx, finds }
+  }
+  const args = { workshopId: "w1", technicianId: "t1", userId: "u1" }
+
+  test("satır yok ya da başka atölyede: missing", async () => {
+    const { tx } = txWith(null)
+    const err = await assertTechnicianLinkableTx(tx, args).catch((e) => e)
+    expect(err).toBeInstanceOf(TechnicianLinkError)
+    expect(err.kind).toBe("missing")
+    expect(err.message).toBe("Bu teknisyen bulunamadı.")
+  })
+
+  test("başka kullanıcıya bağlı: taken", async () => {
+    const { tx } = txWith({ id: "t1", linkedUsers: [{ id: "u2" }] })
+    const err = await assertTechnicianLinkableTx(tx, args).catch((e) => e)
+    expect(err).toBeInstanceOf(TechnicianLinkError)
+    expect(err.kind).toBe("taken")
+    expect(err.message).toBe("Bu personel kaydı başka bir kullanıcıya bağlı.")
+  })
+
+  test("bağsız ya da yalnız aynı kullanıcıya bağlı satır geçer; sorgu atölye ve kendini dışlar", async () => {
+    const { tx, finds } = txWith({ id: "t1", linkedUsers: [] })
+    await assertTechnicianLinkableTx(tx, args)
+    expect(finds[0].where).toEqual({ id: "t1", workshopId: "w1" })
+    expect(finds[0].select.linkedUsers.where).toEqual({ id: { not: "u1" } })
+  })
+})
+
+describe("çağrı yeri kapısı (#1500)", () => {
+  const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8")
+  const fnBody = (src: string, fn: string) => {
+    const start = src.indexOf(`export async function ${fn}(`)
+    expect(start).toBeGreaterThan(-1)
+    const next = src.indexOf("\nexport ", start + 1)
+    return src.slice(start, next === -1 ? undefined : next)
+  }
+
+  test("setMemberTechnicianAction bağ kontrolünü kilit altında, yazımdan önce yapar; tx dışı okuma yok", () => {
+    const body = fnBody(read("src/app/(app)/settings/team/actions.ts"), "setMemberTechnicianAction")
+    const g = body.indexOf("guardMemberEditTx(tx,")
+    const a = body.indexOf("assertTechnicianLinkableTx(tx,")
+    const w = body.indexOf("writeMemberTx(tx,")
+    expect(g).toBeGreaterThan(-1)
+    expect(g).toBeLessThan(a)
+    expect(a).toBeLessThan(w)
+    expect(body).not.toContain("prisma.technician.findUnique")
+  })
+
+  test("createLocalMemberAction satırı kilitten sonra bağsız arar", () => {
+    const body = fnBody(read("src/app/(app)/settings/team/actions.ts"), "createLocalMemberAction")
+    expect(body.indexOf("FOR UPDATE")).toBeGreaterThan(-1)
+    expect(body.indexOf("FOR UPDATE")).toBeLessThan(body.indexOf("linkedUsers: { none: {} }"))
   })
 })
