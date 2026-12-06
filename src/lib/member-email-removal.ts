@@ -48,6 +48,17 @@ export type MemberEmailRemovalResult = { ok: true } | { ok: false; error: string
 /** Kaldırmanın denetim eylemi; etiketi `activity-labels.ts`'te. */
 export const MEMBER_EMAIL_REMOVED_AUDIT_ACTION = "member_email_removed"
 
+export type RemoveMemberEmailInput = {
+  workshopId: string
+  userId: string
+  actorUserId: string
+  email: string
+  username: string | null
+  now: Date
+  /** Denetim eylemi (varsayılan: kiracı akışı); konsol kendi eylemini verir. */
+  auditAction?: string
+}
+
 /**
  * Üyenin e-postasını kaldırır (#1448) — yazım, temizlik ve denetim TEK işlemde.
  *
@@ -61,47 +72,48 @@ export const MEMBER_EMAIL_REMOVED_AUDIT_ACTION = "member_email_removed"
  * kullanılmamış şifre sıfırlama bağlantıları `usedAt` ile öldürülür — eski
  * adrese gitmiş bir bağlantı kaldırmadan sonra hesabı açamamalı. Açık
  * oturumlar sürer (karar, #1448).
+ *
+ * İşlem İÇİ gövde (#1507): kendi işlemini açmaz. Atölye tarafı bunu, aktör ve
+ * hedef rütbesini Workshop kilidi altında yeniden sınadığı aynı `$transaction`
+ * içinde çağırır; konsol `removeMemberEmail` sarmalayıcısını kullanır.
  */
+export async function removeMemberEmailTx(
+  tx: MemberEmailRemovalTx,
+  i: RemoveMemberEmailInput,
+): Promise<MemberEmailRemovalResult> {
+  const { count } = await tx.user.updateMany({
+    where: {
+      id: i.userId,
+      workshopId: i.workshopId,
+      email: i.email,
+      username: { not: null },
+      role: { notIn: [...ROLES_REQUIRING_EMAIL] },
+    },
+    data: { email: null },
+  })
+  if (count === 0) return { ok: false, error: MEMBER_DETAILS_CHANGED_MEANWHILE }
+  await tx.memberEmailVerification.deleteMany({ where: { userId: i.userId } })
+  await tx.passwordResetToken.updateMany({
+    where: { userId: i.userId, usedAt: null },
+    data: { usedAt: i.now },
+  })
+  await tx.auditLog.create({
+    data: {
+      workshopId: i.workshopId,
+      actorUserId: i.actorUserId,
+      entityType: "User",
+      entityId: i.userId,
+      action: i.auditAction ?? MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
+      metadataJson: JSON.stringify({ previousEmail: i.email, username: i.username }),
+    },
+  })
+  return { ok: true }
+}
+
+/** Kaldırmayı kendi işleminde yapar (yönetim konsolu). Gövde: `removeMemberEmailTx`. */
 export async function removeMemberEmail(
   db: MemberEmailRemovalDb,
-  i: {
-    workshopId: string
-    userId: string
-    actorUserId: string
-    email: string
-    username: string | null
-    now: Date
-    /** Denetim eylemi (varsayılan: kiracı akışı); konsol kendi eylemini verir. */
-    auditAction?: string
-  },
+  i: RemoveMemberEmailInput,
 ): Promise<MemberEmailRemovalResult> {
-  return db.$transaction(async (tx) => {
-    const { count } = await tx.user.updateMany({
-      where: {
-        id: i.userId,
-        workshopId: i.workshopId,
-        email: i.email,
-        username: { not: null },
-        role: { notIn: [...ROLES_REQUIRING_EMAIL] },
-      },
-      data: { email: null },
-    })
-    if (count === 0) return { ok: false, error: MEMBER_DETAILS_CHANGED_MEANWHILE }
-    await tx.memberEmailVerification.deleteMany({ where: { userId: i.userId } })
-    await tx.passwordResetToken.updateMany({
-      where: { userId: i.userId, usedAt: null },
-      data: { usedAt: i.now },
-    })
-    await tx.auditLog.create({
-      data: {
-        workshopId: i.workshopId,
-        actorUserId: i.actorUserId,
-        entityType: "User",
-        entityId: i.userId,
-        action: i.auditAction ?? MEMBER_EMAIL_REMOVED_AUDIT_ACTION,
-        metadataJson: JSON.stringify({ previousEmail: i.email, username: i.username }),
-      },
-    })
-    return { ok: true }
-  })
+  return db.$transaction((tx) => removeMemberEmailTx(tx, i))
 }

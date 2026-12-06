@@ -11,6 +11,7 @@ import {
   resendMemberEmailVerification,
   type MemberEmailVerificationDb,
   type MemberEmailVerificationDeps,
+  type MemberEmailVerificationScope,
   type MemberEmailVerificationTx,
   type StoredMemberEmailVerification,
 } from "./member-email-verification-service"
@@ -773,5 +774,98 @@ describe("onayda isteyenin yetkisi yeniden denetlenir (#1484)", () => {
     await requestMemberEmailVerification({ ...selfReq, requestedById: "u1", initiatedBy: "self" }, deps)
     fake.state.rows[0].requestedById = null
     expect((await confirmMemberEmailVerification(tokenFrom(mail.sent[0]), deps)).status).toBe("verified")
+  })
+})
+
+describe("kapsam: okuma ve yazım çağıranın kilitli işleminde (#1507)", () => {
+  /** Yazımları ve gönderimi tek olay dizisine kaydeden sahte bağımlılıklar. */
+  function recording(users: UserRow[] = [ali]) {
+    const fake = fakeDb({ users })
+    const events: string[] = []
+    const m = fake.db.memberEmailVerification
+    const wrap = <A extends unknown[], R>(name: string, fn: (...a: A) => Promise<R>) =>
+      async (...a: A): Promise<R> => {
+        events.push(name)
+        return fn(...a)
+      }
+    m.upsert = wrap("upsert", m.upsert.bind(m))
+    m.update = wrap("update", m.update.bind(m))
+    m.updateMany = wrap("markSent", m.updateMany.bind(m))
+    m.deleteMany = wrap("delete", m.deleteMany.bind(m))
+    const send = async (p: SystemEmailParams) => {
+      events.push("send")
+      sent.push(p)
+      return { ok: true }
+    }
+    const sent: SystemEmailParams[] = []
+    const scope: MemberEmailVerificationScope = async (run) => {
+      events.push("scope-enter")
+      const out = await run(fake.db)
+      events.push("scope-exit")
+      return out
+    }
+    const deps: MemberEmailVerificationDeps = { db: fake.db, send, scope }
+    return { ...fake, events, sent, deps }
+  }
+  const denied: MemberEmailVerificationScope = async () => {
+    throw new Error("Bu kullanıcıyı düzenleme yetkiniz yok.")
+  }
+  const req = { user: target, email: "ali@ornek.com", workshopName: "Usta Oto", requestedById: "m1" }
+
+  test("istek: kapsam → yazım → kapsam çıkışı → gönderim → damga", async () => {
+    const r = recording()
+    expect(await requestMemberEmailVerification(req, r.deps)).toEqual({ status: "sent", delivered: true })
+    expect(r.events).toEqual(["scope-enter", "upsert", "scope-exit", "send", "markSent"])
+  })
+
+  test("kapsam fırlatırsa (rütbe düştü) satır yazılmaz, posta gitmez", async () => {
+    const r = recording()
+    await expect(requestMemberEmailVerification(req, { ...r.deps, scope: denied })).rejects.toThrow()
+    expect(r.state.rows).toHaveLength(0)
+    expect(r.sent).toHaveLength(0)
+  })
+
+  test("yeniden gönderim: token yazımı kapsamda, gönderim sonra; reddedilen kapsam göndermez", async () => {
+    const r = recording()
+    await requestMemberEmailVerification(req, r.deps)
+    r.state.rows[0].lastSentAt = null
+    r.events.length = 0
+    expect(await resendMemberEmailVerification("u1", "Usta Oto", r.deps)).toMatchObject({ status: "sent" })
+    expect(r.events).toEqual(["scope-enter", "update", "scope-exit", "send", "markSent"])
+
+    r.state.rows[0].lastSentAt = null
+    const tokenHash = r.state.rows[0].tokenHash
+    r.events.length = 0
+    await expect(resendMemberEmailVerification("u1", "Usta Oto", { ...r.deps, scope: denied })).rejects.toThrow()
+    expect(r.events).toEqual([])
+    expect(r.state.rows[0].tokenHash).toBe(tokenHash)
+  })
+
+  test("yeniden gönderim: stale ve email_taken silmeleri kapsamın içinde", async () => {
+    const stale = recording()
+    await requestMemberEmailVerification(req, stale.deps)
+    stale.state.rows[0].lastSentAt = null
+    stale.state.users.find((u) => u.id === "u1")!.email = "destek@ornek.com"
+    stale.events.length = 0
+    expect(await resendMemberEmailVerification("u1", "Usta Oto", stale.deps)).toEqual({ status: "stale" })
+    expect(stale.events).toEqual(["scope-enter", "delete", "scope-exit"])
+
+    const taken = recording([ali, veli])
+    await requestMemberEmailVerification(req, taken.deps)
+    taken.state.rows[0].lastSentAt = null
+    taken.state.users.find((u) => u.id === "u2")!.email = "ali@ornek.com"
+    taken.events.length = 0
+    expect((await resendMemberEmailVerification("u1", "Usta Oto", taken.deps)).status).toBe("email_taken")
+    expect(taken.events).toEqual(["scope-enter", "delete", "scope-exit"])
+  })
+
+  test("iptal kapsamın içinde siler; reddedilen kapsam silmez", async () => {
+    const r = recording()
+    await requestMemberEmailVerification(req, r.deps)
+    await expect(cancelMemberEmailVerification("u1", { ...r.deps, scope: denied })).rejects.toThrow()
+    expect(r.state.rows).toHaveLength(1)
+    r.events.length = 0
+    expect(await cancelMemberEmailVerification("u1", r.deps)).toEqual({ email: "ali@ornek.com" })
+    expect(r.events).toEqual(["scope-enter", "delete", "scope-exit"])
   })
 })

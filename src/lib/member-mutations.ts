@@ -1,6 +1,8 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { technicianRoleForUser } from "@/lib/personnel"
 import { assertCanModifyMember, assertSeatAvailableTx } from "@/lib/rbac"
+import { MEMBER_EDIT_FORBIDDEN } from "@/lib/roles"
+import { UserFacingError } from "@/lib/user-error"
 
 /**
  * Üye rolü / aktifliği değiştiren işlemlerin ortak değişmezleri (#1491).
@@ -23,6 +25,15 @@ type MemberTx = LockTx & {
   user: {
     count(args: { where: { workshopId: string; role: "owner"; isActive: true } }): Promise<number>
     findFirst(args: { where: { id: string; workshopId: string }; select: { role: true; isActive: true; technicianId: true; teamId: true; email: true; username: true } }): Promise<TargetRow | null>
+  }
+}
+/** Aktörün bu atölyedeki güncel rolünü okumak için en küçük yüzey (#1507). */
+type ActorTx = {
+  user: {
+    findFirst(args: { where: { id: string; isActive: true }; select: { role: true; workshopId: true } }): Promise<{ role: UserRole; workshopId: string } | null>
+  }
+  workshopMembership: {
+    findFirst(args: { where: { userId: string; workshopId: string; isActive: true }; select: { role: true } }): Promise<{ role: UserRole } | null>
   }
 }
 type TechnicianTx = {
@@ -118,6 +129,48 @@ export async function guardMemberEditTx(
   const target = await readTargetTx(tx, args.workshopId, args.userId)
   assertCanModifyMember(args.actorRole, target.role)
   return target
+}
+
+/**
+ * Aktörün bu atölyedeki GÜNCEL rolü (#1507) — `resolveCurrentUser` (auth.ts) ve
+ * `assertInviterCanStillGrant` ile aynı kural: `User.workshopId` aynası bu
+ * atölyeyse kullanıcı rolü, değilse etkin üyelik rolü. Aktör pasifse ya da bu
+ * atölyede etkin üyeliği yoksa `MEMBER_EDIT_FORBIDDEN`. Kilit altında çağrılır:
+ * oturumdaki rol, işlem başladıktan sonra yapılan rütbe düşürmesini görmez.
+ */
+export async function readActorRoleTx(
+  tx: ActorTx,
+  args: { workshopId: string; actorId: string }
+): Promise<UserRole> {
+  const actor = await tx.user.findFirst({
+    where: { id: args.actorId, isActive: true },
+    select: { role: true, workshopId: true },
+  })
+  if (!actor) throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
+  if (actor.workshopId === args.workshopId) return actor.role
+  const membership = await tx.workshopMembership.findFirst({
+    where: { userId: args.actorId, workshopId: args.workshopId, isActive: true },
+    select: { role: true },
+  })
+  if (!membership) throw new UserFacingError(MEMBER_EDIT_FORBIDDEN)
+  return membership.role
+}
+
+/**
+ * `guardMemberEditTx`in aktör rolünü de kilit altında okuyan hali (#1507): kilit,
+ * aktörün güncel rolü, hedefin taze satırı, rütbe kontrolü. Oturumdaki rol yerine
+ * okunan rol kullanılır; eşzamanlı rol yükseltmesi (hedef) ya da rütbe düşürmesi
+ * (aktör) ile yarışan işlem eski rütbe kararıyla yazamaz. Üye e-posta işlemleri kullanır.
+ */
+export async function guardMemberEditAsActorTx(
+  tx: MemberTx & ActorTx,
+  args: { workshopId: string; userId: string; actorId: string }
+): Promise<{ target: TargetRow; actorRole: UserRole }> {
+  await lockWorkshopTx(tx, args.workshopId)
+  const actorRole = await readActorRoleTx(tx, { workshopId: args.workshopId, actorId: args.actorId })
+  const target = await readTargetTx(tx, args.workshopId, args.userId)
+  assertCanModifyMember(actorRole, target.role)
+  return { target, actorRole }
 }
 
 /**
