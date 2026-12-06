@@ -23,7 +23,24 @@ type W = {
   addonCancellations: unknown
   subscriptionStatus: string
 }
-type U = { id: string; workshopId: string; username: string | null; isActive: boolean; role: string }
+type U = {
+  id: string
+  workshopId: string
+  username: string | null
+  isActive: boolean
+  role: string
+  teamId?: string | null
+  technicianId?: string | null
+  team?: { workshopId: string } | null
+  technician?: { workshopId: string } | null
+}
+
+const b1Links = {
+  teamId: "t-b1",
+  team: { workshopId: "b1" },
+  technicianId: "tech-b1",
+  technician: { workshopId: "b1" },
+}
 type M = { id: string; userId: string; workshopId: string; role: string; isActive: boolean; createdAt: Date }
 type I = { id: string; workshopId: string; status: string }
 type Counts = {
@@ -116,10 +133,25 @@ const db = {
     },
   },
   user: {
-    findMany: async ({ where }: { where: { workshopId: IdFilter; isActive?: boolean; id?: IdFilter } }) =>
+    findMany: async ({
+      where,
+    }: {
+      where: {
+        workshopId: IdFilter
+        isActive?: boolean
+        id?: IdFilter
+        OR?: { team?: { workshopId: string }; technician?: { workshopId: string } }[]
+      }
+    }) =>
       users.filter(
         (u) =>
           matchId(u.workshopId, where.workshopId) &&
+          (!where.OR ||
+            where.OR.some(
+              (c) =>
+                (c.team && u.team?.workshopId === c.team.workshopId) ||
+                (c.technician && u.technician?.workshopId === c.technician.workshopId),
+            )) &&
           (where.isActive === undefined || u.isActive === where.isActive) &&
           matchId(u.id, where.id),
       ),
@@ -220,11 +252,11 @@ beforeEach(() => {
   users = [
     { id: "owner", workshopId: "acc", username: null, isActive: true, role: "owner" },
     // Ev atölyesi b1, b2'de de üyeliği var: b2'ye taşınır.
-    { id: "u-move", workshopId: "b1", username: null, isActive: true, role: "staff" },
+    { id: "u-move", workshopId: "b1", username: null, isActive: true, role: "staff", ...b1Links },
     // Yalnız b1'de: pasiflenir.
-    { id: "u-only", workshopId: "b1", username: null, isActive: true, role: "staff" },
+    { id: "u-only", workshopId: "b1", username: null, isActive: true, role: "staff", ...b1Links },
     // Kullanıcı adıyla giren usta: başka üyeliği olsa da pasiflenir.
-    { id: "u-usta", workshopId: "b1", username: "ahmet", isActive: true, role: "technician" },
+    { id: "u-usta", workshopId: "b1", username: "ahmet", isActive: true, role: "technician", ...b1Links },
     // Zaten pasif: dokunulmaz.
     { id: "u-pasif", workshopId: "b1", username: null, isActive: false, role: "staff" },
     // Ev atölyesi ana şube, b1'de üye: yalnız üyeliği kapanır.
@@ -268,6 +300,69 @@ function close(branchId: string) {
 const writes = () => ops.filter((op) => op.startsWith("write:"))
 
 describe("closeBranchTx", () => {
+  test("taşınan kullanıcının kapanan şubeye ait ekip ve personel bağı temizlenir (#1504)", async () => {
+    await close("b1")
+    const user = (id: string) => users.find((u) => u.id === id) as U
+    expect(user("u-move").teamId).toBeNull()
+    expect(user("u-move").technicianId).toBeNull()
+    expect(user("u-only").teamId).toBe("t-b1")
+    expect(user("u-only").technicianId).toBe("tech-b1")
+    expect(user("u-usta").teamId).toBe("t-b1")
+    expect(user("u-usta").technicianId).toBe("tech-b1")
+    expect(audits[0].meta.repointedUsers).toEqual([
+      { userId: "u-move", workshopId: "b2", role: "manager", clearedTeamId: "t-b1", clearedTechnicianId: "tech-b1" },
+    ])
+    expect(audits[0].meta.clearedLinks).toEqual([])
+  })
+
+  test("başka atölyeye geçmiş kullanıcının kapanan şube bağı temizlenir, ana şube bağı kalır (#1504)", async () => {
+    users.push(
+      { id: "u-away", workshopId: "acc", username: null, isActive: true, role: "staff", ...b1Links },
+      {
+        id: "u-mixed",
+        workshopId: "acc",
+        username: null,
+        isActive: true,
+        role: "manager",
+        teamId: "t-acc",
+        team: { workshopId: "acc" },
+        technicianId: "tech-b1",
+        technician: { workshopId: "b1" },
+      },
+      {
+        id: "u-home",
+        workshopId: "acc",
+        username: null,
+        isActive: true,
+        role: "staff",
+        teamId: "t-acc",
+        team: { workshopId: "acc" },
+      },
+    )
+    await close("b1")
+    const user = (id: string) => users.find((u) => u.id === id) as U
+    expect(user("u-away")).toMatchObject({ workshopId: "acc", role: "staff", isActive: true, teamId: null, technicianId: null })
+    expect(user("u-mixed")).toMatchObject({ workshopId: "acc", role: "manager", teamId: "t-acc", technicianId: null })
+    expect(user("u-home")).toMatchObject({ teamId: "t-acc" })
+    expect(ops).not.toContain("write:user.update:u-home")
+    expect(audits[0].meta.clearedLinks).toEqual([
+      { userId: "u-away", clearedTeamId: "t-b1", clearedTechnicianId: "tech-b1" },
+      { userId: "u-mixed", clearedTechnicianId: "tech-b1" },
+    ])
+  })
+
+  test("başka atölyedeki ekip ve personel bağına dokunulmaz (#1504)", async () => {
+    Object.assign(users.find((u) => u.id === "u-move") as U, {
+      team: { workshopId: "b2" },
+      technician: { workshopId: "b2" },
+    })
+    await close("b1")
+    const moved = users.find((u) => u.id === "u-move") as U
+    expect(moved.teamId).toBe("t-b1")
+    expect(moved.technicianId).toBe("tech-b1")
+    expect(audits[0].meta.repointedUsers).toEqual([{ userId: "u-move", workshopId: "b2", role: "manager" }])
+  })
+
   test("başarı: önce hesap sonra şube kilitlenir, sonra yazılır (#1127)", async () => {
     const res = await close("b1")
     expect(res.ok).toBe(true)
@@ -307,6 +402,7 @@ describe("closeBranchTx", () => {
       usedAfter: 1,
       deactivatedUserIds: ["u-only", "u-usta"],
       repointedUsers: [{ userId: "u-move", workshopId: "b2", role: "manager" }],
+      clearedLinks: [],
       revokedInviteIds: ["i-b1"],
       warnings: { unpaidOrders: 2, stockItems: 7, lockedOutUsers: 2, openProcurementOrders: 0, openDepotOrders: 0 },
     })
