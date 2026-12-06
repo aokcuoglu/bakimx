@@ -17,6 +17,7 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
+import { technicianRedirect } from "@/lib/technician-redirect"
 import { apiRequestHeaders, forwardedRequestHeaders } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
@@ -185,7 +186,7 @@ export async function middleware(request: NextRequest) {
     }
     // BAK-106: usta/cirak/staff deny-by-default — izin listesi dışı /technician'a yönlenir.
     if (session.surface !== "sales" && isTechnicianRestrictedRole(session.role) && !isRouteAllowedForTechnician(pathname)) {
-      return NextResponse.redirect(new URL("/technician", request.url))
+      return technicianRedirect(request, new URL("/technician", request.url).toString())
     }
     return continueToApp(request)
   }
@@ -226,7 +227,7 @@ export async function middleware(request: NextRequest) {
     }
     // BAK-106: usta/cirak/staff deny-by-default
     if (session.surface !== "sales" && isTechnicianRestrictedRole(session.role) && !isRouteAllowedForTechnician(pathname)) {
-      return NextResponse.redirect(`${APP_ORIGIN}/technician`)
+      return technicianRedirect(request, `${APP_ORIGIN}/technician`)
     }
     return continueToApp(request)
   }
