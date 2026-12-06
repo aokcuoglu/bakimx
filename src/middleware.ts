@@ -17,7 +17,7 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
-import { technicianRedirect } from "@/lib/technician-redirect"
+import { actionAwareRedirect, technicianRedirect } from "@/lib/technician-redirect"
 import { apiRequestHeaders, forwardedRequestHeaders } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
@@ -179,7 +179,7 @@ export async function middleware(request: NextRequest) {
     if (!session?.userId) {
       const loginUrl = new URL("/login", request.url)
       loginUrl.searchParams.set("redirect", pathname)
-      return NextResponse.redirect(loginUrl)
+      return actionAwareRedirect(request, loginUrl)
     }
     if (session.surface === "sales" && !isRouteAllowedForSalesSurface(pathname)) {
       return NextResponse.redirect(new URL("/admin/sales", request.url))
@@ -220,7 +220,9 @@ export async function middleware(request: NextRequest) {
     const session = await getSession()
     if (!session?.userId) {
       const target = encodeURIComponent(`${APP_ORIGIN}${pathname}${search}`)
-      return NextResponse.redirect(`${LANDING_ORIGIN}/login?redirect=${target}`)
+      return actionAwareRedirect(request, `${LANDING_ORIGIN}/login?redirect=${target}`, {
+        externalOrigin: LANDING_ORIGIN,
+      })
     }
     if (session.surface === "sales" && !isRouteAllowedForSalesSurface(pathname)) {
       return NextResponse.redirect(`${APP_ORIGIN}/admin/sales`)
