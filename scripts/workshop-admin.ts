@@ -742,8 +742,13 @@ async function technicianLinkReport() {
 async function teamLinkReport() {
   const rows = await prisma.user.findMany(STALE_BRANCH_LINK_QUERY)
   const { teams, technicians } = selectStaleBranchLinks(rows)
-  for (const t of teams) console.log(`user ${t.userId} | team ${t.teamId} | closed branch ${t.branchId}`)
-  for (const t of technicians) console.log(`user ${t.userId} | technician ${t.technicianId} | closed branch ${t.branchId}`)
+  const state = (l: { isActive: boolean }) => (l.isActive ? "active" : "inactive")
+  for (const t of teams) console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | team ${t.teamId} | closed branch ${t.branchId}`)
+  for (const t of technicians) {
+    console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | technician ${t.technicianId} | closed branch ${t.branchId}`)
+  }
+  const activeUsers = new Set([...teams, ...technicians].filter((l) => l.isActive).map((l) => l.userId)).size
+  console.log(`Etkilenen aktif kullanıcı: ${activeUsers}`)
   console.log(`SALT-OKUNUR: ${teams.length} bayat ekip bağı, ${technicians.length} bayat personel bağı.`)
 }
 

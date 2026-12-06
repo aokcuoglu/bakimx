@@ -16,6 +16,7 @@ export const STALE_BRANCH_LINK_QUERY = {
   select: {
     id: true,
     workshopId: true,
+    isActive: true,
     teamId: true,
     team: { select: { workshopId: true, workshop: { select: { closedAt: true } } } },
     technicianId: true,
@@ -29,14 +30,15 @@ type LinkedRow = { workshopId: string; workshop: { closedAt: Date | null } } | n
 export type StaleBranchLinkRow = {
   id: string
   workshopId: string
+  isActive: boolean
   teamId: string | null
   team: LinkedRow
   technicianId: string | null
   technician: LinkedRow
 }
 
-export type StaleTeamLink = { userId: string; teamId: string; branchId: string }
-export type StaleTechnicianLink = { userId: string; technicianId: string; branchId: string }
+export type StaleTeamLink = { userId: string; userWorkshopId: string; isActive: boolean; teamId: string; branchId: string }
+export type StaleTechnicianLink = { userId: string; userWorkshopId: string; isActive: boolean; technicianId: string; branchId: string }
 
 const isStale = (userWorkshopId: string, link: LinkedRow): link is NonNullable<LinkedRow> =>
   link !== null && link.workshop.closedAt !== null && link.workshopId !== userWorkshopId
@@ -49,10 +51,10 @@ export function selectStaleBranchLinks(rows: readonly StaleBranchLinkRow[]): {
   const technicians: StaleTechnicianLink[] = []
   for (const r of rows) {
     if (r.teamId && isStale(r.workshopId, r.team)) {
-      teams.push({ userId: r.id, teamId: r.teamId, branchId: r.team.workshopId })
+      teams.push({ userId: r.id, userWorkshopId: r.workshopId, isActive: r.isActive, teamId: r.teamId, branchId: r.team.workshopId })
     }
     if (r.technicianId && isStale(r.workshopId, r.technician)) {
-      technicians.push({ userId: r.id, technicianId: r.technicianId, branchId: r.technician.workshopId })
+      technicians.push({ userId: r.id, userWorkshopId: r.workshopId, isActive: r.isActive, technicianId: r.technicianId, branchId: r.technician.workshopId })
     }
   }
   return { teams, technicians }
