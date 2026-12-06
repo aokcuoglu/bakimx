@@ -109,10 +109,21 @@ function fakeDb(
     return { count: before - state.rows.length }
   }
 
+  const ops: string[] = []
   const tx: MemberEmailVerificationTx = {
-    memberEmailVerification: { deleteMany },
+    $queryRaw: (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      ops.push(`lock:${strings.join("?").includes('"Workshop"') ? "workshop" : "other"}:${String(values[0])}`)
+      return []
+    }) as unknown as MemberEmailVerificationTx["$queryRaw"],
+    memberEmailVerification: {
+      deleteMany: (args) => {
+        ops.push("deleteRow")
+        return deleteMany(args)
+      },
+    },
     user: {
       async updateMany({ where, data }) {
+        ops.push("updateUser")
         if (hooks.userUpdateError) throw hooks.userUpdateError
         const u = state.users.find((x) => x.id === where.id && x.email === where.email)
         if (!u) return { count: 0 }
@@ -129,6 +140,7 @@ function fakeDb(
     },
     auditLog: {
       async create({ data }) {
+        ops.push("audit")
         if (hooks.auditError) throw hooks.auditError
         state.audits.push(data)
         return {}
@@ -182,7 +194,7 @@ function fakeDb(
       },
     },
   }
-  return { db, state }
+  return { db, state, ops }
 }
 
 function fakeSend(ok = true) {
@@ -320,6 +332,22 @@ describe("istek ve gönderim", () => {
 })
 
 describe("onay", () => {
+  test("transaction'ın ilk ifadesi Workshop kilidi: kilit → satır sil → kullanıcı → denetim", async () => {
+    const { deps, sent, ops } = await requested()
+    ops.length = 0
+    expect((await confirmMemberEmailVerification(tokenFrom(sent[0]), deps)).status).toBe("verified")
+    expect(ops[0]).toBe("lock:workshop:w1")
+    expect(ops.slice(1, 4)).toEqual(["deleteRow", "updateUser", "deleteRow"])
+    expect(ops.at(-1)).toBe("audit")
+  })
+
+  test("çözümlenemeyen token kilit almadan eskisi gibi invalid döner", async () => {
+    const { deps, ops } = await requested()
+    ops.length = 0
+    expect(await confirmMemberEmailVerification("yok-boyle-bir-token", deps)).toEqual({ status: "invalid" })
+    expect(ops).toEqual([])
+  })
+
   test("adres User.email'e taşınır, satır silinir, denetim kaydı işlemin içinde yazılır", async () => {
     const { deps, sent, state } = await requested()
     const token = tokenFrom(sent[0])

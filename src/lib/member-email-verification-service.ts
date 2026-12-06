@@ -1,7 +1,8 @@
-import type { UserRole } from "@prisma/client"
+import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { sendSystemEmail, type SystemEmailParams } from "@/lib/emails/send-system-email"
 import { memberEmailVerificationEmail } from "@/lib/emails/system-emails"
+import { lockWorkshopTx } from "@/lib/member-mutations"
 import { isUniqueConstraintError } from "@/lib/prisma-errors"
 import { resendCooldownRemainingMs } from "@/lib/password-reset"
 import {
@@ -95,6 +96,7 @@ type VerificationDeleteWhere =
   | { email: string }
 
 export type MemberEmailVerificationTx = {
+  $queryRaw: Prisma.TransactionClient["$queryRaw"]
   memberEmailVerification: {
     deleteMany(args: { where: VerificationDeleteWhere }): Promise<{ count: number }>
   }
@@ -295,6 +297,8 @@ export async function requestMemberEmailVerification(
   deps: MemberEmailVerificationDeps = {}
 ): Promise<RequestMemberEmailVerificationResult> {
   const d = resolveDeps(deps)
+  // Ham token kapsam geri çağrısından dışarı dönmez; yalnız bu kapanışta tutulur.
+  let rawToken = ""
   const prepared = await d.scope(async (db) => {
     const existing = await db.memberEmailVerification.findUnique({
       where: { userId: opts.user.id },
@@ -310,6 +314,7 @@ export async function requestMemberEmailVerification(
     }
 
     const { token, tokenHash } = generateMemberEmailToken()
+    rawToken = token
     const data = {
       email: opts.email,
       previousEmail: opts.user.email,
@@ -325,14 +330,14 @@ export async function requestMemberEmailVerification(
       update: data,
       select: { id: true },
     })
-    return { status: "prepared" as const, rowId: row.id, token, tokenHash }
+    return { status: "prepared" as const, rowId: row.id, tokenHash }
   })
   if (prepared.status === "cooldown") return prepared
 
   // Posta kapsam (kilit) bittikten sonra gider.
   const delivered = await deliverVerificationEmail(d, {
     to: opts.email,
-    token: prepared.token,
+    token: rawToken,
     firstName: opts.user.firstName,
     workshopName: opts.workshopName,
     workshopId: opts.user.workshopId,
@@ -364,10 +369,12 @@ export async function resendMemberEmailVerification(
   options: { initiatedBy?: MemberEmailInitiator } = {}
 ): Promise<ResendMemberEmailVerificationResult> {
   const d = resolveDeps(deps)
+  // Ham token kapsam geri çağrısından dışarı dönmez; yalnız bu kapanışta tutulur.
+  let rawToken = ""
   // Kapsam içindeki silmeler kalıcı olsun diye uç durumlar fırlatılmaz, döndürülür.
   const prepared = await d.scope(async (db): Promise<
     | Exclude<ResendMemberEmailVerificationResult, { status: "sent" }>
-    | { status: "prepared"; row: StoredMemberEmailVerification; token: string; tokenHash: string }
+    | { status: "prepared"; row: StoredMemberEmailVerification; tokenHash: string }
   > => {
     const row = await db.memberEmailVerification.findUnique({ where: { userId }, select: ROW_SELECT })
     if (!row) return { status: "not_found" }
@@ -395,19 +402,20 @@ export async function resendMemberEmailVerification(
     }
 
     const { token, tokenHash } = generateMemberEmailToken()
+    rawToken = token
     await db.memberEmailVerification.update({
       where: { id: row.id },
       data: { tokenHash, expiresAt: memberEmailVerificationExpiry(d.now()), lastSentAt: null },
     })
-    return { status: "prepared", row, token, tokenHash }
+    return { status: "prepared", row, tokenHash }
   })
   if (prepared.status !== "prepared") return prepared
 
   // Posta kapsam (kilit) bittikten sonra gider.
-  const { row, token, tokenHash } = prepared
+  const { row, tokenHash } = prepared
   const delivered = await deliverVerificationEmail(d, {
     to: row.email,
-    token,
+    token: rawToken,
     firstName: row.user.firstName,
     workshopName,
     workshopId: row.user.workshopId,
@@ -552,6 +560,11 @@ export async function confirmMemberEmailVerification(
   let outcome: "verified" | "invalid" | "stale"
   try {
     outcome = await d.db.$transaction(async (tx) => {
+      // Kilit sırası ekip action'larıyla aynı: ÖNCE Workshop (AuditLog'un FK'sinin
+      // işaret ettiği atölye), sonra doğrulama/User satırı — aksi halde eşzamanlı
+      // tıklama + yönetici işlemi kilitlenir. Satır kilit altında `tokenHash` +
+      // süre koşullu silmeyle yeniden sınanır.
+      await lockWorkshopTx(tx, row.user.workshopId)
       const consumed = await tx.memberEmailVerification.deleteMany({
         where: { id: row.id, tokenHash, expiresAt: { gt: d.now() } },
       })
