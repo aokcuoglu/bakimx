@@ -21,6 +21,7 @@ let sessionRole: string | undefined
 let dbRole = "owner"
 let homeKind = "customer"
 let requestHeaders: Headers | null = null
+let homeTeam: { workshopId: string; permissions: string[] } | null = null
 
 await installTransparentMock(
   mock,
@@ -201,6 +202,7 @@ function resetStale() {
   dbRole = "owner"
   homeKind = "customer"
   requestHeaders = null
+  homeTeam = null
 }
 
 test("etkin üyelik ama KAPALI şube: ev atölyesi + staleClosedSession, çerez yazılmaz (#1229)", async () => {
@@ -458,13 +460,6 @@ test("api: getCurrentUser fırlatmaz; iç atölye muaf; başlıksız istek karar
 
 // ---- #1499: ev ekibi şube oturumunda yalnız kısıtlar ----
 
-let homeTeam: { workshopId: string; permissions: string[] } | null = null
-
-function resetTeam() {
-  resetStale()
-  homeTeam = null
-}
-
 const branchMembership = (role: string) => ({
   role,
   isActive: true,
@@ -472,7 +467,7 @@ const branchMembership = (role: string) => ({
 })
 
 test("şube oturumu (çerez ≠ ayna): ev ekibi izinleri rol matrisiyle kesişir (#1499)", async () => {
-  resetTeam()
+  resetStale()
   const { ROLE_PERMISSIONS } = await import("./roles")
   const restricted = ROLE_PERMISSIONS.manager.filter((p) => p !== "cashbox.manage")
   homeTeam = { workshopId: "home", permissions: [...restricted, "bilinmeyen.izin"] }
@@ -486,7 +481,7 @@ test("şube oturumu (çerez ≠ ayna): ev ekibi izinleri rol matrisiyle kesişir
 })
 
 test("şube oturumu: ev ekibi rol matrisini genişletemez (çırak team/cashbox alamaz) (#1499)", async () => {
-  resetTeam()
+  resetStale()
   const { ROLE_PERMISSIONS } = await import("./roles")
   homeTeam = { workshopId: "home", permissions: [...ROLE_PERMISSIONS.manager] }
   membershipOverride = branchMembership("cirak")
@@ -498,7 +493,7 @@ test("şube oturumu: ev ekibi rol matrisini genişletemez (çırak team/cashbox 
 })
 
 test("şube oturumu: sahip için ekip izni null, ekipsiz kullanıcı null (#1499)", async () => {
-  resetTeam()
+  resetStale()
   homeTeam = { workshopId: "home", permissions: [] }
   membershipOverride = branchMembership("owner")
   const { getCurrentUser } = await import("./auth")
@@ -510,7 +505,7 @@ test("şube oturumu: sahip için ekip izni null, ekipsiz kullanıcı null (#1499
 })
 
 test("ana yol: ekip başka atölyeye aitse (geçiş sonrası) yalnız kısıtlar; aynı atölyede olduğu gibi (#1499)", async () => {
-  resetTeam()
+  resetStale()
   const { ROLE_PERMISSIONS } = await import("./roles")
   const { getCurrentUser } = await import("./auth")
   sessionWorkshopId = "home"
@@ -519,9 +514,8 @@ test("ana yol: ekip başka atölyeye aitse (geçiş sonrası) yalnız kısıtlar
   homeTeam = { workshopId: "other-ws", permissions: ["team.manage", "order.edit"] }
   expect((await getCurrentUser())?.teamPermissions).toEqual(["team.manage", "order.edit"])
 
-  homeTeam = { workshopId: "other-ws", permissions: ["team.manage", "catalog.manage"] }
-  const carried = (await getCurrentUser())?.teamPermissions
-  expect(carried).toEqual(["team.manage", "catalog.manage"].filter((p) => ROLE_PERMISSIONS.manager.includes(p as never)))
+  homeTeam = { workshopId: "other-ws", permissions: ["team.manage", "billing.manage", "order.reopen", "catalog.manage"] }
+  expect((await getCurrentUser())?.teamPermissions).toEqual(["team.manage", "catalog.manage"])
 
   dbRole = "cirak"
   homeTeam = { workshopId: "other-ws", permissions: [...ROLE_PERMISSIONS.manager] }

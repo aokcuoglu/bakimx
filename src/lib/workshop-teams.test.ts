@@ -419,6 +419,18 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
     )
   })
 
+  test("yansıma bu atölyede ama ekip başka atölyenin ve kısıtlıysa müdür daveti reddedilir (#1499)", async () => {
+    const tx = inviteTx(TEAMS, {
+      role: "manager",
+      workshopId: "w1",
+      teamWorkshopId: "w2",
+      teamPermissions: restrictedPerms,
+    })
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
   test("etkin üyelik yoksa (pasif ya da hiç) reddedilir", async () => {
     for (const membership of [{ role: "owner", isActive: false }, null]) {
       const tx = inviteTx(TEAMS, { role: "owner", workshopId: "w2" }, membership)
