@@ -406,10 +406,6 @@ const BARE_AUTH_ALLOWLIST = new Map<string, string>([
     "api/payments/tami/initiate/route.ts::getCurrentUser",
     "Referansla çalışan herkese açık ödeme akışında isteğe bağlı oturum; yalnız tenant uyuşmazlığını reddetmek için okunur.",
   ],
-  [
-    "api/billing/orders/[id]/receipt/route.ts::getSession",
-    "Hesap düzeyi fatura makbuzu; sahiplik DB'deki User.workshopId ile (ya da platform yöneticisi) doğrulanır, oturum şubesine dayanmaz.",
-  ],
 ])
 
 /** Handler bloğunda `requireBranchAuth(` `try {`ten önce mi (ya da try hiç yok mu)? */
