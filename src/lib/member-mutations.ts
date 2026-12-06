@@ -28,7 +28,11 @@ type MemberTx = LockTx & {
 type TechnicianTx = {
   technician: {
     updateMany(args: {
-      where: { id: string; workshopId: string; linkedUsers: { none: { id: { not: string } } } }
+      where: {
+        id: string
+        workshopId: string
+        linkedUsers?: { none: { id: { not: string }; isActive?: true } }
+      }
       data: { role: ReturnType<typeof technicianRoleForUser> } | { isActive: boolean }
     }): Promise<unknown>
     findFirst(args: {
@@ -173,8 +177,8 @@ export async function assertTechnicianLinkableTx(
 
 /**
  * Bağlı Technician satırının rolünü kullanıcı rolüyle eşitler (yoksa no-op). Satır başka kullanıcıyla paylaşılıyorsa (#1500) yazılmaz.
- * `User.technicianId` şube geçişinde de kalır; satır başka atölyeye aitse
- * `workshopId` filtresi yüzünden dokunulmaz.
+ * Şube oturumları ev atölyesinin `technicianId`'sini taşımaz (#1500); satır
+ * başka atölyeye aitse `workshopId` filtresi yüzünden dokunulmaz.
  */
 export async function syncTechnicianRoleTx(
   tx: TechnicianTx,
@@ -187,14 +191,22 @@ export async function syncTechnicianRoleTx(
   })
 }
 
-/** Bağlı Technician satırının aktifliğini kullanıcıyla eşitler (yoksa/başka atölyeyse no-op). */
+/**
+ * Bağlı Technician satırının aktifliğini kullanıcıyla eşitler (yoksa/başka atölyeyse no-op).
+ * Pasifleştirme, satırı başka AKTİF bir kullanıcı da kullanıyorsa atlanır (#1500;
+ * billing/activate.ts ile aynı anlam); yeniden etkinleştirme her zaman yazılır.
+ */
 export async function syncTechnicianActiveTx(
   tx: TechnicianTx,
   args: { workshopId: string; technicianId: string | null; userId: string; isActive: boolean }
 ): Promise<void> {
   if (!args.technicianId) return
   await tx.technician.updateMany({
-    where: { id: args.technicianId, workshopId: args.workshopId, linkedUsers: { none: { id: { not: args.userId } } } },
+    where: {
+      id: args.technicianId,
+      workshopId: args.workshopId,
+      ...(args.isActive ? {} : { linkedUsers: { none: { id: { not: args.userId }, isActive: true as const } } }),
+    },
     data: { isActive: args.isActive },
   })
 }

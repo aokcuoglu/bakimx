@@ -269,7 +269,7 @@ describe("Technician eşitlemesi (#1491)", () => {
   test("pasifleştirme bağlı Technician'ı atölye filtresiyle pasifleştirir", async () => {
     const { tx, calls } = fakeTx()
     await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
-    expect(calls.techUpdates).toEqual([{ where: { id: "t1", workshopId: "w1", linkedUsers: { none: { id: { not: "u1" } } } }, data: { isActive: false } }])
+    expect(calls.techUpdates).toEqual([{ where: { id: "t1", workshopId: "w1", linkedUsers: { none: { id: { not: "u1" }, isActive: true } } }, data: { isActive: false } }])
   })
 
   test("rol değişimi Technician.role alanını eşitler", async () => {
@@ -292,7 +292,7 @@ describe("Technician eşitlemesi (#1491)", () => {
     const rows = [{ id: "t1", workshopId: "wA", isActive: true }]
     const tx = {
       technician: {
-        updateMany: async (a: { where: { id: string; workshopId: string; linkedUsers: { none: { id: { not: string } } } }; data: { isActive?: boolean } }) => {
+        updateMany: async (a: { where: { id: string; workshopId: string }; data: { isActive?: boolean } }) => {
           for (const r of rows) {
             if (r.id === a.where.id && r.workshopId === a.where.workshopId) Object.assign(r, a.data)
           }
@@ -301,6 +301,44 @@ describe("Technician eşitlemesi (#1491)", () => {
     }
     await syncTechnicianActiveTx(tx, { workshopId: "wB", technicianId: "t1", userId: "u1", isActive: false })
     expect(rows[0].isActive).toBe(true)
+  })
+
+  // `linkedUsers.none` süzgecini onurlandıran sahte: gerçek davranış (#1500).
+  type ActiveWhere = { id: string; workshopId: string; linkedUsers?: { none: { id: { not: string }; isActive?: true } } }
+  const sharedRowTx = (linked: { id: string; isActive: boolean }[], techActive: boolean) => {
+    const row = { id: "t1", workshopId: "w1", isActive: techActive }
+    const tx = {
+      technician: {
+        findFirst: async () => null,
+        updateMany: async (a: { where: ActiveWhere; data: { isActive?: boolean } }) => {
+          const none = a.where.linkedUsers?.none
+          const blocked = none ? linked.some((u) => u.id !== none.id.not && (none.isActive === undefined || u.isActive === none.isActive)) : false
+          if (row.id === a.where.id && row.workshopId === a.where.workshopId && !blocked) Object.assign(row, a.data)
+        },
+      },
+    }
+    return { tx, row }
+  }
+
+  test("pasifleştirme: başka AKTİF kullanıcı satırı paylaşıyorsa Technician yazılmaz", async () => {
+    const { tx, row } = sharedRowTx([{ id: "u1", isActive: false }, { id: "u2", isActive: true }], true)
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(row.isActive).toBe(true)
+  })
+
+  test("pasifleştirme: yalnız pasif başka kullanıcı varsa ya da paylaşım yoksa Technician pasifleşir", async () => {
+    const a = sharedRowTx([{ id: "u1", isActive: false }, { id: "u2", isActive: false }], true)
+    await syncTechnicianActiveTx(a.tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(a.row.isActive).toBe(false)
+    const b = sharedRowTx([{ id: "u1", isActive: false }], true)
+    await syncTechnicianActiveTx(b.tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: false })
+    expect(b.row.isActive).toBe(false)
+  })
+
+  test("yeniden etkinleştirme: başka kullanıcı bağlı olsa da Technician etkinleşir", async () => {
+    const { tx, row } = sharedRowTx([{ id: "u1", isActive: true }, { id: "u2", isActive: true }], false)
+    await syncTechnicianActiveTx(tx, { workshopId: "w1", technicianId: "t1", userId: "u1", isActive: true })
+    expect(row.isActive).toBe(true)
   })
 })
 

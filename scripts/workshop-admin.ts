@@ -54,6 +54,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]   kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan, #1216; --notify = işlemden sonra sahibe e-posta, #1466)
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
  *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
+ *   bun run workshop technician-link-report                              çift bağlı / atölye dışı personel bağlarını raporlar (salt-okunur, argüman almaz, #1500)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
