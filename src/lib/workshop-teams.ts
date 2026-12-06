@@ -1,7 +1,7 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { UserFacingError } from "@/lib/user-error"
-import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, ROLE_RANK, actorCan, parsePermissions, type Permission } from "@/lib/roles"
+import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, ROLE_RANK, actorCan, parsePermissions, resolveTeamPermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
   id: string
@@ -92,8 +92,8 @@ export async function assertInviterCanStillGrant(
 ): Promise<string | null> {
   if (!inviterId) throw new UserFacingError(INVITE_NO_LONGER_VALID)
   // User.workshopId son etkin şubeyi yansıtır (şube geçişinde yeniden yazılır).
-  // Yansıma eşleşiyorsa kullanıcı rolü + ekibi; değilse etkin üyelik rolü ve
-  // ekipsiz statik matris (auth.ts ile aynı), üyelik yoksa ret.
+  // Yansıma eşleşiyorsa kullanıcı rolü; değilse etkin üyelik rolü, üyelik yoksa ret.
+  // Ekip izinleri auth.ts ile aynı kuralla çözülür (başka atölyenin ekibi yalnız kısıtlar, #1499).
   const inviter = await tx.user.findFirst({
     where: { id: inviterId, isActive: true },
     select: { role: true, workshopId: true, team: { select: { workshopId: true, permissions: true } } },
@@ -103,10 +103,7 @@ export async function assertInviterCanStillGrant(
   if (inviter.workshopId === workshopId) {
     actor = {
       role: inviter.role,
-      teamPermissions:
-        inviter.team && inviter.team.workshopId === workshopId
-          ? parsePermissions(inviter.team.permissions)
-          : null,
+      teamPermissions: resolveTeamPermissions(inviter.team, workshopId, inviter.role),
     }
   } else {
     const membership = await tx.workshopMembership.findFirst({
@@ -114,14 +111,11 @@ export async function assertInviterCanStillGrant(
       select: { role: true },
     })
     if (!membership) throw new UserFacingError(INVITE_NO_LONGER_VALID)
-    // Ekip ev atölyesine bağlı kalır ve şube geçişinde silinmez; bu atölyenin
-    // ekibiyse etkin yetki oradan gelir, değilse statik matris.
+    // Ekip kendi atölyesine bağlı kalır ve şube geçişinde silinmez; başka
+    // atölyenin ekibi burada yalnız kısıtlar.
     actor = {
       role: membership.role,
-      teamPermissions:
-        inviter.team && inviter.team.workshopId === workshopId
-          ? parsePermissions(inviter.team.permissions)
-          : null,
+      teamPermissions: resolveTeamPermissions(inviter.team, workshopId, membership.role),
     }
   }
   const destination = await resolveRoleDestination(tx, workshopId, role)

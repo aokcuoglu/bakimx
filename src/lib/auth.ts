@@ -16,7 +16,7 @@ import {
   BranchClosedError,
 } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
-import { parsePermissions, type Permission } from "@/lib/roles"
+import { resolveTeamPermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
 import {
   AccountDeactivatedError,
@@ -59,6 +59,7 @@ export interface AuthUser {
   technicianId: string | null
   /**
    * Etkin atölyedeki ekibin izinleri. null = ekip yok, statik rol matrisi.
+   * Başka atölyeye ait ekip yalnız kısıtlar: izin = ekip ∩ etkin rol matrisi (#1499).
    * Sahip için dolu olsa da `actorCan` tam yetkiyi korur.
    */
   teamPermissions?: Permission[] | null
@@ -93,6 +94,7 @@ const USER_SELECT = {
 
 function toAuthUser(
   row: {
+    role: UserRole
     workshop: { kind: WorkshopKind; closedAt: Date | null }
     team: { workshopId: string; permissions: string[] } | null
     [key: string]: unknown
@@ -101,8 +103,7 @@ function toAuthUser(
   effectiveWorkshopId: string,
 ): AuthUser {
   const { workshop: homeWorkshop, team, ...identity } = row
-  const teamPermissions =
-    team && team.workshopId === effectiveWorkshopId ? parsePermissions(team.permissions) : null
+  const teamPermissions = resolveTeamPermissions(team, effectiveWorkshopId, row.role)
   return {
     ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions" | "homeWorkshopClosed">),
     workshopKind,
@@ -250,7 +251,7 @@ const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<Au
 
   // Prefer session workshop when it differs from the User mirror (multi-branch switch).
   // Membership is required; stale session workshopIds fall back to the mirrored home.
-  // Ekip, kullanıcının ev atölyesine bağlıdır; başka şubede statik üyelik rolü geçerli kalır.
+  // Ekip kendi atölyesine bağlıdır; başka şubede yalnız kısıtlar (rol matrisiyle kesişir, #1499).
   if (sessionWorkshopId && sessionWorkshopId !== user.workshopId) {
     // Tek sorgu: (userId, workshopId) benzersizdir. Üyelik yoksa ya da pasifse
     // ayrıca "kapalı şube mi?" sorusu sorulmaz (#1229).
@@ -272,7 +273,7 @@ const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<Au
         workshopId: sessionWorkshopId,
         role: membership.role,
         workshopKind: membership.workshop.kind,
-        teamPermissions: null,
+        teamPermissions: resolveTeamPermissions(user.team, sessionWorkshopId, membership.role),
       }
     }
     // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Kullanıcı yine

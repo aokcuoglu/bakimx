@@ -22,6 +22,7 @@ let dbRole = "owner"
 let homeKind = "customer"
 let homeTechnicianId: string | null = null
 let requestHeaders: Headers | null = null
+let homeTeam: { workshopId: string; permissions: string[] } | null = null
 
 await installTransparentMock(
   mock,
@@ -74,7 +75,7 @@ mock.module("@/lib/db", () => ({
         dashboardTourCompletedAt: null,
         technicianId: homeTechnicianId,
         workshop: { kind: homeKind, closedAt: homeClosedAt },
-        team: null,
+        team: homeTeam,
       }),
     },
     workshopMembership: {
@@ -202,6 +203,7 @@ function resetStale() {
   dbRole = "owner"
   homeKind = "customer"
   requestHeaders = null
+  homeTeam = null
 }
 
 test("etkin üyelik ama KAPALI şube: ev atölyesi + staleClosedSession, çerez yazılmaz (#1229)", async () => {
@@ -476,4 +478,72 @@ test("api: getCurrentUser fırlatmaz; iç atölye muaf; başlıksız istek karar
 
   requestHeaders = new Headers()
   expect((await requireBranchAuth()).role).toBe("usta")
+})
+
+// ---- #1499: ev ekibi şube oturumunda yalnız kısıtlar ----
+
+const branchMembership = (role: string) => ({
+  role,
+  isActive: true,
+  workshop: { kind: "customer", closedAt: null },
+})
+
+test("şube oturumu (çerez ≠ ayna): ev ekibi izinleri rol matrisiyle kesişir (#1499)", async () => {
+  resetStale()
+  const { ROLE_PERMISSIONS } = await import("./roles")
+  const restricted = ROLE_PERMISSIONS.manager.filter((p) => p !== "cashbox.manage")
+  homeTeam = { workshopId: "home", permissions: [...restricted, "bilinmeyen.izin"] }
+  membershipOverride = branchMembership("manager")
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.workshopId).toBe("branch-x")
+  expect(user?.role).toBe("manager")
+  expect(user?.teamPermissions).toEqual(restricted)
+  expect(user?.teamPermissions).not.toContain("cashbox.manage")
+})
+
+test("şube oturumu: ev ekibi rol matrisini genişletemez (çırak team/cashbox alamaz) (#1499)", async () => {
+  resetStale()
+  const { ROLE_PERMISSIONS } = await import("./roles")
+  homeTeam = { workshopId: "home", permissions: [...ROLE_PERMISSIONS.manager] }
+  membershipOverride = branchMembership("cirak")
+  const { getCurrentUser } = await import("./auth")
+  const user = await getCurrentUser()
+  expect(user?.teamPermissions).toEqual([...ROLE_PERMISSIONS.cirak].filter((p) => ROLE_PERMISSIONS.manager.includes(p)))
+  expect(user?.teamPermissions).not.toContain("team.manage")
+  expect(user?.teamPermissions).not.toContain("cashbox.manage")
+})
+
+test("şube oturumu: sahip için ekip izni null, ekipsiz kullanıcı null (#1499)", async () => {
+  resetStale()
+  homeTeam = { workshopId: "home", permissions: [] }
+  membershipOverride = branchMembership("owner")
+  const { getCurrentUser } = await import("./auth")
+  expect((await getCurrentUser())?.teamPermissions).toBeNull()
+
+  homeTeam = null
+  membershipOverride = branchMembership("manager")
+  expect((await getCurrentUser())?.teamPermissions).toBeNull()
+})
+
+test("ana yol: ekip başka atölyeye aitse (geçiş sonrası) yalnız kısıtlar; aynı atölyede olduğu gibi (#1499)", async () => {
+  resetStale()
+  const { ROLE_PERMISSIONS } = await import("./roles")
+  const { getCurrentUser } = await import("./auth")
+  sessionWorkshopId = "home"
+  dbRole = "manager"
+
+  homeTeam = { workshopId: "other-ws", permissions: ["team.manage", "order.edit"] }
+  expect((await getCurrentUser())?.teamPermissions).toEqual(["team.manage", "order.edit"])
+
+  homeTeam = { workshopId: "other-ws", permissions: ["team.manage", "billing.manage", "order.reopen", "catalog.manage"] }
+  expect((await getCurrentUser())?.teamPermissions).toEqual(["team.manage", "catalog.manage"])
+
+  dbRole = "cirak"
+  homeTeam = { workshopId: "other-ws", permissions: [...ROLE_PERMISSIONS.manager] }
+  expect((await getCurrentUser())?.teamPermissions).not.toContain("team.manage")
+
+  dbRole = "manager"
+  homeTeam = { workshopId: "home", permissions: ["records.manage", "billing.manage"] }
+  expect((await getCurrentUser())?.teamPermissions).toEqual(["records.manage", "billing.manage"])
 })
