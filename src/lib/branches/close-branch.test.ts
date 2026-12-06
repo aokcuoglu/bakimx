@@ -4,6 +4,7 @@ import {
   evaluateBranchCloseEligibility,
   isOpenAppointment,
   openAppointmentWhere,
+  planBranchCloseStaleLinks,
   planBranchCloseUsers,
   type BranchCloseEligibilityInput,
 } from "./close-branch"
@@ -251,5 +252,34 @@ describe("planBranchCloseUsers", () => {
       })
       expect(plan.repoint).toEqual([])
     })
+  })
+})
+
+describe("planBranchCloseStaleLinks (#1504)", () => {
+  const plan = (users: Parameters<typeof planBranchCloseStaleLinks>[0]["users"]) =>
+    planBranchCloseStaleLinks({ branchId: "br", users })
+
+  test("yalnız ekip, yalnız personel ve ikisi birden", () => {
+    expect(
+      plan([
+        { id: "a", teamId: "t1", team: { workshopId: "br" } },
+        { id: "b", technicianId: "p1", technician: { workshopId: "br" } },
+        { id: "c", teamId: "t2", team: { workshopId: "br" }, technicianId: "p2", technician: { workshopId: "br" } },
+      ]),
+    ).toEqual([
+      { userId: "a", clearedTeamId: "t1" },
+      { userId: "b", clearedTechnicianId: "p1" },
+      { userId: "c", clearedTeamId: "t2", clearedTechnicianId: "p2" },
+    ])
+  })
+
+  test("yabancı atölyeye ait ya da boş bağ temizlenmez; karışıkta yalnız kapanan şubeninki", () => {
+    expect(
+      plan([
+        { id: "x", teamId: "t", team: { workshopId: "acc" }, technicianId: "p", technician: { workshopId: "acc" } },
+        { id: "y", teamId: null, team: null, technicianId: null, technician: null },
+        { id: "z", teamId: "t", team: { workshopId: "acc" }, technicianId: "p", technician: { workshopId: "br" } },
+      ]),
+    ).toEqual([{ userId: "z", clearedTechnicianId: "p" }])
   })
 })

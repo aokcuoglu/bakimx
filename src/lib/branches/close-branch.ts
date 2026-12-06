@@ -144,7 +144,10 @@ export type BranchCloseUserPlan = {
  * kaybeder (#1504): #1499 yabancı ekibi yalnız kısıtlayıcı uygular, bağ kalırsa
  * kullanıcı yeni şubesinde kapalı şubenin kısıtlarını taşırdı. Başka atölyeye
  * ait bağlara dokunulmaz. Pasiflenen ve zaten pasif kullanıcı bağlarını korur;
- * `restoreAccess` ile yeniden açılış onları olduğu gibi geri getirir.
+ * `restoreAccess` ile yeniden açılış onları olduğu gibi geri getirir. Taşınan (ve
+ * `planBranchCloseStaleLinks` ile temizlenen, başka atölyeye geçmiş) kullanıcıların
+ * silinen bağları `restoreAccess` ile GERİ GELMEZ; kimlikler denetim kaydında durur,
+ * onarım elle yapılır.
  */
 export function planBranchCloseUsers(input: BranchCloseUserPlanInput): BranchCloseUserPlan {
   const plan: BranchCloseUserPlan = { repoint: [], deactivate: [] }
@@ -174,4 +177,40 @@ export function planBranchCloseUsers(input: BranchCloseUserPlanInput): BranchClo
     } else plan.deactivate.push(user.id)
   }
   return plan
+}
+
+export type BranchCloseStaleLinkUser = {
+  id: string
+  teamId?: string | null
+  team?: { workshopId: string } | null
+  technicianId?: string | null
+  technician?: { workshopId: string } | null
+}
+
+export type BranchCloseClearedLink = {
+  userId: string
+  clearedTeamId?: string
+  clearedTechnicianId?: string
+}
+
+/**
+ * Ev atölyesi başka yere geçmiş (`User.workshopId` "son aktif"tir) ama kapanan
+ * şubenin ekibine/personel kaydına bağlı kalan kullanıcılar (#1504): yalnız
+ * kapanan şubeye ait bağ temizlenir, başka atölyeye ait bağa dokunulmaz.
+ * Hiçbir bağı temizlenmeyecek kullanıcı sonuçta yer almaz.
+ */
+export function planBranchCloseStaleLinks(input: {
+  branchId: string
+  users: BranchCloseStaleLinkUser[]
+}): BranchCloseClearedLink[] {
+  const cleared: BranchCloseClearedLink[] = []
+  for (const user of input.users) {
+    const link: BranchCloseClearedLink = { userId: user.id }
+    if (user.teamId && user.team?.workshopId === input.branchId) link.clearedTeamId = user.teamId
+    if (user.technicianId && user.technician?.workshopId === input.branchId) {
+      link.clearedTechnicianId = user.technicianId
+    }
+    if (link.clearedTeamId || link.clearedTechnicianId) cleared.push(link)
+  }
+  return cleared
 }

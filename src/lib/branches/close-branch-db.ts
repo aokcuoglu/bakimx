@@ -11,6 +11,7 @@ import {
   BRANCH_CLOSE_ERRORS,
   evaluateBranchCloseEligibility,
   openAppointmentWhere,
+  planBranchCloseStaleLinks,
   planBranchCloseUsers,
   type BranchCloseReason,
 } from "@/lib/branches/close-branch"
@@ -347,6 +348,31 @@ export async function closeBranchTx(
     await tx.user.updateMany({ where: { id: { in: userPlan.deactivate } }, data: { isActive: false } })
   }
 
+  // Başka atölyeye geçmiş ama kapanan şubenin ekip/personel bağını taşıyan kullanıcılar (#1504).
+  const linkedElsewhere = await tx.user.findMany({
+    where: {
+      workshopId: { not: branchId },
+      OR: [{ team: { workshopId: branchId } }, { technician: { workshopId: branchId } }],
+    },
+    select: {
+      id: true,
+      teamId: true,
+      technicianId: true,
+      team: { select: { workshopId: true } },
+      technician: { select: { workshopId: true } },
+    },
+  })
+  const clearedLinks = planBranchCloseStaleLinks({ branchId, users: linkedElsewhere })
+  for (const link of clearedLinks) {
+    await tx.user.update({
+      where: { id: link.userId },
+      data: {
+        ...(link.clearedTeamId ? { teamId: null } : {}),
+        ...(link.clearedTechnicianId ? { technicianId: null } : {}),
+      },
+    })
+  }
+
   const slots = evaluateBranchSlots({
     customerWorkshopCount: fresh.openWorkshopIds.length - 1,
     extraBranchSlots: accountRow?.extraBranchSlots ?? 0,
@@ -370,6 +396,7 @@ export async function closeBranchTx(
         deactivatedMembershipIds: memberships.map((m) => m.id),
         deactivatedUserIds: userPlan.deactivate,
         repointedUsers: userPlan.repoint,
+        clearedLinks,
         revokedInviteIds: invites.map((i) => i.id),
         warnings: {
           unpaidOrders: counts.unpaidOrders,
