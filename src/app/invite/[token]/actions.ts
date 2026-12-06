@@ -74,7 +74,8 @@ export async function acceptInviteAction(token: string, formData: FormData): Pro
 
       // Consume the invite (atomic gate against double-accept).
       const consumed = await tx.invite.updateMany({
-        where: { id: fresh.id, status: "pending" },
+        // tokenHash: eşzamanlı yeniden gönderme belirteci döndürdüyse ESKİ belirteç tüketemez (#1520).
+        where: { id: fresh.id, tokenHash, status: "pending" },
         data: { status: "accepted", acceptedAt: new Date() },
       })
       if (consumed.count !== 1) {
