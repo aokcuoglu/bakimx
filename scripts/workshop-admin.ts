@@ -32,6 +32,7 @@ import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/b
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
+import { STALE_BRANCH_LINK_QUERY, selectStaleBranchLinks } from "../src/lib/stale-branch-link-drift"
 import { TECHNICIAN_LINK_QUERY, selectTechnicianLinkIssues } from "../src/lib/technician-link-drift"
 import { MEMBERSHIP_DRIFT_QUERY, ROLE_AUDIT_ACTIONS, selectAuditMismatches, selectMembershipDrift } from "../src/lib/membership-drift"
 import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/branch-plan-heal"
@@ -55,6 +56,7 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
  *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
  *   bun run workshop technician-link-report                              çift bağlı / atölye dışı personel bağlarını raporlar (salt-okunur, argüman almaz, #1500)
+ *   bun run workshop team-link-report                                    kapalı şubeden kalan bayat ekip/personel bağlarını raporlar (salt-okunur, argüman almaz, #1512)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -334,6 +336,15 @@ const TECHNICIAN_LINK_REPORT_USAGE = "Kullanım: technician-link-report   (salt-
 export function parseTechnicianLinkReportArgs(positional: string[], flags: string[]): { error: string | null } {
   if (positional.length > 0) return { error: `Beklenmeyen argüman: ${positional[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
   if (flags.length > 0) return { error: `Bilinmeyen seçenek: ${flags[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
+  return { error: null }
+}
+
+const TEAM_LINK_REPORT_USAGE = "Kullanım: team-link-report   (salt-okunur; argüman/seçenek almaz, --apply yoktur)"
+
+/** `team-link-report` argüman almaz: konumsal argüman ve `--apply` dahil her bayrak reddedilir (#1512). */
+export function parseTeamLinkReportArgs(positional: string[], flags: string[]): { error: string | null } {
+  if (positional.length > 0) return { error: `Beklenmeyen argüman: ${positional[0]}\n${TEAM_LINK_REPORT_USAGE}` }
+  if (flags.length > 0) return { error: `Bilinmeyen seçenek: ${flags[0]}\n${TEAM_LINK_REPORT_USAGE}` }
   return { error: null }
 }
 
@@ -727,6 +738,20 @@ async function technicianLinkReport() {
   console.log(`SALT-OKUNUR: ${duplicates.length} çift bağlı personel kaydı (${userCount} kullanıcı), ${crossWorkshop.length} atölye dışı bağ.`)
 }
 
+/** Kapalı şubeden kalan bayat ekip/personel bağları (#1512). SALT OKUNUR; yalnız kimlik basar. */
+async function teamLinkReport() {
+  const rows = await prisma.user.findMany(STALE_BRANCH_LINK_QUERY)
+  const { teams, technicians } = selectStaleBranchLinks(rows)
+  const state = (l: { isActive: boolean }) => (l.isActive ? "active" : "inactive")
+  for (const t of teams) console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | team ${t.teamId} | closed branch ${t.branchId}`)
+  for (const t of technicians) {
+    console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | technician ${t.technicianId} | closed branch ${t.branchId}`)
+  }
+  const activeUsers = new Set([...teams, ...technicians].filter((l) => l.isActive).map((l) => l.userId)).size
+  console.log(`Etkilenen aktif kullanıcı: ${activeUsers}`)
+  console.log(`SALT-OKUNUR: ${teams.length} bayat ekip bağı, ${technicians.length} bayat personel bağı.`)
+}
+
 async function membershipRoleDrift(mode: MembershipDriftMode) {
   if (mode === "audit") return membershipRoleAudit()
   const apply = mode === "apply"
@@ -1028,6 +1053,12 @@ async function main() {
       await technicianLinkReport()
       break
     }
+    case "team-link-report": {
+      const parsed = parseTeamLinkReportArgs(positional.slice(1), flags)
+      if (parsed.error !== null) return fail(parsed.error)
+      await teamLinkReport()
+      break
+    }
     default:
       console.log(
         [
@@ -1051,6 +1082,7 @@ async function main() {
           "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli; e-posta yalnız --notify ile, işlemden sonra; kuru çalıştırmada yalnız alıcıyı yazar)",
           "              test/geçici veritabanlarında EMAIL_PROVIDER=mock ile çalıştırın (--notify --apply gerçek sağlayıcıyla gerçek e-posta gönderir)",
           "  technician-link-report   çift bağlı / atölye dışı personel bağları (salt-okunur; yalnız kimlik; argüman almaz)",
+          "  team-link-report   kapalı şubeden kalan bayat ekip/personel bağları (salt-okunur; yalnız kimlik; argüman almaz)",
           "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
           "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
