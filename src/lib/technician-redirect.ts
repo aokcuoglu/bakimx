@@ -7,13 +7,18 @@ import { NextResponse } from "next/server"
  * response was received from the server") ve hata ekranı açılır. Action isteğine, Next'in
  * kendi `redirect()` yanıtıyla aynı biçimde (`x-action-redirect`, boş `text/plain` gövde)
  * cevap verilir; istemci yönlendiriciyle /technician'a gider.
+ *
+ * Başlık HER ZAMAN yol-yalnız yazılır: `next start`/standalone'da `request.url` bağlanma
+ * adresinden kurulur (`https://0.0.0.0:3299/…`), mutlak bir başlık istemcide dış adres
+ * sayılıp ölü bir adrese tam sayfa gezinti yapar. İstemci yolu kendi `canonicalUrl`'ine
+ * göre çözer. Düz yönlendirmede (`Location`) mutlak adres kalır; Next onu göreleştirir.
  */
-export function technicianRedirect(request: Request, target: string): NextResponse {
+export function technicianRedirect(request: Request, absoluteTarget: string): NextResponse {
   if (request.method === "POST" && request.headers.has("next-action")) {
     return new NextResponse(null, {
       status: 303,
-      headers: { "x-action-redirect": `${target};push`, "content-type": "text/plain" },
+      headers: { "x-action-redirect": `${new URL(absoluteTarget).pathname};push`, "content-type": "text/plain" },
     })
   }
-  return NextResponse.redirect(target)
+  return NextResponse.redirect(absoluteTarget)
 }
