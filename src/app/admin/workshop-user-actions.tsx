@@ -1,13 +1,16 @@
 "use client"
 
-import { useState, useTransition } from "react"
-import { Check, Copy, KeyRound, Loader2, MoreHorizontal, ShieldCheck, UserRoundCheck, UserRoundX } from "lucide-react"
+import { useId, useState, useTransition } from "react"
+import { Check, Copy, KeyRound, Loader2, MailPlus, MailX, MoreHorizontal, Pencil, ShieldCheck, UserRoundCheck, UserRoundX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { UserRole } from "@prisma/client"
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/roles"
 import { sendUserPasswordReset, setWorkshopUserActive, updateWorkshopUserRole } from "@/app/admin/actions"
 import { toast } from "sonner"
+import { AddWorkshopUserEmailDialog } from "@/app/admin/add-workshop-user-email-dialog"
+import { RemoveWorkshopUserEmailDialog } from "@/app/admin/remove-workshop-user-email-dialog"
+import { evaluateAdminChangeMemberEmail, evaluateAdminRemoveMemberEmail } from "@/lib/admin/member-email"
 
 /**
  * Destek müdahalesi (BAK-97): iş yeri detayında kullanıcı başına
@@ -64,14 +67,32 @@ export function SendPasswordResetButton({
 }
 
 export function WorkshopUserActions({
-  workshopId, user, canManage, canSendReset,
+  workshopId, actorUserId, user, canManage, canSendReset,
 }: {
   workshopId: string
-  user: { id: string; email: string | null; isActive: boolean; role: UserRole }
+  /** Konsoldaki yöneticinin kullanıcı kimliği: kendi hesabına yazma önceden engellenir. */
+  actorUserId: string
+  user: {
+    id: string
+    label: string
+    email: string | null
+    isActive: boolean
+    role: UserRole
+    hasUsername: boolean
+    isPlatformAdmin: boolean
+  }
   canManage: boolean
   canSendReset: boolean
 }) {
   const [pending, startTransition] = useTransition()
+  // E-posta ekleme penceresi (#1450): her açılışta yeni `key` → form temiz
+  // başlar; kapanışta değişmez → kapanış animasyonu bozulmaz.
+  const [emailOpen, setEmailOpen] = useState(false)
+  const [emailDialogKey, setEmailDialogKey] = useState(0)
+  const [emailMode, setEmailMode] = useState<"add" | "change">("add")
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const [removeDialogKey, setRemoveDialogKey] = useState(0)
+  const emailReasonId = useId()
   const canReset = Boolean(canSendReset && user.email && user.isActive)
   const run = (work: () => Promise<{ ok: boolean; error?: string }>, success: string) => {
     startTransition(async () => {
@@ -81,7 +102,43 @@ export function WorkshopUserActions({
     })
   }
 
+  // Engel (kullanıcı adı yok, e-posta zorunlu rol, platform yöneticisi, kendi hesabı)
+  // render sırasında hesaplanır ve maddede gösterilir; sunucu aynı kuralı yine uygular.
+  const removeBlock = user.email
+    ? evaluateAdminRemoveMemberEmail({
+        actorUserId,
+        target: {
+          id: user.id,
+          email: user.email,
+          username: user.hasUsername ? "-" : null,
+          role: user.role,
+          isPlatformAdmin: user.isPlatformAdmin,
+        },
+      })
+    : null
+  // Değiştirme için sunucunun önceden reddettiği durum (platform yöneticisi / kendi hesap);
+  // bu durumda kaldırma da aynı gerekçeyle kapalıdır, gerekçe satırı tek kez gösterilir.
+  const changeBlocked = user.email
+    ? evaluateAdminChangeMemberEmail({
+        workshopId,
+        actorUserId,
+        target: { id: user.id, email: user.email, isPlatformAdmin: user.isPlatformAdmin },
+        newEmail: "",
+        emailOwner: null,
+        hasLiveInvite: false,
+      }) !== null
+    : false
+  const removeEmail = () => {
+    if (removeBlock) {
+      toast.error(removeBlock)
+      return
+    }
+    setRemoveDialogKey((k) => k + 1)
+    setRemoveOpen(true)
+  }
+
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label="Kullanıcı işlemleri" disabled={pending}>
@@ -95,7 +152,16 @@ export function WorkshopUserActions({
         </DropdownMenuItem>
         {user.email && <DropdownMenuItem onSelect={() => { navigator.clipboard.writeText(user.email!); toast.success("E-posta kopyalandı") }}><Copy /> E-postayı kopyala</DropdownMenuItem>}
         <DropdownMenuSeparator />
-        {canManage && <><DropdownMenuSub>
+        {canManage && <>{!user.email && <DropdownMenuItem onSelect={() => { setEmailMode("add"); setEmailDialogKey((k) => k + 1); setEmailOpen(true) }}><MailPlus /> E-posta ekle</DropdownMenuItem>}
+        {user.email && <DropdownMenuItem disabled={changeBlocked} aria-describedby={changeBlocked ? emailReasonId : undefined} onSelect={() => { setEmailMode("change"); setEmailDialogKey((k) => k + 1); setEmailOpen(true) }}><Pencil /> E-postayı değiştir</DropdownMenuItem>}
+        {user.email && (
+          <DropdownMenuItem variant="destructive" disabled={removeBlock !== null} aria-describedby={removeBlock ? emailReasonId : undefined} onSelect={removeEmail}>
+            <MailX /> E-postayı kaldır
+          </DropdownMenuItem>
+        )}
+        {removeBlock ? <p id={emailReasonId} className="px-2 py-1.5 text-xs text-muted-foreground">{removeBlock}</p> : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
           <DropdownMenuSubTrigger><ShieldCheck /> Rolü değiştir</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-52">
             {ASSIGNABLE_ROLES.map((role) => <DropdownMenuItem key={role} disabled={role === user.role} onSelect={() => run(() => updateWorkshopUserRole(workshopId, user.id, role), `Rol “${ROLE_LABELS[role]}” olarak güncellendi`)}>{ROLE_LABELS[role]}</DropdownMenuItem>)}
@@ -106,5 +172,27 @@ export function WorkshopUserActions({
         </DropdownMenuItem></>}
       </DropdownMenuContent>
     </DropdownMenu>
+    {/* E-posta yazılınca da monte kalır: yenilenen satır pencereyi kapanış animasyonu ortasında sökmesin. */}
+    {canManage && (
+      <AddWorkshopUserEmailDialog
+        key={emailDialogKey}
+        open={emailOpen}
+        workshopId={workshopId}
+        user={{ id: user.id, label: user.label }}
+        mode={emailMode}
+        currentEmail={user.email ?? undefined}
+        onClose={() => setEmailOpen(false)}
+      />
+    )}
+    {canManage && user.email && (
+      <RemoveWorkshopUserEmailDialog
+        key={`remove-${removeDialogKey}`}
+        open={removeOpen}
+        workshopId={workshopId}
+        user={{ id: user.id, label: user.label, email: user.email }}
+        onClose={() => setRemoveOpen(false)}
+      />
+    )}
+    </>
   )
 }

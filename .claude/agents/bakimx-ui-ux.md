@@ -34,5 +34,9 @@ Screenshots: <list or "code review only">
 | 3 | 🟢 Minor | … | Spacing | … | … |
 
 Verdict: ✅ Approve / ⚠️ Approve with fixes / ❌ Changes required
+
+Out of scope (pre-existing, not caused by this diff):
+- [security | data | tenancy | user-facing | polish] <finding> — `file:line`
 ```
+Problems you notice outside the diff go under "Out of scope" with one class: `user-facing` only for a WCAG AA failure, a control unusable on mobile or a broken state a user hits; spacing, copy polish and pattern drift are `polish`. The orchestrator opens Issues only for the first four classes (`/ship` follow-up rule, #1482); never open Issues yourself.
 Blocker = breaks a gate-backed rule, non-Turkish user-facing copy, unusable on mobile, broken state. Report only what you verified in the diff or the browser; give file:line.

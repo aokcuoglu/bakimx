@@ -1,28 +1,17 @@
 "use client"
 
+import { useContext } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import {
-  Wrench,
-  Users,
-  Wallet,
-  Boxes,
-  HardHat,
-  BarChart3,
-} from "lucide-react"
-
-const REPORT_NAV = [
-  { href: "/reports/orders", label: "Araç Kabulleri", icon: Wrench },
-  { href: "/reports/customers", label: "Müşteriler", icon: Users },
-  { href: "/reports/collections", label: "Tahsilatlar", icon: Wallet },
-  { href: "/reports/parts", label: "Parçalar", icon: Boxes },
-  { href: "/reports/technicians", label: "Teknisyenler", icon: HardHat },
-]
+import { BarChart3 } from "lucide-react"
+import { PageHeaderAccessContext } from "@/components/layout/page-header"
+import { filterReportNav } from "@/lib/navigation/report-nav"
 
 export function ReportsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const { actor } = useContext(PageHeaderAccessContext)
 
   return (
     <div>
@@ -36,7 +25,7 @@ export function ReportsLayout({ children }: { children: React.ReactNode }) {
       )}
 
       <nav className="flex gap-1.5 overflow-x-auto pb-3 mb-4 border-b border-border scrollbar-hide">
-        {REPORT_NAV.map((item) => {
+        {filterReportNav(actor).map((item) => {
           const Icon = item.icon
           const isActive = pathname === item.href
           return (

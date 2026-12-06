@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import ts from "typescript"
-import { TOAST_TOP_LANE_PX, TOAST_TOP_WHEN_MODAL_QUERY } from "@/components/ui/toast-layer"
+import { TOAST_TOP_WHEN_MODAL_QUERY } from "@/components/ui/toast-layer"
 import { PAGE_HEADERS, SUB_PAGE_HEADERS } from "./navigation/page-headers"
 import { stripComments } from "@/lib/testing/strip-comments"
 
@@ -476,8 +476,7 @@ test("Modal açıkken toast katmanı klavyeye açık ve telefonda üste taşın�
   // #1318: sağ Sheet kenarı Content'in data-side'ından okunur.
   expect(readFileSync(join(SRC, "components", "ui", "sheet.tsx"), "utf8")).toContain("data-side={side}")
   expect(readFileSync(join(SRC, "components", "ui", "modal-presence.tsx"), "utf8")).toContain('getAttribute("data-side")')
-  const palette = readFileSync(join(SRC, "components", "layout", "global-search-box.module.css"), "utf8")
-  expect(palette).toContain(`+ ${TOAST_TOP_LANE_PX}px`)
+  expect(sonner).toContain('useModalSideOpen("bottom")')
   expect(sonner).toContain("TOAST_TOP_WHEN_MODAL_QUERY")
   expect(sonner).toContain('data-slot="toast-hotkey-hint"')
   expect(sonner).toContain('aria-live="polite"')

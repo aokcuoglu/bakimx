@@ -141,10 +141,10 @@
 }
 
 @media (max-width: 639px) {
-  /* Üste taşınan toast'ın şeridinin altı (toast-layer.ts TOAST_TOP_LANE_PX = 72). */
+  /* Üste taşınan toast'ın şeridinin altı (toast-layer.ts TOAST_TOP_LANE_PX = 100). */
   .panel {
-    top: max(5dvh, calc(env(safe-area-inset-top) + 72px));
-    height: min(calc(100dvh - env(safe-area-inset-top) - 84px), 542px);
+    top: max(5dvh, calc(env(safe-area-inset-top) + 100px));
+    height: min(calc(100dvh - env(safe-area-inset-top) - 112px), 542px);
   }
 
   .header {

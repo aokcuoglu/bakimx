@@ -293,7 +293,7 @@ ikon yok. Kapı: `src/components/shared/detail-surface-coverage.test.ts`
   asimetrik). Düğmenin kendi ölçüsü değişmez.
 - Toast + modal yerleşimi (#1318): sağdan açılan Sheet açıkken ≥1024px'te toast sol alta geçer;
   ince işaretçide ≥720px'te toast'ın yanında görünür `Alt T` ipucu çıkar (ekran okuyucu duyurusu
-  modal oturumu başına bir kez); telefonda palet, üste taşınan toast şeridinin (72px) altından başlar.
+  modal oturumu başına bir kez); telefonda palet, üste taşınan toast şeridinin (100px) altından başlar (#1334): üstteki toast <1024px'te azami 84px'e kırpılır (başlık 2, açıklama 1 satır; kapatma düğmesi kırpılmasın diye `overflow: hidden` toast'ta değil `[data-content]`te); Alt+T ile odaklanınca ya da sonner `data-expanded` iken kırpma kalkar.
 - Boyut sınıfları **çağrı yerinde ezilmez**. İhtiyacın olan ölçek yoksa varyant
   ekle, `className` yazma. `md` dışındaki kırılımla boyut değiştirme.
 - Form kontrolleri (`Input`, `InputGroup`, `InputGroupInput`,

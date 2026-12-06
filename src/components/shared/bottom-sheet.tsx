@@ -19,6 +19,18 @@ import { cn } from "@/lib/utils"
  */
 const TOP_GAP = "max(2.5rem, env(safe-area-inset-top) + 0.75rem)"
 
+/**
+ * Tam boy sayfanın üst payı (#1333): <1024px'te modal açıkken toast üst şeritte
+ * durur (`TOAST_TOP_LANE_PX`); sayfa o şeridin ALTINDAN başlar, başlık ve kapat
+ * düğmesi örtülmez. ≥1024px'te alt sayfa açıkken toast sağ üsttedir (#1332); bugün ≥1024px'te tam boy
+ * (`size="full"`) alt sayfa yok, pay `TOP_GAP`. Biri eklenirse üst şerit payı
+ * (`TOAST_TOP_LANE_PX`) orada da gerekir. Değerler `className`
+ * içinde sabit yazılır (Tailwind dinamik sınıf üretmez); test sayıyı eşler.
+ */
+const FULL_TOP_GAP_VAR = "var(--bottom-sheet-top-gap)"
+const FULL_TOP_GAP_CLASSES =
+  "[--bottom-sheet-top-gap:calc(100px+env(safe-area-inset-top))] lg:[--bottom-sheet-top-gap:max(2.5rem,env(safe-area-inset-top)+0.75rem)]"
+
 export type BottomSheetSize = "auto" | "full"
 
 /**
@@ -115,7 +127,7 @@ export function BottomSheet({
     ? {
         bottom: box.bottom > 0 ? `${box.bottom}px` : undefined,
         ...(size === "full"
-          ? { height: `calc(${box.available}px - ${TOP_GAP})` }
+          ? { height: `calc(${box.available}px - ${FULL_TOP_GAP_VAR})` }
           : { maxHeight: `min(85vh, calc(${box.available}px - ${TOP_GAP}))` }),
       }
     : undefined
@@ -129,7 +141,9 @@ export function BottomSheet({
         className={cn(
           "gap-0 rounded-t-(--radius-dialog)",
           // Sheet tabanı `data-[side=bottom]:h-auto` verir; eşit özgüllükte ezmek için aynı varyant.
-          size === "full" ? "data-[side=bottom]:h-[calc(100dvh-2.5rem)]" : "max-h-[85vh]",
+          size === "full"
+            ? cn("data-[side=bottom]:h-[calc(100dvh-var(--bottom-sheet-top-gap))]", FULL_TOP_GAP_CLASSES)
+            : "max-h-[85vh]",
           className,
         )}
         style={style}

@@ -16,7 +16,7 @@ import { join } from "node:path"
  * gövdesinde dize/şablon sabiti taşıyor ve yukarıdakilerin hiçbirini yapmıyorsa
  * ihlaldir. Sabit içermeyen (sessiz) gövde serbesttir: arama/yoklama/seçenek yükleyiciler.
  *
- * Zincir kuralı (#1322): kökü doğrudan `branchFetch(…)` olan `….then(…).catch(cb)` için `cb`
+ * Zincir kuralı (#1322, #1346: `.then<T>(`, `?.catch(`, `)!.catch(` ve `.then(a, onRejected)` dahil): kökü doğrudan `branchFetch(…)` olan `….then(…).catch(cb)` için `cb`
  * gövdesine aynı kural uygulanır (bağlama = ilk parametre). `res.json().catch(…)` gibi
  * başka köklü zincirler kapsam dışıdır.
  *
@@ -25,9 +25,13 @@ import { join } from "node:path"
  * - `branchFetch`i saran yardımcılar ve `Promise.all` köklü zincirler görünmez (#1322).
  * - Yalnız bayrak yazan zincir/catch (`setFailed(true)`) sabit içermediği için serbesttir.
  * - Bir değişkene atanıp sonra `.catch`lenen söz görünmez.
- * - `.then(a, onRejected)`, `.then<T>(…)`, `?.catch(` ve `)!.catch(` biçimleri zinciri koparır.
  * - Zincirdeki dize/regex içi parantez geriye doğru eşlemeyi şaşırtabilir.
- * - Sabit metin bir const/değişkense (`GENERIC_REQUEST_ERROR`) sabit sayılmaz.
+ * - Sabit metin yalnız AYNI dosyada `const AD = "metin"` (şablon `${}` içermeyen) olarak
+ *   bildirilmişse sabit sayılır (#1346); başka dosyadan içe aktarılan ya da `let`/parametre
+ *   olarak gelen metin, nesne alanı (`MESSAGES.x`) ve türetilmiş metin görünmez.
+ * - `.then(a, onRejected)` yalnız kökü doğrudan `branchFetch(…)` olan zincirde ve `onRejected`
+ *   satır içi işlevse taranır; `.then(a, handler)` ile ayrı bildirilmiş işleyici görünmez.
+ * - Sarmalayıcıdan başlayan zincirler (`wrap(branchFetch(…)).catch`) hâlâ görünmez.
  * - Mesajın gerçekten ekrana basıldığını kanıtlamaz.
  */
 const SRC = join(import.meta.dir, "..", "..")
@@ -85,6 +89,13 @@ function blankComments(code: string): string {
     .replace(/(^|[^:"'`\\])(\/\/[^\n]*)/g, (_m, pre: string, c: string) => pre + blank(c))
 }
 
+const CONST_STRING_RE = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`$]*`)\s*(?:as\s+const\s*)?(?:;|\n|$)/g
+
+/** Dosyada dize sabiti olarak bildirilen const adları (#1346). */
+function stringConsts(text: string): string[] {
+  return [...blankComments(text).matchAll(CONST_STRING_RE)].map((m) => m[1])
+}
+
 const CATCH_RE = /\}\s*catch\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?::\s*\w+\s*)?\)\s*)?\{/g
 const LITERAL_RE = /"(?:[^"\\\n]|\\.)+"|'(?:[^'\\\n]|\\.)+'|`[^`]+`/
 
@@ -107,8 +118,9 @@ function matchForward(text: string, openIdx: number): number {
 }
 
 /** Gövde sabit metin basıyor ve kurtarma metnini korumuyorsa ihlal. */
-function isOffendingBody(body: string): boolean {
-  if (!LITERAL_RE.test(body)) return false
+function isOffendingBody(body: string, consts: readonly string[] = []): boolean {
+  const usesConst = consts.some((name) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])(?!\\s*:(?!:))`).test(body))
+  if (!LITERAL_RE.test(body) && !usesConst) return false
   if (
     body.includes("branchFetchErrorMessage(") ||
     body.includes("isBranchClosedSessionError(") ||
@@ -122,6 +134,7 @@ function isOffendingBody(body: string): boolean {
 /** İhlal eden catch'lerin 1 tabanlı satır numaraları. */
 export function findCatchOffenders(text: string): number[] {
   const lines: number[] = []
+  const consts = stringConsts(text)
   for (const m of text.matchAll(CATCH_RE)) {
     const closeBraceIdx = m.index!
     const openBraceIdx = m.index! + m[0].length - 1
@@ -131,7 +144,7 @@ export function findCatchOffenders(text: string): number[] {
     const tryText = text.slice(tryOpen, closeBraceIdx)
     if (!tryText.includes("branchFetch(")) continue
     const body = stripComments(text.slice(openBraceIdx + 1, catchEnd))
-    if (!isOffendingBody(body)) continue
+    if (!isOffendingBody(body, consts)) continue
     lines.push(text.slice(0, closeBraceIdx).split("\n").length)
   }
   return lines
@@ -161,10 +174,21 @@ function chainRoot(text: string, dotIdx: number): string {
   let i = dotIdx - 1
   for (;;) {
     while (i >= 0 && /\s/.test(text[i])) i--
+    if (text[i] === "!") i--
     if (text[i] !== ")") return ""
     const open = matchParenBackward(text, i)
     if (open < 0) return ""
     let j = open - 1
+    if (text[j] === ">") {
+      let angle = 0
+      let k = j
+      for (; k >= 0; k--) {
+        if (text[k] === ">" && text[k - 1] !== "=") angle++
+        else if (text[k] === "<" && --angle === 0) break
+      }
+      if (k < 0) return ""
+      j = k - 1
+    }
     const end = j
     while (j >= 0 && /[\w$]/.test(text[j])) j--
     const name = text.slice(j + 1, end + 1)
@@ -173,26 +197,66 @@ function chainRoot(text: string, dotIdx: number): string {
     while (k >= 0 && /\s/.test(text[k])) k--
     if (text[k] !== ".") return name
     i = k - 1
+    if (text[i] === "?") i--
   }
 }
 
-const CHAIN_CATCH_RE = /\.catch\s*\(/g
+const CHAIN_CATCH_RE = /\??\.catch\s*\(/g
+const CHAIN_THEN_RE = /\??\.then\s*(?:<[^()]*>)?\s*\(/g
+
+/** `(` ile açılan çağrının üst düzey argüman metinleri. */
+function splitArgs(text: string, openIdx: number, closeIdx: number): string[] {
+  const args: string[] = []
+  let depth = 0
+  let quote = ""
+  let start = openIdx + 1
+  for (let i = openIdx + 1; i < closeIdx; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === "\\") i++
+      else if (c === quote) quote = ""
+    } else if (c === '"' || c === "'" || c === "`") quote = c
+    else if (c === "(" || c === "[" || c === "{") depth++
+    else if (c === ")" || c === "]" || c === "}") depth--
+    else if (c === "," && depth === 0) {
+      args.push(text.slice(start, i))
+      start = i + 1
+    }
+  }
+  args.push(text.slice(start, closeIdx))
+  return args
+}
+
+/** İkinci `.then` argümanı satır içi işlev gibi mi (`(…) =>`, `x =>`, `function`)? */
+const FUNCTION_ARG_RE = /^\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/
 
 /** `branchFetch` köklü zincirler: { satır, ihlal mi }. */
 function scanChains(source: string): { line: number; offender: boolean }[] {
   const text = blankComments(source)
+  const consts = stringConsts(source)
   const out: { line: number; offender: boolean }[] = []
+  const lineOf = (idx: number) => text.slice(0, idx).split("\n").length
   for (const m of text.matchAll(CHAIN_CATCH_RE)) {
     if (chainRoot(text, m.index!) !== "branchFetch") continue
     const openIdx = m.index! + m[0].length - 1
     const closeIdx = matchParenForward(text, openIdx)
     if (closeIdx < 0) continue
-    const cb = text.slice(openIdx + 1, closeIdx)
-    const body = stripComments(cb)
-    const line = text.slice(0, m.index!).split("\n").length
-    out.push({ line, offender: isOffendingBody(body) })
+    const body = stripComments(text.slice(openIdx + 1, closeIdx))
+    out.push({ line: lineOf(m.index!), offender: isOffendingBody(body, consts) })
   }
-  return out
+  // `.then(a, onRejected)`: ikinci argüman reddi işler (#1346).
+  for (const m of text.matchAll(CHAIN_THEN_RE)) {
+    if (chainRoot(text, m.index!) !== "branchFetch") continue
+    const openIdx = m.index! + m[0].length - 1
+    const closeIdx = matchParenForward(text, openIdx)
+    if (closeIdx < 0) continue
+    const args = splitArgs(text, openIdx, closeIdx)
+    if (args.length < 2 || !FUNCTION_ARG_RE.test(args[1]) || !/=>|function/.test(args[1])) continue
+    const body = stripComments(args[1])
+    out.push({ line: lineOf(m.index!), offender: isOffendingBody(body, consts) })
+  }
+  // Aynı zincirde hem `.then(a, rej)` hem `.catch` varsa iki ayrı giriş sayılır (ikisi de ayrı işleyici).
+  return out.sort((a, b) => a.line - b.line)
 }
 
 /** İhlal eden `.catch(` zincirlerinin satırları. */
@@ -291,5 +355,50 @@ describe("branch-closed catch kapısı (#1303)", () => {
     expect(
       findChainCatchOffenders('branchFetch(`/a?${f(g(1))}`)\n  .then((r) => {\n    return h(r)\n  })\n  .catch(() => setX("Hata"))'),
     ).toEqual([5])
+  })
+
+  test("desen: const mesaj, .then(a, onRejected), .then<T>, ?.catch, )!.catch (#1346)", () => {
+    const tryWith = (pre: string, body: string) =>
+      `${pre}\nasync function f() {\n  try {\n    await branchFetch("/api/x")\n  } catch (err) {\n    ${body}\n  }\n}\n`
+    // const mesaj
+    expect(findCatchOffenders(tryWith('const MSG = "Hata oluştu"', "toast.error(MSG)"))).toEqual([5])
+    expect(findCatchOffenders(tryWith("const MSG = `Hata oluştu`", "setError(MSG)"))).toEqual([5])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata" as const', "toast.error(MSG)"))).toEqual([5])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata"', "toast.error(branchFetchErrorMessage(err, MSG))"))).toEqual([])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata"', "toast.error(userErrorMessage(err, MSG))"))).toEqual([])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata"', "setFailed(true)"))).toEqual([])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata"', "toast.error(OTHER_MSG)"))).toEqual([])
+    expect(findCatchOffenders(tryWith('const MSG = "Hata"', "toast.error(x.MSG)"))).toEqual([])
+    expect(findCatchOffenders(tryWith("const MSG = compute()", "toast.error(MSG)"))).toEqual([])
+    // zincirde const
+    expect(
+      findChainCatchOffenders('const MSG = "Hata"\nbranchFetch("/x")\n  .then((r) => r)\n  .catch(() => setX(MSG))'),
+    ).toEqual([4])
+    // .then(a, onRejected)
+    const then2 = (rej: string) => `void branchFetch("/api/x").then((r) => r.json(), ${rej})\n`
+    expect(findChainCatchOffenders(then2('() => toast.error("Hata")'))).toEqual([1])
+    expect(findChainCatchOffenders(then2('(err) => { toast.error(branchFetchErrorMessage(err, "Hata")) }'))).toEqual([])
+    expect(findChainCatchOffenders(then2("() => setFailed(true)"))).toEqual([])
+    expect(findChainCatchOffenders('branchFetch("/x").then((r) => ({ a: "x", b: 1 }))')).toEqual([])
+    expect(findChainCatchOffenders('other("/x").then((r) => r, () => toast.error("Hata"))')).toEqual([])
+    // .then<T>(
+    expect(findChainCatchOffenders('branchFetch("/x")\n  .then<Foo>((r) => r.json())\n  .catch(() => setX("Hata"))')).toEqual([3])
+    expect(findChainCatchOffenders('branchFetch("/x").then<Foo>((r) => r, () => setX("Hata"))')).toEqual([1])
+    expect(
+      findChainCatchOffenders('branchFetch("/x")\n.then<Record<string, Foo>>((r) => r.json())\n.catch(() => setX("Hata"))'),
+    ).toEqual([3])
+    // false positive korumaları: dönüş tipi jenerik virgülü ve dizedeki virgül
+    expect(
+      findChainCatchOffenders(
+        'branchFetch("/x").then(async (r): Promise<Record<string, Foo>> => { setX("Tamam"); return r.json() })',
+      ),
+    ).toEqual([])
+    expect(findChainCatchOffenders('branchFetch("/x").then((r) => r.ok ? "a,b" : "c")')).toEqual([])
+    // nesne anahtarı const adıyla aynıysa kullanım sayılmaz
+    expect(findCatchOffenders(tryWith('const MODE = "edit"', "setS({ MODE: 1 })"))).toEqual([])
+    // ?.catch ve )!.catch
+    expect(findChainCatchOffenders('branchFetch("/x")\n  .then((r) => r)\n  ?.catch(() => setX("Hata"))')).toEqual([3])
+    expect(findChainCatchOffenders('branchFetch("/x")\n  .then((r) => r)!\n  .catch(() => setX("Hata"))')).toEqual([3])
+    expect(findChainCatchOffenders('branchFetch("/x").then((r) => r)?.catch((err) => setX(branchFetchErrorMessage(err, "Hata")))')).toEqual([])
   })
 })

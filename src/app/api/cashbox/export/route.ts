@@ -1,18 +1,31 @@
 import { NextResponse } from "next/server"
 import { gateErrorResponse } from "@/lib/api-errors"
+import { assertCan } from "@/lib/rbac"
 import { requireAuth } from "@/lib/cashbox/feature-auth"
 import { getCollections, getOpenReceivables, getReceivableAging } from "@/lib/cashbox/queries"
+import { agingCsv, applyExportLimit, CASHBOX_EXPORT_LIMIT, collectionsCsv, receivablesCsv } from "@/lib/cashbox/export-csv"
 import { collectionPeriodFromSearchParams, resolveCollectionRange } from "@/lib/cashbox/period"
 import { istanbulDayKey } from "@/lib/istanbul-time"
+
+const EXPORT_TYPES = ["collections", "receivables", "aging"] as const
 
 export async function GET(request: Request) {
   try {
     const user = await requireAuth()
+    // Okuma kapısı: salt-okunur atölye kendi kasasını indirebilir, ama izin şart (#1485).
+    assertCan(user, "cashbox.manage")
     const { searchParams } = new URL(request.url)
-    const type = searchParams.get("type") || "collections"
+    const type = searchParams.get("type")
 
-    const BOM = "\uFEFF"
+    if (type !== "collections" && type !== "receivables" && type !== "aging") {
+      return NextResponse.json(
+        { error: `Geçersiz dışa aktarma türü. Geçerli türler: ${EXPORT_TYPES.join(", ")}` },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      )
+    }
+
     let csv = ""
+    let truncated = false
 
     if (type === "collections") {
       const q = searchParams.get("q") || undefined
@@ -27,78 +40,35 @@ export async function GET(request: Request) {
         status,
         rangeStart: range.start,
         rangeEnd: range.end,
-        limit: 5000,
+        limit: CASHBOX_EXPORT_LIMIT + 1,
       })
 
-      const nameFor = (c: typeof rows[number]["customer"]) =>
-        c.type === "corporate" ? c.companyName || "—" : c.fullName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
-
-      const methodLabels: Record<string, string> = { cash: "Nakit", credit_card: "Kredi Kartı", bank_transfer: "Havale/EFT", other: "Diğer" }
-      const statusLabels: Record<string, string> = { completed: "Tamamlandı", cancelled: "İptal", refunded: "İade" }
-
-      const headers = ["Tarih", "Müşteri", "Telefon", "Araç Kabul", "Tutar", "Yöntem", "Durum", "Referans No", "Not"]
-      const csvRows = rows.map((r) => [
-        istanbulDayKey(new Date(r.paymentDate)),
-        nameFor(r.customer),
-        r.customer.phone,
-        r.serviceOrder?.workOrderNo || "",
-        r.amount,
-        methodLabels[r.method] || r.method,
-        statusLabels[r.status] || r.status,
-        r.referenceNo || "",
-        r.note || "",
-      ])
-      csv = BOM + [headers.join(","), ...csvRows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n")
+      const limited = applyExportLimit(rows)
+      truncated = limited.truncated
+      csv = collectionsCsv(limited.rows, truncated)
     } else if (type === "receivables") {
-      const receivables = await getOpenReceivables(user.workshopId, 5000)
-      const nameFor = (c: typeof receivables[number]["customer"]) =>
-        c.type === "corporate" ? c.companyName || "—" : c.fullName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
-
-      const statusLabels: Record<string, string> = { unpaid: "Ödenmedi", partial: "Kısmi ödeme", paid: "Ödendi", overpaid: "Fazla Ödeme", cancelled: "İptal" }
-
-      const headers = ["Araç Kabul No", "Müşteri", "Telefon", "Araç", "Toplam", "Ödenen", "Kalan", "Ödeme Durumu", "Oluşturma Tarihi"]
-      const csvRows = receivables.map((r) => [
-        r.workOrderNo || "",
-        nameFor(r.customer),
-        r.customer.phone,
-        `${r.vehicle.plate} ${r.vehicle.brand} ${r.vehicle.model}`,
-        r.grandTotal,
-        r.paidAmount,
-        r.remainingAmount,
-        statusLabels[r.paymentStatus] || r.paymentStatus,
-        istanbulDayKey(new Date(r.createdAt)),
-      ])
-      csv = BOM + [headers.join(","), ...csvRows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n")
-    } else if (type === "aging") {
+      const limited = applyExportLimit(await getOpenReceivables(user.workshopId, CASHBOX_EXPORT_LIMIT + 1))
+      truncated = limited.truncated
+      csv = receivablesCsv(limited.rows, truncated)
+    } else {
       const aging = await getReceivableAging(user.workshopId)
-      const headers = ["Vade Grubu", "Toplam Tutar", "Müşteri Sayısı", "Müşteri", "Tutar"]
-      const csvRows: string[][] = []
-      for (const bucket of aging) {
-        for (let i = 0; i < bucket.customers.length; i++) {
-          csvRows.push([
-            bucket.label,
-            i === 0 ? String(bucket.totalAmount) : "",
-            i === 0 ? String(bucket.count) : "",
-            bucket.customers[i].customerName,
-            String(bucket.customers[i].amount),
-          ])
-        }
-        if (bucket.customers.length === 0) {
-          csvRows.push([bucket.label, String(bucket.totalAmount), String(bucket.count), "", ""])
-        }
-      }
-      csv = BOM + [headers.join(","), ...csvRows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n")
+      csv = agingCsv(aging)
     }
 
-    return new NextResponse(csv, {
-      headers: {
-        "Content-Type": "text/csv;charset=utf-8",
-        "Content-Disposition": `attachment; filename="bakimx-${type}-${istanbulDayKey(new Date())}.csv"`,
-      },
-    })
+    const headers: Record<string, string> = {
+      "Content-Type": "text/csv;charset=utf-8",
+      "Content-Disposition": `attachment; filename="bakimx-${type}-${istanbulDayKey(new Date())}.csv"`,
+      "Cache-Control": "no-store",
+    }
+    if (truncated) headers["X-Export-Truncated"] = "1"
+
+    return new NextResponse(csv, { headers })
   } catch (error) {
     const gate = gateErrorResponse(error)
-    if (gate) return gate
+    if (gate) {
+      gate.headers.set("Cache-Control", "no-store")
+      return gate
+    }
     console.error("Export error:", error)
     return NextResponse.json({ error: "Dışa aktarma hatası" }, { status: 500 })
   }

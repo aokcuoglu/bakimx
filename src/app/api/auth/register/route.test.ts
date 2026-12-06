@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import { hashSalesRegistrationToken } from "@/lib/sales/registration-link"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 const originalRateLimitStore = process.env.RATE_LIMIT_STORE
 
@@ -174,7 +175,8 @@ mock.module("@/lib/db", () => ({
   },
 }))
 
-mock.module("@/lib/admin", () => ({ getAdminEmails: () => [] }))
+// Şeffaf (#1507): ham kısmi sahte modülün dışa aktarım adlarını kalıcı olarak daraltıyordu.
+await installTransparentMock(mock, "@/lib/admin", { getAdminEmails: () => [] }, { beforeEach, afterAll })
 
 const { POST } = await import("./route")
 const { resetRateLimitStateForTests } = await import("@/lib/rate-limit")

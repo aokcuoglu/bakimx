@@ -8,6 +8,9 @@ import { applyAdminAddonsTx } from "../src/lib/admin/apply-addons"
 import { pickAccountWorkshopId } from "../src/lib/billing/account-pick"
 import { istanbulDayKey } from "../src/lib/istanbul-time"
 import { splitBranchCounts } from "../src/lib/branches/reopen-branch"
+import { reopenBranchTx, type ReopenBranchTxResult } from "../src/lib/branches/reopen-branch-tx"
+import { resolveBranchReopenRecipient, type BranchReopenRecipient } from "../src/lib/branches/reopen-branch-recipient"
+import { BRANCH_STATUS_LABELS, closedBranchTag } from "../src/lib/branches/branch-status"
 import {
   approveBranchInheritingPlanTx,
   syncBranchPlanIfAccountTx,
@@ -17,12 +20,21 @@ import { parseAddonCancellations } from "../src/lib/billing/addon-cancellation"
 import { addonCancellationsColumn } from "../src/lib/billing/addon-cancellations-column"
 import { pruneBranchSlotCancellation } from "../src/lib/billing/admin-addon-cancellations"
 import { clearAddonCancellationTx, type ClearAddonCancellationResult } from "../src/lib/admin/clear-addon-cancellation"
+import {
+  PENDING_CANCELLATION_ACCOUNT_QUERY,
+  listPendingAddonCancellations,
+  type PendingCancellationAccountRows,
+  type PendingCancellationFilter,
+} from "../src/lib/admin/pending-cancellation-summary"
 import { ADDON_ORDER_KEYS, isAddonOrderKey, type AddonOrderKey } from "../src/lib/billing/addon-pricing"
 import { ADMIN_ADDON_CANCELLATION_STATE_LABELS } from "../src/lib/billing/admin-addon-cancellations"
 import { lockAccountOfWorkshopTx, lockAccountThenBranchesTx } from "../src/lib/billing/account-lock"
 import { addPeriod } from "../src/lib/billing/period"
 import { buildPoolConfig } from "../src/lib/pg-connection"
 import { classifyBranchDrift, formatDriftReport, scanOrgBranchDrift } from "../src/lib/billing/branch-drift"
+import { STALE_BRANCH_LINK_QUERY, selectStaleBranchLinks } from "../src/lib/stale-branch-link-drift"
+import { TECHNICIAN_LINK_QUERY, selectTechnicianLinkIssues } from "../src/lib/technician-link-drift"
+import { MEMBERSHIP_DRIFT_QUERY, ROLE_AUDIT_ACTIONS, selectAuditMismatches, selectMembershipDrift } from "../src/lib/membership-drift"
 import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/branch-plan-heal"
 
 /**
@@ -40,6 +52,11 @@ import { branchHealSucceeded, healLapsedBranchTx } from "../src/lib/billing/bran
  *   bun run workshop addons [workshopId|ownerEmail]
  *   bun run workshop set-addons <workshopId|ownerEmail> <özellik,özellik|none> [--apply]
  *   bun run workshop clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]
+ *   bun run workshop reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]   kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan, #1216; --notify = işlemden sonra sahibe e-posta, #1466)
+ *   bun run workshop pending-cancellations [--due]                     bekleyen dönem sonu iptallerini listeler (salt-okunur, #1213)
+ *   bun run workshop membership-role-drift [--apply | --audit]           ev atölyesi üyeliği ≠ User.role/isActive olanları raporlar; --apply üyeliği User'a eşitler (#1443)
+ *   bun run workshop technician-link-report                              çift bağlı / atölye dışı personel bağlarını raporlar (salt-okunur, argüman almaz, #1500)
+ *   bun run workshop team-link-report                                    kapalı şubeden kalan bayat ekip/personel bağlarını raporlar (salt-okunur, argüman almaz, #1512)
  *
  * `approve` flips the workshop to approved AND starts the 7-business-day trial.
  */
@@ -168,6 +185,187 @@ export function parseClearCancellationArgs(
   return { args: { key, apply }, error: null }
 }
 
+export type ReopenBranchArgs = { branchId: string; restoreAccess: boolean; apply: boolean; notify: boolean }
+
+const REOPEN_BRANCH_USAGE = "Kullanım: reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]"
+
+/** `reopen-branch` argümanları: yalnız şube iş yeri kimliği (e-posta değil); `--apply` yoksa kuru çalıştırma. */
+export function parseReopenBranchArgs(
+  target: string | undefined,
+  flags: string[]
+): { args: ReopenBranchArgs; error: null } | { args: null; error: string } {
+  if (target === undefined) return { args: null, error: REOPEN_BRANCH_USAGE }
+  if (target.includes("@")) {
+    return { args: null, error: `Şube iş yeri kimliği verin, e-posta değil. ${REOPEN_BRANCH_USAGE}` }
+  }
+  let apply = false
+  let restoreAccess = true
+  let notify = false
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else if (flag === "--notify") notify = true
+    else if (flag === "--no-restore") restoreAccess = false
+    else return { args: null, error: `Bilinmeyen seçenek: ${flag}` }
+  }
+  return { args: { branchId: target, restoreAccess, apply, notify }, error: null }
+}
+
+/** `reopen-branch` çıktısı: kuru çalıştırma ve uygulama aynı orta satırları paylaşır. */
+export function formatReopenBranchLines(
+  result: Extract<ReopenBranchTxResult, { ok: true }>,
+  opts: { branchId: string; apply: boolean; restoreAccess: boolean; notify?: boolean }
+): string[] {
+  const target = `${opts.branchId} | ${result.branchName} · hesap ${result.accountWorkshopId}`
+  const lines = [
+    opts.apply ? `✅ Şube yeniden açıldı: ${target}` : `KURU ÇALIŞTIRMA (yazılmadı): ${target}`,
+    `Şube hakkı: ${result.usedAfter - 1}/${result.limit} → ${result.usedAfter}/${result.limit}`,
+    opts.restoreAccess
+      ? `${opts.apply ? "Geri açıldı" : "Geri açılacak"}: ${result.reactivated.memberships} üyelik, ${result.reactivated.users} kullanıcı, ${result.reactivated.homes} ana şubesine dönen kullanıcı, ${result.reactivated.links} ekip/personel bağı`
+      : "Geri açma kapalı (--no-restore): yalnız sahip erişimi",
+    result.ownerCount > 0
+      ? `Sahip erişimi: ${result.ownerCount} sahip`
+      : "UYARI: hesapta aktif sahip yok; şubeye erişecek kimse kalmaz.",
+  ]
+  if (opts.apply) lines.push("Denetim kaydı: branch_reopened (source: cli)")
+  else lines.push("Uygulamak için --apply ekleyin.")
+  if (!opts.notify) lines.push("İş yeri sahibine bildirim gönderilmedi; göndermek için --notify ekleyin.")
+  return lines
+}
+
+const REOPEN_RECIPIENT_LABELS = { owner: "iş yeri sahibi", workshop: "iş yeri e-postası" } as const
+
+/**
+ * `reopen-branch --notify` çıktısı (#1466). Kuru çalıştırmada yalnız alıcı çözülür, hiçbir şey
+ * gönderilmez; uygulamada gönderim en-iyi-çabadır (hata fırlatmaz, yeniden açma geri alınmaz).
+ */
+/** Veritabanı hedefi yalnız `host:port/dbname`; kullanıcı, parola ve sorgu dizesi ASLA basılmaz. */
+export function describeDbTarget(url: string | undefined): string {
+  try {
+    const u = new URL(url ?? "")
+    return `${u.hostname}${u.port ? `:${u.port}` : ""}${u.pathname}`
+  } catch {
+    return "?"
+  }
+}
+
+/** `getEmailProvider()` ile aynı kural: yalnız resend ve gmail gerçek e-posta gönderir. */
+export function isRealEmailProvider(provider: string): boolean {
+  return provider === "resend" || provider === "gmail"
+}
+
+export async function reopenBranchNotifyLines(
+  opts: { apply: boolean; provider: string; appUrl: string; dbUrl?: string },
+  deps: {
+    /** Sağlayıcı/DB satırı gönderimden ÖNCE basılır (gerçek e-posta gidecekse operatör görsün). */
+    print: (line: string) => void
+    resolve: () => Promise<BranchReopenRecipient>
+    send: () => Promise<
+      | { notified: true; to: string; recipientKind: "owner" | "workshop" }
+      | { notified: false; reason: string; error?: string }
+    >
+  }
+): Promise<string[]> {
+  deps.print(
+    `Sağlayıcı: ${opts.provider} · APP_URL: ${opts.appUrl} · DB: ${describeDbTarget(opts.dbUrl)}${isRealEmailProvider(opts.provider) ? "" : " (mock: gerçek e-posta gitmez)"}`
+  )
+  const lines: string[] = []
+  if (!opts.apply) {
+    const r = await deps.resolve()
+    lines.push(
+      r.email
+        ? `Bildirim (kuru çalıştırma, gönderilmedi): alıcı ${r.email} (${REOPEN_RECIPIENT_LABELS[r.kind]})`
+        : "Bildirim (kuru çalıştırma): alıcı yok"
+    )
+    return lines
+  }
+  const warn = (why: string) => `UYARI: bildirim gönderilemedi (${why}); yeniden açma geri alınmadı.`
+  try {
+    const r = await deps.send()
+    lines.push(
+      r.notified
+        ? `Bildirim gönderildi: ${r.to} (${REOPEN_RECIPIENT_LABELS[r.recipientKind]})`
+        : warn(r.reason === "no_recipient" ? "alıcı yok" : (r.error ?? r.reason))
+    )
+  } catch (e) {
+    lines.push(warn(e instanceof Error ? e.message : String(e)))
+  }
+  return lines
+}
+
+const PENDING_CANCELLATIONS_USAGE = "Kullanım: pending-cancellations [--due]"
+
+/** `pending-cancellations` argümanları: yalnız `--due` (vadesi geçmişler); konumsal argüman yok. */
+export function parsePendingCancellationsArgs(
+  positional: string[],
+  flags: string[]
+): { filter: PendingCancellationFilter; error: null } | { filter: null; error: string } {
+  if (positional.length > 0) return { filter: null, error: `Beklenmeyen argüman: ${positional[0]}\n${PENDING_CANCELLATIONS_USAGE}` }
+  let filter: PendingCancellationFilter = "all"
+  for (const flag of flags) {
+    if (flag === "--due") filter = "due"
+    else return { filter: null, error: `Bilinmeyen seçenek: ${flag}\n${PENDING_CANCELLATIONS_USAGE}` }
+  }
+  return { filter, error: null }
+}
+
+const MEMBERSHIP_DRIFT_USAGE =
+  "Kullanım: membership-role-drift [--apply | --audit]\n  --apply yalnız EV atölyesi satırlarını (membership.workshopId = User.workshopId, açık şube) User değerine eşitler; şube satırlarına dokunmaz.\n  --audit salt-okunur: tüm üyelikleri en yeni rol-değişikliği denetim kaydıyla kıyaslar; --apply ile birlikte kullanılamaz."
+
+export type MembershipDriftMode = "dry-run" | "apply" | "audit"
+
+/** `membership-role-drift` argümanları: kuru çalıştırma varsayılan; `--apply` ve `--audit` birlikte reddedilir. */
+export function parseMembershipDriftArgs(
+  positional: string[],
+  flags: string[]
+): { mode: MembershipDriftMode; error: null } | { mode: null; error: string } {
+  if (positional.length > 0) return { mode: null, error: `Beklenmeyen argüman: ${positional[0]}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  let apply = false
+  let audit = false
+  for (const flag of flags) {
+    if (flag === "--apply") apply = true
+    else if (flag === "--audit") audit = true
+    else return { mode: null, error: `Bilinmeyen seçenek: ${flag}\n${MEMBERSHIP_DRIFT_USAGE}` }
+  }
+  if (apply && audit) return { mode: null, error: `--audit salt-okunurdur, --apply ile birleştirilemez.\n${MEMBERSHIP_DRIFT_USAGE}` }
+  return { mode: audit ? "audit" : apply ? "apply" : "dry-run", error: null }
+}
+
+const TECHNICIAN_LINK_REPORT_USAGE = "Kullanım: technician-link-report   (salt-okunur; argüman/seçenek almaz, --apply yoktur)"
+
+/** `technician-link-report` argüman almaz: konumsal argüman ve `--apply` dahil her bayrak reddedilir (#1500). */
+export function parseTechnicianLinkReportArgs(positional: string[], flags: string[]): { error: string | null } {
+  if (positional.length > 0) return { error: `Beklenmeyen argüman: ${positional[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
+  if (flags.length > 0) return { error: `Bilinmeyen seçenek: ${flags[0]}\n${TECHNICIAN_LINK_REPORT_USAGE}` }
+  return { error: null }
+}
+
+const TEAM_LINK_REPORT_USAGE = "Kullanım: team-link-report   (salt-okunur; argüman/seçenek almaz, --apply yoktur)"
+
+/** `team-link-report` argüman almaz: konumsal argüman ve `--apply` dahil her bayrak reddedilir (#1512). */
+export function parseTeamLinkReportArgs(positional: string[], flags: string[]): { error: string | null } {
+  if (positional.length > 0) return { error: `Beklenmeyen argüman: ${positional[0]}\n${TEAM_LINK_REPORT_USAGE}` }
+  if (flags.length > 0) return { error: `Bilinmeyen seçenek: ${flags[0]}\n${TEAM_LINK_REPORT_USAGE}` }
+  return { error: null }
+}
+
+/** Bekleyen iptal çıktısı: hesap başına bir başlık, girdi başına bir satır; boşsa tek satır. */
+export function formatPendingCancellationLines(accounts: readonly PendingCancellationAccountRows[]): string[] {
+  if (accounts.length === 0) return ["Bekleyen iptal yok."]
+  const lines: string[] = []
+  let entries = 0
+  for (const account of accounts) {
+    lines.push(`${account.id}  | ${account.name}`)
+    for (const row of account.rows) {
+      entries += 1
+      lines.push(
+        `  ${row.name}${row.key === "multiBranch" ? ` (${row.effectiveQuantity} hak)` : ""} · ${ADMIN_ADDON_CANCELLATION_STATE_LABELS[row.state]} · kapanış ${istanbulDayKey(row.effectiveAt)}`
+      )
+    }
+  }
+  lines.push(`Toplam: ${accounts.length} hesap, ${entries} iptal.`)
+  return lines
+}
+
 /** Mevcut ve hedef listeden değişiklik planı; boş fark = yazılacak bir şey yok. */
 export function planAddonsChange(current: readonly string[], next: readonly string[]): AddonsDiff & { noop: boolean } {
   const diff = diffAddons(current, next)
@@ -218,7 +416,7 @@ async function list() {
       : ""
     const req = w.requestedPlanTier ? `  ⬆ TALEP:${w.requestedPlanTier}` : ""
     const seats = w.extraSeats > 0 ? `  +${w.extraSeats}koltuk` : ""
-    const closed = w.closedAt ? `  [KAPALI ${istanbulDayKey(w.closedAt)}]` : ""
+    const closed = w.closedAt ? `  ${closedBranchTag(istanbulDayKey(w.closedAt))}` : ""
     console.log(
       `${w.id}  ${w.approvalStatus.padEnd(8)} ${w.subscriptionStatus.padEnd(9)} ${w.planTier.padEnd(8)} trial→${trial}${period}${seats}  ${owner}  | ${w.name}${req}${closed}`
     )
@@ -337,7 +535,7 @@ async function setBranchSlots(idOrEmail: string, nStr: string, apply: boolean) {
   })
   if (!current) return fail(`Hesap atölyesi bulunamadı: ${account.accountId}`)
   const paid = clampPaidBranchSlots(current.paidBranchSlots, n)
-  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; kapalı şube: ${account.closedCount})`
+  const summary = `${account.accountId}: ek şube hakkı ${current.extraBranchSlots} → ${n} (ücretli ${current.paidBranchSlots} → ${paid}; kullanılan ${Math.max(0, account.openCount - 1)}; ${BRANCH_STATUS_LABELS.closed.toLocaleLowerCase("tr-TR")} şube: ${account.closedCount})`
   if (!apply) {
     // #1174: kuru çalıştırma da bekleyen ek şube iptalinin nasıl kırpılacağını gösterir.
     const preview = pruneBranchSlotCancellation(
@@ -522,6 +720,103 @@ async function listAddons(idOrEmail?: string) {
   }
 }
 
+/** Bekleyen dönem sonu iptali olan hesaplar (#1213). SALT OKUNUR: hiçbir yazma yok; sınıflandırma admin panelindeki listeyle aynı yardımcıdan. */
+async function pendingCancellations(filter: PendingCancellationFilter) {
+  const accounts = await prisma.workshop.findMany(PENDING_CANCELLATION_ACCOUNT_QUERY)
+  console.log(formatPendingCancellationLines(listPendingAddonCancellations(accounts, new Date(), filter)).join("\n"))
+}
+
+/** Çift bağlı / atölye dışı personel bağları (#1500). SALT OKUNUR; yalnız kimlik basar. */
+async function technicianLinkReport() {
+  const rows = await prisma.user.findMany(TECHNICIAN_LINK_QUERY)
+  const { duplicates, crossWorkshop } = selectTechnicianLinkIssues(rows)
+  for (const d of duplicates) console.log(`technician ${d.technicianId} | users ${d.userIds.join(", ")}`)
+  for (const c of crossWorkshop) {
+    console.log(`user ${c.userId} | workshop ${c.userWorkshopId} | technician ${c.technicianId} | technician workshop ${c.technicianWorkshopId}`)
+  }
+  const userCount = duplicates.reduce((n, d) => n + d.userIds.length, 0)
+  console.log(`SALT-OKUNUR: ${duplicates.length} çift bağlı personel kaydı (${userCount} kullanıcı), ${crossWorkshop.length} atölye dışı bağ.`)
+}
+
+/** Kapalı şubeden kalan bayat ekip/personel bağları (#1512). SALT OKUNUR; yalnız kimlik basar. */
+async function teamLinkReport() {
+  const rows = await prisma.user.findMany(STALE_BRANCH_LINK_QUERY)
+  const { teams, technicians } = selectStaleBranchLinks(rows)
+  const state = (l: { isActive: boolean }) => (l.isActive ? "active" : "inactive")
+  for (const t of teams) console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | team ${t.teamId} | closed branch ${t.branchId}`)
+  for (const t of technicians) {
+    console.log(`user ${t.userId} | workshop ${t.userWorkshopId} | ${state(t)} | technician ${t.technicianId} | closed branch ${t.branchId}`)
+  }
+  const activeUsers = new Set([...teams, ...technicians].filter((l) => l.isActive).map((l) => l.userId)).size
+  console.log(`Etkilenen aktif kullanıcı: ${activeUsers}`)
+  console.log(`SALT-OKUNUR: ${teams.length} bayat ekip bağı, ${technicians.length} bayat personel bağı.`)
+}
+
+async function membershipRoleDrift(mode: MembershipDriftMode) {
+  if (mode === "audit") return membershipRoleAudit()
+  const apply = mode === "apply"
+  const rows = await prisma.workshopMembership.findMany(MEMBERSHIP_DRIFT_QUERY)
+  const drift = selectMembershipDrift(rows)
+  if (drift.length === 0) return console.log("Kayma yok.")
+  for (const d of drift) {
+    console.log(
+      `${d.id} | user ${d.userId} | workshop ${d.workshopId} | ${d.from.role}/${d.from.isActive ? "aktif" : "pasif"} → ${d.to.role}/${d.to.isActive ? "aktif" : "pasif"}`
+    )
+  }
+  if (!apply) {
+    console.log(`KURU ÇALIŞTIRMA (yazılmadı): ${drift.length} üyelik. Uygulamak için --apply ekleyin.`)
+    return
+  }
+  // Okunan değerler `where`de: okumadan sonra değişen satır atlanır (bayat yazımı önler).
+  let repaired = 0
+  let skipped = 0
+  for (const d of drift) {
+    const done = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.workshopMembership.updateMany({
+        where: { id: d.id, userId: d.userId, workshopId: d.workshopId, role: d.from.role, isActive: d.from.isActive },
+        data: { role: d.to.role, isActive: d.to.isActive },
+      })
+      if (count === 0) return false
+      await tx.auditLog.create({
+        data: {
+          workshopId: d.workshopId,
+          actorUserId: null,
+          entityType: "WorkshopMembership",
+          entityId: d.id,
+          action: "membership_drift_repaired",
+          metadataJson: JSON.stringify({ from: d.from, to: d.to, source: "cli" }),
+        },
+      })
+      return true
+    })
+    if (done) repaired++
+    else skipped++
+  }
+  console.log(`${repaired} üyelik User değerlerine eşitlendi, ${skipped} satır atlandı (okumadan sonra değişti).`)
+}
+
+/** `--audit`: salt-okunur; ev dışı (şube) bayat satırları denetim kaydından bulur. */
+async function membershipRoleAudit() {
+  const [memberships, entries] = await Promise.all([
+    prisma.workshopMembership.findMany({
+      where: { workshop: { closedAt: null } },
+      select: { id: true, userId: true, workshopId: true, role: true },
+    }),
+    prisma.auditLog.findMany({
+      where: { entityType: "User", action: { in: [...ROLE_AUDIT_ACTIONS] } },
+      select: { workshopId: true, entityId: true, action: true, metadataJson: true, createdAt: true },
+    }),
+  ])
+  const mismatches = selectAuditMismatches(memberships, entries)
+  if (mismatches.length === 0) return console.log("Denetim kaydıyla uyuşmazlık yok.")
+  for (const m of mismatches) {
+    console.log(
+      `${m.membershipId} | user ${m.userId} | workshop ${m.workshopId} | denetim: ${m.auditRole} (${m.auditAt.toISOString()}) | üyelik: ${m.membershipRole}`
+    )
+  }
+  console.log(`SALT-OKUNUR: ${mismatches.length} uyuşmazlık. Düzeltme otomatik değil; her satır elle incelenmeli.`)
+}
+
 async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
   const id = await resolveWorkshopId(idOrEmail)
   if (!id) return fail(`İş yeri bulunamadı: ${idOrEmail}`)
@@ -551,8 +846,8 @@ async function setAddons(idOrEmail: string, args: SetAddonsArgs) {
 }
 
 /** Kuru çalıştırmada işlemi geri almak için fırlatılır; sonuç taşınır. */
-class DryRunRollback extends Error {
-  constructor(readonly result: ClearAddonCancellationResult) {
+class DryRunRollback<T> extends Error {
+  constructor(readonly result: T) {
     super("dry-run")
   }
 }
@@ -576,7 +871,7 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
     })
   } catch (e) {
     if (!(e instanceof DryRunRollback)) throw e
-    result = e.result
+    result = (e as DryRunRollback<ClearAddonCancellationResult>).result
   }
   if (!result.ok) {
     const expiredHint = result.error.includes("Bekleyen bir ödeme")
@@ -591,6 +886,79 @@ async function clearCancellation(idOrEmail: string, args: ClearCancellationArgs)
   )
   if (!args.apply) console.log("Değişiklik yapılmadı. Uygulamak için --apply ekleyin.")
   console.log("İş yeri sahibine bildirim gönderilmedi (CLI).")
+}
+
+/**
+ * Kapalı şubeyi yeniden açar (#1216). Gövde, admin panelindeki eylemle aynı
+ * `reopenBranchTx`'tir (kilit sırası #1127, şube hakkı kuralı). Kuru çalıştırma da aynı
+ * yolu bir işlemde koşturup GERİ ALIR. Denetim kaydı `source: "cli"`; e-posta yalnız
+ * `--notify` ile ve işlem tamamlandıktan SONRA gider (kuru çalıştırmada hiç gitmez, #1466).
+ */
+async function reopenBranchCli(args: ReopenBranchArgs) {
+  const now = new Date()
+  let result: ReopenBranchTxResult
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      const r = await reopenBranchTx(tx, {
+        branchId: args.branchId,
+        restoreAccess: args.restoreAccess,
+        actorUserId: null,
+        source: "cli",
+        now,
+      })
+      if (!args.apply && r.ok) throw new DryRunRollback(r)
+      return r
+    })
+  } catch (e) {
+    if (!(e instanceof DryRunRollback)) throw e
+    result = (e as DryRunRollback<ReopenBranchTxResult>).result
+  }
+  if (!result.ok) return fail(result.error)
+  console.log(formatReopenBranchLines(result, args).join("\n"))
+  if (!args.notify) return
+  const accountWorkshopId = result.accountWorkshopId
+  const branchName = result.branchName
+  const lines = await reopenBranchNotifyLines(
+    {
+      apply: args.apply,
+      provider: process.env.EMAIL_PROVIDER || "mock",
+      appUrl: process.env.APP_URL || "http://localhost:3001",
+      dbUrl: process.env.DATABASE_URL,
+    },
+    {
+      print: (line) => console.log(line),
+      resolve: async () => {
+        const ws = await prisma.workshop.findUnique({ where: { id: accountWorkshopId }, select: { email: true } })
+        return resolveBranchReopenRecipient(prisma, accountWorkshopId, ws?.email ?? null)
+      },
+      send: async () => {
+        // Dinamik: e-posta zinciri (`@/` takma adları) yalnız --notify --apply yolunda yüklenir.
+        // `@/lib/db` bu yolda yüklenir ama ASLA sorgulanmaz (kayıt aşağıda CLI istemcisiyle
+        // yazılır); `sendEmailDirect` içine sorgu girerse bu bir CLI gerilemesi sayılmalıdır.
+        const { notifyBranchReopened } = await import("../src/lib/admin/branch-reopen-notice")
+        return notifyBranchReopened(prisma, { accountWorkshopId, branchName }, {
+          log: async (entry) => {
+            await prisma.communicationLog.create({
+              data: {
+                workshopId: entry.workshopId,
+                type: "email",
+                provider: process.env.EMAIL_PROVIDER || "mock",
+                recipient: entry.recipient,
+                status: entry.status,
+                internal: entry.internal,
+                templateKey: entry.templateKey,
+                entityType: null,
+                entityId: null,
+                errorMessage: entry.errorMessage,
+                providerId: entry.providerId,
+              },
+            })
+          },
+        })
+      },
+    }
+  )
+  console.log(lines.join("\n"))
 }
 
 function fail(msg: string) {
@@ -661,6 +1029,36 @@ async function main() {
       await clearCancellation(arg, parsed.args)
       break
     }
+    case "reopen-branch": {
+      const parsed = parseReopenBranchArgs(arg, [...positional.slice(2), ...flags])
+      if (parsed.args === null) return fail(parsed.error)
+      await reopenBranchCli(parsed.args)
+      break
+    }
+    case "pending-cancellations": {
+      const parsed = parsePendingCancellationsArgs(positional.slice(1), flags)
+      if (parsed.filter === null) return fail(parsed.error)
+      await pendingCancellations(parsed.filter)
+      break
+    }
+    case "membership-role-drift": {
+      const parsed = parseMembershipDriftArgs(positional.slice(1), flags)
+      if (parsed.mode === null) return fail(parsed.error)
+      await membershipRoleDrift(parsed.mode)
+      break
+    }
+    case "technician-link-report": {
+      const parsed = parseTechnicianLinkReportArgs(positional.slice(1), flags)
+      if (parsed.error !== null) return fail(parsed.error)
+      await technicianLinkReport()
+      break
+    }
+    case "team-link-report": {
+      const parsed = parseTeamLinkReportArgs(positional.slice(1), flags)
+      if (parsed.error !== null) return fail(parsed.error)
+      await teamLinkReport()
+      break
+    }
     default:
       console.log(
         [
@@ -680,6 +1078,13 @@ async function main() {
           "              --apply olmadan yalnız planı yazdırır (kuru çalıştırma)",
           "  clear-cancellation <workshopId|ownerEmail> <vinLookup|ocrIntake|multiBranch> [--apply]",
           "              bekleyen dönem sonu iptalini kaldırır (kuru çalıştırma varsayılan; denetim kaydı yazar, e-posta GÖNDERMEZ)",
+          "  reopen-branch <branchWorkshopId> [--no-restore] [--notify] [--apply]",
+          "              kapalı şubeyi yeniden açar (kuru çalıştırma varsayılan; admin paneliyle aynı kural, denetim kaydı source: cli; e-posta yalnız --notify ile, işlemden sonra; kuru çalıştırmada yalnız alıcıyı yazar)",
+          "              test/geçici veritabanlarında EMAIL_PROVIDER=mock ile çalıştırın (--notify --apply gerçek sağlayıcıyla gerçek e-posta gönderir)",
+          "  technician-link-report   çift bağlı / atölye dışı personel bağları (salt-okunur; yalnız kimlik; argüman almaz)",
+          "  team-link-report   kapalı şubeden kalan bayat ekip/personel bağları (salt-okunur; yalnız kimlik; argüman almaz)",
+          "  membership-role-drift [--apply | --audit]   ev atölyesi üyeliği ≠ User.role/isActive raporu (kuru çalıştırma varsayılan; --apply YALNIZ ev satırlarını User'a eşitler; --audit salt-okunur, tüm üyelikleri denetim kaydıyla kıyaslar)",
+          "  pending-cancellations [--due]   bekleyen dönem sonu iptallerini listele (salt-okunur; --due = yalnız vadesi geçmişler)",
           "",
           "Örnek: bun run workshop set-plan usta@atolye.com pro active --cycle yearly",
           "Örnek: bun run workshop set-addons usta@atolye.com vinLookup,eInvoice --apply",

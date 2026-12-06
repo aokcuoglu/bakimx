@@ -6,6 +6,7 @@ import { getPlanState } from "@/lib/plan"
 import { getPlanPackage } from "@/lib/plans-catalog"
 import { getAdminEmails } from "@/lib/admin"
 import { filterAccountWorkshops } from "@/lib/billing/account-pick"
+import { resolveOwnerRecipient } from "@/lib/billing/owner-recipient"
 import { sendSystemEmail } from "@/lib/emails/send-system-email"
 import { trialExpiryWarningEmail, subscriptionExpiryWarningEmail, founderAlertEmail } from "@/lib/emails/system-emails"
 
@@ -87,21 +88,6 @@ async function fetchSentTemplateKeys(workshopId: string, templateKeys: string[])
   return new Set(rows.map((r) => r.templateKey).filter((k): k is string => k != null))
 }
 
-/** Workshop sahibinin e-posta adresini çözer — admin/actions.ts'teki
- *  sendOwnerDecisionEmail ile birebir aynı yol: önce role="owner" User, yoksa
- *  workshop.email fallback. */
-async function resolveOwnerEmail(
-  workshopId: string,
-  fallbackEmail: string | null,
-): Promise<{ email: string | null; firstName: string }> {
-  const owner = await prisma.user.findFirst({
-    where: { workshopId, role: "owner" },
-    select: { email: true, firstName: true },
-    orderBy: { createdAt: "asc" },
-  })
-  return { email: owner?.email || fallbackEmail, firstName: owner?.firstName || "" }
-}
-
 /**
  * Paket yaşam döngüsü e-postaları hesap başına bir kez gider (#1094): şubeler
  * hesabın paketini/dönemini devraldığından (#1050) aynı tarihte bitiyorlar ve
@@ -180,7 +166,7 @@ export async function sweepTrialWarnings(): Promise<LifecycleSweepResult> {
       const threshold = pickWarningThreshold(state.trialDaysLeft, sentThresholds, TRIAL_WARNING_THRESHOLDS)
       if (threshold == null) continue
 
-      const { email, firstName } = await resolveOwnerEmail(workshop.id, workshop.email)
+      const { email, firstName } = await resolveOwnerRecipient(prisma, workshop.id, workshop.email)
       if (!email) continue
 
       const built = trialExpiryWarningEmail({
@@ -259,7 +245,7 @@ export async function sweepSubscriptionWarnings(): Promise<LifecycleSweepResult>
       )
       if (threshold == null) continue
 
-      const { email, firstName } = await resolveOwnerEmail(workshop.id, workshop.email)
+      const { email, firstName } = await resolveOwnerRecipient(prisma, workshop.id, workshop.email)
       if (!email) continue
 
       const planLabel = getPlanPackage(workshop.planTier)?.name ?? workshop.planTier

@@ -87,6 +87,65 @@ bir yönetici hesabı tek tıkla herhangi bir kiracı hesabına girebilirdi. Ayn
 kullanıcıya tekrar gönderim 5 dakika kilitlidir ve sayaç DB'deki son token'ın
 yaşıdır (`src/lib/password-reset.ts`), süreç-içi bir sayaç değil.
 
+**"E-posta ekle" (#1450, yalnız `founder` — `manageWorkshops`).** İş yeri
+detayındaki ekip satırının `⋯` menüsü, kullanıcı adıyla açılmış (e-postasız)
+kullanıcıya e-posta ekler (`addWorkshopUserEmail`, `src/app/admin/actions.ts`).
+Adres **doğrulanmadan doğrudan yazılır** (alpkaan kararı, 2026-12-05); kurallar
+kiracı tarafındaki ekleme (#1442) ile aynıdır: yalnız boş adrese yazılır
+(`updateMany … email: null`), adres global tekildir ve bekleyen davetle
+çakışamaz (`src/lib/admin/member-email.ts`). Kullanıcı adı ve şifre değişmez.
+
+Bu bilinçli bir güvenlik sınırı genişlemesidir ve zinciri açıkça yazılmalı:
+**e-posta ekle → (gerekirse) e-posta isteyen role al → `sendPasswordReset` ile
+sıfırlama bağlantısı gönder.** Bağlantı konsola hiç dönmese de eklenen adres
+yöneticinin seçtiği adrestir; yani ele geçirilmiş bir `founder` hesabı bu üç
+adımla e-postasız bir kiracı hesabını devralabilir. Önleyici kontrol yetkinin
+`founder`'a kısıtlı olmasıdır (`support` e-posta ekleyemez, yalnız mevcut adrese
+bağlantı gönderebilir). **Tespit kontrolü** iki ayaklıdır: adres ve
+`workshop_user_email_added` denetim kaydı (hedef kullanıcı, adres, kullanıcı
+adı) **tek veritabanı işleminde** yazılır (`src/lib/admin/member-email-write.ts`)
+— izsiz yazılmış bir adres mümkün değildir; ve işlem bittikten sonra iş yerinin
+tüm etkin sahiplerine — hiçbirinin adresi yoksa iş yerinin kendi e-postasına —
+`member_email_added_by_support` şablonuyla bilgi e-postası gider
+(`src/lib/admin/member-email-notice.ts`).
+
+Bildirim en-iyi-çabadır, yazımı geri almaz; ama **sessizce başarısız olmaz**.
+Sonucu her seferinde ayrı bir `workshop_user_email_notice` denetim satırına
+`{ targetUserId, recipients, sent }` olarak yazılır ve sunucu loguna
+`console.error` düşer:
+
+- `recipients: 0` — iş yerinin ne e-postalı etkin sahibi ne de kendi e-postası
+  var (ya da tek adres eklenen adresin kendisi). Kimse haberdar edilmedi;
+  denetim sayfasında bu satırı gören yönetici sahibe başka kanaldan haber verir.
+- `sent < recipients` — en az bir gönderim başarısız oldu (sağlayıcı hatası).
+  Başarısız deneme kiracının İletişim Kayıtları'nda `failed` olarak da görünür.
+- Alıcı okuması fırlarsa satır `recipients: 0, sent: 0` ile yazılır.
+
+Üyenin KENDİ profilinden eklediği adres doğrulanınca da (#1458) aynı sahip
+kümesine `member_email_self_added` şablonuyla bildirim gider
+(`src/lib/member-email-self-added-notice.ts`, sonuç `member_email_self_added_notice`
+denetim satırı); alıcı çözümü ve gönderim `member-email-notice.ts`'teki ortak
+`sendOwnerMemberEmailNotice` yardımcısındadır (#1459 aynısını kullanır).
+
+Ayrı bir iç yönetici e-postası bilinçli olarak yok: kayıt denetim sayfasında
+zaten okunabilir.
+
+**"E-postayı değiştir / kaldır" (#1459, yalnız `founder`).** Aynı menü, e-postası
+OLAN bir kullanıcının adresini değiştirir ya da kaldırır (`changeWorkshopUserEmail`,
+`removeWorkshopUserEmail`). Yeni adres **doğrudan yazılır, doğrulanmaz** (alpkaan
+kararı, 2026-12-05). Bu, yukarıdaki devralma zincirini e-postası olan hesaplara,
+**sahipler dahil**, genişletir: ele geçirilmiş bir `founder` hesabı adresi kendi
+adresiyle değiştirip şifre sıfırlayabilir. Tespit: `workshop_user_email_changed` /
+`workshop_user_email_removed` denetim kaydı (önceki ve yeni adres) yazımla **aynı
+işlemde** yazılır; eski adrese `member_email_change_notice` gider; iş yeri
+sahiplerine `member_email_changed_by_support` / `member_email_removed_by_support`
+gider ve sonucu `workshop_user_email_notice` satırına `{ targetUserId, kind,
+recipients, sent }` düşer. Kaldırma, DB CHECK'lerinin ikizi olarak reddedilir:
+kullanıcı adı olmayan ya da e-posta zorunlu rolde (sahip, müdür …) üyede kaldırma
+yok. Platform yöneticisi (`PlatformAdmin` satırı olan) ve aktörün kendi hesabı
+reddedilir. Aynı işlemde kullanılmamış şifre sıfırlama bağlantıları öldürülür;
+açık oturumlar sürer.
+
 Son iki satır bu dokümanın ilk hâlinde yoktu; uygulama sırasında iki kapısız
 mutasyon ortaya çıktı (talep durumu güncelleme ve yönetici yönetiminin kendisi)
 ve tabloya eklendi. Kapsam `src/lib/admin-gate-coverage.test.ts` ile korunuyor:

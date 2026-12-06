@@ -4,6 +4,8 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { Pool } from "pg"
 import { randomUUID } from "node:crypto"
 
+import { TOAST_TOP_LANE_PX } from "../src/components/ui/toast-layer"
+
 const db = new PrismaClient({ adapter: new PrismaPg(new Pool({ connectionString: process.env.DATABASE_URL })) })
 let workshopId: string, orderId: string, email: string
 
@@ -95,6 +97,67 @@ test("teknisyen ekranı: toast varken Sheet'te Alt+T / Escape gidiş-dönüşü"
   await expectToastRoundTrip(page, sheet, '[data-slot="sheet-content"]')
   await page.keyboard.press("Escape")
   await expect(sheet).toHaveCount(0)
+})
+
+type Box = { x: number; y: number; width: number; height: number }
+const intersects = (a: Box, b: Box) =>
+  !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
+
+test("390px: tam boy alt sayfada toast başlığı ve kapat düğmesini örtmez (#1333)", async ({ page }) => {
+  await login(page, `/technician/orders/${orderId}`, 390)
+  const noteSheet = page.getByRole("dialog", { name: "İç not ekle", exact: true })
+  await page.getByRole("button", { name: "Not", exact: true }).click()
+  await expect(noteSheet).toBeVisible()
+  await noteSheet.getByRole("textbox", { name: "Not" }).fill("Toast/alt sayfa e2e notu")
+  await noteSheet.getByRole("button", { name: "Notu ekle" }).click()
+  await expect(page.locator(TOAST).filter({ hasText: "Not eklendi." })).toBeVisible()
+
+  await page.getByRole("button", { name: "Parça Ekle", exact: true }).click()
+  const sheet = page.locator('[data-slot="sheet-content"][data-state="open"]')
+  await expect(sheet).toBeVisible()
+  await expectToast(page)
+  // Giriş animasyonu bitsin: kayarken `y` geçici olarak ekranın altından gelir.
+  await expect
+    .poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+    .toBe(true)
+
+  const toast = (await page.locator(TOAST).first().boundingBox())!
+  const title = (await sheet.locator('[data-slot="sheet-title"]').boundingBox())!
+  const close = (await sheet.locator('[data-slot="sheet-close"]').boundingBox())!
+  expect(intersects(toast, title)).toBe(false)
+  expect(intersects(toast, close)).toBe(false)
+  const sheetBox = (await sheet.boundingBox())!
+  expect(sheetBox.y).toBeGreaterThanOrEqual(toast.y + toast.height)
+  expect(Math.abs(sheetBox.y - TOAST_TOP_LANE_PX)).toBeLessThanOrEqual(2)
+})
+
+test("1440px: alttan açılan Fotoğraf sayfasında toast sağ üste taşınır, alt çubuğu örtmez (#1332)", async ({ page }) => {
+  await login(page, `/technician/orders/${orderId}`, 1440)
+  const noteSheet = page.getByRole("dialog", { name: "İç not ekle", exact: true })
+  await page.getByRole("button", { name: "Not", exact: true }).click()
+  await expect(noteSheet).toBeVisible()
+  await noteSheet.getByRole("textbox", { name: "Not" }).fill("Toast/alt sayfa masaüstü notu")
+  await noteSheet.getByRole("button", { name: "Notu ekle" }).click()
+  await expect(page.locator(TOAST).filter({ hasText: "Not eklendi." })).toBeVisible()
+  // Not yüzeyi de 1440px'te alt sayfadır: kapanınca toast aşağı dönmeli.
+  await expect(noteSheet).toHaveCount(0)
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "bottom")
+
+  await page.getByRole("button", { name: /^Fotoğraf/ }).click()
+  const sheet = page.locator('[data-slot="sheet-content"][data-state="open"][data-side="bottom"]')
+  await expect(sheet).toBeVisible()
+  await expectToast(page)
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "top")
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-x-position", "right")
+  await expect
+    .poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState === "finished")))
+    .toBe(true)
+  const toast = (await page.locator(TOAST).first().boundingBox())!
+  expect(intersects(toast, (await sheet.boundingBox())!)).toBe(false)
+
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expect(page.locator(TOASTER)).toHaveAttribute("data-y-position", "bottom")
 })
 
 const SEARCH_PLACEHOLDER = "Parça no, adı, marka veya OEM ara…"

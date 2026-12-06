@@ -1,5 +1,7 @@
 import Link from "next/link"
-import { Badge } from "@/components/ui/badge"
+import { BranchStatusBadge } from "@/app/admin/branch-status-badge"
+import { formatBranchCounts } from "@/lib/branches/branch-status"
+import { splitBranchCounts } from "@/lib/branches/reopen-branch"
 import { cn } from "@/lib/utils"
 import { formatTrDate } from "@/lib/format-date"
 import { workshopAdminHref } from "@/lib/sales/links"
@@ -18,11 +20,10 @@ export function WorkshopBranches({ rows }: { rows: WorkshopBranchRow[] }) {
   const sorted = [...rows].sort(
     (a, b) => Number(a.closedAt != null) - Number(b.closedAt != null) || a.name.localeCompare(b.name, "tr"),
   )
-  const closed = sorted.filter((r) => r.closedAt != null).length
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        {rows.length - closed} açık · {closed} kapalı
+        {formatBranchCounts(splitBranchCounts(rows))}
       </p>
       <ul className="divide-y rounded-md border">
         {sorted.map((row) => (
@@ -35,14 +36,14 @@ export function WorkshopBranches({ rows }: { rows: WorkshopBranchRow[] }) {
               {row.name}
             </Link>
             <span className="text-muted-foreground">{row.city}</span>
-            {row.isAccount && <Badge variant="outline">Ana şube</Badge>}
+            {row.isAccount && <BranchStatusBadge kind="account" />}
             {row.closedAt ? (
               <>
-                <Badge variant="secondary">Kapalı</Badge>
+                <BranchStatusBadge kind="closed" />
                 <span className="text-xs text-muted-foreground">Kapanış: {formatTrDate(row.closedAt)}</span>
               </>
             ) : (
-              <Badge variant="success-tint">Açık</Badge>
+              <BranchStatusBadge kind="open" />
             )}
           </li>
         ))}

@@ -15,6 +15,13 @@
  * dosyanın `afterAll`ı → pasif) kendi davranışını gösterir; diğer her an her
  * çağrıyı gerçek modüle devreder.
  *
+ * Opt-in ikinci kullanım (#1510): kapıdan GEÇEN testler (`settings/team/locked-actor.test.ts`)
+ * `sessionPatch` ile oturum kullanıcısını (ör. `{ role: "manager" }`) ve `dbResponses` ile
+ * kaydedicinin `"user.findFirst"` gibi anahtarlara verdiği yanıtları kurar; kilit sorgusu
+ * (`$queryRaw`) çağrılabilir ve boş döner. Yazma çağrıları yine `writes`a düşer, paylaşımlı
+ * DB'ye hiçbir şey gitmez. İkisi de her testten önce sıfırlanır; kapı-sonucu testleri bunlara
+ * dokunmaz.
+ *
  * Kapsam bilerek dar: kapı testleri kapıdan HİÇ geçmez (her test
  * `gateState.error` kurar), yani yalnız kapının kendisi (`@/lib/auth`) ve
  * güvenlik ağı olarak veritabanı (`@/lib/db` — kapı yanlışlıkla geçerse yazma
@@ -25,6 +32,14 @@
 
 export const gateState: { error: Error | null } = { error: null }
 export const writes: string[] = []
+/**
+ * Opt-in (#1510): kapıdan GEÇEN testler için. `sessionPatch` oturum kullanıcısının
+ * üstüne yazılır (ör. `{ role: "manager" }`); `dbResponses` kaydedicinin
+ * `"user.findFirst"` gibi anahtarlara verdiği yanıtları kurar (varsayılan `null`).
+ * İkisi de her testten önce sıfırlanır; kapı-sonucu testleri bunlara dokunmaz.
+ */
+export const sessionPatch: Record<string, unknown> = {}
+export const dbResponses = new Map<string, (args: unknown) => unknown>()
 
 let active = false
 
@@ -39,7 +54,7 @@ const session = { user: sessionUser, workshop: { id: "ws-1", planTier: "pro" } }
 
 async function gate() {
   if (gateState.error) throw gateState.error
-  return session
+  return Object.keys(sessionPatch).length > 0 ? { ...session, user: { ...sessionUser, ...sessionPatch } } : session
 }
 
 type Fn = (...args: unknown[]) => unknown
@@ -55,6 +70,8 @@ const recorder: object = new Proxy(
   {},
   {
     get: (_t, model) => {
+      // Kilit sorgusu (`SELECT … FOR UPDATE`) yazma değildir; etiketli şablon olarak çağrılır.
+      if (model === "$queryRaw") return async () => []
       if (model === "$transaction") {
         return async (arg: unknown) => {
           writes.push("$transaction")
@@ -64,9 +81,10 @@ const recorder: object = new Proxy(
       return new Proxy(
         {},
         {
-          get: (_m, op) => async () => {
-            writes.push(`${String(model)}.${String(op)}`)
-            return null
+          get: (_m, op) => async (args: unknown) => {
+            const key = `${String(model)}.${String(op)}`
+            writes.push(key)
+            return dbResponses.get(key)?.(args) ?? null
           },
         }
       )
@@ -121,6 +139,8 @@ export async function installGateMocks(mock: ModuleMocker, hooks: { beforeEach: 
   hooks.beforeEach(() => {
     gateState.error = null
     writes.length = 0
+    for (const key of Object.keys(sessionPatch)) delete sessionPatch[key]
+    dbResponses.clear()
     active = true
   })
   hooks.afterAll(() => {

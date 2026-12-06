@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { partnerCustomerHeaders } from "@/lib/parts/getirbakim/partner-customer"
+import { partnerCustomerHeaders, partnerCustomerId } from "@/lib/parts/getirbakim/partner-customer"
 import {
   CANCELLATION_REQUEST_STATUSES, MAX_PROCUREMENT_LINE_QUANTITY, MAX_PROCUREMENT_LINES,
   PROCUREMENT_CANCELLED_BY, PROCUREMENT_CONTRACT_VERSION, PROCUREMENT_STATUSES, ProcurementProviderError,
@@ -113,11 +113,11 @@ export class GetirBakimClient implements ProcurementProviderClient {
     return result.quote
   }
 
-  createOrder(input: CreateProcurementOrder) {
+  async createOrder(input: CreateProcurementOrder) {
     assertQuoteLines(input.lines)
     const address = input.shippingAddress
     const note = input.note?.trim()
-    return this.request("/api/partner/v1/orders", createSchema, {
+    const result = await this.request("/api/partner/v1/orders", createSchema, {
       method: "POST",
       headers: { "idempotency-key": input.idempotencyKey, ...partnerCustomerHeaders(input.customerId) },
       // The body is strict on GetirBakım's side: only contract fields, optional ones omitted when empty.
@@ -134,6 +134,8 @@ export class GetirBakimClient implements ProcurementProviderClient {
         ...(note ? { note } : {}),
       }),
     })
+    warnOnCustomerRefMismatch(input, result.order)
+    return result
   }
 
   async getOrder(id: string) {
@@ -191,4 +193,32 @@ export class GetirBakimClient implements ProcurementProviderClient {
 function isRetryableProviderStatus(status: number, code: string): boolean {
   if (code === "ORDER_INTAKE_PAUSED") return false
   return status === 429 || status >= 500
+}
+
+/**
+ * Contract 2.5 (GetirBakım #1536, on its main since v0.24.0) echoes the
+ * `X-Partner-Customer-Id` an order was placed with. Two distinct events:
+ * - `partner_customer_ref_mismatch`: the echo differs from what we sent (or we sent
+ *   no header) — GetirBakım attributed the order to another customer.
+ * - `partner_customer_ref_missing`: we sent the header but no echo came back — per
+ *   contract the order was placed without it, i.e. at the partner default price. This
+ *   fires for EVERY order against a GetirBakım deployment older than 2.5, so confirm
+ *   the deployed version before reading it as a fault.
+ * Log only (#1347): the order already exists remotely, so failing here would orphan
+ * it; the local record is keyed by our own workshop id + idempotency key, not by the
+ * echo, so the order is never attributed to the wrong workshop on our side. Ids only
+ * — the echoed value itself is not logged (it is unvalidated partner input).
+ */
+function warnOnCustomerRefMismatch(
+  input: Pick<CreateProcurementOrder, "customerId" | "idempotencyKey">,
+  order: { id: string; customerRef?: string },
+) {
+  const expected = partnerCustomerId(input.customerId)
+  const event = order.customerRef === undefined
+    ? expected === null ? null : "partner_customer_ref_missing"
+    : order.customerRef === expected ? null : "partner_customer_ref_mismatch"
+  if (!event) return
+  console.warn(`[getirbakim] ${event}`, JSON.stringify({
+    event, workshopId: input.customerId, orderId: order.id, idempotencyKey: input.idempotencyKey,
+  }))
 }

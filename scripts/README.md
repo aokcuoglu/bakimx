@@ -34,7 +34,7 @@ Tek seferlik ve operasyonel yardımcı script'ler. Çoğu `package.json` üzerin
 
 | Script | npm script | Ne yapar |
 | --- | --- | --- |
-| `workshop-admin.ts` | `bun run workshop` | İş yeri/kullanıcı yönetimi CLI'ı (`list`, `approve`, `reject`, `set-plan`, `set-seats`, `branch-slots`, `sync-branches` — yalnız kilitli şubeyi onarır, `--all` salt-okunur tarama) |
+| `workshop-admin.ts` | `bun run workshop` | İş yeri/kullanıcı yönetimi CLI'ı (`list`, `approve`, `reject`, `set-plan`, `set-seats`, `branch-slots`, `sync-branches` — yalnız kilitli şubeyi onarır, `--all` salt-okunur tarama; `technician-link-report` — çift bağlı personel kaydı raporu, salt-okunur; `team-link-report` — kapalı şubeden kalan bayat ekip/personel bağı raporu, salt-okunur, yalnız kimlik) |
 | `release.mjs` | `bun run release` | Sürüm bump + tag + release notu akışı (bkz. `docs/releasing.md`) |
 | `project-board-sync.sh` | `bun run project:sync` | Factory - BakimX panosunda kapalı issue'ların kartını Done'a çeker (`-- --dry-run` ile rapor) |
 | `dr-drill.sh` | `bun run dr:drill` | Yedekten geri dönüş tatbikatı: en yeni otomatik snapshot → geçici instance → doğrula → sil |

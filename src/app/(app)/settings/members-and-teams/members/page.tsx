@@ -8,6 +8,7 @@ import { getEffectiveSeatLimit, getPlanState, hasWorkshopFeature } from "@/lib/p
 import { actorCan } from "@/lib/roles"
 import { getSeatUsage } from "@/lib/rbac"
 import { loadWorkshopTeamsForSettings } from "@/lib/workshop-teams"
+import { pendingVerificationState } from "@/lib/member-email-verification"
 
 export const metadata = { title: "Üyeler" }
 
@@ -40,6 +41,7 @@ export default async function MembersSettingsPage({
             technicianId: true,
             teamId: true,
             team: { select: { name: true } },
+            emailVerification: { select: { email: true, previousEmail: true, expiresAt: true } },
           },
           orderBy: { createdAt: "asc" },
         }),
@@ -94,6 +96,17 @@ export default async function MembersSettingsPage({
           technicianId: member.technicianId,
           teamId: member.teamId,
           teamName: member.team?.name ?? null,
+          // #1447: doğrulanmamış adres `email`'de değil, burada bekler. #1448:
+          // e-postası olan üyede bekleyen satır bir DEĞİŞİKLİKTİR. İstekten beri
+          // adresi değişmiş üyenin satırı onaylanamaz (bayat), gösterilmez.
+          pendingEmail:
+            !member.emailVerification ||
+            (member.emailVerification.previousEmail ?? null) !== (member.email ?? null)
+              ? null
+              : {
+                  email: member.emailVerification.email,
+                  expired: pendingVerificationState(member.emailVerification) === "expired",
+                },
         }))}
         teams={teams.map((team) => ({ id: team.id, name: team.name }))}
         invites={serializedInvites}

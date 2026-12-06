@@ -39,7 +39,22 @@ const FIELD_LABELS: Record<string, string> = {
   readOnly: "Salt okunur",
   targetUserId: "Hedef kullanıcı",
   targetEmail: "Hedef e-posta",
+  // Üyeye e-posta ekleme (`member_email_added`, `workshop_user_email_added`, #1442, #1450)
+  // ve doğrulaması (`member_email_verification_*`, `member_email_verified`, #1447).
+  email: "E-posta",
+  username: "Kullanıcı adı",
+  // E-posta değişikliği ve kaldırma (`member_email_change_requested`,
+  // `member_email_removed`, onayda `member_email_verified`, #1448).
+  previousEmail: "Önceki e-posta",
+  // Eski adrese bildirim türü (`member_email_change_notice`, #1448; OCR kayıtlarında da
+  // geçer, bu yüzden genel ad); `sent` aşağıda.
+  kind: "Tür",
+  // Sahip bildirimi sonucu (`workshop_user_email_notice`, #1450).
+  recipients: "Alıcı sayısı",
+  sent: "Gönderilen",
   delivered: "Teslim edildi",
+  // Kullanıcı adresini kendi profilinden ekledi (`member_email_verification_*`, #1449).
+  self: "Kendi isteğiyle",
   extraSeats: "Ek kullanıcı sayısı",
   added: "Eklenen",
   removed: "Kaldırılan",
@@ -116,15 +131,21 @@ const WORKSHOP_ID_KEYS = new Set([
   "referredByWorkshopId",
 ])
 
-/** Kimlik → görünen ad sözlükleri; denetim sayfası sayfa başına iki toplu sorguyla doldurur. */
+/** Denetim metadata'sında satış temsilcisi (`SalesAdvisor`) kimliği taşıyan alanlar (#1213). */
+const ADVISOR_ID_KEYS = new Set(["acquisitionAdvisorId"])
+
+/** Kimlik → görünen ad sözlükleri; denetim sayfası sayfa başına birkaç toplu sorguyla doldurur. */
 export interface AuditNames {
   users: Record<string, string>
   workshops: Record<string, string>
+  /** `SalesAdvisor.id` → temsilcinin adı (#1213). */
+  advisors?: Record<string, string>
 }
 
 export interface AuditMetadataRefs {
   userIds: string[]
   workshopIds: string[]
+  advisorIds: string[]
 }
 
 const lastSegment = (key: string) => key.slice(key.lastIndexOf(".") + 1)
@@ -142,6 +163,7 @@ function idsOf(value: unknown): string[] {
 export function collectAuditMetadataRefs(metadataJson: string | null): AuditMetadataRefs {
   const users = new Set<string>()
   const workshops = new Set<string>()
+  const advisors = new Set<string>()
   if (metadataJson) {
     try {
       const parsed: unknown = JSON.parse(metadataJson)
@@ -150,13 +172,14 @@ export function collectAuditMetadataRefs(metadataJson: string | null): AuditMeta
           const key = lastSegment(path)
           if (USER_ID_KEYS.has(key)) idsOf(value).forEach((id) => users.add(id))
           else if (WORKSHOP_ID_KEYS.has(key)) idsOf(value).forEach((id) => workshops.add(id))
+          else if (ADVISOR_ID_KEYS.has(key)) idsOf(value).forEach((id) => advisors.add(id))
         }
       }
     } catch {
       // Ayrıştırılamayan metadata zaten ham gösterilir; çözülecek kimlik yok.
     }
   }
-  return { userIds: [...users], workshopIds: [...workshops] }
+  return { userIds: [...users], workshopIds: [...workshops], advisorIds: [...advisors] }
 }
 
 /** "Ad (kısa kimlik)"; ad bilinmiyorsa ham kimlik. */
@@ -167,7 +190,13 @@ function formatNamedId(id: string, names: Record<string, string> | undefined): s
 
 function formatIdValue(value: unknown, key: string, names: AuditNames | undefined): string | null {
   const segment = lastSegment(key)
-  const dictionary = USER_ID_KEYS.has(segment) ? names?.users : WORKSHOP_ID_KEYS.has(segment) ? names?.workshops : null
+  const dictionary = USER_ID_KEYS.has(segment)
+    ? names?.users
+    : WORKSHOP_ID_KEYS.has(segment)
+      ? names?.workshops
+      : ADVISOR_ID_KEYS.has(segment)
+        ? names?.advisors
+        : null
   if (!dictionary) return null
   const ids = idsOf(value)
   if (ids.length === 0 || (Array.isArray(value) && ids.length !== value.length)) return null
@@ -183,6 +212,12 @@ const SUBSCRIPTION_STATUS_LABELS: Record<string, string> = {
 }
 
 const BILLING_CYCLE_LABELS: Record<string, string> = { monthly: "Aylık", yearly: "Yıllık" }
+/** `member_email_change_notice` (#1448) ve `workshop_user_email_notice`: eski/sahip adrese giden bildirimin türü. */
+const MEMBER_EMAIL_NOTICE_KIND_LABELS: Record<string, string> = {
+  added: "E-posta eklendi",
+  changed: "E-posta değiştirildi",
+  removed: "E-posta kaldırıldı",
+}
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -273,6 +308,10 @@ export function formatAuditValue(value: unknown, key = "", names?: AuditNames): 
 
   if (/(?:^|\.)cycle$/.test(key) && typeof value === "string" && value in BILLING_CYCLE_LABELS) {
     return BILLING_CYCLE_LABELS[value]
+  }
+
+  if (/(?:^|\.)kind$/.test(key) && typeof value === "string" && value in MEMBER_EMAIL_NOTICE_KIND_LABELS) {
+    return MEMBER_EMAIL_NOTICE_KIND_LABELS[value]
   }
 
   // Bekleyen dönem sonu iptali (`admin_addon_cancellation_cleared`, #1174): anahtar ve durum okunur adla.

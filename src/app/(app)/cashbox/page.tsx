@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { getCashboxStats, getRecentCollections, getOpenReceivables, getPaymentMethodBreakdown, getCashboxDailyCollections } from "@/lib/cashbox/queries"
@@ -30,6 +31,7 @@ export default async function CashboxPage() {
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
 
   const [stats, recentCollections, openReceivables, methodBreakdown, dailyCollections] = await Promise.all([
     getCashboxStats(user.workshopId),

@@ -1,4 +1,5 @@
 import { getAppData } from "@/app/(app)/data"
+import { requireCashboxView } from "@/lib/cashbox/view-access"
 import { getFeaturePaywall } from "@/lib/feature-page-access"
 import { AppShell } from "@/components/layout/app-shell"
 import { getCollections } from "@/lib/cashbox/queries"
@@ -28,6 +29,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
   const paywall = await getFeaturePaywall("cashbox")
   if (paywall) return paywall
   const { user, workshop } = await getAppData()
+  requireCashboxView(user)
   const params = await searchParams
   const q = (params.q || "").trim()
   const method = params.method || ""

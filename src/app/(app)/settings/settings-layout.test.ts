@@ -104,3 +104,8 @@ describe("Ayarlar kenar çubuğu koyu tema (#1078)", () => {
     expect(navTsx).not.toMatch(/className="[^"]*text-muted-foreground[^"]*">Eşleşen/)
   })
 })
+
+test("üst yol /settings/members-and-teams üyeler sayfasına yönlendirir (#1500)", () => {
+  const src = readFileSync(join(process.cwd(), "src/app/(app)/settings/members-and-teams/page.tsx"), "utf8")
+  expect(src).toContain('redirect("/settings/members-and-teams/members")')
+})

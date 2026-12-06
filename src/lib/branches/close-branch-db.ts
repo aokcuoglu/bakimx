@@ -11,6 +11,7 @@ import {
   BRANCH_CLOSE_ERRORS,
   evaluateBranchCloseEligibility,
   openAppointmentWhere,
+  planBranchCloseStaleLinks,
   planBranchCloseUsers,
   type BranchCloseReason,
 } from "@/lib/branches/close-branch"
@@ -304,7 +305,15 @@ export async function closeBranchTx(
 
   const homeUsers = await tx.user.findMany({
     where: { workshopId: branchId },
-    select: { id: true, username: true, isActive: true },
+    select: {
+      id: true,
+      username: true,
+      isActive: true,
+      teamId: true,
+      technicianId: true,
+      team: { select: { workshopId: true } },
+      technician: { select: { workshopId: true } },
+    },
   })
   const otherMemberships = homeUsers.length
     ? await tx.workshopMembership.findMany({
@@ -324,10 +333,44 @@ export async function closeBranchTx(
     otherMemberships,
   })
   for (const move of userPlan.repoint) {
-    await tx.user.update({ where: { id: move.userId }, data: { workshopId: move.workshopId, role: move.role } })
+    // Kapanan şubenin ekip ve personel bağı taşınanda temizlenir (#1504).
+    await tx.user.update({
+      where: { id: move.userId },
+      data: {
+        workshopId: move.workshopId,
+        role: move.role,
+        ...(move.clearedTeamId ? { teamId: null } : {}),
+        ...(move.clearedTechnicianId ? { technicianId: null } : {}),
+      },
+    })
   }
   if (userPlan.deactivate.length > 0) {
     await tx.user.updateMany({ where: { id: { in: userPlan.deactivate } }, data: { isActive: false } })
+  }
+
+  // Başka atölyeye geçmiş ama kapanan şubenin ekip/personel bağını taşıyan kullanıcılar (#1504).
+  const linkedElsewhere = await tx.user.findMany({
+    where: {
+      workshopId: { not: branchId },
+      OR: [{ team: { workshopId: branchId } }, { technician: { workshopId: branchId } }],
+    },
+    select: {
+      id: true,
+      teamId: true,
+      technicianId: true,
+      team: { select: { workshopId: true } },
+      technician: { select: { workshopId: true } },
+    },
+  })
+  const clearedLinks = planBranchCloseStaleLinks({ branchId, users: linkedElsewhere })
+  for (const link of clearedLinks) {
+    await tx.user.update({
+      where: { id: link.userId },
+      data: {
+        ...(link.clearedTeamId ? { teamId: null } : {}),
+        ...(link.clearedTechnicianId ? { technicianId: null } : {}),
+      },
+    })
   }
 
   const slots = evaluateBranchSlots({
@@ -353,6 +396,7 @@ export async function closeBranchTx(
         deactivatedMembershipIds: memberships.map((m) => m.id),
         deactivatedUserIds: userPlan.deactivate,
         repointedUsers: userPlan.repoint,
+        clearedLinks,
         revokedInviteIds: invites.map((i) => i.id),
         warnings: {
           unpaidOrders: counts.unpaidOrders,

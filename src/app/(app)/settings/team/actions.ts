@@ -8,16 +8,18 @@ import { revalidatePath } from "next/cache"
 import type { UserRole } from "@prisma/client"
 import { fail, toErr, type Err } from "./errors"
 import { requireFeatureWorkshop, requireWritableFeatureWorkshop, assertWorkshopAccess } from "@/lib/auth"
-import type { Permission } from "@/lib/roles"
+import { canActOnMember, parsePermissions, type Permission } from "@/lib/roles"
+import { assertCanGrantRole, assertCanGrantTeam, defaultTeamIdForRole, resolveRoleDestination } from "@/lib/workshop-teams"
+import { UserFacingError } from "@/lib/user-error"
 import { prisma } from "@/lib/db"
 import { AuditLogAction } from "@/lib/audit"
 import {
   assertCanManageTeam,
   assertCanAssignRole,
+  assertCanModifyMember,
   assertSeatAvailableTx,
   SeatLimitError,
   ROLE_LABELS,
-  ROLE_RANK,
 } from "@/lib/rbac"
 import { generateInviteToken, inviteExpiry, buildInviteUrl, isInviteExpired } from "@/lib/invite"
 import { getEffectiveSeatLimit, getPlanState } from "@/lib/plan"
@@ -33,7 +35,45 @@ import {
   USERNAME_MIN_LENGTH,
 } from "@/lib/user-identity"
 import { generateTempPassword } from "@/lib/temp-password"
+import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
 import { personnelName, technicianRoleForUser } from "@/lib/personnel"
+import {
+  guardMemberActiveChangeAsActorTx,
+  guardMemberEditAsActorTx,
+  guardMemberRoleChangeAsActorTx,
+  lockWorkshopTx,
+  readActorTx,
+  writeMemberTx,
+  assertTechnicianLinkableTx,
+  syncTechnicianActiveTx,
+  syncTechnicianRoleTx,
+} from "@/lib/member-mutations"
+import { addMemberEmailSchema } from "@/lib/validations/member-email"
+import {
+  evaluateAddMemberEmail,
+  evaluateChangeMemberEmail,
+  evaluateRemoveMemberEmail,
+  memberEmailConflictMessage,
+  MEMBER_EDIT_FORBIDDEN,
+  MEMBER_EMAIL_CHANGED_MEANWHILE,
+  MEMBER_EMAIL_SELF,
+} from "@/lib/member-email-rules"
+import { removeMemberEmailTx } from "@/lib/member-email-removal"
+import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
+import {
+  isMemberEmailVerificationExpired,
+  MEMBER_EMAIL_PENDING_VERIFICATION,
+  MEMBER_EMAIL_REQUEST_REVOKED,
+  MEMBER_EMAIL_VERIFICATION_NOT_FOUND,
+} from "@/lib/member-email-verification"
+import {
+  cancelMemberEmailVerification,
+  requestMemberEmailVerification,
+  resendMemberEmailVerification,
+  type MemberEmailVerificationScope,
+} from "@/lib/member-email-verification-service"
+import { dropForeignPendingEmailVerification } from "@/lib/member-email-verification-cleanup"
+import { formatCooldownWait } from "@/lib/password-reset"
 
 function requireWritableWorkshop(permission: Permission) {
   return requireWritableFeatureWorkshop(permission, "team")
@@ -44,7 +84,7 @@ function revalidateMembers() {
   revalidatePath("/settings/members-and-teams/teams")
 }
 
-type Ok = { ok: true; inviteUrl?: string }
+type Ok = { ok: true; inviteUrl?: string; emailDelivered?: boolean }
 type Result = Ok | Err | GateOkFalse
 
 /** Geçici şifre YALNIZ bu cevapta görünür; DB'de bcrypt özeti durur, log'a hiç düşmez. */
@@ -132,6 +172,8 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
     const { email, role } = parsed.data
 
     assertCanAssignRole(user.role, role)
+    // Davet kabulü anlık görüntüdür: izin kapısı yalnız oluşturmada koşar (#1489).
+    await assertCanGrantRole(prisma, user, user.workshopId, role)
     if (user.email && email === user.email.toLowerCase()) return fail("Kendinizi davet edemezsiniz.")
 
     // Global e-mail uniqueness: an account can belong to only one workshop.
@@ -139,13 +181,14 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
       where: { email },
       select: { workshopId: true },
     })
-    if (existing) {
-      return fail(
-        existing.workshopId === user.workshopId
-          ? "Bu e-posta zaten ekibinizde kayıtlı."
-          : "Bu e-posta başka bir hesaba bağlı. Farklı bir e-posta deneyin."
-      )
-    }
+    if (existing) return fail(memberEmailConflictMessage(existing.workshopId, user.workshopId))
+    // #1447: aynı adres bu atölyede bir üye için doğrulama bekliyorsa davet
+    // kabul edilince ikinci bir hesap açılır, doğrulama da boşa düşerdi.
+    const pendingVerification = await prisma.memberEmailVerification.findFirst({
+      where: { email, expiresAt: { gt: new Date() }, user: { workshopId: user.workshopId } },
+      select: { id: true },
+    })
+    if (pendingVerification) return fail(MEMBER_EMAIL_PENDING_VERIFICATION)
 
     const ws = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
@@ -167,6 +210,11 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
       // Serialize seat-consuming operations for this workshop (closes the race
       // where two concurrent invites both pass the limit check).
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      // Aktörün rolü ve ekip izinleri kilit altında yeniden okunur (#1510).
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanAssignRole(actor.role, role)
+      assertCanManageTeam(actor)
+      await assertCanGrantRole(tx, actor, user.workshopId, role)
 
       // Re-inviting an already-live pending invite reuses its reserved seat.
       const existing = await tx.invite.findUnique({
@@ -231,6 +279,8 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
   }
 }
 
+const INVITE_NO_LONGER_VALID = "Bu davet artık geçerli değil."
+
 /** Re-issue a pending invite (new token + e-mail). */
 export async function resendInviteAction(inviteId: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
@@ -243,30 +293,50 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     // Don't let a lower rank re-issue/extend a higher-rank invite (e.g. a manager
     // keeping an owner invite alive).
     assertCanAssignRole(user.role, invite!.role)
-    if (invite!.status !== "pending") return fail("Bu davet yeniden gönderilemez.")
+    await assertCanGrantRole(prisma, user, user.workshopId, invite!.role)
+    if (invite!.status !== "pending") return fail(INVITE_NO_LONGER_VALID)
 
     const ws = await prisma.workshop.findUnique({
       where: { id: user.workshopId },
       select: { name: true },
     })
     const { token, tokenHash } = generateInviteToken()
-    // An expired invite no longer holds a seat — re-check the limit before
-    // bringing it back to life. A still-live pending invite already holds its seat.
-    const wasExpired = isInviteExpired(invite!.expiresAt)
-    await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      if (wasExpired) {
+    // Fast path on the session; the locked re-read below is authoritative (#1520).
+    const reissued = await prisma.$transaction(async (tx) => {
+      await lockWorkshopTx(tx, user.workshopId)
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
+      const fresh = await tx.invite.findFirst({
+        where: { id: inviteId, workshopId: user.workshopId },
+        select: { email: true, role: true, status: true, expiresAt: true },
+      })
+      if (!fresh) throw new UserFacingError("Davet bulunamadı")
+      assertCanAssignRole(actor.role, fresh.role)
+      await assertCanGrantRole(tx, actor, user.workshopId, fresh.role)
+      if (fresh.status !== "pending") return null
+      // An expired invite no longer holds a seat — re-check the limit before
+      // bringing it back to life. A still-live pending invite already holds its seat.
+      if (isInviteExpired(fresh.expiresAt)) {
         await assertSeatAvailableTx(tx, user.workshopId)
       }
-      await tx.invite.update({
-        where: { id: inviteId },
-        data: { tokenHash, status: "pending", expiresAt: inviteExpiry(), acceptedAt: null },
+      const { count } = await tx.invite.updateMany({
+        where: { id: inviteId, workshopId: user.workshopId, status: "pending" },
+        // Yeniden veren, kabulde yetkisi sınanan davetçi olur (#1489).
+        data: {
+          tokenHash,
+          status: "pending",
+          expiresAt: inviteExpiry(),
+          acceptedAt: null,
+          createdByUserId: user.id,
+        },
       })
+      return count === 1 ? { email: fresh.email, role: fresh.role } : null
     })
+    if (!reissued) return fail(INVITE_NO_LONGER_VALID)
     await AuditLogAction(user.workshopId, user.id, "Invite", inviteId, "invite_resent")
 
     const url = buildInviteUrl(await requestOrigin(), token)
-    await sendInviteEmail({ email: invite!.email, role: invite!.role, workshopName: ws?.name ?? "BakimX", url })
+    await sendInviteEmail({ email: reissued.email, role: reissued.role, workshopName: ws?.name ?? "BakimX", url })
 
     revalidateMembers()
     return { ok: true, inviteUrl: url }
@@ -281,12 +351,31 @@ export async function revokeInviteAction(inviteId: string): Promise<Result> {
   if (!gate.ok) return gateOkFalse(gate.result)
   const { user } = gate.value
   try {
+    // Fast path on the session; the locked re-read below is authoritative (#1517).
     assertCanManageTeam(user)
     const invite = await prisma.invite.findUnique({ where: { id: inviteId } })
     assertWorkshopAccess(invite, user.workshopId, "Davet")
     assertCanAssignRole(user.role, invite!.role)
+    if (invite!.status !== "pending") return fail(INVITE_NO_LONGER_VALID)
 
-    await prisma.invite.update({ where: { id: inviteId }, data: { status: "revoked" } })
+    const revoked = await prisma.$transaction(async (tx) => {
+      await lockWorkshopTx(tx, user.workshopId)
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanManageTeam(actor)
+      const fresh = await tx.invite.findFirst({
+        where: { id: inviteId, workshopId: user.workshopId },
+        select: { role: true, status: true },
+      })
+      if (!fresh) throw new UserFacingError("Davet bulunamadı")
+      assertCanAssignRole(actor.role, fresh.role)
+      if (fresh.status !== "pending") return false
+      const { count } = await tx.invite.updateMany({
+        where: { id: inviteId, workshopId: user.workshopId, status: "pending" },
+        data: { status: "revoked" },
+      })
+      return count === 1
+    })
+    if (!revoked) return fail(INVITE_NO_LONGER_VALID)
     await AuditLogAction(user.workshopId, user.id, "Invite", inviteId, "invite_revoked")
     revalidateMembers()
     return { ok: true }
@@ -317,46 +406,68 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
         role: true,
         email: true,
         technicianId: true,
+        teamId: true,
       },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    // Cannot modify someone outranking you (e.g. a manager touching an owner).
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    // Eşit ya da üst rütbeliye dokunulamaz (müdür → müdür/yönetici); yalnız yönetici eşitine dokunur (#1498).
+    assertCanModifyMember(user.role, target!.role)
 
     // Rol yükseltme kapısı (BAK-40): kullanıcı adıyla açılmış e-postasız bir
     // hesap, e-posta eklenmeden owner/manager olamaz — fatura, şifre sıfırlama
     // ve sistem bildirimleri oraya gidiyor. DB'deki CHECK aynı kuralı zorluyor;
     // burası kullanıcıya ham kısıt hatası yerine anlaşılır bir cevap verir.
     if (!roleAllowedForUser(newRole, target!)) {
+      // #1447: doğrulanmamış adres `User.email`'e yazılmaz, yani bu kapı bekleyen
+      // adresi görmez — sahibe neyi beklediğini söyleyelim.
+      const pending = await prisma.memberEmailVerification.findUnique({
+        where: { userId },
+        select: { email: true, expiresAt: true },
+      })
+      if (pending && isMemberEmailVerificationExpired(pending.expiresAt)) {
+        return fail(
+          `${ROLE_LABELS[newRole]} rolü için doğrulanmış e-posta zorunludur. ${pending.email} için doğrulama bağlantısının süresi doldu; ⋯ menüsünden “Doğrulamayı yeniden gönder” ile yeni bağlantı gönderin.`
+        )
+      }
+      if (pending) {
+        return fail(
+          `${ROLE_LABELS[newRole]} rolü için doğrulanmış e-posta zorunludur. ${pending.email} için doğrulama bekleniyor; üye bağlantıya tıkladıktan sonra tekrar deneyin.`
+        )
+      }
       return fail(
-        `${ROLE_LABELS[newRole]} rolü için e-posta adresi zorunludur. Önce kullanıcıya e-posta ekleyin.`
+        `${ROLE_LABELS[newRole]} rolü için e-posta adresi zorunludur. Kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile e-posta ekleyip tekrar deneyin.`
       )
     }
 
-    // Last-owner protection: never demote the only remaining active owner.
-    // Lock the active-owner rows + re-count + update atomically so two concurrent
-    // demotions can't both pass the check and leave the workshop ownerless.
-    const demotingOwner = target!.role === "owner" && newRole !== "owner"
+    // Kilit, son-sahip koruması ve Technician eşitlemesi konsolla ortak (#1491).
+    let from: { role: UserRole; teamId: string | null } = { role: target!.role, teamId: target!.teamId }
+    let teamTo = target!.teamId
     await prisma.$transaction(async (tx) => {
-      // Lock the Workshop row so all owner/seat mutations serialize on one resource.
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      if (demotingOwner) {
-        const activeOwners = await tx.user.count({
-          where: { workshopId: user.workshopId, role: "owner", isActive: true },
-        })
-        if (activeOwners <= 1) {
-          throw new Error("Son sahibi düşüremezsiniz. Önce başka bir sahip atayın.")
-        }
-      }
-      await tx.user.update({ where: { id: userId }, data: { role: newRole } })
-      if (target!.technicianId) {
-        await tx.technician.update({
-          where: { id: target!.technicianId },
-          data: { role: technicianRoleForUser(newRole) },
-        })
-      }
+      // Kilit + kilit altında taze satır + son-sahip koruması (#1491).
+      const { target: fresh, actor } = await guardMemberRoleChangeAsActorTx(tx, {
+        workshopId: user.workshopId,
+        userId,
+        newRole,
+        actorId: user.id,
+      })
+      from = { role: fresh.role, teamId: fresh.teamId }
+      await dropForeignPendingEmailVerification(tx, userId)
+      // #1489: ekipli üyede etkin yetki ekipten gelir; rol değişince yeni rolün
+      // ekibine taşı. Hedef ekibin izinleri atayanı aşıyorsa reddedilir. Aynı rol
+      // yeniden kaydedilirse ekibe dokunulmaz.
+      const roleChanged = from.role !== newRole
+      const destination = roleChanged
+        ? await resolveRoleDestination(tx, user.workshopId, newRole)
+        : null
+      if (destination) assertCanGrantTeam(actor, destination.permissions)
+      await writeMemberTx(tx, {
+        workshopId: user.workshopId,
+        userId,
+        data: destination ? { role: newRole, teamId: destination.teamId } : { role: newRole },
+      })
+      teamTo = destination ? destination.teamId : from.teamId
+      await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
+      await syncTechnicianRoleTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, userId, role: newRole })
     })
     await AuditLogAction(
       user.workshopId,
@@ -364,12 +475,328 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       "User",
       userId,
       "member_role_changed",
-      JSON.stringify({ from: target!.role, to: newRole })
+      JSON.stringify({ from: from.role, to: newRole, teamFrom: from.teamId, teamTo })
     )
     revalidateMembers()
     return { ok: true }
   } catch (e) {
     return toErr(e)
+  }
+}
+
+type MemberEditFresh = Awaited<ReturnType<typeof guardMemberEditAsActorTx>>
+
+/**
+ * Üye e-posta işlemlerinin kapsamı (#1507): Workshop kilidini alan bir işlem
+ * açar, aktörün ve hedefin rolünü kilit altında yeniden okuyup rütbeyi sınar
+ * (`guardMemberEditAsActorTx`), varsa ek kontrolü taze satırla koşar, sonra
+ * doğrulama satırının okuma/yazımını AYNI işlemde yapar. Kilit öncesi okumalar
+ * yalnız hızlı yoldur; yarışta eski rütbe kararıyla yazılmaz. Posta kapsam
+ * dışında (kilit bırakıldıktan sonra) gönderilir.
+ */
+function memberEmailScope(
+  actor: { id: string; workshopId: string },
+  userId: string,
+  check?: (fresh: MemberEditFresh) => void
+): MemberEmailVerificationScope {
+  return (run) =>
+    prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditAsActorTx(tx, { workshopId: actor.workshopId, userId, actorId: actor.id })
+      check?.(fresh)
+      return run(tx)
+    })
+}
+
+/**
+ * Yeni adres için doğrulama isteği — ekleme (#1442) ve değiştirme (#1448) ortak
+ * gövdesi. Kapı ve `assertCanManageTeam` çağıranda.
+ *
+ * #1447: adres DOĞRUDAN `User.email`'e yazılmaz. Bekleyen doğrulama olarak
+ * saklanır ve adrese süreli, tek kullanımlık bir bağlantı gider; üye tıklayınca
+ * adres hesaba bağlanır. O zamana kadar giriş, şifre sıfırlama ve rol kuralı
+ * (BAK-40) adresi görmez — değiştirmede eski adres geçerli kalır. Aynı üyeye
+ * yeni istek öncekinin üzerine yazar. Kullanıcı adı ve şifre DOKUNULMAZ.
+ */
+async function requestMemberEmail(
+  actor: { id: string; role: UserRole; workshopId: string },
+  userId: string,
+  email: string,
+  mode: "add" | "change"
+): Promise<Result> {
+  const parsed = addMemberEmailSchema.safeParse({ email })
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Geçersiz e-posta")
+  const normalizedEmail = parsed.data.email
+
+  if (!(await rateLimit(`member-email-verify:${actor.workshopId}`, 10, 15 * 60_000)).allowed) {
+    return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      workshopId: true,
+      role: true,
+      email: true,
+      username: true,
+      firstName: true,
+    },
+  })
+  assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
+
+  const [emailOwner, invite, ws] = await Promise.all([
+    prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, workshopId: true },
+    }),
+    prisma.invite.findUnique({
+      where: { workshopId_email: { workshopId: actor.workshopId, email: normalizedEmail } },
+      select: { status: true, expiresAt: true },
+    }),
+    prisma.workshop.findUnique({ where: { id: actor.workshopId }, select: { name: true } }),
+  ])
+  const hasLiveInvite = invite?.status === "pending" && !isInviteExpired(invite.expiresAt)
+  const evaluate = (actorRole: UserRole, targetRule: { id: string; role: UserRole; email: string | null }) => {
+    const ruleActor = { id: actor.id, role: actorRole, workshopId: actor.workshopId }
+    return mode === "add"
+      ? evaluateAddMemberEmail({ actor: ruleActor, target: targetRule, emailOwner, hasLiveInvite })
+      : evaluateChangeMemberEmail({
+          actor: ruleActor,
+          target: targetRule,
+          newEmail: normalizedEmail,
+          emailOwner,
+          hasLiveInvite,
+        })
+  }
+  const reason = evaluate(actor.role, { id: target!.id, role: target!.role, email: target!.email })
+  if (reason) return fail(reason)
+
+  // Kilit altında: aktörün ve hedefin GÜNCEL rolüyle aynı kural yeniden koşar (#1507).
+  const scope = memberEmailScope(actor, userId, (fresh) => {
+    if (fresh.target.email !== target!.email) throw new UserFacingError(MEMBER_EMAIL_CHANGED_MEANWHILE)
+    const freshReason = evaluate(fresh.actor.role, { id: target!.id, role: fresh.target.role, email: fresh.target.email })
+    if (freshReason) throw new UserFacingError(freshReason)
+  })
+  const requested = await requestMemberEmailVerification({
+    user: {
+      id: target!.id,
+      email: target!.email,
+      firstName: target!.firstName,
+      workshopId: target!.workshopId,
+    },
+    email: normalizedEmail,
+    workshopName: ws?.name ?? "BakimX",
+    requestedById: actor.id,
+  }, { scope })
+  // Aynı adrese canlı bağlantı varsa bu fiilen yeniden gönderimdir (#1447).
+  if (requested.status === "cooldown") {
+    return fail(`Yeni bağlantı için ${formatCooldownWait(requested.remainingMs)} bekleyin.`)
+  }
+  const { delivered } = requested
+
+  await AuditLogAction(
+    actor.workshopId,
+    actor.id,
+    "User",
+    userId,
+    mode === "add" ? "member_email_verification_sent" : "member_email_change_requested",
+    JSON.stringify(
+      mode === "add"
+        ? { email: normalizedEmail, username: target!.username, delivered }
+        : { previousEmail: target!.email, email: normalizedEmail, username: target!.username, delivered }
+    )
+  )
+  revalidateMembers()
+  return { ok: true, emailDelivered: delivered }
+}
+
+/** Kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekler (#1442, #1447). */
+export async function addMemberEmailAction(userId: string, email: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    return await requestMemberEmail(user, userId, email, "add")
+  } catch (e) {
+    return toErr(e, "E-posta eklenemedi")
+  }
+}
+
+/**
+ * E-postası olan üyenin adresini değiştirir (#1448). Yeni adres doğrulama
+ * akışından geçer (#1447); üye onaylayana kadar mevcut adres geçerli kalır.
+ * Onayda kullanılmamış şifre sıfırlama bağlantıları ölür, oturumlar sürer.
+ */
+export async function changeMemberEmailAction(userId: string, email: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    return await requestMemberEmail(user, userId, email, "change")
+  } catch (e) {
+    return toErr(e, "E-posta değiştirilemedi")
+  }
+}
+
+/**
+ * Üyenin e-postasını kaldırır (#1448). Yalnız kullanıcı adı olan ve e-posta
+ * zorunlu rolde (BAK-40) OLMAYAN, aktörden düşük rütbeli üyede; üye bundan
+ * sonra kullanıcı adıyla girer. Bekleyen doğrulama ve kullanılmamış şifre
+ * sıfırlama bağlantıları aynı işlemde ölür; açık oturumlar sürer. Kaldırılan
+ * adrese bildirim gider.
+ */
+export async function removeMemberEmailAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, workshopId: true, role: true, email: true, username: true },
+    })
+    assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
+    const reason = evaluateRemoveMemberEmail({
+      actor: { id: user.id, role: user.role, workshopId: user.workshopId },
+      target: { id: target!.id, role: target!.role, email: target!.email, username: target!.username },
+    })
+    if (reason) return fail(reason)
+
+    // Kilit altında aktörün ve hedefin güncel rolüyle yeniden sınanır; yazım
+    // aynı işlemde, taze satırdaki adresle yapılır (#1507).
+    const removed = await prisma.$transaction(async (tx) => {
+      const fresh = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId: target!.id, actorId: user.id })
+      const freshReason = evaluateRemoveMemberEmail({
+        actor: { id: user.id, role: fresh.actor.role, workshopId: user.workshopId },
+        target: { id: target!.id, role: fresh.target.role, email: fresh.target.email, username: fresh.target.username },
+      })
+      if (freshReason) return { ok: false as const, error: freshReason }
+      const email = fresh.target.email!
+      const result = await removeMemberEmailTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        actorUserId: user.id,
+        email,
+        username: fresh.target.username,
+        now: new Date(),
+      })
+      return result.ok ? { ok: true as const, email } : result
+    })
+    revalidateMembers()
+    if (!removed.ok) return fail(removed.error)
+    // Kaldırılan adrese bildirim: kayıttan SONRA, en-iyi-çaba (fırlatmaz);
+    // sonucu ayrı denetim satırına düşer. Gönderim hatası kaldırmayı geri almaz.
+    await sendMemberEmailChangeNotice({
+      kind: "removed",
+      to: removed.email,
+      workshopId: user.workshopId,
+      targetUserId: target!.id,
+      actorUserId: user.id,
+    })
+    return { ok: true }
+  } catch (e) {
+    return toErr(e, "E-posta kaldırılamadı")
+  }
+}
+
+/**
+ * Hedef üye bekleyen doğrulama üzerinde işlem yapılabilir mi? (#1447)
+ * Kiracı sınırı, kendi hesabı ve üst rütbe — `evaluateAddMemberEmail` ile aynı.
+ */
+async function loadVerificationTarget(
+  userId: string,
+  actor: { id: string; role: UserRole; workshopId: string }
+): Promise<{ username: string | null } | Err> {
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, workshopId: true, role: true, username: true },
+  })
+  assertWorkshopAccess(target, actor.workshopId, "Kullanıcı")
+  if (target!.id === actor.id) return fail(MEMBER_EMAIL_SELF)
+  if (!canActOnMember(actor.role, target!.role)) return fail(MEMBER_EDIT_FORBIDDEN)
+  return { username: target!.username }
+}
+
+/** Bekleyen e-posta doğrulaması için yeni bağlantı gönderir (#1447). */
+export async function resendMemberEmailVerificationAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    const target = await loadVerificationTarget(userId, user)
+    if ("ok" in target) return target
+
+    if (!(await rateLimit(`member-email-verify:${user.workshopId}`, 10, 15 * 60_000)).allowed) {
+      return fail("Çok fazla doğrulama gönderdiniz. Lütfen biraz sonra tekrar deneyin.")
+    }
+
+    const ws = await prisma.workshop.findUnique({
+      where: { id: user.workshopId },
+      select: { name: true },
+    })
+    const result = await resendMemberEmailVerification(userId, ws?.name ?? "BakimX", {
+      scope: memberEmailScope(user, userId),
+    })
+    if (result.status === "not_found") return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
+    if (result.status === "cooldown") {
+      return fail(`Yeni bağlantı için ${formatCooldownWait(result.remainingMs)} bekleyin.`)
+    }
+    if (result.status === "stale") {
+      revalidateMembers()
+      return fail(MEMBER_EMAIL_CHANGED_MEANWHILE)
+    }
+    if (result.status === "email_taken") {
+      revalidateMembers()
+      return fail(memberEmailConflictMessage(result.ownerWorkshopId, user.workshopId))
+    }
+    if (result.status === "revoked") {
+      revalidateMembers()
+      return fail(MEMBER_EMAIL_REQUEST_REVOKED)
+    }
+
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      userId,
+      "member_email_verification_resent",
+      JSON.stringify({ email: result.email, username: target.username, delivered: result.delivered })
+    )
+    revalidateMembers()
+    return { ok: true, emailDelivered: result.delivered }
+  } catch (e) {
+    return toErr(e, "Doğrulama e-postası gönderilemedi")
+  }
+}
+
+/** Bekleyen e-posta doğrulamasını iptal eder; bağlantı hemen ölür (#1447). */
+export async function cancelMemberEmailVerificationAction(userId: string): Promise<Result> {
+  const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
+  if (!gate.ok) return gateOkFalse(gate.result)
+  const { user } = gate.value
+  try {
+    assertCanManageTeam(user)
+    const target = await loadVerificationTarget(userId, user)
+    if ("ok" in target) return target
+
+    const { email } = await cancelMemberEmailVerification(userId, { scope: memberEmailScope(user, userId) })
+    if (!email) return fail(MEMBER_EMAIL_VERIFICATION_NOT_FOUND)
+
+    await AuditLogAction(
+      user.workshopId,
+      user.id,
+      "User",
+      userId,
+      "member_email_verification_cancelled",
+      JSON.stringify({ email, username: target.username })
+    )
+    revalidateMembers()
+    return { ok: true }
+  } catch (e) {
+    return toErr(e, "Doğrulama iptal edilemedi")
   }
 }
 
@@ -387,30 +814,19 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
       select: { id: true, workshopId: true, role: true, technicianId: true },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    assertCanModifyMember(user.role, target!.role)
 
     await prisma.$transaction(async (tx) => {
-      // Lock the Workshop row so all owner/seat mutations serialize on one resource.
-      await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
-      // Last-owner protection: never deactivate the only remaining active owner.
-      if (!isActive && target!.role === "owner") {
-        const activeOwners = await tx.user.count({
-          where: { workshopId: user.workshopId, role: "owner", isActive: true },
-        })
-        if (activeOwners <= 1) {
-          throw new Error("Son aktif sahibi devre dışı bırakamazsınız.")
-        }
-      }
-      // Reactivating a member consumes a seat — enforce the limit.
-      if (isActive) {
-        await assertSeatAvailableTx(tx, user.workshopId)
-      }
-      await tx.user.update({ where: { id: userId }, data: { isActive } })
-      if (target!.technicianId) {
-        await tx.technician.update({ where: { id: target!.technicianId }, data: { isActive } })
-      }
+      const { target: fresh } = await guardMemberActiveChangeAsActorTx(tx, {
+        workshopId: user.workshopId,
+        userId,
+        isActive,
+        actorId: user.id,
+      })
+      await dropForeignPendingEmailVerification(tx, userId)
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { isActive } })
+      await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
+      await syncTechnicianActiveTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, userId, isActive })
     })
     await AuditLogAction(
       user.workshopId,
@@ -503,6 +919,7 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
     // Rol kapısı korunur: kimse kendinden yüksek rol atayamaz. `owner`/`manager`
     // zaten şemadan geçemez (e-posta zorunlu).
     assertCanAssignRole(user.role, role)
+    await assertCanGrantRole(prisma, user, user.workshopId, role)
 
     // Şifre yalnız BURADA düz metin olarak var: hash'i DB'ye, kendisi tek bir
     // cevapla arayüze gider. Hiçbir log/audit satırına yazılmaz.
@@ -512,6 +929,10 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
     const created = await prisma.$transaction(async (tx) => {
       // Koltuk tüketen tüm işlemler tek kaynağa serileşsin (mevcut desen).
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
+      const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
+      assertCanAssignRole(actor.role, role)
+      assertCanManageTeam(actor)
+      await assertCanGrantRole(tx, actor, user.workshopId, role)
       await assertSeatAvailableTx(tx, user.workshopId)
 
       const technician = technicianId
@@ -543,6 +964,7 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
       }
       const created = await tx.user.create({
         data: {
+          teamId: await defaultTeamIdForRole(tx, user.workshopId, role),
           email: null,
           username,
           password: passwordHash,
@@ -595,10 +1017,16 @@ export async function createLocalMemberAction(formData: FormData): Promise<Crede
  * E-postasız bir üyenin şifresini sıfırlar: yeni geçici şifre üretilir ve
  * `mustChangePassword` tekrar dolar (BAK-37).
  *
- * Bu yol e-posta davetiyle gelmiş üyeler için KAPALIDIR — onların "şifremi
- * unuttum" akışı var ve panelden şifre üretmek, e-postası olan bir hesabı
- * sahibine haber vermeden devralmanın kısa yolu olurdu.
+ * Bu yol e-postası olan üyeler için KAPALIDIR — onların "şifremi unuttum"
+ * akışı var ve panelden şifre üretmek, e-postası olan bir hesabı sahibine
+ * haber vermeden devralmanın kısa yolu olurdu. E-postayı kaldırmak
+ * (`removeMemberEmailAction`, #1448) bu yolu BİLEREK açar: kullanıcı adıyla
+ * giren üyenin şifresini artık panel sıfırlar. Kaldırma rütbe kapısından geçer
+ * ve kaldırılan adrese bildirim gider — üye habersiz kalmaz.
  */
+const RESET_PASSWORD_HAS_EMAIL =
+  "Bu kullanıcının e-posta adresi var; şifresini “Şifremi unuttum” ile kendisi sıfırlayabilir."
+
 export async function resetMemberPasswordAction(userId: string): Promise<CredentialsResult> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
   if (!gate.ok) return gateOkFalse(gate.result)
@@ -622,20 +1050,27 @@ export async function resetMemberPasswordAction(userId: string): Promise<Credent
       },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
+    assertCanModifyMember(user.role, target!.role)
     if (target!.email || !target!.username) {
-      return fail(
-        "Bu kullanıcının e-posta adresi var; şifresini “Şifremi unuttum” ile kendisi sıfırlayabilir."
-      )
+      return fail(RESET_PASSWORD_HAS_EMAIL)
     }
 
     const tempPassword = generateTempPassword()
     const passwordHash = await bcrypt.hash(tempPassword, 12)
-    await prisma.user.update({
-      where: { id: target!.id },
-      data: { password: passwordHash, mustChangePassword: true },
+    // Rütbe ve e-posta durumu kilit altındaki taze satırdan yeniden sınanır (#1498):
+    // bu arada rol yükselmiş ya da e-posta eklenmiş olabilir.
+    await prisma.$transaction(async (tx) => {
+      const { target: fresh } = await guardMemberEditAsActorTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        actorId: user.id,
+      })
+      if (fresh.email || !fresh.username) throw new UserFacingError(RESET_PASSWORD_HAS_EMAIL)
+      await writeMemberTx(tx, {
+        workshopId: user.workshopId,
+        userId: target!.id,
+        data: { password: passwordHash, mustChangePassword: true },
+      })
     })
 
     await AuditLogAction(
@@ -677,27 +1112,20 @@ export async function setMemberTechnicianAction(
   const { user } = gate.value
   try {
     assertCanManageTeam(user)
+    if (userId === user.id) return fail("Kendi personel bağlantınızı buradan değiştiremezsiniz.")
 
     const target = await prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, workshopId: true, role: true },
     })
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
+    assertCanModifyMember(user.role, target!.role)
 
-    // Teknicyen var ise, aynı workshop'a ait olduğunu doğrula.
-    if (technicianId) {
-      const technician = await prisma.technician.findUnique({
-        where: { id: technicianId },
-        select: { id: true, workshopId: true },
-      })
-      if (!technician || technician.workshopId !== user.workshopId) {
-        return fail("Bu teknisyen bulunamadı.")
-      }
-    }
-
-    await prisma.user.update({
-      where: { id: userId },
-      data: { technicianId },
+    await prisma.$transaction(async (tx) => {
+      await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId, actorId: user.id })
+      // #1500: satır bu atölyede olmalı ve başka kullanıcıya bağlı olmamalı (kilit altında).
+      if (technicianId) await assertTechnicianLinkableTx(tx, { workshopId: user.workshopId, technicianId, userId })
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { technicianId } })
     })
 
     await AuditLogAction(
@@ -730,16 +1158,26 @@ export async function assignMemberTeamAction(userId: string, teamId: string): Pr
       }),
       prisma.workshopTeam.findFirst({
         where: { id: teamId, workshopId: user.workshopId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, permissions: true },
       }),
     ])
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
     if (!team) return fail("Ekip bulunamadı.")
+    assertCanGrantTeam(user, parsePermissions(team.permissions))
     if (target!.role === "owner") return fail("Yöneticinin yetkisi ekibe bağlanmaz.")
-    if (ROLE_RANK[target!.role] > ROLE_RANK[user.role]) {
-      return fail("Bu kullanıcıyı düzenleme yetkiniz yok.")
-    }
-    await prisma.user.update({ where: { id: userId }, data: { teamId: team.id } })
+    assertCanModifyMember(user.role, target!.role)
+    await prisma.$transaction(async (tx) => {
+      // Ekip silme ile serileşir (#1489): kilit altında rütbe ve ekibin varlığı yeniden sınanır.
+      const { target: fresh, actor } = await guardMemberEditAsActorTx(tx, { workshopId: user.workshopId, userId, actorId: user.id })
+      if (fresh.role === "owner") throw new UserFacingError("Yöneticinin yetkisi ekibe bağlanmaz.")
+      const stillThere = await tx.workshopTeam.findFirst({
+        where: { id: team.id, workshopId: user.workshopId },
+        select: { id: true, permissions: true },
+      })
+      if (!stillThere) throw new UserFacingError("Ekip bulunamadı.")
+      assertCanGrantTeam(actor, parsePermissions(stillThere.permissions))
+      await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { teamId: team.id } })
+    })
     await AuditLogAction(
       user.workshopId,
       user.id,

@@ -171,8 +171,8 @@ test("collectAuditMetadataRefs bilinen kimlik alanlarını toplar (iç içe ve d
 })
 
 test("collectAuditMetadataRefs boş ve bozuk metadata'da boş döner", () => {
-  expect(collectAuditMetadataRefs(null)).toEqual({ userIds: [], workshopIds: [] })
-  expect(collectAuditMetadataRefs("{bozuk")).toEqual({ userIds: [], workshopIds: [] })
+  expect(collectAuditMetadataRefs(null)).toEqual({ userIds: [], workshopIds: [], advisorIds: [] })
+  expect(collectAuditMetadataRefs("{bozuk")).toEqual({ userIds: [], workshopIds: [], advisorIds: [] })
 })
 
 test("kimlikler adla çözülür: 'Ad (kısa kimlik)'; bilinmeyen kimlik ham kalır", () => {
@@ -203,4 +203,45 @@ test("before/after içindeki kimlikler de çözülür", () => {
     NAMES,
   )
   expect(m.changes[0]).toMatchObject({ before: "—", after: "Ayşe Yılmaz (user-aaa)", changed: true })
+})
+
+test("acquisitionAdvisorId (before/after) temsilci adıyla çözülür; çözülemeyen ham kalır (#1213)", () => {
+  const json = JSON.stringify({
+    before: { acquisitionAdvisorId: null },
+    after: { acquisitionSource: "sales_advisor", acquisitionAdvisorId: "advisor-aaaa-1111" },
+  })
+  expect(collectAuditMetadataRefs(json).advisorIds).toEqual(["advisor-aaaa-1111"])
+  const named = parseAuditMetadata(json, {
+    users: {},
+    workshops: {},
+    advisors: { "advisor-aaaa-1111": "Ayşe Demir" },
+  })
+  expect(named.changes.find((c) => c.key === "acquisitionAdvisorId")).toMatchObject({
+    before: "—",
+    after: "Ayşe Demir (advisor-)",
+    changed: true,
+  })
+  const unresolved = parseAuditMetadata(json, { users: {}, workshops: {}, advisors: {} })
+  expect(unresolved.changes.find((c) => c.key === "acquisitionAdvisorId")?.after).toBe("advisor-aaaa-1111")
+})
+
+test("e-posta değişikliği kaydında önceki adres Türkçe etiketle görünür (#1448)", () => {
+  const metadata = parseAuditMetadata(
+    JSON.stringify({ previousEmail: "eski@ornek.com", email: "yeni@ornek.com", username: "ali" }),
+  )
+  expect(metadata.details).toEqual([
+    { key: "previousEmail", label: "Önceki e-posta", value: "eski@ornek.com" },
+    { key: "email", label: "E-posta", value: "yeni@ornek.com" },
+    { key: "username", label: "Kullanıcı adı", value: "ali" },
+  ])
+})
+
+test("eski adrese bildirim kaydı tür ve sonuçla Türkçe görünür (#1448)", () => {
+  const metadata = parseAuditMetadata(JSON.stringify({ kind: "removed", sent: false }))
+  expect(metadata.details).toEqual([
+    { key: "kind", label: "Tür", value: "E-posta kaldırıldı" },
+    { key: "sent", label: "Gönderilen", value: "Hayır" },
+  ])
+  expect(parseAuditMetadata(JSON.stringify({ kind: "changed" })).details[0].value).toBe("E-posta değiştirildi")
+  expect(parseAuditMetadata(JSON.stringify({ kind: "added" })).details[0].value).toBe("E-posta eklendi")
 })

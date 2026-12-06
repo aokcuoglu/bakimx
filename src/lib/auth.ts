@@ -1,4 +1,12 @@
 import { cache } from "react"
+import { headers } from "next/headers"
+import { redirect } from "next/navigation"
+import {
+  API_PATHNAME_HEADER,
+  PATHNAME_HEADER,
+  technicianApiGateDenied,
+  technicianGateRedirect,
+} from "@/lib/technician-route-gate"
 import { prisma } from "@/lib/db"
 import type { UserRole, WorkshopKind } from "@prisma/client"
 import { assertFeature, assertWriteAccess, type GatedFeature } from "@/lib/plan"
@@ -8,12 +16,13 @@ import {
   BranchClosedError,
 } from "@/lib/branches/branch-open"
 import { isImpersonationRevoked } from "@/lib/impersonation"
-import { parsePermissions, type Permission } from "@/lib/roles"
+import { resolveTeamPermissions, type Permission } from "@/lib/roles"
 import { isCustomerWorkshopKind } from "@/lib/workshop-kind"
 import {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
   assertPasswordChanged,
 } from "@/lib/auth-errors"
@@ -22,6 +31,7 @@ export {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
   assertPasswordChanged,
 }
@@ -49,6 +59,7 @@ export interface AuthUser {
   technicianId: string | null
   /**
    * Etkin atölyedeki ekibin izinleri. null = ekip yok, statik rol matrisi.
+   * Başka atölyeye ait ekip yalnız kısıtlar: izin = ekip ∩ etkin rol matrisi (#1499).
    * Sahip için dolu olsa da `actorCan` tam yetkiyi korur.
    */
   teamPermissions?: Permission[] | null
@@ -83,6 +94,7 @@ const USER_SELECT = {
 
 function toAuthUser(
   row: {
+    role: UserRole
     workshop: { kind: WorkshopKind; closedAt: Date | null }
     team: { workshopId: string; permissions: string[] } | null
     [key: string]: unknown
@@ -91,8 +103,7 @@ function toAuthUser(
   effectiveWorkshopId: string,
 ): AuthUser {
   const { workshop: homeWorkshop, team, ...identity } = row
-  const teamPermissions =
-    team && team.workshopId === effectiveWorkshopId ? parsePermissions(team.permissions) : null
+  const teamPermissions = resolveTeamPermissions(team, effectiveWorkshopId, row.role)
   return {
     ...(identity as Omit<AuthUser, "workshopKind" | "teamPermissions" | "homeWorkshopClosed">),
     workshopKind,
@@ -155,6 +166,43 @@ async function healStaleSessionCookie(
 }
 
 /**
+ * Çerezdeki `session.role` çözülen rolden farklıysa eşitler (#1490): rolü yükseltilen
+ * usta, çıkış yapmadan ofis adreslerine ulaşsın (middleware hızlı yolu çerezi okur).
+ * Sınırlar `healStaleSessionCookie` ile aynıdır: çerez yalnız Route Handler / Server
+ * Action'da yazılabilir, Server Component'te salt-okunur hatası yutulur. Teknisyen
+ * sayfaları API çağırdığı için eşitleme pratikte ilk çağrıda olur. Kapı kararı bu
+ * eşitlemeye bağlı DEĞİLDİR — kapı veritabanı rolünü kendisi okur.
+ *
+ * Yalnız çerezde rol ZATEN varsa eşitlenir: rolsüz oturum (ör. platform yöneticisi
+ * Google SSO, `admin/google/callback`) bilerek rolsüzdür; ona `User.role` yazmak
+ * `staff`/`usta` yöneticiyi middleware'de `/technician`'a kilitlerdi.
+ *
+ * Yarış (`healStaleSessionCookie` ile aynı, #1229): `save()` oturumu istek başında
+ * okunduğu hâliyle baştan mühürler; eşzamanlı bir çıkış ya da şube geçişi bir istek
+ * boyunca ezilebilir. Yalnız çerez bayatken olur ve yazılan rol DB'den çözülendir,
+ * yani yetki genişlemez.
+ */
+async function healSessionRole(
+  session: { role?: string; save: () => Promise<void> },
+  resolvedRole: string,
+) {
+  if (!session.role || session.role === resolvedRole) return
+  try {
+    session.role = resolvedRole
+    await session.save()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (
+      error instanceof Error &&
+      (error.name === "ReadonlyRequestCookiesError" || message.startsWith("Cookies can only be modified"))
+    ) {
+      return
+    }
+    console.error("[auth] oturum rolü eşitlenemedi", error)
+  }
+}
+
+/**
  * Etkin kullanıcı, ya da oturum yoksa null.
  *
  * DİKKAT — null "kimlik çözülemedi" demektir, "altyapı çökük" demek DEĞİLDİR.
@@ -162,7 +210,7 @@ async function healStaleSessionCookie(
  * kesinti, o an sitede olan herkesi çıkışa yolluyordu. Artık DB hatası yukarı
  * fırlar ve hata sınırı "tekrar deneyin" ekranı gösterir.
  */
-export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthUser | null> {
+const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<AuthUser | null> {
   const state = await readSessionState()
   if (!state) return null
   const { session, overlay } = state
@@ -203,7 +251,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 
   // Prefer session workshop when it differs from the User mirror (multi-branch switch).
   // Membership is required; stale session workshopIds fall back to the mirrored home.
-  // Ekip, kullanıcının ev atölyesine bağlıdır; başka şubede statik üyelik rolü geçerli kalır.
+  // Ekip kendi atölyesine bağlıdır; başka şubede yalnız kısıtlar (rol matrisiyle kesişir, #1499).
   if (sessionWorkshopId && sessionWorkshopId !== user.workshopId) {
     // Tek sorgu: (userId, workshopId) benzersizdir. Üyelik yoksa ya da pasifse
     // ayrıca "kapalı şube mi?" sorusu sorulmaz (#1229).
@@ -218,12 +266,14 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     // #1176: kapatılmış şubeye geçiş oturumu tutmaz; ev atölyesine düşer.
     if (membership?.isActive && membership.workshop.kind === "customer" && !membership.workshop.closedAt) {
       const base = toAuthUser(user, membership.workshop.kind, user.workshopId)
+      await healSessionRole(session, membership.role)
       return {
         ...base,
+        technicianId: null, // #1500: ev atölyesinin teknisyen bağı şubede taşınmaz
         workshopId: sessionWorkshopId,
         role: membership.role,
         workshopKind: membership.workshop.kind,
-        teamPermissions: null,
+        teamPermissions: resolveTeamPermissions(user.team, sessionWorkshopId, membership.role),
       }
     }
     // Üyelik yok: çerez kapatılmış bir şubeyi mi gösteriyor? (#1210) Kullanıcı yine
@@ -233,9 +283,66 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     }
     // Kapanış dışı bayat çerez (üyelik kaldırıldı/pasif): ev atölyesine bir kez eşitle (#1229).
     await healStaleSessionCookie(session, user.workshopId, user.role)
+  } else {
+    await healSessionRole(session, user.role)
   }
 
   return toAuthUser(user, user.workshop.kind, user.workshopId)
+})
+
+/**
+ * Teknisyen rota kapısı, sayfa render yolunda (#1490). Layout yumuşak gezinmede ve RSC
+ * isteklerinde yeniden render olmaz (Next yalnız değişen segmentten başlar) ve middleware
+ * çerezdeki bayat rolü okur; her sayfanın çağırdığı kimlik çözümlemesi bu yüzden kapıyı
+ * burada da uygular. `redirect()` fırlatır — çağrı `try` dışındadır.
+ *
+ * Bilinçli kararlar:
+ * - Server Action'larda da UYGULANIR; `next-action` başlığına güvenilmez: Next onu yalnız
+ *   POST'ta action sayar, ama başlığı istemci her istekte gönderebilir (soft-nav GET'e
+ *   eklenip kapıyı atlatırdı) ve revalidate eden bir action sayfayı aynı istekte yeniden
+ *   render eder. Action içinde `redirect()` Next'te yerel desteklenir; `resolveGate`
+ *   tanınmayan hatayı yeniden fırlatır, yani yönlendirme toast'a çevrilmez. Hatayı
+ *   yutan bir `try/catch` action'ı düşürür — kapalı-başarısızlık, kabul edilmiş.
+ * - Route Handler'larda yol başlığı yoktur (middleware `/api` dalında başlığı siler) → karar yok.
+ * - Taklit ve iç atölye (satış danışmanı/yönetici) oturumları muaftır.
+ */
+async function enforceTechnicianPageGate(user: AuthUser | null) {
+  if (!user || !user.isActive || user.impersonatorAdminId) return
+  if (!isCustomerWorkshopKind(user.workshopKind)) return
+  let pathname: string | null = null
+  try {
+    const requestHeaders = await headers()
+    pathname = requestHeaders.get(PATHNAME_HEADER)
+  } catch {
+    return // istek kapsamı dışı (cron, betik, test): karar yok
+  }
+  const target = technicianGateRedirect({ dbRole: user.role, pathname })
+  if (target) redirect(target)
+}
+
+/**
+ * Teknisyen `/api` kapısı (#1497): middleware `/api` isteklerinde yolu `API_PATHNAME_HEADER`
+ * ile iletir; DB rolü usta/cirak/staff ise teknisyene açık olmayan uç 403 olur (redirect değil,
+ * route handler'da yönlendirme anlamsız). `getCurrentUser`/`resolveCurrentUser`ın fırlatmama
+ * sözleşmesi korunur: kapı yalnız `requireIdentity`de. Taklit ve iç atölye oturumları muaftır.
+ */
+async function enforceTechnicianApiGate(user: AuthUser) {
+  if (user.impersonatorAdminId || !isCustomerWorkshopKind(user.workshopKind)) return
+  let apiPathname: string | null = null
+  try {
+    apiPathname = (await headers()).get(API_PATHNAME_HEADER)
+  } catch {
+    return // istek kapsamı dışı (cron, betik, test): karar yok
+  }
+  if (technicianApiGateDenied({ dbRole: user.role, apiPathname })) {
+    throw new TechnicianApiForbiddenError()
+  }
+}
+
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthUser | null> {
+  const user = await resolveCurrentUser()
+  await enforceTechnicianPageGate(user)
+  return user
 })
 
 /** Active identity gate shared by tenant and internal account/security actions. */
@@ -252,6 +359,7 @@ export async function requireIdentity(): Promise<AuthUser> {
     if (user.homeWorkshopClosed) throw new BranchClosedError()
     throw new AccountDeactivatedError()
   }
+  await enforceTechnicianApiGate(user)
   return user
 }
 

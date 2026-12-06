@@ -1,5 +1,6 @@
 "use server"
 
+import { dropForeignPendingEmailVerification } from "@/lib/member-email-verification-cleanup"
 import { revalidatePath } from "next/cache"
 import { requireAdminCapability } from "@/lib/admin"
 import { prisma } from "@/lib/db"
@@ -29,7 +30,8 @@ import {
   resendCooldownRemainingMs,
 } from "@/lib/password-reset"
 import { canReceivePasswordReset } from "@/lib/user-identity"
-import { ASSIGNABLE_ROLES, roleRequiresEmail } from "@/lib/roles"
+import { ASSIGNABLE_ROLES, ROLE_LABELS, roleRequiresEmail } from "@/lib/roles"
+import { defaultTeamIdForRole } from "@/lib/workshop-teams"
 import { ACQUISITION_SOURCES, normalizeAcquisitionAdvisorId } from "@/lib/acquisition-sources"
 import type { AcquisitionSource } from "@prisma/client"
 import { approveBranchInheritingPlanTx, syncBranchPlanIfAccountTx } from "@/lib/billing/branch-plan-sync"
@@ -50,6 +52,34 @@ import {
 import { resolveBillingAccount } from "@/lib/billing/account"
 import { activeOcrExtraScans } from "@/lib/ocr/fair-use-shared"
 import { istanbulDayKey, istanbulMonthStart } from "@/lib/istanbul-time"
+import { SeatLimitError } from "@/lib/rbac"
+import { syncMembershipActive, syncMembershipRole } from "@/lib/membership"
+import {
+  guardMemberActiveChangeTx,
+  MemberTargetMissingError,
+  LastActiveOwnerError,
+  guardMemberRoleChangeTx,
+  writeMemberTx,
+  syncTechnicianActiveTx,
+  syncTechnicianRoleTx,
+} from "@/lib/member-mutations"
+import { addMemberEmailSchema } from "@/lib/validations/member-email"
+import {
+  evaluateAdminAddMemberEmail,
+  evaluateAdminChangeMemberEmail,
+  evaluateAdminRemoveMemberEmail,
+} from "@/lib/admin/member-email"
+import { isPlatformAdminAddress } from "@/lib/admin/platform-admin-address"
+import { changeAdminMemberEmail, writeAdminMemberEmail } from "@/lib/admin/member-email-write"
+import {
+  notifyOwnersMemberEmailAdded,
+  notifyOwnersMemberEmailChanged,
+  notifyOwnersMemberEmailRemoved,
+  type MemberEmailNoticeResult,
+} from "@/lib/admin/member-email-notice"
+import { removeMemberEmail } from "@/lib/member-email-removal"
+import { sendMemberEmailChangeNotice } from "@/lib/member-email-change-notice"
+import { isInviteExpired } from "@/lib/invite"
 
 type Result = { ok: true } | { ok: false; error: string }
 
@@ -932,7 +962,7 @@ export async function sendUserPasswordReset(workshopId: string, userId: string):
     return {
       ok: false,
       error: user.isActive
-        ? "Bu hesabın e-postası yok. Şifresini iş yeri sahibi Ayarlar → Ekip'ten sıfırlar."
+        ? "Bu hesabın e-postası yok. Şifresini iş yeri sahibi Ayarlar → Ekip'ten sıfırlayabilir. Ya da bir kurucu yönetici kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyebilir."
         : "Hesap pasif; önce iş yeri sahibi koltuğu yeniden etkinleştirmeli.",
     }
   }
@@ -974,21 +1004,58 @@ export async function sendUserPasswordReset(workshopId: string, userId: string):
   return { ok: true }
 }
 
-/** Yönetim konsolundaki ekip satırı aksiyonları. Son aktif yönetici korunur;
- * tenant ve e-posta gereksinimleri sunucuda yeniden doğrulanır. */
+/** Ortak kapıların tipli iş kuralı hatalarını konsol diliyle sonuca çevirir (konsolda sahip "Yönetici"); diğer her hata yeniden fırlar. */
+function memberMutationFailure(e: unknown): Result {
+  if (e instanceof LastActiveOwnerError) {
+    return {
+      ok: false,
+      error:
+        e.kind === "demote"
+          ? "İş yerinin son aktif yöneticisi düşürülemez."
+          : "İş yerinin son aktif yöneticisi devre dışı bırakılamaz.",
+    }
+  }
+  if (e instanceof MemberTargetMissingError) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+  if (e instanceof SeatLimitError) {
+    return { ok: false, error: `İş yerinin koltuk limiti dolu (${e.used}/${e.limit}); önce ek koltuk tanımlayın.` }
+  }
+  throw e
+}
+
+/** Yönetim konsolundaki ekip satırı aksiyonları. Kilit, son aktif yönetici
+ * koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortaktır
+ * (`@/lib/member-mutations`, #1491); e-posta gereksinimleri sunucuda yeniden doğrulanır. */
 export async function updateWorkshopUserRole(workshopId: string, userId: string, role: UserRole): Promise<Result> {
   const ctx = await requireAdminCapability("manageWorkshops")
   if (!workshopId || !userId || !ASSIGNABLE_ROLES.includes(role)) return { ok: false, error: "Geçersiz kullanıcı veya rol." }
   const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, email: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
-  if (roleRequiresEmail(role) && !user.email) return { ok: false, error: "Yönetici ve servis danışmanı rolleri için e-posta zorunludur." }
-  if (user.role === "owner" && role !== "owner" && user.isActive) {
-    const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
-    if (owners <= 1) return { ok: false, error: "Son aktif yönetici farklı bir role alınamaz." }
+  if (roleRequiresEmail(role) && !user.email) return { ok: false, error: `${ROLE_LABELS[role]} rolü için e-posta adresi zorunludur. Önce kullanıcı satırındaki ⋯ menüsünden “E-posta ekle” ile adres ekleyin.` }
+  let previousRole: UserRole = user.role
+  let unchanged = false
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Kilit, son-sahip koruması ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
+      const fresh = await guardMemberRoleChangeTx(tx, { workshopId, userId: user.id, newRole: role })
+      previousRole = fresh.role
+      if (fresh.role === role) {
+        // Aynı rolü yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+        unchanged = true
+        await syncMembershipRole(tx, { userId: user.id, workshopId, role: fresh.role })
+        return
+      }
+      await dropForeignPendingEmailVerification(tx, user.id)
+      // #1489: rol değişince üye yeni rolün varsayılan ekibine taşınır.
+      const teamId = await defaultTeamIdForRole(tx, workshopId, role)
+      await writeMemberTx(tx, { workshopId, userId: user.id, data: { role, teamId } })
+      await syncMembershipRole(tx, { userId: user.id, workshopId, role })
+      await syncTechnicianRoleTx(tx, { workshopId, technicianId: fresh.technicianId, userId: user.id, role })
+    })
+  } catch (e) {
+    return memberMutationFailure(e)
   }
-  if (user.role === role) return { ok: true }
-  await prisma.user.update({ where: { id: user.id }, data: { role } })
-  await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: user.role, after: role }))
+  if (unchanged) return { ok: true }
+  await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_role_updated", JSON.stringify({ before: previousRole, after: role }))
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }
@@ -998,13 +1065,303 @@ export async function setWorkshopUserActive(workshopId: string, userId: string, 
   if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
   const user = await prisma.user.findFirst({ where: { id: userId, workshopId }, select: { id: true, role: true, isActive: true } })
   if (!user) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
-  if (user.role === "owner" && user.isActive && !isActive) {
-    const owners = await prisma.user.count({ where: { workshopId, role: "owner", isActive: true } })
-    if (owners <= 1) return { ok: false, error: "Son aktif yönetici pasifleştirilemez." }
+  let unchanged = false
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Kilit, son-sahip koruması, koltuk sınırı ve Technician eşitlemesi atölye tarafıyla ortak (#1491).
+      const fresh = await guardMemberActiveChangeTx(tx, { workshopId, userId: user.id, isActive })
+      if (fresh.isActive === isActive) {
+        // Aynı durumu yeniden kaydetmek kaymış üyeliği onarır (#1443); denetim kaydı yazılmaz.
+        unchanged = true
+        await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive: fresh.isActive })
+        return
+      }
+      await dropForeignPendingEmailVerification(tx, user.id)
+      await writeMemberTx(tx, { workshopId, userId: user.id, data: { isActive } })
+      await syncMembershipActive(tx, { userIds: [user.id], workshopId, isActive })
+      await syncTechnicianActiveTx(tx, { workshopId, technicianId: fresh.technicianId, userId: user.id, isActive })
+    })
+  } catch (e) {
+    return memberMutationFailure(e)
   }
-  if (user.isActive === isActive) return { ok: true }
-  await prisma.user.update({ where: { id: user.id }, data: { isActive } })
+  if (unchanged) return { ok: true }
   await AuditLogAction(workshopId, ctx.user.id, "User", user.id, "workshop_user_active_changed", JSON.stringify({ isActive }))
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Yönetim konsolundan kullanıcı adıyla açılmış (e-postasız) üyeye e-posta ekle
+ * (#1450). Kiracı tarafındaki `addMemberEmailAction` (#1442) ile aynı kurallar:
+ * yalnız EKLEME, adres global tekil, bekleyen davetle çakışmaz. Kullanıcı adı ve
+ * şifreye dokunulmaz.
+ *
+ * Güvenlik sınırı (alpkaan kararı, 2026-12-05): yalnız founder
+ * (`manageWorkshops`), adres DOĞRULANMADAN doğrudan yazılır. Eklenen adres
+ * hesabı şifre sıfırlamaya ve e-posta gerektiren rollere açar; bu yüzden her
+ * yazım aynı işlemde `AuditLog`'a düşer (`writeAdminMemberEmail`) ve iş yerinin
+ * etkin sahiplerine bilgi e-postası gider (tespit kontrolü). Bildirim sonucu
+ * `workshop_user_email_notice` satırına yazılır; bildirim hatası yazımı geri
+ * almaz.
+ */
+export async function addWorkshopUserEmail(workshopId: string, userId: string, email: string): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
+  const parsed = addMemberEmailSchema.safeParse({ email })
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz e-posta" }
+  const normalizedEmail = parsed.data.email
+
+  const target = await prisma.user.findFirst({
+    where: { id: userId, workshopId },
+    select: { id: true, email: true, username: true, firstName: true, lastName: true },
+  })
+  if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+
+  const [emailOwner, invite, pendingVerification] = await Promise.all([
+    prisma.user.findUnique({ where: { email: normalizedEmail }, select: { workshopId: true } }),
+    prisma.invite.findUnique({
+      where: { workshopId_email: { workshopId, email: normalizedEmail } },
+      select: { status: true, expiresAt: true },
+    }),
+    // #1447: adres başka bir kullanıcı için doğrulama bekliyorsa (yalnız süresi
+    // dolmamış satırlar — kiracı akışıyla aynı) doğrudan yazım onu öldürürdü.
+    prisma.memberEmailVerification.findFirst({
+      where: { email: normalizedEmail, userId: { not: userId }, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    }),
+  ])
+  const reason = evaluateAdminAddMemberEmail({
+    workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
+    target: { email: target.email },
+    emailOwner,
+    hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+    hasPendingVerificationForOther: pendingVerification !== null,
+  })
+  if (reason) return { ok: false, error: reason }
+
+  const written = await writeAdminMemberEmail(prisma, {
+    workshopId,
+    userId,
+    actorUserId: ctx.user.id,
+    email: normalizedEmail,
+    username: target.username,
+  })
+  if (!written.ok) return written
+
+  // Sahip bildirimi işlem DIŞINDA, kayıttan sonra: e-posta gönderimi geri
+  // alınamaz ve uzun sürebilir. Sonucu ayrı bir denetim satırına düşer —
+  // tespit kontrolü sessizce başarısız olmasın.
+  await recordOwnerEmailNotice(
+    "addWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "added" },
+    () =>
+      notifyOwnersMemberEmailAdded(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        email: normalizedEmail,
+      }),
+  )
+
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Sahip bildirimi sonucunu denetime yazar (#1459). Bildirim en-iyi-çabadır:
+ * hata yazımı geri almaz, ama sessiz de kalmaz (log + `workshop_user_email_notice`).
+ */
+async function recordOwnerEmailNotice(
+  tag: string,
+  i: { workshopId: string; actorUserId: string; userId: string; kind: "added" | "changed" | "removed" },
+  send: () => Promise<MemberEmailNoticeResult>,
+): Promise<void> {
+  let notice: MemberEmailNoticeResult = { recipients: 0, sent: 0 }
+  try {
+    notice = await send()
+  } catch (e) {
+    console.error(`[${tag}] owner notice failed:`, e instanceof Error ? e.message : e)
+  }
+  if (notice.recipients === 0 || notice.sent < notice.recipients) {
+    console.error(`[${tag}] owner notice not fully delivered`, { workshopId: i.workshopId, targetUserId: i.userId, ...notice })
+  }
+  try {
+    await AuditLogAction(
+      i.workshopId,
+      i.actorUserId,
+      "User",
+      i.userId,
+      "workshop_user_email_notice",
+      JSON.stringify({ targetUserId: i.userId, kind: i.kind, recipients: notice.recipients, sent: notice.sent }),
+    )
+  } catch (e) {
+    console.error(`[${tag}] notice audit failed:`, e instanceof Error ? e.message : e)
+  }
+}
+
+const adminMemberLabel = (t: { firstName: string | null; lastName: string | null; username: string | null }) =>
+  [t.firstName, t.lastName].filter(Boolean).join(" ") || t.username || "Kullanıcı"
+
+/**
+ * Yönetim konsolundan e-postası OLAN üyenin adresini değiştir (#1459).
+ *
+ * Güvenlik sınırı (alpkaan kararı, 2026-12-05): yalnız founder
+ * (`manageWorkshops`); yeni adres DOĞRULANMADAN doğrudan yazılır — zincir artık
+ * e-postası olan hesaplara, sahipler dahil, uzanır. Tespit kontrolleri: aynı
+ * işlemde `AuditLog`, eski adrese bildirim ve iş yeri sahiplerine bilgi
+ * e-postası. Kullanılmamış şifre sıfırlama bağlantıları ölür, oturumlar sürer.
+ * Platform yöneticisi hesabı ve aktörün kendisi reddedilir.
+ */
+export async function changeWorkshopUserEmail(workshopId: string, userId: string, email: string): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
+  const parsed = addMemberEmailSchema.safeParse({ email })
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Geçersiz e-posta" }
+  const normalizedEmail = parsed.data.email
+
+  const target = await prisma.user.findFirst({
+    where: { id: userId, workshopId },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      firstName: true,
+      lastName: true,
+      platformAdmin: { select: { id: true } },
+    },
+  })
+  if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+
+  const [emailOwner, invite, pendingVerification] = await Promise.all([
+    prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true, workshopId: true } }),
+    prisma.invite.findUnique({
+      where: { workshopId_email: { workshopId, email: normalizedEmail } },
+      select: { status: true, expiresAt: true },
+    }),
+    prisma.memberEmailVerification.findFirst({
+      where: { email: normalizedEmail, userId: { not: userId }, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    }),
+  ])
+  const reason = evaluateAdminChangeMemberEmail({
+    workshopId,
+    newEmailIsPlatformAdmin: await isPlatformAdminAddress(prisma, normalizedEmail),
+    actorUserId: ctx.user.id,
+    target: { id: target.id, email: target.email, isPlatformAdmin: target.platformAdmin !== null },
+    newEmail: normalizedEmail,
+    emailOwner,
+    hasLiveInvite: invite?.status === "pending" && !isInviteExpired(invite.expiresAt),
+    hasPendingVerificationForOther: pendingVerification !== null,
+  })
+  if (reason || !target.email) return { ok: false, error: reason ?? "Kullanıcı bu iş yerinde bulunamadı." }
+  const previousEmail = target.email
+
+  const written = await changeAdminMemberEmail(prisma, {
+    workshopId,
+    userId,
+    actorUserId: ctx.user.id,
+    previousEmail,
+    email: normalizedEmail,
+    username: target.username,
+    now: new Date(),
+  })
+  if (!written.ok) return written
+
+  // Bildirimler işlem DIŞINDA, kayıttan sonra (geri alınamaz, uzun sürebilir).
+  await sendMemberEmailChangeNotice({
+    kind: "changed",
+    to: previousEmail,
+    workshopId,
+    targetUserId: userId,
+    actorUserId: ctx.user.id,
+    initiatedBy: "support",
+  })
+  await recordOwnerEmailNotice(
+    "changeWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "changed" },
+    () =>
+      notifyOwnersMemberEmailChanged(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        previousEmail,
+        email: normalizedEmail,
+        hasUsername: Boolean(target.username),
+      }),
+  )
+
+  revalidatePath(`/admin/workshops/${workshopId}`, "page")
+  return { ok: true }
+}
+
+/**
+ * Yönetim konsolundan üyenin e-postasını kaldır (#1459). Aynı founder sınırı ve
+ * tespit kontrolleri; kullanıcı adı olmayan ya da e-posta zorunlu rolde olan
+ * üyede iki DB CHECK'i yüzünden reddedilir. Şifre sıfırlama bağlantıları ölür.
+ */
+export async function removeWorkshopUserEmail(workshopId: string, userId: string): Promise<Result> {
+  const ctx = await requireAdminCapability("manageWorkshops")
+  if (!workshopId || !userId) return { ok: false, error: "Kullanıcı seçilmedi." }
+
+  const target = await prisma.user.findFirst({
+    where: { id: userId, workshopId },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      role: true,
+      firstName: true,
+      lastName: true,
+      platformAdmin: { select: { id: true } },
+    },
+  })
+  if (!target) return { ok: false, error: "Kullanıcı bu iş yerinde bulunamadı." }
+
+  const reason = evaluateAdminRemoveMemberEmail({
+    actorUserId: ctx.user.id,
+    target: {
+      id: target.id,
+      email: target.email,
+      username: target.username,
+      role: target.role,
+      isPlatformAdmin: target.platformAdmin !== null,
+    },
+  })
+  if (reason || !target.email) return { ok: false, error: reason ?? "Kullanıcı bu iş yerinde bulunamadı." }
+  const previousEmail = target.email
+
+  const removed = await removeMemberEmail(prisma, {
+    workshopId,
+    userId,
+    actorUserId: ctx.user.id,
+    email: previousEmail,
+    username: target.username,
+    now: new Date(),
+    auditAction: "workshop_user_email_removed",
+  })
+  if (!removed.ok) return removed
+
+  await sendMemberEmailChangeNotice({
+    kind: "removed",
+    to: previousEmail,
+    workshopId,
+    targetUserId: userId,
+    actorUserId: ctx.user.id,
+    initiatedBy: "support",
+  })
+  await recordOwnerEmailNotice(
+    "removeWorkshopUserEmail",
+    { workshopId, actorUserId: ctx.user.id, userId, kind: "removed" },
+    () =>
+      notifyOwnersMemberEmailRemoved(prisma, {
+        workshopId,
+        targetUserId: userId,
+        memberLabel: adminMemberLabel(target),
+        previousEmail,
+      }),
+  )
+
   revalidatePath(`/admin/workshops/${workshopId}`, "page")
   return { ok: true }
 }

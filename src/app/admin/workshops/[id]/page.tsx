@@ -13,6 +13,7 @@ import { formatMinor } from "@/lib/billing/pricing"
 import { cn } from "@/lib/utils"
 import { ROLE_LABELS } from "@/lib/roles"
 import { Badge } from "@/components/ui/badge"
+import { BranchStatusBadge } from "@/app/admin/branch-status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { WorkshopActions } from "@/app/admin/workshop-actions"
@@ -108,7 +109,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
   const workshop = await prisma.workshop.findFirst({
     where: { id, kind: "customer" },
     include: {
-      users: { orderBy: { createdAt: "asc" } },
+      users: { orderBy: { createdAt: "asc" }, include: { platformAdmin: { select: { id: true } } } },
       acquisitionAdvisor: {
         include: { user: { select: { firstName: true, lastName: true, email: true } } },
       },
@@ -261,7 +262,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
               <Badge variant="outline" className={cn("text-[11px]", SUB_BADGE[workshop.subscriptionStatus] ?? "bg-muted")}>
                 {SUB_LABELS[workshop.subscriptionStatus] ?? workshop.subscriptionStatus}
               </Badge>
-              {workshop.closedAt && <Badge variant="secondary" className="text-[11px]">Kapalı</Badge>}
+              {workshop.closedAt && <BranchStatusBadge kind="closed" className="text-[11px]" />}
               {isIndefiniteAccess({ ...workshop, lifetimeLite: hasLifetimeLite(workshop) }) && <IndefiniteAccessBadge />}
               <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground">
                 {planLabel(workshop.planTier)}
@@ -336,6 +337,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
             name={workshop.name}
             slots={reopenPreview.slots}
             restorable={reopenPreview.restorable}
+            activeOwners={reopenPreview.activeOwners}
           />
         )}
         {can(ctx, "manageWorkshops") && <DeleteWorkshopButton workshopId={workshop.id} name={workshop.name} blockers={deleteBlockers} />}
@@ -432,7 +434,7 @@ export default async function WorkshopDetailPage({ params, searchParams }: { par
                   <TableCell className={cn("max-w-48 truncate font-medium", !u.isActive && "text-muted-foreground line-through")}>{u.email ?? u.username ?? "—"}</TableCell>
                   <TableCell><Badge variant="outline" className="bg-muted text-muted-foreground">{ROLE_LABELS[u.role]}</Badge></TableCell>
                   <TableCell><Badge variant={u.isActive ? "success-tint" : "destructive-tint"}>{u.isActive ? "Aktif" : "Pasif"}</Badge></TableCell>
-                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} user={{ id: u.id, email: u.email, isActive: u.isActive, role: u.role }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
+                  <TableCell className="text-right">{(canManageTeam || (canSendReset && u.isActive && u.email)) && <WorkshopUserActions workshopId={workshop.id} actorUserId={ctx.user.id} user={{ id: u.id, label: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "Kullanıcı", email: u.email, isActive: u.isActive, role: u.role, hasUsername: Boolean(u.username), isPlatformAdmin: u.platformAdmin !== null }} canManage={canManageTeam} canSendReset={canSendReset} />}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>

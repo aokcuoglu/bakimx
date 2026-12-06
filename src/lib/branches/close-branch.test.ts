@@ -4,6 +4,7 @@ import {
   evaluateBranchCloseEligibility,
   isOpenAppointment,
   openAppointmentWhere,
+  planBranchCloseStaleLinks,
   planBranchCloseUsers,
   type BranchCloseEligibilityInput,
 } from "./close-branch"
@@ -178,5 +179,107 @@ describe("planBranchCloseUsers", () => {
       ],
     })
     expect(plan).toEqual({ repoint: [], deactivate: ["tech", "only"] })
+  })
+
+  describe("ekip ve personel bağı (#1504)", () => {
+    const base = { branchId: "br", accountWorkshopId: "acc" }
+    const toAcc = [{ userId: "u1", workshopId: "acc", role: "staff" as const, createdAt: at("2026-01-01") }]
+
+    test("kapanan şubenin ekibi ve personeli temizlenecek olarak işaretlenir", () => {
+      const plan = planBranchCloseUsers({
+        ...base,
+        users: [
+          {
+            id: "u1",
+            username: null,
+            isActive: true,
+            teamId: "t1",
+            team: { workshopId: "br" },
+            technicianId: "p1",
+            technician: { workshopId: "br" },
+          },
+        ],
+        otherMemberships: toAcc,
+      })
+      expect(plan.repoint).toEqual([
+        { userId: "u1", workshopId: "acc", role: "staff", clearedTeamId: "t1", clearedTechnicianId: "p1" },
+      ])
+    })
+
+    test("başka atölyedeki ekip ve personele dokunulmaz", () => {
+      const plan = planBranchCloseUsers({
+        ...base,
+        users: [
+          {
+            id: "u1",
+            username: null,
+            isActive: true,
+            teamId: "t1",
+            team: { workshopId: "acc" },
+            technicianId: "p1",
+            technician: { workshopId: "acc" },
+          },
+        ],
+        otherMemberships: toAcc,
+      })
+      expect(plan.repoint).toEqual([{ userId: "u1", workshopId: "acc", role: "staff" }])
+    })
+
+    test("yalnız ekip kapanan şubedeyse yalnız ekip temizlenir", () => {
+      const plan = planBranchCloseUsers({
+        ...base,
+        users: [
+          {
+            id: "u1",
+            username: null,
+            isActive: true,
+            teamId: "t1",
+            team: { workshopId: "br" },
+            technicianId: "p1",
+            technician: { workshopId: "acc" },
+          },
+        ],
+        otherMemberships: toAcc,
+      })
+      expect(plan.repoint).toEqual([{ userId: "u1", workshopId: "acc", role: "staff", clearedTeamId: "t1" }])
+    })
+
+    test("pasif kullanıcı taşınmaz, bağları korunur", () => {
+      const plan = planBranchCloseUsers({
+        ...base,
+        users: [{ id: "u1", username: null, isActive: false, teamId: "t1", team: { workshopId: "br" } }],
+        otherMemberships: toAcc,
+      })
+      expect(plan.repoint).toEqual([])
+    })
+  })
+})
+
+describe("planBranchCloseStaleLinks (#1504)", () => {
+  const plan = (users: Parameters<typeof planBranchCloseStaleLinks>[0]["users"]) =>
+    planBranchCloseStaleLinks({ branchId: "br", users })
+
+  test("yalnız ekip, yalnız personel ve ikisi birden", () => {
+    expect(
+      plan([
+        { id: "a", teamId: "t1", team: { workshopId: "br" } },
+        { id: "b", technicianId: "p1", technician: { workshopId: "br" } },
+        { id: "c", teamId: "t2", team: { workshopId: "br" }, technicianId: "p2", technician: { workshopId: "br" } },
+      ]),
+    ).toEqual([
+      { userId: "a", clearedTeamId: "t1" },
+      { userId: "b", clearedTechnicianId: "p1" },
+      { userId: "c", clearedTeamId: "t2", clearedTechnicianId: "p2" },
+    ])
+  })
+
+  test("yabancı atölyeye ait ya da boş bağ temizlenmez; karışıkta yalnız kapanan şubeninki", () => {
+    expect(
+      plan([
+        { id: "x", teamId: "t", team: { workshopId: "acc" }, technicianId: "p", technician: { workshopId: "acc" } },
+        { id: "y", teamId: null, team: null, technicianId: null, technician: null },
+        { id: "z", teamId: "t", team: { workshopId: "acc" }, technicianId: "p", technician: { workshopId: "br" } },
+      ]),
+    ).toEqual([{ userId: "z", clearedTechnicianId: "p" }])
   })
 })

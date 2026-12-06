@@ -33,6 +33,10 @@ export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
  *
  * `staff` bilerek `usta` ile aynı seviyede: #183 öncesi kayıtlar yetki
  * kaybetmesin.
+ *
+ * Mevcut bir üyeye işlem (şifre sıfırlama, pasifleştirme, rol/ekip, e-posta)
+ * kararı da buradan, ama TEK yoldan verilir: `canActOnMember` (#1498). Çıplak
+ * `ROLE_RANK[a] > ROLE_RANK[b]` karşılaştırması yazma — eşit rütbeyi yanlış geçirir.
  */
 export const ROLE_RANK: Record<UserRole, number> = {
   owner: 4,
@@ -40,6 +44,18 @@ export const ROLE_RANK: Record<UserRole, number> = {
   usta: 2,
   staff: 2,
   cirak: 1,
+}
+
+export const MEMBER_EDIT_FORBIDDEN = "Bu kullanıcıyı düzenleme yetkiniz yok."
+
+/**
+ * Mevcut üyeye işlem kapısı (#1498): aktör yalnız KESİNLİKLE düşük rütbeli üyeye
+ * dokunabilir; yalnız yönetici (owner) eşit rütbeye de dokunur. Eşit rütbeli
+ * bir müdür başka müdürün şifresini sıfırlayıp hesabı ele geçiremesin.
+ * Yetki VERME (davet, rol atama) bundan ayrıdır: kendi rütbesine kadar verir.
+ */
+export function canActOnMember(actorRole: UserRole, targetRole: UserRole): boolean {
+  return actorRole === "owner" || ROLE_RANK[targetRole] < ROLE_RANK[actorRole]
 }
 
 /**
@@ -102,8 +118,30 @@ export function parsePermissions(values: readonly string[]): Permission[] {
 }
 
 /**
+ * Oturumun etkin atölyesi için ekip izinleri. Ekibin kaynağı KENDİ atölyesidir
+ * (`team.workshopId`); `User.workshopId` yalnız son etkin atölye aynasıdır.
+ *
+ * - ekip yok → null (statik rol matrisi)
+ * - ekip etkin atölyeye aitse → listedeki izinler olduğu gibi
+ * - ekip başka atölyeye aitse (şube oturumu) → YALNIZ KISITLAR: liste ∩
+ *   `ROLE_PERMISSIONS[effectiveRole]`; böylece ev ekibi şubede rolün izin
+ *   matrisini asla genişletemez. Sahip için null (tam yetki zaten `actorCan`'da).
+ */
+export function resolveTeamPermissions(
+  team: { workshopId: string; permissions: readonly string[] } | null | undefined,
+  effectiveWorkshopId: string,
+  effectiveRole: UserRole,
+): Permission[] | null {
+  if (!team) return null
+  const listed = parsePermissions(team.permissions)
+  if (team.workshopId === effectiveWorkshopId) return listed
+  if (effectiveRole === "owner") return null
+  return listed.filter((permission) => roleCan(effectiveRole, permission))
+}
+
+/**
  * Etkin yetki. Sahip her zaman tam yetkilidir. Ekip atanmışsa listedeki kutular
- * geçerlidir; ekip yoksa statik rol matrisi (mevcut atölyeler) geçerlidir.
+ * geçerlidir (`resolveTeamPermissions` — başka atölyeden taşınan ekip yalnız kısıtlar); ekip yoksa statik rol matrisi (mevcut atölyeler) geçerlidir.
  */
 export function actorCan(
   actor: { role: UserRole; teamPermissions?: readonly string[] | null },

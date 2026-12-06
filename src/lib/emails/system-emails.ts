@@ -271,6 +271,159 @@ export function addonCancellationClearedEmail(p: {
   }
 }
 
+/** Destek ekibi kapalı bir şubeyi yeniden açtığında işyeri sahibine giden bilgilendirme (#1216).
+ *  Açılan şube hesabın şube hakkından bir hak kullanır. */
+export function branchReopenedEmail(p: { workshopName: string; branchName: string }): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const branch = escapeHtml(p.branchName)
+  return {
+    subject: "Şubeniz yeniden açıldı",
+    html: renderEmailLayout({
+      heading: "Şubeniz yeniden açıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> hesabınızdaki <strong>${branch}</strong> şubesi BakimX destek ekibi tarafından yeniden açıldı.</p>` +
+        `<p style="margin:0 0 12px;">Bu şube, hesabınızdaki şube haklarından birini kullanır. Plan ve şube haklarınızı dilediğiniz zaman Planlar sayfasından yönetebilirsiniz.</p>`,
+      cta: { label: "Planlara Git", url: `${appUrl()}/settings/plans` },
+      footerNote: "Bu e-postayı, iş yerinizin şube durumu değiştiği için aldınız.",
+    }),
+  }
+}
+
+/** Yönetim konsolundan bir üyeye e-posta eklendiğinde iş yeri sahiplerine giden
+ *  bilgi e-postası (#1450). Bu, doğrudan yazımın tespit kontrolüdür: e-posta
+ *  eklenen hesap şifre sıfırlamaya açılır, sahip haberdar olmalı. */
+export function memberEmailAddedBySupportEmail(p: {
+  workshopName: string
+  memberLabel: string
+  email: string
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const email = escapeHtml(p.email)
+  return {
+    subject: "Ekibinizdeki bir kullanıcıya e-posta eklendi",
+    html: renderEmailLayout({
+      heading: "Kullanıcıya e-posta eklendi",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının hesabına BakimX destek ekibi tarafından <strong>${email}</strong> e-posta adresi eklendi.</p>` +
+        `<p style="margin:0 0 12px;">Kullanıcı adıyla giriş aynen devam eder. Bu adres artık şifre sıfırlama bağlantısı alabilir ve e-posta gerektiren rollere atanabilir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/team` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
+/** Yönetim konsolundan bir üyenin e-postası değiştirildiğinde / kaldırıldığında iş
+ *  yeri sahiplerine giden bilgi e-postası (#1459). Doğrudan yazımın tespit
+ *  kontrolüdür: yeni adres hesabı şifre sıfırlamaya açar. */
+export function memberEmailUpdatedBySupportEmail(p: {
+  kind: "changed" | "removed"
+  workshopName: string
+  memberLabel: string
+  previousEmail: string
+  email?: string
+  /** Kullanıcı adı varsa giriş yolu sürer; yoksa (sahip/müdür) yeni adresle girer. */
+  hasUsername?: boolean
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const previous = escapeHtml(p.previousEmail)
+  const changed = p.kind === "changed"
+  const what = changed
+    ? `<strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının e-posta adresi BakimX destek ekibi tarafından <strong>${previous}</strong> adresinden <strong>${escapeHtml(p.email ?? "")}</strong> adresine değiştirildi.`
+    : `<strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısının <strong>${previous}</strong> e-posta adresi BakimX destek ekibi tarafından hesaptan kaldırıldı.`
+  const consequence = changed
+    ? `${
+        p.hasUsername === false
+          ? "Kullanıcı bundan sonra yeni adresle giriş yapar."
+          : "Kullanıcı adıyla giriş aynen devam eder."
+      } Yeni adres artık şifre sıfırlama bağlantısı alabilir.`
+    : "Kullanıcı bundan sonra kullanıcı adıyla giriş yapar."
+  return {
+    subject: changed
+      ? "Ekibinizdeki bir kullanıcının e-postası değiştirildi"
+      : "Ekibinizdeki bir kullanıcının e-postası kaldırıldı",
+    html: renderEmailLayout({
+      heading: changed ? "Kullanıcının e-postası değiştirildi" : "Kullanıcının e-postası kaldırıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;">${what}</p>` +
+        `<p style="margin:0 0 12px;">${consequence}</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/members-and-teams/members` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
+/** Üye KENDİ profilinden e-posta ekleyip doğruladığında iş yeri sahiplerine giden
+ *  bilgi e-postası (#1458). Adres artık şifre sıfırlamaya ve e-posta gerektiren
+ *  rollere açıktır; sahip haberdar olmalı. */
+export function memberEmailSelfAddedOwnerNoticeEmail(p: {
+  workshopName: string
+  memberLabel: string
+  email: string
+}): BuiltEmail {
+  const ws = escapeHtml(p.workshopName)
+  const member = escapeHtml(p.memberLabel)
+  const email = escapeHtml(p.email)
+  return {
+    subject: "Ekibinizdeki bir kullanıcı hesabına e-posta ekledi",
+    html: renderEmailLayout({
+      heading: "Kullanıcı e-posta adresini ekledi",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">Merhaba,</p>` +
+        `<p style="margin:0 0 12px;"><strong>${ws}</strong> iş yerinizdeki <strong>${member}</strong> kullanıcısı kendi hesabına <strong>${email}</strong> e-posta adresini ekledi ve doğruladı.</p>` +
+        `<p style="margin:0 0 12px;">Kullanıcı adıyla giriş aynen devam eder. Bu adres artık şifre sıfırlama bağlantısı alabilir ve e-posta gerektiren rollere atanabilir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu değişiklik bilginiz dışındaysa Üyeler sayfasından kullanıcının e-postasını kaldırabilir ya da hey@bakimx.com adresinden bize ulaşabilirsiniz.</p>`,
+      cta: { label: "Ekibi Görüntüle", url: `${appUrl()}/settings/members-and-teams/members` },
+      footerNote: "Bu e-postayı, iş yerinizin sahibi olarak ekip hesaplarındaki değişiklikler için aldınız.",
+    }),
+  }
+}
+
+/**
+ * Üyenin ESKİ adresine giden bildirim (#1448, #1456): adres değiştirildi ya da
+ * hesaptan kaldırıldı. Ele geçirme girişiminin tespit kontrolüdür — üye
+ * habersiz kalmasın. Yeni adres BİLEREK yazılmaz.
+ */
+export function memberEmailChangedNoticeEmail(p: {
+  kind: "changed" | "removed"
+  workshopName: string
+  firstName?: string
+  /** Değişikliği kim yaptı? Konsol yolunda BakimX destek ekibi (#1459); varsayılan kiracı. */
+  initiatedBy?: "tenant" | "support"
+}): BuiltEmail {
+  const support = p.initiatedBy === "support"
+  const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
+  const ws = escapeHtml(p.workshopName)
+  const changed = p.kind === "changed"
+  const by = support ? " BakimX destek ekibi tarafından" : ""
+  const what = changed
+    ? `<strong>${ws}</strong> iş yerindeki BakimX hesabınızın e-posta adresi${by} değiştirildi. Bu adres artık hesabınıza bağlı değil.`
+    : `<strong>${ws}</strong> iş yerindeki BakimX hesabınızdan bu e-posta adresi${by} kaldırıldı. Bu adres artık hesabınıza bağlı değil; girişte kullanıcı adınızı kullanırsınız.`
+  return {
+    subject: changed
+      ? "BakimX — hesabınızın e-posta adresi değiştirildi"
+      : "BakimX — e-posta adresiniz hesabınızdan kaldırıldı",
+    html: renderEmailLayout({
+      heading: changed ? "E-posta adresiniz değiştirildi" : "E-posta adresiniz kaldırıldı",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">${greeting}</p>` +
+        `<p style="margin:0 0 12px;">${what}</p>` +
+        `<p style="margin:0 0 12px;">${
+          support
+            ? "Bu değişikliği siz istemediyseniz hemen hey@bakimx.com adresinden bize ulaşın."
+            : "Bu değişikliği siz istemediyseniz iş yerinizin yöneticisiyle hemen iletişime geçin."
+        }</p>`,
+      footerNote: "Bu e-postayı, adresiniz bir BakimX hesabından çıkarıldığı için aldınız.",
+    }),
+  }
+}
+
 export function passwordResetEmail(p: { resetUrl: string; firstName?: string }): BuiltEmail {
   const name = escapeHtml(p.firstName || "Yetkili")
   return {
@@ -303,6 +456,58 @@ export function verifyEmailEmail(p: { verifyUrl: string; firstName?: string }): 
         `<p style="margin:0 0 12px;color:#64748b;">Bu talebi siz yapmadıysanız bu e-postayı yok sayabilirsiniz.</p>`,
       cta: { label: "E-postamı Doğrula ve Denemeyi Başlat", url: p.verifyUrl },
       footerNote: "Bu e-postayı, BakimX'e iş yeri kaydı başlattığınız için aldınız.",
+    }),
+  }
+}
+
+/** Atölye sahibinin kullanıcı adıyla açılmış üyeye eklediği adresin doğrulaması
+ *  (#1447). Adres, üye bağlantıya tıklayana kadar hesaba BAĞLANMAZ. */
+export function memberEmailVerificationEmail(p: {
+  verifyUrl: string
+  firstName?: string
+  workshopName: string
+  /** Hesapta zaten bir adres var ve bu adresle değişecek (#1448). */
+  replacesEmail?: boolean
+  /** #1449: kullanıcı adresi kendi profilinden eklediyse `"self"`; varsayılan iş yeri. */
+  initiatedBy?: "workshop" | "self"
+}): BuiltEmail {
+  const greeting = p.firstName ? `Merhaba ${escapeHtml(p.firstName)},` : "Merhaba,"
+  const ws = escapeHtml(p.workshopName)
+  const self = p.initiatedBy === "self"
+  const change = p.replacesEmail === true
+  // 2×2 metin: ekleme/değiştirme (#1448) × iş yeri/kullanıcının kendisi (#1449).
+  // Kendi adresini değiştirme bugün akışta yok (#1449 e-postası olan hesapta
+  // self-servisi kapatır); metin yine de tutarlı kalsın.
+  const verifyHint = "Adresin size ait olduğunu doğrulamak için aşağıdaki butona tıklayın."
+  const intro = change
+    ? self
+      ? `<strong>${ws}</strong> iş yerindeki BakimX hesabınızın e-posta adresini bu adresle değiştirmek istediniz. ${verifyHint}`
+      : `<strong>${ws}</strong> BakimX hesabınızın e-posta adresini bu adresle değiştirmek istiyor. ${verifyHint}`
+    : self
+      ? `<strong>${ws}</strong> iş yerindeki BakimX kullanıcı hesabınıza bu e-posta adresini eklemek istediniz. ${verifyHint}`
+      : `<strong>${ws}</strong> bu e-posta adresini BakimX'teki kullanıcı hesabınıza eklemek istiyor. ${verifyHint}`
+  const effect = change
+    ? "Doğruladığınızda girişte ve şifre yenilemede bu adres kullanılır; eski adresiniz hesaptan çıkar."
+    : `Doğrulamadan sonra şifrenizi unutursanız "Şifremi unuttum" ile bu adrese yenileme bağlantısı alabilirsiniz. Kullanıcı adınızla girişiniz aynen devam eder.`
+  const footerNote = change
+    ? self
+      ? "Bu e-postayı, bir BakimX kullanıcısı bu adresi kendi hesabına bağlamak istediği için aldınız."
+      : "Bu e-postayı, bir BakimX iş yeri bu adresi ekip üyesi hesabına bağlamak istediği için aldınız."
+    : self
+      ? "Bu e-postayı, bir BakimX kullanıcısı bu adresi kendi hesabına eklemek istediği için aldınız."
+      : "Bu e-postayı, bir BakimX iş yeri bu adresi ekip üyesi hesabına eklemek istediği için aldınız."
+  return {
+    subject: "BakimX — e-posta adresinizi doğrulayın",
+    html: renderEmailLayout({
+      heading: "E-posta adresinizi doğrulayın",
+      bodyHtml:
+        `<p style="margin:0 0 12px;">${greeting}</p>` +
+        `<p style="margin:0 0 12px;">${intro}</p>` +
+        `<p style="margin:0 0 12px;">${effect}</p>` +
+        `<p style="margin:0 0 12px;">Bu bağlantı <strong>7 gün</strong> geçerlidir.</p>` +
+        `<p style="margin:0 0 12px;color:#64748b;">Bu talebi siz yapmadıysanız bu e-postayı yok sayabilirsiniz; adres hesaba bağlanmaz.</p>`,
+      cta: { label: "E-postamı Doğrula", url: p.verifyUrl },
+      footerNote,
     }),
   }
 }

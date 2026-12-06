@@ -17,6 +17,8 @@ import {
   isTechnicianRestrictedRole,
   isRouteAllowedForTechnician,
 } from "@/lib/technician-route-access"
+import { actionAwareRedirect, technicianRedirect } from "@/lib/technician-redirect"
+import { apiRequestHeaders, forwardedRequestHeaders } from "@/lib/technician-route-gate"
 import type { NextRequest } from "next/server"
 
 // Two subdomains, one container (nginx preserves Host):
@@ -106,8 +108,30 @@ function clearBounceIfPresent(request: NextRequest, response: NextResponse): Nex
   return response
 }
 
+/**
+ * İstek yolunu sunucu bileşenlerine iletir (#1490): `(app)/layout.tsx` çerezdeki
+ * bayat rol yerine veritabanı rolüyle teknisyen kapısını uygular. Başlık her
+ * seferinde üzerine yazılır — istemci kaynaklı değer asla geçmez.
+ */
+function nextWithPathname(request: NextRequest): NextResponse {
+  return NextResponse.next({
+    request: { headers: forwardedRequestHeaders(request.headers, request.nextUrl.pathname) },
+  })
+}
+
+/**
+ * `/api` istekleri: sayfa yol başlığı route handler'lara ulaşmaz; API yolu başlığı her
+ * seferinde ezilir (#1497) — `requireIdentity` veritabanı rolüyle teknisyen kapısını uygular.
+ * Rol kararı burada verilmez: çerezdeki rol 7 gün bayat kalabilir.
+ */
+function nextForApi(request: NextRequest): NextResponse {
+  return NextResponse.next({
+    request: { headers: apiRequestHeaders(request.headers, request.nextUrl.pathname) },
+  })
+}
+
 function continueToApp(request: NextRequest): NextResponse {
-  return clearBounceIfPresent(request, NextResponse.next())
+  return clearBounceIfPresent(request, nextWithPathname(request))
 }
 
 export async function middleware(request: NextRequest) {
@@ -121,7 +145,7 @@ export async function middleware(request: NextRequest) {
 
   // ---- API: host-agnostic ----
   if (pathname.startsWith("/api/")) {
-    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return NextResponse.next()
+    if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return nextForApi(request)
     if (PROTECTED_API_PREFIX.some((p) => pathname.startsWith(p))) {
       const session = await getSession()
       if (!session?.userId) return NextResponse.json({ error: "Yetkisiz erişim" }, { status: 401 })
@@ -129,7 +153,7 @@ export async function middleware(request: NextRequest) {
         return NextResponse.json({ error: "Satış hesabı iş yeri API'lerine erişemez" }, { status: 403 })
       }
     }
-    return NextResponse.next()
+    return nextForApi(request)
   }
 
   // ---- SINGLE-HOST (local dev + app-dev): path-based auth, clean URLs, no host split ----
@@ -144,25 +168,25 @@ export async function middleware(request: NextRequest) {
       if (pathname === "/login") {
         const session = await getSession()
         if (session?.userId) {
-          if (isForcedLogout(request)) return clearSession(NextResponse.next())
+          if (isForcedLogout(request)) return clearSession(nextWithPathname(request))
           const loginTarget = getAppHomeRoute(session.role, session.surface)
           return guardBounce(request, new URL(loginTarget, request.url))
         }
       }
-      return clearBounceIfPresent(request, NextResponse.next())
+      return clearBounceIfPresent(request, nextWithPathname(request))
     }
     const session = await getSession()
     if (!session?.userId) {
       const loginUrl = new URL("/login", request.url)
       loginUrl.searchParams.set("redirect", pathname)
-      return NextResponse.redirect(loginUrl)
+      return actionAwareRedirect(request, loginUrl)
     }
     if (session.surface === "sales" && !isRouteAllowedForSalesSurface(pathname)) {
       return NextResponse.redirect(new URL("/admin/sales", request.url))
     }
     // BAK-106: usta/cirak/staff deny-by-default — izin listesi dışı /technician'a yönlenir.
     if (session.surface !== "sales" && isTechnicianRestrictedRole(session.role) && !isRouteAllowedForTechnician(pathname)) {
-      return NextResponse.redirect(new URL("/technician", request.url))
+      return technicianRedirect(request, new URL("/technician", request.url).toString())
     }
     return continueToApp(request)
   }
@@ -196,14 +220,16 @@ export async function middleware(request: NextRequest) {
     const session = await getSession()
     if (!session?.userId) {
       const target = encodeURIComponent(`${APP_ORIGIN}${pathname}${search}`)
-      return NextResponse.redirect(`${LANDING_ORIGIN}/login?redirect=${target}`)
+      return actionAwareRedirect(request, `${LANDING_ORIGIN}/login?redirect=${target}`, {
+        externalOrigin: LANDING_ORIGIN,
+      })
     }
     if (session.surface === "sales" && !isRouteAllowedForSalesSurface(pathname)) {
       return NextResponse.redirect(`${APP_ORIGIN}/admin/sales`)
     }
     // BAK-106: usta/cirak/staff deny-by-default
     if (session.surface !== "sales" && isTechnicianRestrictedRole(session.role) && !isRouteAllowedForTechnician(pathname)) {
-      return NextResponse.redirect(`${APP_ORIGIN}/technician`)
+      return technicianRedirect(request, `${APP_ORIGIN}/technician`)
     }
     return continueToApp(request)
   }
@@ -213,12 +239,12 @@ export async function middleware(request: NextRequest) {
     if (pathname === "/login") {
       const session = await getSession()
       if (session?.userId) {
-        if (isForcedLogout(request)) return clearSession(NextResponse.next())
+        if (isForcedLogout(request)) return clearSession(nextWithPathname(request))
         const loginTarget = getAppHomeRoute(session.role, session.surface)
         return guardBounce(request, `${APP_ORIGIN}${loginTarget}`)
       }
     }
-    return clearBounceIfPresent(request, NextResponse.next())
+    return clearBounceIfPresent(request, nextWithPathname(request))
   }
   // app path requested on the landing host → move it to the app host
   if (isKnownAppPath(pathname)) {
@@ -226,7 +252,7 @@ export async function middleware(request: NextRequest) {
   }
   // #1158: unknown path → Next renders not-found.tsx with HTTP 404 (no redirect
   // chain to /login, which Google reported as Soft 404 / redirected page).
-  return NextResponse.next()
+  return nextWithPathname(request)
 }
 
 export const config = {

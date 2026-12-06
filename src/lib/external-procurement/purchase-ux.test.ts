@@ -41,6 +41,7 @@ describe("GetirBakım explicit purchase UX", () => {
     expect(route).toContain('requireWritableWorkshop("parts.purchase")')
     expect(route).toContain('assertFeature(workshop, "procurement")')
     expect(route).toContain("serviceOrder: { workshopId: workshop.id }")
+    expect(route).toMatch(/provider\.quoteOrder\(\[[^\]]*\], workshop\.id\)/)
     expect(service).toContain("item.partId !== null")
     expect(service).not.toMatch(/partStockItem\.(update|create)|stockMovement\.(update|create)/)
   })

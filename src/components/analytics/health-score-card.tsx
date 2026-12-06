@@ -82,9 +82,12 @@ function MetricCard({ label, value, icon: Icon, href, subtitle }: MetricCardProp
   return <HighlightCard label={label} value={value} accessory={<Icon />} description={subtitle} href={href} />
 }
 
-export function HealthMetricCards({ health }: { health: OperationsHealth }) {
+export function HealthMetricCards({ health, canCashbox }: { health: OperationsHealth; canCashbox: boolean }) {
+  const gridClass = canCashbox
+    ? "grid grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3"
+    : "grid grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-3"
   return (
-    <div className="grid grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+    <div className={gridClass}>
       <MetricCard
         label="Aktif Araç Kabul"
         value={health.activeJobs}
@@ -110,13 +113,15 @@ export function HealthMetricCards({ health }: { health: OperationsHealth }) {
         icon={AlertTriangle}
         href="/parts"
       />
-      <MetricCard
-        label="Açık Alacak"
-        value={health.unpaidWorkOrders}
-        icon={Wallet}
-        href="/reports/collections"
-        subtitle={health.openReceivables > 0 ? "Ödenmemiş araç kabulü" : undefined}
-      />
+      {canCashbox && (
+        <MetricCard
+          label="Açık Alacak"
+          value={health.unpaidWorkOrders}
+          icon={Wallet}
+          href="/reports/collections"
+          subtitle={health.openReceivables > 0 ? "Ödenmemiş araç kabulü" : undefined}
+        />
+      )}
     </div>
   )
 }

@@ -94,6 +94,7 @@ export function CustomerDetail({
   collections = [],
   showEditInitially = false,
   canMerge = false,
+  canCashbox = false,
 }: {
   customer: CustomerDetailData
   vehicles: Vehicle[]
@@ -103,6 +104,8 @@ export function CustomerDetail({
   showEditInitially?: boolean
   /** `records.manage`: ⋯ menüsünde "Başka müşteriyle birleştir" (#1237). */
   canMerge?: boolean
+  /** `cashbox.manage`: "Tahsilat Ekle" bağlantısı (#1488). */
+  canCashbox?: boolean
 }) {
   const [editing, setEditing] = useState<boolean>(!!showEditInitially)
   const [merging, setMerging] = useState(false)
@@ -212,7 +215,7 @@ export function CustomerDetail({
 
       <div className="grid grid-cols-1 gap-7 lg:grid-cols-3 lg:gap-x-6">
         <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
-          <BalancePanel balance={balance} totalPaid={totalPaidFromCollections} customerId={customer.id} />
+          <BalancePanel balance={balance} totalPaid={totalPaidFromCollections} customerId={customer.id} canCashbox={canCashbox} />
 
           <DetailPanel
             title="Araçlar"
@@ -443,15 +446,17 @@ export function CustomerDetail({
   )
 }
 
-function BalancePanel({ balance, totalPaid, customerId }: { balance: ReturnType<typeof summarizeCustomerOrders>; totalPaid: number; customerId: string }) {
+function BalancePanel({ balance, totalPaid, customerId, canCashbox }: { balance: ReturnType<typeof summarizeCustomerOrders>; totalPaid: number; customerId: string; canCashbox: boolean }) {
   const actualRemaining = Math.max(0, balance.grandTotal - totalPaid)
   return (
     <DetailPanel
       title="Bakiye Özeti"
       aside={
-        <DetailPanelLink href={`/cashbox/payments/new?customerId=${customerId}`} icon={Plus}>
-          Tahsilat Ekle
-        </DetailPanelLink>
+        canCashbox ? (
+          <DetailPanelLink href={`/cashbox/payments/new?customerId=${customerId}`} icon={Plus}>
+            Tahsilat Ekle
+          </DetailPanelLink>
+        ) : undefined
       }
     >
       <DetailField label="Araç Kabul">{balance.ordersCount}</DetailField>
@@ -461,7 +466,9 @@ function BalancePanel({ balance, totalPaid, customerId }: { balance: ReturnType<
         <span className={actualRemaining > 0 ? "text-destructive-strong" : undefined}>{formatTRY(actualRemaining)}</span>
       </DetailField>
       {/* Başlıkta iki bağlantı telefonda sığmıyor (dokunma katmanları çakışırdı): liste kartın son satırı. */}
-      <DetailItem href="/customers/balances" title="Bakiye listesi" sub="Tüm müşterilerin açık bakiyeleri" />
+      {canCashbox && (
+        <DetailItem href="/customers/balances" title="Bakiye listesi" sub="Tüm müşterilerin açık bakiyeleri" />
+      )}
     </DetailPanel>
   )
 }

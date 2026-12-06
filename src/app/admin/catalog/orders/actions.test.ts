@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test"
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { installTransparentMock } from "@/lib/testing/transparent-mock"
 
 /**
  * BAK-60 — sevkiyatın stok ve denetim sözleşmesi.
@@ -33,13 +34,19 @@ let orderExists = true
 let statusWrites: { to: string }[] = []
 let auditRows: Record<string, unknown>[] = []
 
-mock.module("@/lib/admin", () => ({
-  requireAdminCapability: async (capability: string) => {
-    // Layout guard'ı action'lara miras kalmıyor; kapı burada olmalı.
-    expect(capability).toBe("manageCatalog")
-    return { user: { id: "admin-1" }, adminRole: "founder" }
+// Şeffaf (#1507): ham kısmi sahte modülün dışa aktarım adlarını kalıcı olarak daraltıyordu.
+await installTransparentMock(
+  mock,
+  "@/lib/admin",
+  {
+    requireAdminCapability: async (capability: string) => {
+      // Layout guard'ı action'lara miras kalmıyor; kapı burada olmalı.
+      expect(capability).toBe("manageCatalog")
+      return { user: { id: "admin-1" }, adminRole: "founder" }
+    },
   },
-}))
+  { beforeEach, afterAll },
+)
 
 mock.module("next/cache", () => ({ revalidatePath: () => {} }))
 

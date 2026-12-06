@@ -6,6 +6,7 @@ import {
   AccountDeactivatedError,
   InternalWorkshopAccessError,
   PasswordChangeRequiredError,
+  TechnicianApiForbiddenError,
   UnauthenticatedError,
 } from "@/lib/auth-errors"
 import { WorkshopQuotaExceededError } from "@/lib/rapidapi-quota"
@@ -56,7 +57,8 @@ export function gateErrorResponse(err: unknown): NextResponse | null {
   if (
     err instanceof AccountDeactivatedError ||
     err instanceof PasswordChangeRequiredError ||
-    err instanceof InternalWorkshopAccessError
+    err instanceof InternalWorkshopAccessError ||
+    err instanceof TechnicianApiForbiddenError
   ) {
     return NextResponse.json({ error: err.message, code: err.code }, { status: 403 })
   }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   GETIRBAKIM_CACHE_MAX_ENTRIES,
+  GETIRBAKIM_CACHE_MAX_ENTRIES_PER_WORKSHOP,
   GETIRBAKIM_CACHE_TTL_MS,
   getirbakimCacheKey,
   readGetirbakimCache,
@@ -89,5 +90,17 @@ describe("cache okuma/yazma", () => {
     }
     writeGetirbakimCache("k5", [PRODUCT], now)
     expect(readGetirbakimCache("k0", now + 1)).toEqual([PRODUCT])
+  })
+
+  test("atölye başına sınır: çok yazan atölye yalnız kendi en eski girişini atar (#1347)", () => {
+    const now = 1_000_000
+    const other = getirbakimCacheKey({ workshopId: "cmworkshop0000000000000b", q: "balata", limit: 10 })
+    writeGetirbakimCache(other, [PRODUCT], now)
+    for (let i = 0; i <= GETIRBAKIM_CACHE_MAX_ENTRIES_PER_WORKSHOP; i += 1) {
+      writeGetirbakimCache(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: `q${i}`, limit: 10 }), [PRODUCT], now)
+    }
+    expect(readGetirbakimCache(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "q0", limit: 10 }), now + 1)).toBeNull()
+    expect(readGetirbakimCache(getirbakimCacheKey({ workshopId: WORKSHOP_ID, q: "q1", limit: 10 }), now + 1)).toEqual([PRODUCT])
+    expect(readGetirbakimCache(other, now + 1)).toEqual([PRODUCT])
   })
 })

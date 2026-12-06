@@ -87,6 +87,38 @@ export async function ensureMembership(input: {
   })
 }
 
+type MembershipDb = Prisma.TransactionClient | typeof prisma
+
+/**
+ * #1443: `User.role` bir atölyedeki rolü değiştirdiğinde o atölyenin üyeliği de
+ * aynı işlemde güncellenir; yoksa şube geçişi (`activateWorkshopForUser`) bayat
+ * üyelik rolünü `User.role`'e geri yazıp düşürülmüş yetkiyi geri getirir.
+ * `updateMany`: satır yoksa no-op (üyelik yalnız şube akışlarında yaratılır,
+ * `ensureMembership`; burada yaratmak yetki üretmek olurdu) ve her zaman
+ * `workshopId` ile kapsamlıdır.
+ */
+export async function syncMembershipRole(
+  db: MembershipDb,
+  input: { userId: string; workshopId: string; role: UserRole }
+) {
+  await db.workshopMembership.updateMany({
+    where: { userId: input.userId, workshopId: input.workshopId },
+    data: { role: input.role },
+  })
+}
+
+/** Üyeliğin `isActive`'ini `User.isActive` değişimiyle aynı işlemde eşitler (#1443). */
+export async function syncMembershipActive(
+  db: MembershipDb,
+  input: { userIds: string[]; workshopId: string; isActive: boolean }
+) {
+  if (input.userIds.length === 0) return
+  await db.workshopMembership.updateMany({
+    where: { userId: { in: input.userIds }, workshopId: input.workshopId },
+    data: { isActive: input.isActive },
+  })
+}
+
 /** Upsert membership and mirror User.workshopId/role (last-active). */
 export async function activateWorkshopForUser(input: {
   userId: string

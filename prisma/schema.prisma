@@ -432,6 +432,10 @@ model User {
   auditLogs                     AuditLog[]
   sentInvites                   Invite[]                    @relation("InviteCreatedBy")
   passwordResets                PasswordResetToken[]
+  /// #1447: Sahibin eklediği, henüz doğrulanmamış e-posta (en fazla bir tane).
+  emailVerification             MemberEmailVerification?
+  /// #1484: Bu kullanıcının BAŞKASI için açtığı bekleyen e-posta doğrulamaları.
+  requestedEmailVerifications   MemberEmailVerification[]   @relation("MemberEmailVerificationRequestedBy")
   deletedPhotos                 VehiclePhoto[]              @relation("VehiclePhotoDeletedBy")
   deletedChecklistItems         ChecklistItem[]             @relation("ChecklistItemDeletedBy")
   platformAdmin                 PlatformAdmin?              @relation("PlatformAdminUser")
@@ -518,6 +522,40 @@ enum InviteStatus {
   accepted
   revoked
   expired
+}
+
+/// #1447: Kullanıcı adıyla açılmış üyeye eklenen e-postanın doğrulaması.
+///
+/// Doğrulanmamış adres `User.email`'e YAZILMAZ — giriş, şifre sıfırlama ve rol
+/// kuralı yalnız doğrulanmış adresi görür. Bağlantıya tıklanınca adres
+/// `User.email`'e taşınır ve satır silinir. Kiracı sınırı `user.workshopId`
+/// üzerinden gelir (ayrı `workshopId` kolonu yok). Bekleyen adres hiçbir şeyi
+/// rezerve etmez: `email` bilerek tekil değil, tekillik istekte ve doğrulamada
+/// (`User.email` @unique) denetlenir.
+model MemberEmailVerification {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email         String
+  /// İstek anındaki `User.email` — doğrulamada karşılaştır-ve-yaz (CAS) için.
+  previousEmail String?
+  /// sha256(token) hex; ham token yalnız e-postadaki bağlantıda durur.
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  /// Son BAŞARILI gönderim. Gönderim başarısızsa NULL kalır — yeniden gönderim
+  /// bekleme süresine takılmaz.
+  lastSentAt    DateTime?
+  /// İstek kullanıcının kendi profilinden geldi (#1449); onayda sahip bildirimi (#1458).
+  selfInitiated Boolean   @default(false)
+  /// #1484: İsteği açan kişi. Onayda rütbe/yetki yeniden denetlenir; NULL (eski
+  /// satır ya da silinmiş kullanıcı) kendi başlattığı olmayan satırda fail-closed.
+  requestedById String?
+  requestedBy   User?     @relation("MemberEmailVerificationRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([email])
+  @@index([requestedById])
 }
 
 model PasswordResetToken {
@@ -2803,6 +2841,9 @@ model VehicleModel {
   brandId  Int           @map("brand_id")
   brand    VehicleBrand  @relation(fields: [brandId], references: [id])
   types    VehicleType[]
+  /// Katlanmış arama anahtarı (#1343). Uygulama YAZMAZ: `vehicle_models_set_search_key`
+  /// tetikleyicisi her INSERT/UPDATE'te `name`den hesaplar.
+  searchKey String       @default("") @map("search_key")
 
   @@index([brandId])
   @@index([brandId, name])
