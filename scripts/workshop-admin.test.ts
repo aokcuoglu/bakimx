@@ -265,7 +265,7 @@ describe("reopen-branch (#1216)", () => {
     expect(formatReopenBranchLines(ok, { branchId: "b1", apply: false, restoreAccess: true })).toEqual([
       "KURU ÇALIŞTIRMA (yazılmadı): b1 | Kadıköy · hesap acc",
       "Şube hakkı: 1/2 → 2/2",
-      "Geri açılacak: 2 üyelik, 1 kullanıcı, 1 taşınan kullanıcı, 3 bağ",
+      "Geri açılacak: 2 üyelik, 1 kullanıcı, 1 ana şubesine dönen kullanıcı, 3 ekip/personel bağı",
       "Sahip erişimi: 1 sahip",
       "Uygulamak için --apply ekleyin.",
       "İş yeri sahibine bildirim gönderilmedi; göndermek için --notify ekleyin.",
@@ -277,7 +277,7 @@ describe("reopen-branch (#1216)", () => {
     expect(lines[0]).toBe("✅ Şube yeniden açıldı: b1 | Kadıköy · hesap acc")
     expect(
       formatReopenBranchLines(ok, { branchId: "b1", apply: true, restoreAccess: true })
-    ).toContain("Geri açıldı: 2 üyelik, 1 kullanıcı, 1 taşınan kullanıcı, 3 bağ")
+    ).toContain("Geri açıldı: 2 üyelik, 1 kullanıcı, 1 ana şubesine dönen kullanıcı, 3 ekip/personel bağı")
     expect(lines).toContain("Geri açma kapalı (--no-restore): yalnız sahip erişimi")
     expect(lines).toContain("UYARI: hesapta aktif sahip yok; şubeye erişecek kimse kalmaz.")
     expect(lines).toContain("Denetim kaydı: branch_reopened (source: cli)")

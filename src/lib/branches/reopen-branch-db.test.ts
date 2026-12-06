@@ -40,6 +40,7 @@ let audits: A[] = []
 let teams: T[] = []
 let technicians: T[] = []
 let ops: string[] = []
+let beforeUserWrite: ((id: string, data: Partial<U>) => void) | null = null
 
 type IdFilter = string | { in?: string[] } | undefined
 const matchId = (value: string, f: IdFilter) => f === undefined || (typeof f === "string" ? value === f : !f.in || f.in.includes(value))
@@ -138,6 +139,7 @@ const db = {
     count: async ({ where }: { where: UserWhere }) => users.filter((u) => matchUser(u, where)).length,
     updateMany: async ({ where, data }: { where: UserWhere; data: Partial<U> }) => {
       ops.push(`write:user.updateMany:${typeof where.id === "string" ? where.id : where.id?.in?.join(",")}:${Object.keys(data).join("+")}`)
+      if (typeof where.id === "string") beforeUserWrite?.(where.id, data)
       const hit = users.filter((u) => matchUser(u, where))
       for (const u of hit) Object.assign(u, data)
       return { count: hit.length }
@@ -241,6 +243,7 @@ beforeEach(() => {
     { id: "tech-b2", workshopId: "b2" },
   ]
   ops = []
+  beforeUserWrite = null
 })
 
 const reopen = (branchId = "b1", restoreAccess = true) =>
@@ -324,9 +327,9 @@ describe("reopenBranchTx", () => {
   })
 
   test("ev atölyesi başka yere geçmiş taşınan kullanıcıya dokunulmaz, atlama denetime yazılır", async () => {
-    users.find((x) => x.id === "u-moved")!.workshopId = "elsewhere"
+    users.find((x) => x.id === "u-moved")!.workshopId = "acc"
     await reopen()
-    expect(users.find((x) => x.id === "u-moved")?.workshopId).toBe("elsewhere")
+    expect(users.find((x) => x.id === "u-moved")?.workshopId).toBe("acc")
     expect(ops.join("|")).not.toContain("u-moved")
     const meta = JSON.parse(audits.find((a) => a.action === "branch_reopened")?.metadataJson as string)
     expect(meta.skippedRestores).toEqual([{ userId: "u-moved", kind: "home", reason: "moved" }])
@@ -452,7 +455,7 @@ describe("kapanışta silinen bağların ve ev atölyesinin geri verilmesi (#151
   test("taşınan kullanıcı eve döner: ev atölyesi, üyelik rolü, ekip ve personel bağı", async () => {
     const res = await reopen()
     expect(user("u-home")).toMatchObject({ workshopId: "b1", role: "usta", teamId: "t1", technicianId: "tech1" })
-    expect(res.ok && res.reactivated).toMatchObject({ homes: 1, links: 2 })
+    expect(res.ok && res.reactivated).toMatchObject({ homes: 1, links: 3 })
     expect(meta()).toMatchObject({
       restoredHomeUsers: [{ userId: "u-home", fromWorkshopId: "b2", role: "usta" }],
       restoredLinks: [
@@ -520,6 +523,45 @@ describe("kapanışta silinen bağların ve ev atölyesinin geri verilmesi (#151
     expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "home", reason: "no_branch_membership" })
   })
 
+  test("yarış: ana şube yazımı sıfır satır etkilerse kullanıcı değişmez, bağları da atlanır", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-home" && data.workshopId === "b1") user("u-home").workshopId = "elsewhere"
+    }
+    const res = await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "elsewhere", role: "staff", teamId: null, technicianId: null })
+    expect(res.ok && res.reactivated.homes).toBe(0)
+    const m = meta()
+    expect(m.restoredHomeUsers).toEqual([])
+    expect(m.restoredLinks).toEqual([{ userId: "u-away", teamId: "t1" }])
+    expect(m.skippedRestores).toEqual(
+      expect.arrayContaining([
+        { userId: "u-home", kind: "home", reason: "raced" },
+        { userId: "u-home", kind: "team", reason: "home_not_restored" },
+        { userId: "u-home", kind: "technician", reason: "home_not_restored" },
+      ]),
+    )
+  })
+
+  test("yarış: personel bağı edinen kullanıcının ana şubesi taşınmaz (technicianId koruması)", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-home" && data.workshopId === "b1") user("u-home").technicianId = "tech-b2"
+    }
+    await reopen()
+    expect(user("u-home")).toMatchObject({ workshopId: "b2", technicianId: "tech-b2", teamId: null })
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-home", kind: "home", reason: "raced" })
+    expect(meta().restoredHomeUsers).toEqual([])
+  })
+
+  test("yarış: clearedLinks kullanıcısının ekip yazımı sıfır satır etkilerse değişmez", async () => {
+    beforeUserWrite = (id, data) => {
+      if (id === "u-away" && data.teamId === "t1") user("u-away").teamId = "t-b2"
+    }
+    await reopen()
+    expect(user("u-away").teamId).toBe("t-b2")
+    expect(meta().skippedRestores).toContainEqual({ userId: "u-away", kind: "team", reason: "raced" })
+    expect(meta().restoredLinks).toEqual([{ userId: "u-home", teamId: "t1", technicianId: "tech1" }])
+  })
+
   test("restoreAccess kapalı: ev atölyesi ve bağlara yazılmaz", async () => {
     await reopen("b1", false)
     expect(user("u-home")).toMatchObject({ workshopId: "b2", teamId: null })
@@ -534,7 +576,7 @@ describe("kapanışta silinen bağların ve ev atölyesinin geri verilmesi (#151
 
   test("önizleme taşınan kullanıcı ve bağ sayısını gösterir, yazmaz", async () => {
     const preview = await getBranchReopenPreview("b1")
-    expect(preview?.restorable).toEqual({ memberships: 2, users: 2, homes: 1, links: 2 })
+    expect(preview?.restorable).toEqual({ memberships: 2, users: 2, homes: 1, links: 3 })
     expect(writes()).toEqual([])
   })
 })

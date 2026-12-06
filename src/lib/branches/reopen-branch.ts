@@ -168,6 +168,11 @@ export type BranchReopenRestorePlan = {
   skipped: { userId: string; kind: BranchReopenSkipKind; reason: string }[]
 }
 
+/** Tek tek bağ sayısı: ekip ve personel ayrı sayılır (kullanıcı sayısı değil). */
+export function countRestoredLinks(links: readonly { teamId?: string; technicianId?: string }[]): number {
+  return links.reduce((n, l) => n + (l.teamId ? 1 : 0) + (l.technicianId ? 1 : 0), 0)
+}
+
 /**
  * Yeniden açmada geri gelecek kayıtları seçer (#1511). Saf kod. Denetim kimlikleri yalnız
  * ADAYDIR: her biri mevcut satır durumuna karşı doğrulanır (hesap sınırı, şube sahipliği,
@@ -208,19 +213,21 @@ export function planBranchReopenRestores(input: BranchReopenRestoreInput): Branc
     const user = usersById.get(entry.userId)
     const reason = !user
       ? "missing_user"
-      : !user.isActive
-        ? "inactive"
-        : user.username != null
-          ? "username_user"
-          : user.workshopId !== entry.workshopId
-            ? "moved"
-            : !accountIds.has(entry.workshopId) || entry.workshopId === input.branchId
-              ? "foreign_workshop"
-              : !roleByUser.has(entry.userId)
-                ? "no_branch_membership"
-                : user.technicianId != null
-                  ? "linked_elsewhere"
-                  : null
+      : !accountIds.has(entry.workshopId) || entry.workshopId === input.branchId
+        ? "foreign_workshop"
+        : !accountIds.has(user.workshopId) && user.workshopId !== entry.workshopId
+          ? "foreign_workshop"
+          : !user.isActive
+            ? "inactive"
+            : user.username != null
+              ? "username_user"
+              : user.workshopId !== entry.workshopId
+                ? "moved"
+                : !roleByUser.has(entry.userId)
+                  ? "no_branch_membership"
+                  : user.technicianId != null
+                    ? "linked_elsewhere"
+                    : null
     if (reason || !user) {
       skip(entry.userId, "home", reason ?? "missing_user")
       // Ana şube dönmediyse ekip/personel de dönmez: anlamlı olduğu oturum yok.

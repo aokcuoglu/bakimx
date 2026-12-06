@@ -8,6 +8,7 @@ import {
   BRANCH_REOPEN_ERRORS,
   evaluateBranchReopenEligibility,
   parseBranchClosedAudit,
+  countRestoredLinks,
   planBranchReopenRestores,
   type BranchClosedAudit,
   type BranchReopenReason,
@@ -280,7 +281,7 @@ export async function reopenBranchTx(tx: Db, input: ReopenBranchTxInput): Promis
       memberships: membershipIds.length,
       users: userIds.length,
       homes: restore.homes.length,
-      links: restore.links.length,
+      links: countRestoredLinks(restore.links),
     },
   }
 }
@@ -297,7 +298,7 @@ async function applyReopenRestores(
   const { branchId } = args
   const plan = planBranchReopenRestores(await readReopenRestoreState(tx, args))
   const result: BranchReopenRestorePlan = { homes: [], links: [], skipped: [...plan.skipped] }
-  const homeFrom = new Map<string, string>()
+  const restoredHomes = new Set<string>()
   const failedHomes = new Set<string>()
 
   for (const home of plan.homes) {
@@ -310,19 +311,18 @@ async function applyReopenRestores(
       result.skipped.push({ userId: home.userId, kind: "home", reason: "raced" })
     } else {
       result.homes.push(home)
-      homeFrom.set(home.userId, branchId)
+      restoredHomes.add(home.userId)
     }
   }
 
   for (const link of plan.links) {
-    const expectedHome = homeFrom.get(link.userId)
     const applied: { userId: string; teamId?: string; technicianId?: string } = { userId: link.userId }
     if (link.teamId) {
       if (failedHomes.has(link.userId)) {
         result.skipped.push({ userId: link.userId, kind: "team", reason: "home_not_restored" })
       } else {
         const { count } = await tx.user.updateMany({
-          where: { id: link.userId, teamId: null, ...(expectedHome ? { workshopId: expectedHome } : { workshopId: { in: args.accountWorkshopIds } }) },
+          where: { id: link.userId, teamId: null, workshopId: restoredHomes.has(link.userId) ? branchId : { in: args.accountWorkshopIds } },
           data: { teamId: link.teamId },
         })
         if (count === 0) result.skipped.push({ userId: link.userId, kind: "team", reason: "raced" })

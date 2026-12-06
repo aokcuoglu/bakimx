@@ -32,9 +32,9 @@ type Props = {
   activeOwners: number
 }
 
-const OWNER_ACCESS_NOTE = "İş yeri sahibinin erişimi her durumda açılır. "
 const NOTE =
-  "İptal edilen davetler geri gelmez. Başka yere geçmiş ya da koşulu tutmayan kayıtlar atlanır; nedeni denetim kaydına yazılır."
+  "İptal edilen davetler geri gelmez. Başka şubeye geçmiş ya da artık uygun olmayan kayıtlar atlanır; nedeni denetim kaydına yazılır."
+const EMPTY_NOTE = "Geri açılacak kayıt yok. İptal edilen davetler geri gelmez."
 
 export function ReopenBranchButton({ workshopId, name, slots, restorable, activeOwners }: Props) {
   const router = useRouter()
@@ -42,7 +42,12 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
   const [error, setError] = useState("")
   const [pending, startTransition] = useTransition()
   const noOwner = activeOwners === 0
-  const note = noOwner ? NOTE : OWNER_ACCESS_NOTE + NOTE
+  const counts = [
+    ["Üyelik", restorable.memberships],
+    ["Kullanıcı", restorable.users],
+    ["Ana şubesine dönecek kullanıcı", restorable.homes],
+    ["Ekip/personel bağı", restorable.links],
+  ].filter(([, n]) => (n as number) > 0)
   const hasRestorable = restorable.memberships + restorable.users + restorable.homes + restorable.links > 0
   const form = useForm<ReopenBranchInput, unknown, ReopenBranchInput>({
     resolver: typedResolver(reopenBranchSchema),
@@ -126,20 +131,23 @@ export function ReopenBranchButton({ workshopId, name, slots, restorable, active
                   render={({ field }) => (
                     <FormItem className="flex min-h-11 flex-row items-start gap-2 space-y-0 md:min-h-0">
                       <FormControl>
-                        <Checkbox checked={field.value} disabled={pending} onCheckedChange={(c) => field.onChange(c === true)} />
+                        <Checkbox className="shrink-0" checked={field.value} disabled={pending} onCheckedChange={(c) => field.onChange(c === true)} />
                       </FormControl>
-                      <FormLabel className="font-normal">
-                        Kapatmada pasiflenen üyelik ve kullanıcıları, taşınan kullanıcıların ana şubesini ve
-                        ekip/personel bağlarını geri aç ({restorable.memberships} üyelik, {restorable.users}{" "}
-                        kullanıcı, {restorable.homes} taşınan kullanıcı, {restorable.links} bağ)
-                      </FormLabel>
+                      <FormLabel className="font-normal">Kapatmada pasiflenen kayıtları geri aç</FormLabel>
                     </FormItem>
                   )}
                 />
-                <p className="text-xs text-muted-foreground">{note}</p>
+                <ul className="text-xs text-muted-foreground">
+                  {counts.map(([label, n]) => (
+                    <li key={label}>
+                      {label}: {n}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">{NOTE}</p>
               </>
             ) : (
-              <p className="text-xs text-muted-foreground">Geri açılacak kayıt yok. {note}</p>
+              <p className="text-xs text-muted-foreground">{EMPTY_NOTE}</p>
             )}
             {error && (
               <Alert variant="destructive">

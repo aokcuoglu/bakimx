@@ -165,8 +165,8 @@ describe("planBranchReopenRestores", () => {
   }
 
   test("ev atölyesi dönmeyen kullanıcının bağları da dönmez", () => {
-    homeSkip({ users: [user({ workshopId: "x" })] }, "moved")
-    expect(plan({ users: [user({ workshopId: "x" })] }).skipped.map((s) => s.reason)).toEqual([
+    homeSkip({ users: [user({ workshopId: "acc" })] }, "moved")
+    expect(plan({ users: [user({ workshopId: "acc" })] }).skipped.map((s) => s.reason)).toEqual([
       "moved",
       "home_not_restored",
       "home_not_restored",
@@ -180,6 +180,11 @@ describe("planBranchReopenRestores", () => {
     homeSkip({ accountWorkshopIds: ["acc", "b"] }, "foreign_workshop")
     homeSkip({ activeBranchMemberships: [] }, "no_branch_membership")
     homeSkip({ users: [user({ technicianId: "other" })] }, "linked_elsewhere")
+  })
+
+  test("hesap sınırı dışındaki kullanıcı yalnız foreign_workshop alır, başka olgu sızmaz", () => {
+    const p = plan({ users: [user({ workshopId: "outside", isActive: false, username: "x" })], audit: audit({ repointedUsers: [{ userId: "u1", workshopId: "outside" }] }) })
+    expect(p.skipped).toEqual([{ userId: "u1", kind: "home", reason: "foreign_workshop" }])
   })
 
   test("dolu ekip korunur, başka atölyenin ekibi bağlanmaz", () => {

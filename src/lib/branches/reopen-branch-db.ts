@@ -1,7 +1,7 @@
 import "server-only"
 import { prisma } from "@/lib/db"
 import { resolveBillingAccount } from "@/lib/billing/account"
-import { parseBranchClosedAudit, planBranchReopenRestores } from "@/lib/branches/reopen-branch"
+import { countRestoredLinks, parseBranchClosedAudit, planBranchReopenRestores } from "@/lib/branches/reopen-branch"
 import {
   activeAccountOwnerWhere,
   lastClosedAudit,
@@ -55,7 +55,7 @@ export async function getBranchReopenPreview(branchId: string): Promise<BranchRe
   )
   return {
     slots,
-    restorable: { memberships: membershipRows.length, users, homes: plan.homes.length, links: plan.links.length },
+    restorable: { memberships: membershipRows.length, users, homes: plan.homes.length, links: countRestoredLinks(plan.links) },
     activeOwners,
   }
 }
