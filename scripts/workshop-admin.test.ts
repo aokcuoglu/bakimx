@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, describeDbTarget, isRealEmailProvider, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseTechnicianLinkReportArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, describeDbTarget, isRealEmailProvider, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseTechnicianLinkReportArgs, parseTeamLinkReportArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -413,6 +413,23 @@ describe("technician-link-report (#1500)", () => {
     const start = src.indexOf("async function technicianLinkReport")
     const body = src.slice(start, src.indexOf("\nasync function ", start + 1))
     expect(body).toContain("prisma.user.findMany")
+    expect(body).not.toMatch(/\.(create|update|upsert|delete)(Many)?\(|\$transaction|\$executeRaw/)
+  })
+})
+
+describe("team-link-report (#1512)", () => {
+  test("argüman ve bayrak almaz; --apply reddedilir", () => {
+    expect(parseTeamLinkReportArgs([], [])).toEqual({ error: null })
+    expect(parseTeamLinkReportArgs([], ["--apply"]).error).toContain("Bilinmeyen seçenek: --apply")
+    expect(parseTeamLinkReportArgs(["x"], []).error).toContain("Beklenmeyen argüman: x")
+  })
+
+  test("kaynak: rapor gövdesinde yazma çağrısı yok, son satır sabit", () => {
+    const src = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+    const start = src.indexOf("async function teamLinkReport")
+    const body = src.slice(start, src.indexOf("\nasync function ", start + 1))
+    expect(body).toContain("prisma.user.findMany")
+    expect(body).toContain("SALT-OKUNUR: ${teams.length} bayat ekip bağı, ${technicians.length} bayat personel bağı.")
     expect(body).not.toMatch(/\.(create|update|upsert|delete)(Many)?\(|\$transaction|\$executeRaw/)
   })
 })
