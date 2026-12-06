@@ -15,6 +15,13 @@
  * dosyanın `afterAll`ı → pasif) kendi davranışını gösterir; diğer her an her
  * çağrıyı gerçek modüle devreder.
  *
+ * Opt-in ikinci kullanım (#1510): kapıdan GEÇEN testler (`settings/team/locked-actor.test.ts`)
+ * `sessionPatch` ile oturum kullanıcısını (ör. `{ role: "manager" }`) ve `dbResponses` ile
+ * kaydedicinin `"user.findFirst"` gibi anahtarlara verdiği yanıtları kurar; kilit sorgusu
+ * (`$queryRaw`) çağrılabilir ve boş döner. Yazma çağrıları yine `writes`a düşer, paylaşımlı
+ * DB'ye hiçbir şey gitmez. İkisi de her testten önce sıfırlanır; kapı-sonucu testleri bunlara
+ * dokunmaz.
+ *
  * Kapsam bilerek dar: kapı testleri kapıdan HİÇ geçmez (her test
  * `gateState.error` kurar), yani yalnız kapının kendisi (`@/lib/auth`) ve
  * güvenlik ağı olarak veritabanı (`@/lib/db` — kapı yanlışlıkla geçerse yazma

@@ -118,7 +118,7 @@ describe("aktör rolü ve izinleri kilit altında okunur (#1510)", () => {
   const CONSOLE_ONLY_GUARD = /guardMember(?:Role|Active)ChangeTx\(|guardMemberEditTx\(/
   const SESSION_ROLE_TO_GUARD = /actorRole\s*[:=]\s*\w+\.role\b/
   const SESSION_ACTOR_IN_TX =
-    /user\.role|assertCan(?:GrantTeam|EditTeam|GrantRole)\(\s*(?:\w+\s*,\s*)?user\s*,|canActOnMember\(user\.role/
+    /user\.role|assertCanManageTeam\(\s*user\s*\)|assertCan(?:GrantTeam|EditTeam|GrantRole)\(\s*(?:\w+\s*,\s*)?user\s*,|canActOnMember\(user\.role/
 
   for (const { file, fns } of LOCKED_ACTOR) {
     const src = read(file)
@@ -145,6 +145,17 @@ describe("aktör rolü ve izinleri kilit altında okunur (#1510)", () => {
       })
     }
   }
+
+  test("üyeyi hedefleyen her action kilitli aktör kapısından geçer ya da listede (#1510)", () => {
+    const listed = LOCKED_ACTOR.find((l) => l.file === TEAM_ACTIONS)!.fns
+    // `exportBodies` sonraki dışa aktarılmayan yardımcıları da içerir; yalnız işlevin kendi gövdesi (ilk satır başı `}`e kadar).
+    const ownBody = (body: string) => body.slice(0, body.indexOf("\n}\n") + 3)
+    const LOCKED_PATH = /AsActorTx\(tx|readActorTx\(tx|memberEmailScope\(|requestMemberEmail\(|loadVerificationTarget\(/
+    const bodies = exportBodies(read(TEAM_ACTIONS))
+    const fns = MEMBER_TARGETING.find((m) => m.file === TEAM_ACTIONS)!.fns
+    const offenders = fns.filter((fn) => !listed.includes(fn) && !LOCKED_PATH.test(ownBody(bodies.find((b) => b.name === fn)?.body ?? "")))
+    expect(offenders).toEqual([])
+  })
 
   test("ekip dosyasındaki her export listede (yeni action listeyi atlayamaz)", () => {
     const listed = LOCKED_ACTOR.find((l) => l.file === TEAMS_ACTIONS)!.fns
