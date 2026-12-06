@@ -42,6 +42,7 @@ import {
   guardMemberEditTx,
   guardMemberRoleChangeTx,
   writeMemberTx,
+  assertTechnicianLinkableTx,
   syncTechnicianActiveTx,
   syncTechnicianRoleTx,
 } from "@/lib/member-mutations"
@@ -425,7 +426,7 @@ export async function updateMemberRoleAction(userId: string, role: string): Prom
       })
       teamTo = destination ? destination.teamId : from.teamId
       await syncMembershipRole(tx, { userId, workshopId: user.workshopId, role: newRole })
-      await syncTechnicianRoleTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, role: newRole })
+      await syncTechnicianRoleTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, userId, role: newRole })
     })
     await AuditLogAction(
       user.workshopId,
@@ -740,7 +741,7 @@ export async function setMemberActiveAction(userId: string, isActive: boolean): 
       await dropForeignPendingEmailVerification(tx, userId)
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { isActive } })
       await syncMembershipActive(tx, { userIds: [userId], workshopId: user.workshopId, isActive })
-      await syncTechnicianActiveTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, isActive })
+      await syncTechnicianActiveTx(tx, { workshopId: user.workshopId, technicianId: fresh.technicianId, userId, isActive })
     })
     await AuditLogAction(
       user.workshopId,
@@ -1031,19 +1032,10 @@ export async function setMemberTechnicianAction(
     assertWorkshopAccess(target, user.workshopId, "Kullanıcı")
     assertCanModifyMember(user.role, target!.role)
 
-    // Teknicyen var ise, aynı workshop'a ait olduğunu doğrula.
-    if (technicianId) {
-      const technician = await prisma.technician.findUnique({
-        where: { id: technicianId },
-        select: { id: true, workshopId: true },
-      })
-      if (!technician || technician.workshopId !== user.workshopId) {
-        return fail("Bu teknisyen bulunamadı.")
-      }
-    }
-
     await prisma.$transaction(async (tx) => {
       await guardMemberEditTx(tx, { workshopId: user.workshopId, userId, actorRole: user.role })
+      // #1500: satır bu atölyede olmalı ve başka kullanıcıya bağlı olmamalı (kilit altında).
+      if (technicianId) await assertTechnicianLinkableTx(tx, { workshopId: user.workshopId, technicianId, userId })
       await writeMemberTx(tx, { workshopId: user.workshopId, userId, data: { technicianId } })
     })
 

@@ -1,6 +1,6 @@
 import { test, expect, describe } from "bun:test"
 import { readFileSync } from "node:fs"
-import { formatPendingCancellationLines, describeDbTarget, isRealEmailProvider, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
+import { formatPendingCancellationLines, describeDbTarget, isRealEmailProvider, formatReopenBranchLines, parseReopenBranchArgs, reopenBranchNotifyLines, parseClearCancellationArgs, parsePendingCancellationsArgs, parsePaidPeriodFlags, parseSetAddonsArgs, parseMembershipDriftArgs, parseTechnicianLinkReportArgs, parseSyncBranchesArgs, planAddonsChange, resolvePaidPeriod } from "./workshop-admin"
 
 /**
  * `set-plan` ücretli dönem yazabildiğinden beri bu script erişim kapısını
@@ -398,5 +398,21 @@ describe("reopen-branch (#1216)", () => {
     expect(body).toContain("args.notify")
     expect(body).not.toContain("sendSystemEmail")
     expect(body).not.toContain("closedAt: null")
+  })
+})
+
+describe("technician-link-report (#1500)", () => {
+  test("argüman ve bayrak almaz; --apply reddedilir", () => {
+    expect(parseTechnicianLinkReportArgs([], [])).toEqual({ error: null })
+    expect(parseTechnicianLinkReportArgs([], ["--apply"]).error).toContain("Bilinmeyen seçenek: --apply")
+    expect(parseTechnicianLinkReportArgs(["x"], []).error).toContain("Beklenmeyen argüman: x")
+  })
+
+  test("kaynak: rapor gövdesinde yazma çağrısı yok", () => {
+    const src = readFileSync(new URL("./workshop-admin.ts", import.meta.url), "utf8")
+    const start = src.indexOf("async function technicianLinkReport")
+    const body = src.slice(start, src.indexOf("\nasync function ", start + 1))
+    expect(body).toContain("prisma.user.findMany")
+    expect(body).not.toMatch(/\.(create|update|upsert|delete)(Many)?\(|\$transaction|\$executeRaw/)
   })
 })

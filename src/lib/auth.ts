@@ -268,6 +268,7 @@ const resolveCurrentUser = cache(async function resolveCurrentUser(): Promise<Au
       await healSessionRole(session, membership.role)
       return {
         ...base,
+        technicianId: null, // #1500: ev atölyesinin teknisyen bağı şubede taşınmaz
         workshopId: sessionWorkshopId,
         role: membership.role,
         workshopKind: membership.workshop.kind,
