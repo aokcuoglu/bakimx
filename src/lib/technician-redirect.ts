@@ -32,6 +32,10 @@ function isActionRequest(request: Request): boolean {
  * - `externalOrigin` verilmiş ve hedef o origin'deyse: mutlak başlık, istemci tam sayfa gider.
  *   `externalOrigin` sabit yapılandırmadan gelmeli, asla `request.url`'den türetilmemeli.
  * - Action olmayan istek: bire bir eski `NextResponse.redirect`.
+ *
+ * Göreli başlık sertleştirmesi (#1521): baştaki `//` istemcide protokol-göreli çözülüp başka
+ * siteye gider → baştaki eğik çizgiler teke indirilir. Next başlığı `split(';')` ile böler →
+ * yol/sorgudaki `;` `%3B` yazılır (`URL` serileştirmesi pathname'de `;`'yi kodlamaz).
  */
 export function actionAwareRedirect(
   request: Request,
@@ -43,7 +47,7 @@ export function actionAwareRedirect(
   const header =
     options.externalOrigin && url.origin === new URL(options.externalOrigin).origin
       ? url.toString()
-      : `${url.pathname}${url.search}`
+      : `${url.pathname.replace(/^\/{2,}/, "/")}${url.search}`.replaceAll(";", "%3B")
   return new NextResponse(null, {
     status: 303,
     headers: { "x-action-redirect": `${header};push`, "content-type": "text/plain" },

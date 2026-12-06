@@ -94,6 +94,20 @@ describe("actionAwareRedirect login yönlendirmesi (#1521)", () => {
     expect(res.headers.get("x-action-redirect")).toBe("/login;push")
   })
 
+  test("baştaki // teke indirilir (protokol-göreli kaçış yok)", () => {
+    const res = actionAwareRedirect(actionPost("http://x/y"), "https://app.bakimx.com//evil.com/x?a=1")
+    const header = res.headers.get("x-action-redirect") ?? ""
+    expect(header).toBe("/evil.com/x?a=1;push")
+    expect(header.startsWith("//")).toBe(false)
+  })
+
+  test("göreli başlıktaki ; yüzde-kodlanır, Next'in split(';')'i yönlendirme türünü bozmaz", () => {
+    const res = actionAwareRedirect(actionPost("http://x/y"), "https://app.bakimx.com/a;b?c=d;e")
+    const header = res.headers.get("x-action-redirect") ?? ""
+    expect(header).toBe("/a%3Bb?c=d%3Be;push")
+    expect(header.split(";")).toEqual(["/a%3Bb?c=d%3Be", "push"])
+  })
+
   test("sayfa GET isteği eski düz yönlendirmeyi alır", () => {
     const target = "https://bakimx.com/login?redirect=x"
     const res = actionAwareRedirect(new Request("https://app.bakimx.com/orders"), target, {
