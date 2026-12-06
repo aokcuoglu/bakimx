@@ -279,6 +279,8 @@ export async function inviteMemberAction(formData: FormData): Promise<Result> {
   }
 }
 
+const INVITE_NO_LONGER_VALID = "Bu davet artık geçerli değil."
+
 /** Re-issue a pending invite (new token + e-mail). */
 export async function resendInviteAction(inviteId: string): Promise<Result> {
   const gate = await resolveGate(() => requireWritableWorkshop("team.manage"))
@@ -299,20 +301,25 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
       select: { name: true },
     })
     const { token, tokenHash } = generateInviteToken()
-    // An expired invite no longer holds a seat — re-check the limit before
-    // bringing it back to life. A still-live pending invite already holds its seat.
-    const wasExpired = isInviteExpired(invite!.expiresAt)
-    await prisma.$transaction(async (tx) => {
+    // Fast path on the session; the locked re-read below is authoritative (#1520).
+    const reissued = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Workshop" WHERE id = ${user.workshopId} FOR UPDATE`
       const actor = await readActorTx(tx, { workshopId: user.workshopId, actorId: user.id })
-      assertCanAssignRole(actor.role, invite!.role)
+      const fresh = await tx.invite.findFirst({
+        where: { id: inviteId, workshopId: user.workshopId },
+        select: { email: true, role: true, status: true, expiresAt: true },
+      })
+      if (!fresh || fresh.status !== "pending") return null
+      assertCanAssignRole(actor.role, fresh.role)
       assertCanManageTeam(actor)
-      await assertCanGrantRole(tx, actor, user.workshopId, invite!.role)
-      if (wasExpired) {
+      await assertCanGrantRole(tx, actor, user.workshopId, fresh.role)
+      // An expired invite no longer holds a seat — re-check the limit before
+      // bringing it back to life. A still-live pending invite already holds its seat.
+      if (isInviteExpired(fresh.expiresAt)) {
         await assertSeatAvailableTx(tx, user.workshopId)
       }
-      await tx.invite.update({
-        where: { id: inviteId },
+      const { count } = await tx.invite.updateMany({
+        where: { id: inviteId, workshopId: user.workshopId, status: "pending" },
         // Yeniden veren, kabulde yetkisi sınanan davetçi olur (#1489).
         data: {
           tokenHash,
@@ -322,11 +329,13 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
           createdByUserId: user.id,
         },
       })
+      return count === 1 ? { email: fresh.email, role: fresh.role } : null
     })
+    if (!reissued) return fail(INVITE_NO_LONGER_VALID)
     await AuditLogAction(user.workshopId, user.id, "Invite", inviteId, "invite_resent")
 
     const url = buildInviteUrl(await requestOrigin(), token)
-    await sendInviteEmail({ email: invite!.email, role: invite!.role, workshopName: ws?.name ?? "BakimX", url })
+    await sendInviteEmail({ email: reissued.email, role: reissued.role, workshopName: ws?.name ?? "BakimX", url })
 
     revalidateMembers()
     return { ok: true, inviteUrl: url }
@@ -334,8 +343,6 @@ export async function resendInviteAction(inviteId: string): Promise<Result> {
     return toErr(e)
   }
 }
-
-const INVITE_NO_LONGER_VALID = "Bu davet artık geçerli değil."
 
 /** Revoke a pending invite (its link dies immediately). */
 export async function revokeInviteAction(inviteId: string): Promise<Result> {

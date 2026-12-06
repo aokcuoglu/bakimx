@@ -241,3 +241,53 @@ describe("davet geri alma (#1517)", () => {
     expect(writes).not.toContain("$transaction")
   })
 })
+
+describe("davet yeniden gönderme (#1520)", () => {
+  test("hızlı yoldan sonra kabul edilen davet geri beklemeye alınmaz; yazma yok", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co", status: "accepted" }))
+    expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(writes).toContain("$transaction")
+    noWrites()
+  })
+
+  test("kilit altında davet yoksa reddedilir; yazma yok", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => null)
+    expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    noWrites()
+  })
+
+  test("yarışı kaybeden yeniden gönderme (updateMany 0) reddedilir", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co" }))
+    dbResponses.set("invite.updateMany", () => ({ count: 0 }))
+    expect(await team.resendInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+  })
+
+  test("sağlıklı yol: atölye ve durum koşullu güncelleme işlem içinde yapılır", async () => {
+    scenario({ role: "manager" })
+    let where: { workshopId?: string; status?: string } = {}
+    dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co" }))
+    dbResponses.set("invite.updateMany", (args) => {
+      where = (args as { where: typeof where }).where
+      return { count: 1 }
+    })
+    const result = (await team.resendInviteAction("i1")) as { error?: string }
+    expect(writes.indexOf("$transaction")).toBeLessThan(writes.indexOf("invite.updateMany"))
+    expect(where).toMatchObject({ workshopId: "ws-1", status: "pending" })
+    expect([INVITE_GONE, NOT_ALLOWED, CANNOT_ASSIGN]).not.toContain(result.error)
+  })
+
+  test("süresi dolmuş davet koltuk denetimine girer", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => ({ ...inviteRow, email: "a@b.co", expiresAt: new Date(Date.now() - 1000) }))
+    dbResponses.set("invite.updateMany", () => ({ count: 1 }))
+    dbResponses.set("user.count", () => 999)
+    dbResponses.set("invite.count", () => 999)
+    const result = await team.resendInviteAction("i1")
+    expect(result).toMatchObject({ ok: false })
+    expect((result as { error?: string }).error).not.toBe(INVITE_GONE)
+    expect(writes).not.toContain("invite.updateMany")
+  })
+})

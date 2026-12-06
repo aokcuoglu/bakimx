@@ -481,6 +481,16 @@ describe("davet yeniden gönderme, ekip silme, rol yarışı kablolaması (#1489
     expect(body).toContain("assertCanGrantRole(")
     expect(body).toContain("createdByUserId: user.id")
   })
+  test("resendInviteAction daveti kilit altında yeniden okur ve koşullu yazar (#1520)", () => {
+    const body = functionBody(teamActions, "resendInviteAction")
+    const lock = body.indexOf("FOR UPDATE")
+    expect(lock).toBeGreaterThan(-1)
+    expect(body.indexOf("tx.invite.findFirst(", lock)).toBeGreaterThan(lock)
+    expect(body).toContain("tx.invite.updateMany(")
+    expect(body).not.toContain("tx.invite.update(")
+    expect(body.indexOf("if (!reissued) return fail(")).toBeLessThan(body.indexOf("AuditLogAction("))
+    expect(body.indexOf("AuditLogAction(")).toBeLessThan(body.indexOf("sendInviteEmail("))
+  })
   test("revokeInviteAction denetim kaydını yalnız başarılı geri almadan sonra yazar (#1517)", () => {
     const body = functionBody(teamActions, "revokeInviteAction")
     expect(body).toContain("invite_revoked")
