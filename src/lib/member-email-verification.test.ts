@@ -159,11 +159,12 @@ describe("evaluateRequesterAuthority (#1484)", () => {
     expect(evaluateRequesterAuthority({ ...base, requester: { ...mgr, workshopId: "w2" } })).toBe("revoked")
   })
 
-  test("ekip izni: team.manage yoksa revoked, varsa ok, başka atölyenin ekibi sayılmaz", () => {
+  test("ekip izni: team.manage yoksa revoked, varsa ok, başka atölyenin ekibi yalnız kısıtlar (#1499)", () => {
     const withTeam = (workshopId: string, permissions: string[]) => ({ ...mgr, team: { workshopId, permissions } })
     expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w1", ["order.edit"]) })).toBe("revoked")
     expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w1", ["team.manage"]) })).toBe("ok")
-    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w2", ["order.edit"]) })).toBe("ok")
+    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w2", ["order.edit"]) })).toBe("revoked")
+    expect(evaluateRequesterAuthority({ ...base, requester: withTeam("w2", ["team.manage"]) })).toBe("ok")
   })
 
   test("sahip ekip izninden bağımsız yetkilidir", () => {

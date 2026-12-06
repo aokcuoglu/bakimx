@@ -118,8 +118,30 @@ export function parsePermissions(values: readonly string[]): Permission[] {
 }
 
 /**
+ * Oturumun etkin atölyesi için ekip izinleri. Ekibin kaynağı KENDİ atölyesidir
+ * (`team.workshopId`); `User.workshopId` yalnız son etkin atölye aynasıdır.
+ *
+ * - ekip yok → null (statik rol matrisi)
+ * - ekip etkin atölyeye aitse → listedeki izinler olduğu gibi
+ * - ekip başka atölyeye aitse (şube oturumu) → YALNIZ KISITLAR: liste ∩
+ *   `ROLE_PERMISSIONS[effectiveRole]`; böylece ev ekibi şubede rolün izin
+ *   matrisini asla genişletemez. Sahip için null (tam yetki zaten `actorCan`'da).
+ */
+export function resolveTeamPermissions(
+  team: { workshopId: string; permissions: readonly string[] } | null | undefined,
+  effectiveWorkshopId: string,
+  effectiveRole: UserRole,
+): Permission[] | null {
+  if (!team) return null
+  const listed = parsePermissions(team.permissions)
+  if (team.workshopId === effectiveWorkshopId) return listed
+  if (effectiveRole === "owner") return null
+  return listed.filter((permission) => roleCan(effectiveRole, permission))
+}
+
+/**
  * Etkin yetki. Sahip her zaman tam yetkilidir. Ekip atanmışsa listedeki kutular
- * geçerlidir; ekip yoksa statik rol matrisi (mevcut atölyeler) geçerlidir.
+ * geçerlidir (`resolveTeamPermissions` — başka atölyeden taşınan ekip yalnız kısıtlar); ekip yoksa statik rol matrisi (mevcut atölyeler) geçerlidir.
  */
 export function actorCan(
   actor: { role: UserRole; teamPermissions?: readonly string[] | null },

@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from "node:crypto"
 import type { UserRole } from "@prisma/client"
-import { actorCan, parsePermissions } from "@/lib/roles"
+import { actorCan, resolveTeamPermissions } from "@/lib/roles"
 import { canEditMemberEmail } from "@/lib/member-email-rules"
 import { MEMBER_EMAIL_VERIFICATION_TTL_DAYS } from "@/lib/validations/member-email"
 
@@ -154,11 +154,8 @@ export function evaluateRequesterAuthority({
     roles.push(requester.role)
   }
 
-  const teamPermissions =
-    requester.team && requester.team.workshopId === target.workshopId
-      ? parsePermissions(requester.team.permissions)
-      : null
   for (const role of roles) {
+    const teamPermissions = resolveTeamPermissions(requester.team, target.workshopId, role)
     if (!actorCan({ role, teamPermissions }, "team.manage")) return "revoked"
     if (!canEditMemberEmail(role, target.role)) return "revoked"
   }

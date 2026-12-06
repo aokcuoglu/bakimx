@@ -311,7 +311,13 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
 
   function inviteTx(
     teams: { id: string; workshopId: string; name: string; permissions?: string[] }[],
-    inviter: { role: string; isActive?: boolean; workshopId?: string; teamPermissions?: string[] } | null,
+    inviter: {
+      role: string
+      isActive?: boolean
+      workshopId?: string
+      teamPermissions?: string[]
+      teamWorkshopId?: string
+    } | null,
     membership: { role: string; isActive: boolean } | null = null,
   ) {
     const base = fakeTx(teams).tx as unknown as Record<string, unknown>
@@ -325,7 +331,7 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
             role: inviter.role,
             workshopId: inviter.workshopId ?? "w1",
             team: inviter.teamPermissions
-              ? { workshopId: "w1", permissions: inviter.teamPermissions }
+              ? { workshopId: inviter.teamWorkshopId ?? "w1", permissions: inviter.teamPermissions }
               : null,
           }
         },
@@ -395,6 +401,17 @@ describe("davet kabulünde davet edenin yetkisi yeniden sınanır (#1489)", () =
     const tx = inviteTx(
       [restrictedTeam("Başka ad")],
       { role: "manager", workshopId: "w2", teamPermissions: restrictedPerms },
+      { role: "manager", isActive: true },
+    )
+    await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(
+      "Bu davet artık geçerli değil.",
+    )
+  })
+
+  test("başka atölyenin kısıtlı ekibi şubede yalnız kısıtlar: müdür daveti reddedilir (#1499)", async () => {
+    const tx = inviteTx(
+      TEAMS,
+      { role: "owner", workshopId: "w2", teamWorkshopId: "w2", teamPermissions: restrictedPerms },
       { role: "manager", isActive: true },
     )
     await expect(assertInviterCanStillGrant(tx, "w1", "u-mgr", "manager")).rejects.toThrow(

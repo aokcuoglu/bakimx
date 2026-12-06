@@ -6,8 +6,10 @@ import {
   ROLE_LABELS,
   ROLE_PERMISSIONS,
   ROLE_RANK,
+  actorCan,
   canActOnMember,
   roleCan,
+  resolveTeamPermissions,
   rolesUpTo,
 } from "./roles"
 import type { UserRole } from "@prisma/client"
@@ -138,4 +140,28 @@ test("canActOnMember: eşit rütbeye yalnız yönetici dokunur", () => {
   expect(canActOnMember("usta", "staff")).toBe(false)
   expect(canActOnMember("usta", "cirak")).toBe(true)
   expect(canActOnMember("cirak", "cirak")).toBe(false)
+})
+
+test("resolveTeamPermissions: ekip yok → null; aynı atölyede liste olduğu gibi (#1499)", () => {
+  expect(resolveTeamPermissions(null, "w1", "manager")).toBeNull()
+  expect(resolveTeamPermissions({ workshopId: "w1", permissions: ["order.edit", "yok"] }, "w1", "cirak")).toEqual([
+    "order.edit",
+  ])
+})
+
+test("resolveTeamPermissions: başka atölyenin ekibi yalnız kısıtlar (#1499)", () => {
+  const full = [...ROLE_PERMISSIONS.manager]
+  const restricted = full.filter((p) => p !== "cashbox.manage")
+  expect(resolveTeamPermissions({ workshopId: "home", permissions: restricted }, "w2", "manager")).toEqual(restricted)
+  const cirak = resolveTeamPermissions({ workshopId: "home", permissions: full }, "w2", "cirak")
+  expect(cirak).toEqual(full.filter((p) => ROLE_PERMISSIONS.cirak.includes(p)))
+  expect(cirak).not.toContain("team.manage")
+  expect(resolveTeamPermissions({ workshopId: "home", permissions: full }, "w2", "owner")).toBeNull()
+  expect(resolveTeamPermissions({ workshopId: "home", permissions: ["bilinmeyen"] }, "w2", "manager")).toEqual([])
+})
+
+test("resolveTeamPermissions: taşınan boş ekip hiçbir izin vermez (#1499)", () => {
+  const perms = resolveTeamPermissions({ workshopId: "home", permissions: [] }, "w2", "manager")
+  expect(perms).toEqual([])
+  expect(actorCan({ role: "manager", teamPermissions: perms }, "order.edit")).toBe(false)
 })
