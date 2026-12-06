@@ -146,8 +146,10 @@ export type BranchCloseUserPlan = {
  * ait bağlara dokunulmaz. Pasiflenen ve zaten pasif kullanıcı bağlarını korur;
  * `restoreAccess` ile yeniden açılış onları olduğu gibi geri getirir. Taşınan (ve
  * `planBranchCloseStaleLinks` ile temizlenen, başka atölyeye geçmiş) kullanıcıların
- * silinen bağları `restoreAccess` ile GERİ GELMEZ; kimlikler denetim kaydında durur,
- * onarım elle yapılır.
+ * silinen bağları yeniden açılışta `restoreAccess` ile, mevcut duruma karşı doğrulanarak
+ * geri verilir (#1511, `planBranchReopenRestores`): kimlikler denetim kaydında durur,
+ * ana şubesi taşınmış kullanıcı koşullar tutarsa şubeye döner, tutmayan atlanır ve
+ * nedeni `branch_reopened` kaydına yazılır.
  */
 export function planBranchCloseUsers(input: BranchCloseUserPlanInput): BranchCloseUserPlan {
   const plan: BranchCloseUserPlan = { repoint: [], deactivate: [] }
