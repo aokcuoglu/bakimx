@@ -1,7 +1,7 @@
 import type { Prisma, UserRole } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { UserFacingError } from "@/lib/user-error"
-import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, ROLE_RANK, actorCan, parsePermissions, resolveTeamPermissions, type Permission } from "@/lib/roles"
+import { ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, actorCan, canActOnMember, parsePermissions, resolveTeamPermissions, type Permission } from "@/lib/roles"
 
 export type WorkshopTeamRecord = {
   id: string
@@ -127,8 +127,14 @@ export async function assertInviterCanStillGrant(
 
 /**
  * Ekip düzenleme kapısı: ekibin mevcut izinleri aktörün yetkisinde olmalı ve
- * üyelerinden hiçbiri aktörden yüksek rütbeli olmamalı. Aksi halde `team.manage`
- * taşıyan bir usta müdürlerin ekibini kısabilir/yeniden adlandırabilir.
+ * üyelerinden hiçbiri aktörle EŞİT ya da ondan üst rütbeli olmamalı (#1507,
+ * `canActOnMember` — #1498'in "eşit rütbe = dokunulmaz" kuralı). Aksi halde
+ * `team.manage` taşıyan bir müdür başka bir müdürün ekibini kısabilir/yeniden
+ * adlandırabilir. Sahip her zaman geçer.
+ *
+ * `memberRoles` ekibin aktör DIŞINDAKİ üyelerinin rolleridir: çağıran aktörün
+ * kendi satırını listeden çıkarır (kendi ekibini düzenleyen müdür kendine
+ * takılmasın; izin sınaması `assertCanGrantTeam` ile yine yapılır).
  */
 export function assertCanEditTeam(
   actor: { role: UserRole; teamPermissions?: readonly string[] | null },
@@ -136,10 +142,8 @@ export function assertCanEditTeam(
   memberRoles: readonly UserRole[],
 ): void {
   if (actor.role === "owner") return
-  for (const memberRole of memberRoles) {
-    if (ROLE_RANK[memberRole] > ROLE_RANK[actor.role]) {
-      throw new UserFacingError("Bu ekipte sizden üst rütbeli üye var; ekibi düzenleyemezsiniz.")
-    }
+  if (memberRoles.some((memberRole) => !canActOnMember(actor.role, memberRole))) {
+    throw new UserFacingError("Bu ekipte sizinle eşit ya da üst rütbeli üye var; ekibi düzenleyemezsiniz.")
   }
   assertCanGrantTeam(actor, existingPermissions)
 }

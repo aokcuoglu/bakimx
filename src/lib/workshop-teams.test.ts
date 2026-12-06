@@ -256,7 +256,8 @@ describe("hedef rolün izinleri aktörü aşamaz (#1489)", () => {
   })
 })
 
-describe("assertCanEditTeam (#1489)", () => {
+describe("assertCanEditTeam (#1489, #1507)", () => {
+  const RANK_MSG = "Bu ekipte sizinle eşit ya da üst rütbeli üye var; ekibi düzenleyemezsiniz."
   const ustaWithTeamManage = {
     role: "usta" as const,
     teamPermissions: [...ROLE_PERMISSIONS.usta, "team.manage" as const],
@@ -264,16 +265,40 @@ describe("assertCanEditTeam (#1489)", () => {
   test("ekibinde üstü rütbeli üye olan düzenleme reddedilir", () => {
     expect(() =>
       assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "manager"]),
-    ).toThrow("Bu ekipte sizden üst rütbeli üye var; ekibi düzenleyemezsiniz.")
+    ).toThrow(RANK_MSG)
   })
   test("mevcut izinleri aktörü aşan ekip düzenlenemez", () => {
-    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.manager, ["usta"])).toThrow(
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.manager, ["cirak"])).toThrow(
       "Kendi yetkiniz dışında",
     )
   })
-  test("sahip her zaman geçer; eşit rütbe ve izinde geçer", () => {
+  test("eşit rütbeli üyesi olan ekip düzenlenemez (#1507)", () => {
+    expect(() => assertCanEditTeam({ role: "manager" }, ROLE_PERMISSIONS.manager, ["manager"])).toThrow(RANK_MSG)
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "cirak"])).toThrow(RANK_MSG)
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["staff"])).toThrow(RANK_MSG)
+  })
+  test("yalnız alt rütbeli üyeli ekip düzenlenir; sahip her zaman geçer", () => {
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["cirak"])).not.toThrow()
+    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, [])).not.toThrow()
     expect(() => assertCanEditTeam({ role: "owner" }, ROLE_PERMISSIONS.manager, ["manager"])).not.toThrow()
-    expect(() => assertCanEditTeam(ustaWithTeamManage, ROLE_PERMISSIONS.usta, ["usta", "cirak"])).not.toThrow()
+    expect(() => assertCanEditTeam({ role: "owner" }, ROLE_PERMISSIONS.owner, ["owner"])).not.toThrow()
+  })
+  test("iki çağrı yeri aktörün kendi satırını dışlar; düzenleme kilit altında yazar (#1507)", () => {
+    const teamsActions = source("src/app/(app)/settings/members-and-teams/teams/actions.ts")
+    for (const name of ["saveWorkshopTeamAction", "deleteWorkshopTeamAction"]) {
+      const body = functionBody(teamsActions, name)
+      expect(body).toContain("members: { select: { id: true, role: true } }")
+      expect(body).toContain(".filter((m) => m.id !== user.id).map((m) => m.role)")
+    }
+    const save = functionBody(teamsActions, "saveWorkshopTeamAction")
+    const lock = save.indexOf("lockWorkshopTx(tx")
+    expect(lock).toBeGreaterThan(-1)
+    expect(lock).toBeLessThan(save.indexOf("tx.workshopTeam.findFirst("))
+    expect(save.indexOf("tx.workshopTeam.findFirst(")).toBeLessThan(save.indexOf("assertCanEditTeam("))
+    expect(save.indexOf("assertCanEditTeam(")).toBeLessThan(save.indexOf("tx.workshopTeam.update("))
+    expect(save).not.toContain("prisma.workshopTeam.update(")
+    // "Üyeleri var" sayımı süzülmemiş listeyle yapılır (aktör de üyedir).
+    expect(functionBody(teamsActions, "deleteWorkshopTeamAction")).toContain("team.members.length > 0")
   })
 })
 
