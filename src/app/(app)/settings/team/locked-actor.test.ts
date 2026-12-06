@@ -7,6 +7,7 @@ import { MEMBER_EDIT_FORBIDDEN } from "@/lib/roles"
  * kilidi altında yeniden okur. Oturum (`requireWritableFeatureWorkshop`) hâlâ
  * "müdür" görür ve kilit öncesi hızlı yol geçer; yalnız kilit altındaki okuma
  * rütbesi/izni düşmüş aktörü reddeder. Her red için hiçbir yazma işlemi olmaz.
+ * #1517 — `revokeInviteAction` da aynı kalıba girer (kilit altında aktör + davet okuması).
  */
 
 await installGateMocks(mock, { beforeEach, afterAll })
@@ -18,7 +19,16 @@ const NOT_ALLOWED = "Bu işlem için yetkiniz yok."
 const CANNOT_ASSIGN = "Kendinizden yüksek bir rol atayamazsınız."
 const TEAM_RANK = "Bu ekipte sizinle eşit ya da üst rütbeli üye var; ekibi düzenleyemezsiniz."
 const CANNOT_GRANT = "Kendi yetkiniz dışında bir yetki veremezsiniz."
+const INVITE_GONE = "Bu davet artık geçerli değil."
 const WRITE = /\.(create|createMany|update|updateMany|upsert|delete|deleteMany)$/
+
+const inviteRow = {
+  id: "i1",
+  workshopId: "ws-1",
+  role: "usta",
+  status: "pending",
+  expiresAt: new Date(Date.now() + 86_400_000),
+}
 
 type Actor = { role: string; team?: { workshopId: string; permissions: string[] } | null }
 
@@ -48,13 +58,8 @@ function scenario(actor: Actor) {
   dbResponses.set("user.findUnique", (args) => ("id" in (args as { where: object }).where ? memberRow : null))
   dbResponses.set("user.findMany", () => [{ id: "u2", role: "usta" }])
   dbResponses.set("workshopTeam.findFirst", () => teamRow)
-  dbResponses.set("invite.findUnique", () => ({
-    id: "i1",
-    workshopId: "ws-1",
-    role: "usta",
-    status: "pending",
-    expiresAt: new Date(Date.now() + 86_400_000),
-  }))
+  dbResponses.set("invite.findUnique", () => inviteRow)
+  dbResponses.set("invite.findFirst", () => inviteRow)
   dbResponses.set("workshop.findUnique", () => ({
     name: "Atölye",
     planTier: "pro",
@@ -99,6 +104,7 @@ const calls: Call[] = [
     demoted: CANNOT_ASSIGN,
   },
   { name: "resendInviteAction", run: () => team.resendInviteAction("i1"), demoted: CANNOT_ASSIGN },
+  { name: "revokeInviteAction", run: () => team.revokeInviteAction("i1"), demoted: NOT_ALLOWED },
 ]
 
 const noWrites = () => expect(writes.filter((w) => WRITE.test(w))).toEqual([])
@@ -171,6 +177,67 @@ describe("pasif ya da üyeliksiz aktör", () => {
     )
     expect(await team.setMemberTechnicianAction("u2", null)).toMatchObject({ ok: false, error: MEMBER_EDIT_FORBIDDEN })
     expect(await teams.deleteWorkshopTeamAction("t1")).toMatchObject({ ok: false, error: MEMBER_EDIT_FORBIDDEN })
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: MEMBER_EDIT_FORBIDDEN })
     noWrites()
+  })
+})
+
+describe("davet geri alma (#1517)", () => {
+  test("kilit altında rütbesi düşen müdür daha yüksek rütbeli daveti geri alamaz", async () => {
+    scenario({ role: "usta", team: { workshopId: "ws-1", permissions: ["team.manage"] } })
+    const managerInvite = { ...inviteRow, role: "manager" }
+    dbResponses.set("invite.findUnique", () => managerInvite)
+    dbResponses.set("invite.findFirst", () => managerInvite)
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: CANNOT_ASSIGN })
+    noWrites()
+  })
+
+  test("kilit altında davet artık beklemede değilse reddedilir", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => ({ role: "usta", status: "accepted" }))
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    noWrites()
+  })
+
+  test("yarışı kaybeden geri alma (updateMany 0) reddedilir", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.updateMany", () => ({ count: 0 }))
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(writes).toContain("invite.updateMany")
+  })
+
+  test("kilit altında davet yoksa bulunamadı döner", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findFirst", () => null)
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: "Davet bulunamadı" })
+    noWrites()
+  })
+
+  test("sağlıklı yol: atölye kapsamlı koşullu güncelleme işlem içinde yapılır", async () => {
+    scenario({ role: "manager" })
+    const seen: Record<string, { where: { workshopId?: string } }> = {}
+    dbResponses.set("invite.findFirst", (args) => {
+      seen.findFirst = args as { where: { workshopId?: string } }
+      return inviteRow
+    })
+    dbResponses.set("invite.updateMany", (args) => {
+      seen.updateMany = args as { where: { workshopId?: string } }
+      return { count: 1 }
+    })
+    // `revalidatePath` istek dışında fırlatır; sonuç değil yazma sırası denetlenir. Denetim kaydı denetlenmez:
+    // başka test dosyaları `@/lib/audit`i süreç genelinde sahteler.
+    const result = (await team.revokeInviteAction("i1")) as { error?: string }
+    expect(writes).toContain("invite.updateMany")
+    expect(writes.indexOf("$transaction")).toBeLessThan(writes.indexOf("invite.updateMany"))
+    expect(seen.findFirst.where.workshopId).toBe("ws-1")
+    expect(seen.updateMany.where.workshopId).toBe("ws-1")
+    expect([INVITE_GONE, NOT_ALLOWED, CANNOT_ASSIGN, MEMBER_EDIT_FORBIDDEN]).not.toContain(result.error)
+  })
+
+  test("hızlı yol: beklemede olmayan davet işleme girmeden reddedilir", async () => {
+    scenario({ role: "manager" })
+    dbResponses.set("invite.findUnique", () => ({ ...inviteRow, status: "accepted" }))
+    expect(await team.revokeInviteAction("i1")).toMatchObject({ ok: false, error: INVITE_GONE })
+    expect(writes).not.toContain("$transaction")
   })
 })

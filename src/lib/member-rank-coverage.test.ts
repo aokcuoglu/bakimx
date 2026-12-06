@@ -10,8 +10,8 @@ import { join } from "node:path"
  *
  * #1510: aktörün rolü VE ekip izinleri Workshop kilidi altında yeniden okunur.
  * Kör nokta (ikinci blok): kaynak taraması — rol başka adlı bir değişkene kopyalanıp
- * geçirilirse görünmez; işlem sonrası kod da taranır (yanlış pozitif olabilir);
- * `revokeInviteAction` işlemsizdir ve kapsam dışıdır (davet kabulde yeniden sınanır).
+ * geçirilirse görünmez; işlem sonrası kod da taranır (yanlış pozitif olabilir).
+ * #1517: `revokeInviteAction` da kilit altında aktörü yeniden okur.
  */
 
 const TEAM_ACTIONS = "src/app/(app)/settings/team/actions.ts"
@@ -108,6 +108,7 @@ describe("aktör rolü ve izinleri kilit altında okunur (#1510)", () => {
         "createLocalMemberAction",
         "inviteMemberAction",
         "resendInviteAction",
+        "revokeInviteAction",
       ],
     },
     {
@@ -155,6 +156,15 @@ describe("aktör rolü ve izinleri kilit altında okunur (#1510)", () => {
     const fns = MEMBER_TARGETING.find((m) => m.file === TEAM_ACTIONS)!.fns
     const offenders = fns.filter((fn) => !listed.includes(fn) && !LOCKED_PATH.test(ownBody(bodies.find((b) => b.name === fn)?.body ?? "")))
     expect(offenders).toEqual([])
+  })
+
+  test("`inviteId` alan her export kilitli aktör listesinde (#1517)", () => {
+    const listed = LOCKED_ACTOR.find((l) => l.file === TEAM_ACTIONS)!.fns
+    const unlisted = exportBodies(read(TEAM_ACTIONS))
+      .filter((b) => /\binviteId\b/.test(b.params))
+      .map((b) => b.name)
+      .filter((name) => !listed.includes(name))
+    expect(unlisted).toEqual([])
   })
 
   test("ekip dosyasındaki her export listede (yeni action listeyi atlayamaz)", () => {
