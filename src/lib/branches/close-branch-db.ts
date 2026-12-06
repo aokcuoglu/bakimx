@@ -304,7 +304,15 @@ export async function closeBranchTx(
 
   const homeUsers = await tx.user.findMany({
     where: { workshopId: branchId },
-    select: { id: true, username: true, isActive: true },
+    select: {
+      id: true,
+      username: true,
+      isActive: true,
+      teamId: true,
+      technicianId: true,
+      team: { select: { workshopId: true } },
+      technician: { select: { workshopId: true } },
+    },
   })
   const otherMemberships = homeUsers.length
     ? await tx.workshopMembership.findMany({
@@ -324,7 +332,16 @@ export async function closeBranchTx(
     otherMemberships,
   })
   for (const move of userPlan.repoint) {
-    await tx.user.update({ where: { id: move.userId }, data: { workshopId: move.workshopId, role: move.role } })
+    // Kapanan şubenin ekip ve personel bağı taşınanda temizlenir (#1504).
+    await tx.user.update({
+      where: { id: move.userId },
+      data: {
+        workshopId: move.workshopId,
+        role: move.role,
+        ...(move.clearedTeamId ? { teamId: null } : {}),
+        ...(move.clearedTechnicianId ? { technicianId: null } : {}),
+      },
+    })
   }
   if (userPlan.deactivate.length > 0) {
     await tx.user.updateMany({ where: { id: { in: userPlan.deactivate } }, data: { isActive: false } })
