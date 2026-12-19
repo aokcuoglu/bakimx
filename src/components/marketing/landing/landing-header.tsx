@@ -20,6 +20,7 @@ export function LandingHeader({
   mobileAction = "login",
   overlay = false,
   hidden = false,
+  overHero = true,
 }: {
   anchorBase?: "" | "/"
   mobileAction?: "login" | "trial"
@@ -27,10 +28,12 @@ export function LandingHeader({
   overlay?: boolean
   /** Overlay iken aşağı kaydırma: bant yukarı kayıp gizlenir. */
   hidden?: boolean
+  /** Overlay iken bant hero'nun üstünde: "Ücretsiz deneyin" beyaz dolgu, aksi halde mavi. */
+  overHero?: boolean
 }) {
   const mobileLogin = mobileAction === "login"
   return (
-    <header className={cn(styles.top, overlay && styles.overlay, overlay && hidden && styles.hidden)}>
+    <header data-over-hero={overlay ? String(overHero) : undefined} className={cn(styles.top, overlay && styles.overlay, overlay && hidden && styles.hidden)}>
       <div className={styles.topIn}>
         <div className={styles.brand}>
         <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} tone={overlay ? "on-gradient" : "default"} />
@@ -68,7 +71,7 @@ export function LandingHeader({
             </PillButton>
           )}
           <span className={mobileLogin ? styles.trialNav : styles.trialNavPlain}>
-            <SignupTrigger variant="nav" location="header">
+            <SignupTrigger variant="nav" tone={overlay && overHero ? "on-gradient" : "primary"} location="header">
               {CTA.trial}
             </SignupTrigger>
           </span>

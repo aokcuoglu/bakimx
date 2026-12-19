@@ -143,10 +143,11 @@
 .overlay.overlay .acts .loginPill {
   display: none;
 }
-/* Kobalt hero üstünde mavi dolgu kaybolmasın: ince açık çerçeve. */
-.overlay.overlay .trialNav [data-slot="button"],
-.overlay.overlay .trialNavPlain [data-slot="button"] {
-  border: 1px solid rgb(255 255 255 / 0.3);
+/* "Ücretsiz deneyin" zemine göre renk değiştirir (tone: kit .pillOnGradient /
+   birincil mavi); geçiş 0.2s. */
+.overlay .trialNav [data-slot="button"],
+.overlay .trialNavPlain [data-slot="button"] {
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
 .overlay .login:hover,
 .overlay.overlay .loginPill:hover {
@@ -214,7 +215,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .overlay {
+  .overlay,
+  .overlay .trialNav [data-slot="button"],
+  .overlay .trialNavPlain [data-slot="button"] {
     transition: none;
   }
 }
