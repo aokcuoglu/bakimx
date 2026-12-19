@@ -18,6 +18,7 @@ ekranı maketi** (`.d-screen`): sayfa uygulamanın nasıl görünmesi gerektiği
 2. **Gölge yok, çerçeve yok.** Kartlar düz; derinlik yalnız modal ve sticky barda
    (blur) var.
 3. **Tek vurgu rengi.** Mavi yalnız birincil eylem, seçili sekme ve ikon çizgisinde.
+   _Seçili sekme rengi #1542 ile mürekkep (GetirBakım) — mavi seçili sekme geçersiz._
    Durum renkleri pastel zemin + koyu metin hap olarak.
 4. **Sıkı negatif harf aralığı.** Başlıklar −0.03…−0.045em, gövde −0.01em. Kalın
    (700) başlık + gri (#6e6e73) açıklama ikilisi her yerde.

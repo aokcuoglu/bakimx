@@ -19,6 +19,7 @@ import { eachTsx, utilityCore, utilityVariants } from "@/components/ui/jsx-sourc
 // Kural: docs/ui-control-sizing.md → "Hover yüzeyi".
 //
 // Kör noktalar (bilerek taranmıyor):
+// - Yalnız `.tsx` taranır: `.ts` dosyalarındaki cva varyantları ve sınıf sabitleri görünmez.
 // - Kurallar yalnız TEK bir dize literali içinde bakar: `cn("bg-background", "hover:bg-muted")`
 //   gibi parçalara bölünmüş sınıflar, şablon dizesinin `${…}` ile ayrılmış parçaları,
 //   değişkende/sabitte birleştirilen `className` görünmez.
@@ -145,9 +146,11 @@ test("src/**/*.tsx hover yüzeyi kurallarına uyar", () => {
   expect(offenders).toEqual([])
 })
 
-test("ALLOWLIST gerekçeli ve bayat değil", () => {
+test("ALLOWLIST gerekçeli ve bayat değil", async () => {
   for (const [file, reason] of Object.entries(ALLOWLIST)) {
     expect(reason.length).toBeGreaterThanOrEqual(20)
-    expect(Bun.file(join(SRC, file)).size).toBeGreaterThan(0)
+    // İhlali kalmayan dosya listede durmaz: istisna ancak hâlâ bir bulgu üretiyorsa geçerlidir.
+    const source = await Bun.file(join(SRC, file)).text()
+    expect(findHoverSurfaceIssues(source, file).length).toBeGreaterThanOrEqual(1)
   }
 })

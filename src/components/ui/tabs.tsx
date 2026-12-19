@@ -70,8 +70,9 @@ const tabsListVariants = cva(
 /**
  * `size="control"` telefonda dokunulan sekme şeridi içindir: şerit `h-auto`
  * olur, yükseklik tetikleyicilere (`--control-h`: telefonda 44px, md+ 36px)
- * geçer. `default` (segment) ve `line` ile çalışır; `line` + `control` e-santral
- * sayfa sekmesidir (TabsTrigger'daki not). Varsayılan `line` (28px) masaüstü
+ * geçer. `default` (segment) ve `line` ile çalışır; `line` + `control` sayfa
+ * sekmesidir, seçili hali GetirBakım yönetim paneliyle aynı mürekkep tonudur
+ * (#1542; TabsTrigger'daki not). Varsayılan `line` (28px) masaüstü
  * yoğun yüzey içindir (docs/ui-control-sizing.md, #854).
  */
 function TabsList({
@@ -109,12 +110,13 @@ function TabsTrigger({
         // değer (#f5f7fb) olduğundan seçili sekme rayda kayboluyordu. `line` kendi seçili zeminini daha özgül verir.
         "data-[state=active]:bg-card data-[state=active]:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-7px] group-data-horizontal/tabs:after:h-px group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-px group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100",
-        // `line` + `size="control"` (#854): e-santral sayfa sekmesi —
-        // order-detail.module.css `.tab` kalıbı. Yükseklik `--control-h`
+        // `line` + `size="control"` (#854): sayfa sekmesi. Yükseklik `--control-h`
         // (telefonda 44px, md+ 36px), metin kontrol ölçeğinde (`--control-fs`),
         // dolgu yok; seçili sekme mürekkep (`text-foreground`) metin + 2px
-        // mürekkep alt çizgi — GetirBakım paneli `tabs.tsx` `line` gibi (sahip
-        // kararı 19-12, #1542; e-santral'in mavi seçili sekmesinin yerine). Alt çizgi
+        // mürekkep alt çizgi — GetirBakım yönetim paneli `tabs.tsx` `line` ile
+        // birebir (sahip kararı 19-12, #1542; eski mavi seçili sekme geçersiz).
+        // Seçili olmayan sekme `text-muted-foreground`: gri sayfa zemininde
+        // (#f5f7fb) 4.60:1, AA'yı geçer. Alt çizgi
         // tetikleyicinin şeffaf 1px kenarlığının üstüne oturur (`-bottom-px`;
         // `bottom-0` dolgu kutusunda kalıp şeridin `border-b` çizgisiyle arada
         // 1px boşluk bırakıyordu) ama kenarlık kutusunun İÇİNDE kalır: yatay
