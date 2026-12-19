@@ -7,6 +7,9 @@ import { FEATURE_TILES, FEATURES } from "./content"
 import { FeatureIcon } from "./feature-icons"
 import styles from "./landing.module.css"
 
+const STAGGER_MS = 60
+const STAGGER_MAX = 5
+
 /** "BakımX diğer özellikleri" — gri kutular (e-santral `.tiles`). */
 export function Features() {
   return (
@@ -16,8 +19,8 @@ export function Features() {
           <Wordmark variant="inline" /> {FEATURES.titleAfterMark}
         </h2>
         <div className={styles.tiles}>
-          {FEATURE_TILES.map((tile) => (
-            <Reveal key={tile.title}>
+          {FEATURE_TILES.map((tile, i) => (
+            <Reveal key={tile.title} deferred delay={Math.min(i, STAGGER_MAX) * STAGGER_MS}>
               <FeatureTile icon={<FeatureIcon name={tile.icon} />} title={tile.title}>
                 {tile.text}
               </FeatureTile>

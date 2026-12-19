@@ -11,7 +11,7 @@ export function Price() {
   return (
     <section id="fiyat" className={styles.sec} aria-labelledby="fiyat-t">
       <div className={styles.wrap}>
-        <Reveal>
+        <Reveal deferred>
           <PriceBlock
             titleId="fiyat-t"
             title={PRICE.title}

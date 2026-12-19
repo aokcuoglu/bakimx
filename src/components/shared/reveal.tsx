@@ -43,6 +43,11 @@ type RevealProps<T extends ElementType> = {
   from?: RevealDirection;
   /** Kademeli giriş gecikmesi (ms). */
   delay?: number;
+  /**
+   * Gizliliği sunucuda DEĞİL hidrasyondan sonra, yalnız ilk ekranın altındaki
+   * ögeye uygular: SSR çıktısı hiçbir şeyi gizlemez, ilk ekran/LCP etkilenmez.
+   */
+  deferred?: boolean;
   /** Animasyonun tetiklenmesi için görünmesi gereken oran (0–1). */
   amount?: number;
   className?: string;
@@ -50,13 +55,14 @@ type RevealProps<T extends ElementType> = {
   children?: ReactNode;
 } & Omit<
   ComponentPropsWithoutRef<T>,
-  "as" | "from" | "delay" | "amount" | "className" | "style" | "children"
+  "as" | "from" | "delay" | "deferred" | "amount" | "className" | "style" | "children"
 >;
 
 export function Reveal<T extends ElementType = "div">({
   as,
   from = "up",
   delay = 0,
+  deferred = false,
   amount = 0.2,
   className,
   style,
@@ -76,6 +82,12 @@ export function Reveal<T extends ElementType = "div">({
       return;
     }
 
+    if (deferred) {
+      // Hidrasyonda zaten görünür olan (ilk ekran) öge hiç gizlenmez.
+      if (el.getBoundingClientRect().top < window.innerHeight) return;
+      el.dataset.reveal = "pending";
+    }
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry.isIntersecting) return;
@@ -87,7 +99,7 @@ export function Reveal<T extends ElementType = "div">({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [amount]);
+  }, [amount, deferred]);
 
   // `createElement` yerine JSX: ref'i props nesnesinin içinde geçirmek React
   // Compiler'ın `react-hooks/refs` kuralını tetikliyor (render sırasında ref
@@ -101,7 +113,7 @@ export function Reveal<T extends ElementType = "div">({
       {...rest}
       ref={ref}
       className={className}
-      data-reveal="pending"
+      data-reveal={deferred ? undefined : "pending"}
       style={{
         ...DIRECTION_VARS[from],
         ...(delay ? ({ "--reveal-delay": `${delay}ms` } as CSSProperties) : null),

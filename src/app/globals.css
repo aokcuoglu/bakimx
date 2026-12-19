@@ -235,7 +235,7 @@
   }
 
   [data-reveal="shown"] {
-    animation: reveal-in var(--reveal-duration, 0.45s) ease-out var(--reveal-delay, 0s) both;
+    animation: reveal-in var(--reveal-duration, 0.5s) cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0s) both;
   }
 }
 
