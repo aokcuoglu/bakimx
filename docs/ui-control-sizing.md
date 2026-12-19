@@ -8,13 +8,13 @@ kullanıcı kararı 22 Kasım 2026. **Telefonda iOS dokunma ölçüsü, `md` (76
 
 | Kontrol | Telefon | Masaüstü (md+) | Not |
 | --- | --- | --- | --- |
-| Button `default` | 44px | 36px | hap (`rounded-full`), 17px / 15px metin |
+| Button `default` | 44px | 36px | 12px köşe (`--control-radius`), GetirBakım paneliyle aynı; gölge yok, 500 ağırlık, 17px / 15px metin (#1530) |
 | Button `sm` | 36px | 32px | 15px / 14px metin |
 | Button `lg` | 50px | 44px | e-santral `.d-blue.big` |
 | Button `xl` | 52px | 48px | |
-| Button `xs` / `compact` | 32px | 28px | yoğun tablo ve araç çubuğu |
-| Button `icon` / `icon-sm` / `icon-lg` | 44 / 36 / 50px | 36 / 32 / 44px | daire |
-| Button `icon-xs` / `icon-compact` | 32px | 28px | |
+| Button `xs` / `compact` | 32px | 28px | yoğun tablo ve araç çubuğu; 8px köşe (`rounded-md`) |
+| Button `icon` / `icon-sm` / `icon-lg` | 44 / 36 / 50px | 36 / 32 / 44px | 12px köşeli kare (yüzen FAB çağrı yerinde `rounded-full`, gerekçeli istisna) |
+| Button `icon-xs` / `icon-compact` | 32px | 28px | 8px köşe (`rounded-md`) |
 | Button `toolbar` | 36px | 32px | `sm` boyu, ikon-metin arası 8px — araç çubuğu |
 | Button `inline` | metin boyu | metin boyu | satır içi bağlantı / eylem (#889): dolgu ve yükseklik yok, yazı boyutu ve satır yüksekliği çevreden (`text-[length:inherit]`); boyutu ata öğe ya da çocuk `<span>` verir |
 | Button `row` | en az 44px | en az 36px | çok satırlı liste satırı, seçenek kartı, bırakma alanı (#889): sola hizalı, metin kırılır, `px-3 py-2.5`, 8px köşe (`rounded-md`), 15 / 14px metin; genişliği çağrı yeri verir (`w-full`, `flex-1 min-w-0`) |
@@ -239,17 +239,17 @@ Dört token, hepsi `globals.css`:
 | `--radius-dialog` | 18px (`1.125rem`) | Dialog, AlertDialog, mobil BottomSheet üst köşesi |
 | `--control-radius` | 10px telefon / 8px md+ | Input, Select tetikleyicisi, Textarea, InputGroup, Alert |
 
-Köşe md'de değişen tek token `--control-radius`'tur; `--control-*` ailesi gibi
-`@media (min-width: 768px)` bloğunda kırılır, bileşende `md:rounded-` yazılmaz.
-Düğmeler hap (`rounded-full` / telefon yüksekliğinin yarısı), durum hapları ve
-avatarlar daire kalır. `--radius-sm/md/xl` sabit değerlerdir (6 / 8 / 12px).
+Düğme girdiyle aynı köşeyi taşır: `rounded-(--control-radius)` (12px, #1530);
+`xs` / `compact` / `icon-xs` / `icon-compact` bir kademe küçük (`rounded-md`).
+Hap yalnız rozet/çip (`Badge`) ve avatarlarda kalır. `--radius-sm/md/xl` sabit değerlerdir (6 / 8 / 12px).
 
 **Bilinçli istisna — InputGroup içindeki düğme.** `InputGroupButton`'ın `xs`
 (varsayılan) ve `icon-xs` boyutları hap değildir: grubun köşesini eş merkezli
-izler, `calc(var(--control-radius) - 3px)` = telefonda 7px, md+ 5px (kbd
-rozeti `- 5px` = 5 / 3px). Kutunun içinde duran düğme kutudan yuvarlak olursa
+izler, `calc(var(--control-radius) - 3px)` = 9px, tek ölçek (kbd
+rozeti `- 5px` = 7px). Kutunun içinde duran düğme kutudan yuvarlak olursa
 köşesi çerçeveye çarpar; iç köşe her zaman dış köşeden küçüktür (#878).
-`sm` / `icon-sm` boyutları `Button`'ın kendi köşesini taşır.
+`icon-sm` de aynı eş merkezli köşeyi alır (#1530); `sm` grup yüksekliğinde
+durduğu için `Button`'ın kendi köşesini taşır.
 Pazarlama yüzeyi bu token'lara bağlı değildir; `--mk-r-*` ölçeğini kullanır.
 
 ### İç içe köşe

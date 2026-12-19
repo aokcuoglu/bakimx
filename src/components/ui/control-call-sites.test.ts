@@ -489,6 +489,22 @@ export const EXCEPTIONS: readonly Exception[] = [
       "Tam ekran fotoğraf görüntüleyicinin küçük resim şeridi: görselin kendisi düğmedir (matris Kurallar — görüntüleyicinin kendi kontrolleri kapsam dışı).",
   },
   {
+    file: "components/site-assistant/assistant-launcher.tsx",
+    tag: "Button",
+    match: "fixed bottom-4 right-4",
+    allow: ["rounded-full"],
+    reason:
+      "Sayfa köşesinde yüzen sohbet başlatıcısı (FAB): sohbet balonu kalıbı daire olarak tanınır. Düğme köşesi #1530'da 12px'e indi; yüzen daire bilerek çağrı yerinde kalır, komşusu başa-dön düğmesiyle aynı biçim.",
+  },
+  {
+    file: "components/site-assistant/scroll-to-top-button.tsx",
+    tag: "Button",
+    match: "fixed bottom-4 right-[4.75rem]",
+    allow: ["rounded-full"],
+    reason:
+      "Sohbet başlatıcısının yanında yüzen 'başa dön' düğmesi: iki yüzen kontrol aynı daire biçimini taşır (#1530'da düğme köşesi 12px'e indi, yüzen ikili bilerek daire kalır).",
+  },
+  {
     file: "components/shared/camera-scanner.tsx",
     tag: "Button",
     match: 'aria-label="Çek"',

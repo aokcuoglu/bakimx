@@ -5,7 +5,9 @@ import { Slot } from "radix-ui"
 import { cn } from "@/lib/utils"
 import { fieldToneClasses } from "./field-tone"
 
-// e-santral kalıbı (docs/design-pattern-esantral.md): düz mavi dolgu, gölge yok.
+// GetirBakım yönetim paneli kalıbı (#1530): düz mavi dolgu, gölge ve kalkış yok.
+// Hover /90 kalır: GetirBakım'ın /80'i beyaz metinle kartta 4.34:1, zeminde
+// 4.44:1 ölçüyor (AA altı); /90 5.39:1 (theme-tokens.test.ts).
 const primaryFill = "bg-primary text-primary-foreground hover:bg-primary/90"
 
 // Kendi kenarlığı olmayan variant'lar (row satırına şeffaf 1px çerçeve alır).
@@ -34,7 +36,7 @@ const NO_BORDER_VARIANTS = [
 // aynı `--tw-translate-y`'yi ezip düğmeyi basılıyken yarı boyu aşağı
 // zıplatıyordu. İki özellik bağımsızdır, üst üste biner.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-[22px] border-0 bg-clip-padding font-sans text-center text-(length:--control-fs) font-medium leading-5 tracking-[-0.01em] whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:[transform:translateY(1px)] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-(--control-radius) border-0 bg-clip-padding font-sans text-center text-(length:--control-fs) font-medium leading-5 tracking-[-0.01em] whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:[transform:translateY(1px)] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -108,20 +110,21 @@ const buttonVariants = cva(
       },
       size: {
         // Ölçüler --control-* değişkenlerinden: telefonda 44px, md+ 36px
-        // (globals.css, docs/ui-control-sizing.md). Köşe = telefon yüksekliğinin
-        // yarısı: standart düğme hap, uzun kart-düğme yuvarlak köşeli kalır.
+        // (globals.css, docs/ui-control-sizing.md). Köşe tabandan 12px
+        // (--control-radius, girdiyle aynı — GetirBakım paneli, #1530); küçük
+        // kutulu boyutlar bir kademe küçük (rounded-md).
         default: "h-(--control-h) gap-1.5 px-(--control-px)",
-        xs: "h-(--control-h-xs) gap-1 rounded-[16px] px-(--control-px-xs) text-(length:--control-fs-xs) leading-4 [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-(--control-h-sm) gap-1.5 rounded-[18px] px-(--control-px-sm) text-(length:--control-fs-sm)",
-        lg: "h-(--control-h-lg) gap-2 rounded-[25px] px-(--control-px-lg)",
-        toolbar: "h-(--control-h-sm) gap-2 rounded-[18px] px-(--control-px-sm)",
-        xl: "h-(--control-h-xl) gap-2 rounded-[26px] px-(--control-px-lg)",
-        compact: "h-(--control-h-xs) gap-1 rounded-[16px] px-(--control-px-xs) text-(length:--control-fs-xs)",
-        icon: "size-(--control-h) rounded-full",
-        "icon-xs": "size-(--control-h-xs) rounded-full [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-sm": "size-(--control-h-sm) rounded-full",
-        "icon-lg": "size-(--control-h-lg) rounded-full",
-        "icon-compact": "size-(--control-h-xs) rounded-full",
+        xs: "h-(--control-h-xs) gap-1 rounded-md px-(--control-px-xs) text-(length:--control-fs-xs) leading-4 [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-(--control-h-sm) gap-1.5 px-(--control-px-sm) text-(length:--control-fs-sm)",
+        lg: "h-(--control-h-lg) gap-2 px-(--control-px-lg)",
+        toolbar: "h-(--control-h-sm) gap-2 px-(--control-px-sm)",
+        xl: "h-(--control-h-xl) gap-2 px-(--control-px-lg)",
+        compact: "h-(--control-h-xs) gap-1 rounded-md px-(--control-px-xs) text-(length:--control-fs-xs)",
+        icon: "size-(--control-h)",
+        "icon-xs": "size-(--control-h-xs) rounded-md [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-sm": "size-(--control-h-sm)",
+        "icon-lg": "size-(--control-h-lg)",
+        "icon-compact": "size-(--control-h-xs) rounded-md",
         // Düğme olmayan kalıplar (#889) — çağrı yerinde h-auto / p-0 / rounded-*
         // yazılmasın diye. Köşe kart içindeki iç kutu adımıdır (rounded-md,
         // docs/ui-control-sizing.md → İç içe köşe).

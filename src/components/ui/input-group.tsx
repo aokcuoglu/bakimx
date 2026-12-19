@@ -129,7 +129,7 @@ const inputGroupButtonVariants = cva(
         sm: "",
         "icon-xs":
           "size-[calc(var(--control-h)-4px)] rounded-[calc(var(--control-radius)-3px)] p-0 has-[>svg]:p-0",
-        "icon-sm": "size-[calc(var(--control-h)-4px)] p-0 has-[>svg]:p-0",
+        "icon-sm": "size-[calc(var(--control-h)-4px)] rounded-[calc(var(--control-radius)-3px)] p-0 has-[>svg]:p-0",
       },
     },
     defaultVariants: {

@@ -10,9 +10,10 @@ import { tabsListVariants } from "./tabs"
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8")
 
 /**
- * e-santral ölçeği (docs/design-pattern-esantral.md, kullanıcı kararı 22-11):
+ * Kontrol ölçüsü (docs/ui-control-sizing.md; e-santral 22-11, GetirBakım 19-12):
  * telefonda iOS dokunma ölçüsü (44px), md+ masaüstü veri ekranlarında kompakt
- * (36px). Breakpoint yalnız md'dir; çağrı yerinde boyut ezilmez.
+ * (36px). Breakpoint yalnız md'dir; çağrı yerinde boyut ezilmez. Köşe GetirBakım
+ * yönetim paneliyle aynı: düğme 12px, gölgesiz (#1530).
  */
 
 /** `size: {` bloğunun gövdesini kaba ama yeterli bir şekilde çıkarır. */
@@ -44,9 +45,12 @@ describe("kontrol ölçeği — e-santral (mobil 44px / masaüstü 36px)", () =>
     expect(block).toContain('xl: "h-(--control-h-xl) ')
     expect(block).toContain('xs: "h-(--control-h-xs) ')
     expect(block).toContain('compact: "h-(--control-h-xs) ')
-    expect(block).toContain('icon: "size-(--control-h) rounded-full"')
-    expect(block).toContain('"icon-sm": "size-(--control-h-sm) rounded-full"')
-    expect(block).toContain('"icon-lg": "size-(--control-h-lg) rounded-full"')
+    // Köşe tabandan (12px, #1530): kare ikon düğmesi hap değil.
+    expect(block).toContain('icon: "size-(--control-h)"')
+    expect(block).toContain('"icon-sm": "size-(--control-h-sm)"')
+    expect(block).toContain('"icon-lg": "size-(--control-h-lg)"')
+    expect(block).toContain('"icon-xs": "size-(--control-h-xs) rounded-md ')
+    expect(block).toContain('"icon-compact": "size-(--control-h-xs) rounded-md"')
     // Kırılımlı boyut sınıfı çağrı yerindeki h-auto / px- düzeltmesini ezer.
     expect(read("./button.tsx")).not.toMatch(/(?:sm|md|lg|xl):(?:h|size|min-h|px|pl|pr|text|rounded)-/)
     expect(block).not.toContain("has-data-[icon=")
@@ -428,5 +432,42 @@ describe("diyalog kapatma düğmesi dokunma ölçüsünde (#1077)", () => {
       (path) => path.includes(`components${sep}ui${sep}`) || OWN_CLOSE_BUTTON.some((f) => path.endsWith(f)),
     )
     expect(offenders).toEqual([])
+  })
+})
+
+/**
+ * #1530 — GetirBakım yönetim paneli düğme biçimi: düğme girdiyle aynı 12px köşe
+ * (--control-radius), etiket 500, düz dolgu; gölge ve hover kalkışı yok.
+ */
+describe("düğme biçimi — GetirBakım paneli (#1530)", () => {
+  const button = read("./button.tsx")
+  const base = button.slice(button.indexOf("const buttonVariants = cva("), button.indexOf("    variants: {"))
+
+  test("taban: 12px köşe ve 500 ağırlık; düğme dosyasında hap köşe yok", () => {
+    expect(base).toContain("rounded-(--control-radius)")
+    expect(base).toContain("font-medium")
+    expect(button).not.toContain("rounded-[22px]")
+    expect(button).not.toContain("rounded-full")
+    expect(button).not.toMatch(/rounded-\[(?:16|18|25|26)px\]/)
+  })
+
+  test("gölge ve kalkış yok; basılma efekti transform yazar (#819)", () => {
+    expect(button).not.toMatch(/shadow-(?:cta|sm|md|lg|xs)\b/)
+    expect(button).not.toContain("translateY(-1px)")
+    expect(button).not.toContain("-translate-y-px")
+    expect(base).toContain("active:not-aria-[haspopup]:[transform:translateY(1px)]")
+  })
+
+  test("standart boyutlar köşeyi tabandan alır, küçük kutulu boyutlar 8px", () => {
+    for (const size of ["default", "sm", "lg", "toolbar", "xl", "icon", "icon-sm", "icon-lg"] as const) {
+      expect(cn(buttonVariants({ size }))).toContain("rounded-(--control-radius)")
+    }
+    for (const size of ["xs", "compact", "icon-xs", "icon-compact"] as const) {
+      const classes = cn(buttonVariants({ size }))
+      expect(classes).toContain("rounded-md")
+      expect(classes).not.toContain("rounded-(--control-radius)")
+    }
+    // Alan tetikleyicisi her boyutta girdinin köşesini korur.
+    expect(cn(buttonVariants({ variant: "field", size: "compact" }))).toContain("rounded-(--control-radius)")
   })
 })

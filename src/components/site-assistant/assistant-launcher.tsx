@@ -19,7 +19,7 @@ export function AssistantLauncher({ open, onClick }: AssistantLauncherProps) {
       variant="navy"
       size="icon-lg"
       className={cn(
-        "fixed bottom-4 right-4 z-40 shadow-md",
+        "fixed bottom-4 right-4 z-40 rounded-full shadow-md",
         "transition-transform hover:scale-105 active:scale-95",
         "[&_svg:not([class*='size-'])]:size-5 sm:bottom-6 sm:right-6",
       )}
