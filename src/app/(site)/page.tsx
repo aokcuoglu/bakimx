@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cn } from "@/lib/utils";
 import { JsonLd } from "@/components/seo/json-ld";
 import { CallbackDialogProvider } from "@/components/marketing/landing/callback-dialog";
 import { LANDING_DESCRIPTION, LANDING_FAQ, PRICE } from "@/components/marketing/landing/content";
@@ -11,6 +12,7 @@ import { LandingFooter } from "@/components/marketing/landing/landing-footer";
 import { Move } from "@/components/marketing/landing/move";
 import { Price } from "@/components/marketing/landing/price";
 import styles from "@/components/marketing/landing/landing.module.css";
+import { displayFont } from "./display-font";
 import { HOME_TITLE, ORGANIZATION_STRUCTURED_DATA, SITE_URL, publicPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -57,7 +59,7 @@ const homeStructuredData = [
 export default function Home() {
   return (
     <CallbackDialogProvider>
-      <div className={styles.page}>
+      <div className={cn(styles.page, displayFont.variable)}>
         <JsonLd data={homeStructuredData} />
         <main>
           <Hero />

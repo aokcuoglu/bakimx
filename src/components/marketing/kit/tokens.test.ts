@@ -46,6 +46,24 @@ test("pazarlama metin/zemin çiftleri AA (4.5:1) geçer", () => {
   }
 })
 
+test("hero degrade durakları :root'ta hex, koyu temada yok; beyaz yazı ilk durakta AA (#1531)", () => {
+  for (const n of ["1", "2", "3"]) {
+    expect(block(":root")).toMatch(new RegExp(`--hero-${n}:\\s*#[0-9a-fA-F]{6}\\s*;`))
+    expect(block(".dark")).not.toContain(`--hero-${n}`)
+  }
+  const hero1 = block(":root").match(/--hero-1:\s*(#[0-9a-fA-F]{6})/)?.[1] ?? ""
+  expect(contrast("#ffffff", hero1)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(tok("blue"), tok("surface"))).toBeGreaterThanOrEqual(4.5)
+})
+
+test("üst bant koyu hapı en kötü durumda (beyaz zemin üstünde) beyaz yazıyla AA (#1531)", () => {
+  // color-mix(--hero-3 88%, transparent) beyaz sayfa üstünde: %88 lacivert + %12 beyaz
+  const hero3 = block(":root").match(/--hero-3:\s*(#[0-9a-fA-F]{6})/)?.[1] ?? ""
+  const mix = [0, 1, 2].map((i) => Math.round(parseInt(hero3.slice(1 + i * 2, 3 + i * 2), 16) * 0.88 + 255 * 0.12))
+  const pill = `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("")}`
+  expect(contrast("#ffffff", pill)).toBeGreaterThanOrEqual(4.5)
+})
+
 test("pazarlama token'ları yalnız açık temada tanımlı", () => {
   expect(block(":root")).toContain("--mk-ink")
   expect(block(".dark")).not.toContain("--mk-")

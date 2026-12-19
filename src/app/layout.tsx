@@ -9,8 +9,9 @@ import { SITE_URL, BRAND_NAME, DEFAULT_OG_IMAGE, HOME_TITLE, TITLE_TEMPLATE, TWI
 import { MarketingAnalytics } from "@/components/analytics/marketing-analytics"
 import { CookieConsent } from "@/components/cookie-consent/cookie-consent"
 
-// GetirBakım ile aynı yüzler (#1529). Gövde: Manrope (tek preload); pazarlama
-// başlığı: Plus Jakarta Sans 800 italik (preload yok, yalnız landing kullanır).
+// GetirBakım ile aynı yüzler (#1529). Gövde: Manrope (her yerde preload).
+// Pazarlama başlığı Plus Jakarta Sans 800 italik burada DEĞİL: `src/app/(site)/
+// display-font.ts` ile (site) rota grubunda yüklenir, (app)'e inmez (#1531).
 const manrope = localFont({
   src: "./fonts/Manrope-Variable.subset.woff2",
   weight: "400 800",
@@ -18,16 +19,6 @@ const manrope = localFont({
   display: "swap",
   variable: "--font-manrope",
   adjustFontFallback: false,
-});
-
-const jakarta = localFont({
-  src: "./fonts/PlusJakartaSans-Italic-Display.subset.woff2",
-  weight: "700 800",
-  style: "italic",
-  display: "swap",
-  variable: "--font-jakarta",
-  adjustFontFallback: false,
-  preload: false,
 });
 
 const geistMono = Geist_Mono({
@@ -102,7 +93,7 @@ export default function RootLayout({
     <html
       lang="tr"
       data-scroll-behavior="smooth"
-      className={`${manrope.variable} ${jakarta.variable} ${geistMono.variable} antialiased`}
+      className={`${manrope.variable} ${geistMono.variable} antialiased`}
     >
       <head>
         {/*

@@ -35,7 +35,7 @@ export const HERO = {
   title: ["Oto servisinizi", "telefonunuzdan yönetin."],
   subtitle: "Araç kabul, parça takibi, stok, kasa ve randevu. Hepsi cebinizde.",
   image: {
-    src: "/landing/esantral/eller-telefon.webp",
+    src: "/landing/esantral/eller-telefon-dekupe.webp",
     alt: "Ustanın elinde BakımX açık telefon",
     width: 1672,
     height: 941,

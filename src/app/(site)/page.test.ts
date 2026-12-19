@@ -23,6 +23,10 @@ describe("ana sayfa sözleşmeleri", () => {
     for (const file of landingFiles()) expect(read(file)).not.toContain("framer-motion");
   });
 
+  test("ana sayfa Jakarta başlık yüzünü sayfa kapsamında kurar (#1531)", () => {
+    expect(read("src/app/(site)/page.tsx")).toContain("displayFont.variable");
+  });
+
   test("hero başlığı gizli başlamaz", () => {
     const hero = read(`${LANDING_DIR}/hero.tsx`);
     const heading = hero.match(/<h1[\s\S]*?<\/h1>/)?.[0];

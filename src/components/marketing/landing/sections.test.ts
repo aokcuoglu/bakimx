@@ -29,6 +29,15 @@ test("hero başlığı sunucu HTML'inde görünür ve gizli başlamaz", () => {
   expect(html).toMatch(/fetchpriority="high"/i)
 })
 
+test("hero Jakarta 800 italik başlık ve kobalt degrade taşır; fiyat başlığı taşımaz (#1531)", () => {
+  const hero = render(createElement(Hero))
+  const h1Class = hero.match(/<h1[^>]*class="([^"]*)"/)?.[1] ?? ""
+  for (const token of ["font-display", "font-extrabold", "italic"]) expect(h1Class).toContain(token)
+  expect(hero.match(/<section[^>]*class="([^"]*)"/)?.[1]).toContain("hero-gradient")
+  const priceHeading = render(createElement(Price)).match(/<h2[^>]*id="fiyat-t"[^>]*>/)?.[0] ?? ""
+  expect(priceHeading).not.toContain("font-display")
+})
+
 test("çapalar, CTA hedefleri ve yasal bağlantılar", () => {
   const html = render(createElement(LandingHeader), createElement(Price), createElement(LandingFooter))
   for (const href of ['href="#nasil"', 'href="#ozellikler"', 'href="#fiyat"', 'href="#sorular"', 'href="/login"', 'href="/register"', 'href="/kvkk"', 'href="/privacy"', 'href="/terms"']) {
@@ -131,4 +140,40 @@ test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakı
   expect(html).toContain("Ek şube başına")
   expect(html.match(/Yakında/g)).toHaveLength(offers.filter((o) => !o.live).length)
   expect(html.match(/Ek şube başına/g)).toHaveLength(1)
+})
+
+test("üst bant yalnız ana sayfada üste biner, aşağı kaydırınca gizlenir, odak halkası çift halka (#1531)", () => {
+  const dir = join(import.meta.dir)
+  const site = readFileSync(join(dir, "site-header.tsx"), "utf8")
+  expect(site).toContain('const overlay = pathname === "/"')
+  expect(site).toContain("overlay={overlay}")
+  // kaydırma yönü: aşağı gizler, yukarı gösterir; odak bandın içindeyken görünür kalır
+  expect(site).toContain("setHidden(delta > 0)")
+  expect(site).toContain("SCROLL_DELTA")
+  expect(site).toContain("focusin")
+  expect(site).toContain("{ passive: true }")
+  // "Ücretsiz deneyin" zemine uyar: hero bandın altındayken true (SSR başlangıcı), geçince false
+  expect(site).toContain("useState(true)")
+  expect(site).toContain("setOverHero(entry.isIntersecting)")
+  expect(site).toContain("IntersectionObserver")
+  expect(site).not.toMatch(/solid|pastHero/)
+  const header = readFileSync(join(dir, "landing-header.tsx"), "utf8")
+  expect(header).toContain("overlay && styles.overlay")
+  expect(header).toContain("overlay && hidden && styles.hidden")
+  expect(header).toContain('tone={overlay ? "on-gradient" : "default"}')
+  expect(header).toContain("data-over-hero")
+  expect(header).toContain('tone={overlay && overHero ? "on-gradient" : "primary"}')
+  const css = readFileSync(join(dir, "site-header.module.css"), "utf8")
+  expect(css).toMatch(/\.overlay\s*\{[^}]*position:\s*fixed/)
+  expect(css).toMatch(/\.overlay\s*\{[^}]*transition:\s*transform 0\.45s/)
+  expect(css).toMatch(/\.hidden\s*\{[^}]*translateY\(-100%\)/)
+  expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.overlay,[\s\S]*?transition:\s*none/)
+  const focus = css.match(/\.overlay\.overlay a:focus-visible\s*\{([^}]*)\}/)?.[1] ?? ""
+  expect(focus).toMatch(/outline:\s*2px solid var\(--mk-surface\)/)
+  expect(focus).toMatch(/box-shadow:\s*0 0 0 2px var\(--hero-3\)/)
+  expect(css).not.toContain("onHero")
+  expect(css).toMatch(/\.trialNav \[data-slot="button"\][\s\S]*?transition:\s*background-color 0\.2s/)
+  expect(css).toMatch(/prefers-reduced-motion: reduce\)[\s\S]*?\.trialNav \[data-slot="button"\][\s\S]*?transition:\s*none/)
+  // katı bantta (diğer sayfalar) odak: mavi outline
+  expect(css).toMatch(/\.top a:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--mk-blue\)/)
 })

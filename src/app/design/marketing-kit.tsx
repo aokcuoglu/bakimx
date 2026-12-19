@@ -25,8 +25,9 @@ const TOKENS = [
   ["--mk-gray-3", "#848a98", "Maket metni, alan çerçevesi"],
   ["--mk-surface", "#ffffff", "Sayfa / kart"],
   ["--mk-soft", "#f5f7fb", "Gri kutular, alt bant"],
-  ["--mk-hero", "#f5f8ff", "Hero zemini"],
+  ["--mk-hero", "#f5f8ff", "Giriş sayfası zemini (landing hero'su hero-gradient)"],
   ["--mk-line", "#c4c8d3", "Ayırıcı çizgi"],
+  ["--mk-hairline", "#e8ecf3", "Çerçeve, üst/alt bant ayracı"],
   ["--mk-link", "#1843be", "Metin bağlantısı"],
   ["--mk-blue", "#1e50da", "Birincil eylem"],
   ["--mk-blue-hover", "#1843be", "Birincil hover (AA)"],
@@ -56,9 +57,20 @@ export function MarketingKitShowcase() {
         ))}
       </div>
 
+      <div className="hero-gradient flex flex-wrap items-center gap-6 rounded-(--mk-r-box) p-6">
+        <PillButton size="hero" tone="on-gradient">
+          Ücretsiz deneyin
+        </PillButton>
+        <TextLink tone="on-gradient">Sizi arayalım</TextLink>
+      </div>
+
+      <p className="text-[13px] text-muted-foreground">
+        Hap ölçüleri (telefon / masaüstü ≥768px): md 44 / 40 · lg 48 / 44 · hero 48 / 48 · nav 44 / 44. Etiket 15–16px.
+      </p>
       <div className={`${box} flex flex-wrap items-center gap-6`}>
         <PillButton>Ücretsiz deneyin</PillButton>
         <PillButton size="lg">Ücretsiz deneyin</PillButton>
+        <PillButton size="hero">Ücretsiz deneyin</PillButton>
         <PillButton size="nav">Ücretsiz deneyin</PillButton>
         <TextLink>Sizi arayalım</TextLink>
         <RoundIconButton label="Önceki kart">‹</RoundIconButton>

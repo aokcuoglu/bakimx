@@ -7,18 +7,23 @@ import { cn } from "@/lib/utils"
 import { trackCta, type CtaTrack } from "./cta-track"
 import styles from "./kit.module.css"
 
+export type TextLinkTone = "primary" | "on-gradient"
+
 export type TextLinkProps = {
   href?: string
   /** Yeni sekmede açılan dış bağlantı (ör. WhatsApp). */
   external?: boolean
   track?: CtaTrack
+  /** `on-gradient`: kobalt degrade üstünde beyaz bağlantı. */
+  tone?: TextLinkTone
   onClick?: (event: MouseEvent<HTMLElement>) => void
   className?: string
   children: string
 }
 
 /** Mavi metin bağlantısı, sonunda "›" (e-santral `.d-more`). */
-export function TextLink({ href, external, track, onClick, className, children }: TextLinkProps) {
+export function TextLink({ href, external, track, tone = "primary", onClick, className: classNameProp, children }: TextLinkProps) {
+  const className = cn(tone === "on-gradient" && styles.textLinkOnGradient, classNameProp)
   const label = `${children} ›`
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     if (track) trackCta(track)

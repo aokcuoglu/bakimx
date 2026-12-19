@@ -1,8 +1,10 @@
 import Image from "next/image"
+import { cn } from "@/lib/utils"
 import { AppMockup } from "./app-mockup"
 import { CallbackTrigger } from "./callback-dialog"
 import { CTA, HERO } from "./content"
 import { HeroFit } from "./hero-fit"
+import { DISPLAY_HEAD } from "../kit/display"
 import { SignupTrigger } from "./signup-dialog"
 import styles from "./landing.module.css"
 
@@ -13,19 +15,19 @@ import styles from "./landing.module.css"
  */
 export function Hero() {
   return (
-    <section id="hero" className={styles.hero} aria-labelledby="hero-title" data-hero>
+    <section id="hero" className={cn(styles.hero, "hero-gradient")} aria-labelledby="hero-title" data-hero>
       <div className={styles.heroIn} data-hero-text>
-        <h1 id="hero-title" className={styles.heroTitle}>
+        <h1 id="hero-title" className={cn(styles.heroTitle, DISPLAY_HEAD)}>
           {HERO.title[0]}
           {/* <br> sonrasındaki boşluk görünmez ama metinde satırları ayırır (#780). */}
           <br /> {HERO.title[1]}
         </h1>
         <p className={styles.heroSub}>{HERO.subtitle}</p>
         <div className={styles.cta}>
-          <SignupTrigger variant="pill" location="hero_primary">
+          <SignupTrigger variant="pill-hero" tone="on-gradient" location="hero_primary">
             {CTA.trial}
           </SignupTrigger>
-          <CallbackTrigger variant="text" location="hero_secondary">
+          <CallbackTrigger variant="text" tone="on-gradient" location="hero_secondary">
             {CTA.callback}
           </CallbackTrigger>
         </div>

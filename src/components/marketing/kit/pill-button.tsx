@@ -7,17 +7,21 @@ import { cn } from "@/lib/utils"
 import { trackCta, type CtaTrack } from "./cta-track"
 import styles from "./kit.module.css"
 
-export type PillSize = "md" | "lg" | "nav"
+export type PillSize = "md" | "lg" | "hero" | "nav"
+export type PillTone = "primary" | "on-gradient"
 
 const SIZE_CLASS: Record<PillSize, string> = {
   md: styles.pillMd,
   lg: styles.pillLg,
+  hero: styles.pillHero,
   nav: styles.pillNav,
 }
 
 export type PillButtonProps = {
   href?: string
   size?: PillSize
+  /** `on-gradient`: kobalt degrade üstünde beyaz düğme (hero). */
+  tone?: PillTone
   track?: CtaTrack
   onClick?: (event: MouseEvent<HTMLElement>) => void
   type?: "button" | "submit"
@@ -27,10 +31,11 @@ export type PillButtonProps = {
   children: ReactNode
 }
 
-/** Mavi hap düğme (e-santral `.d-blue`): md 44px, lg 50px, nav üst bant ölçüsü. */
+/** Mavi hap düğme (e-santral `.d-blue`): md 44px, lg 48px, hero 56px, nav 44px. */
 export function PillButton({
   href,
   size = "md",
+  tone = "primary",
   track,
   onClick,
   type = "button",
@@ -39,7 +44,7 @@ export function PillButton({
   className,
   children,
 }: PillButtonProps) {
-  const classes = cn(styles.pill, SIZE_CLASS[size], fullWidth && styles.full, className)
+  const classes = cn(styles.pill, SIZE_CLASS[size], tone === "on-gradient" && styles.pillOnGradient, fullWidth && styles.full, className)
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     if (track) trackCta(track)
     onClick?.(event)

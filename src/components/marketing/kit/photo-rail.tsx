@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { cn } from "@/lib/utils"
+import { DISPLAY_HEAD } from "./display"
 import { RoundIconButton } from "./round-icon-button"
 import styles from "./kit.module.css"
 
@@ -42,7 +44,7 @@ export function PhotoRail({ title, titleId, children }: { title: ReactNode; titl
   return (
     <>
       <div className={styles.railHead}>
-        <h2 id={titleId} className={styles.railTitle}>
+        <h2 id={titleId} className={cn(styles.railTitle, DISPLAY_HEAD)}>
           {title}
         </h2>
         <div className={styles.railArrows}>

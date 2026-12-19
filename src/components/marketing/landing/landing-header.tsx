@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { cn } from "@/lib/utils"
 import { PillButton } from "../kit/pill-button"
 import { Wordmark } from "../kit/wordmark"
 import { CTA, NAV } from "./content"
@@ -17,15 +18,25 @@ import styles from "./site-header.module.css"
 export function LandingHeader({
   anchorBase = "",
   mobileAction = "login",
+  overlay = false,
+  hidden = false,
+  overHero = true,
 }: {
   anchorBase?: "" | "/"
   mobileAction?: "login" | "trial"
+  /** Ana sayfa: bant içeriğin üstüne biner (akıştan çıkar), koyu buzlu hap. */
+  overlay?: boolean
+  /** Overlay iken aşağı kaydırma: bant yukarı kayıp gizlenir. */
+  hidden?: boolean
+  /** Overlay iken bant hero'nun üstünde: "Ücretsiz deneyin" beyaz dolgu, aksi halde mavi. */
+  overHero?: boolean
 }) {
   const mobileLogin = mobileAction === "login"
   return (
-    <header className={styles.top}>
+    <header data-over-hero={overlay ? String(overHero) : undefined} className={cn(styles.top, overlay && styles.overlay, overlay && hidden && styles.hidden)}>
       <div className={styles.topIn}>
-        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} />
+        <div className={styles.brand}>
+        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} tone={overlay ? "on-gradient" : "default"} />
         <nav className={styles.nav} aria-label="Ana menü">
           {NAV.map((item) =>
             anchorBase ? (
@@ -39,6 +50,7 @@ export function LandingHeader({
             ),
           )}
         </nav>
+        </div>
         {/*
           /login istek anında üretilir; varsayılan Link onu önceden yüklemez ve
           tıklama sunucuyu bekler. Bant her sayfada göründüğü için tam önceden
@@ -59,7 +71,7 @@ export function LandingHeader({
             </PillButton>
           )}
           <span className={mobileLogin ? styles.trialNav : styles.trialNavPlain}>
-            <SignupTrigger variant="nav" location="header">
+            <SignupTrigger variant="nav" tone={overlay && overHero ? "on-gradient" : "primary"} location="header">
               {CTA.trial}
             </SignupTrigger>
           </span>

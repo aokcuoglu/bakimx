@@ -15,14 +15,11 @@
   z-index: 50;
   flex-shrink: 0;
   height: var(--site-header-h);
-  background: color-mix(in srgb, var(--mk-surface) 85%, transparent);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid rgb(0 0 0 / 0.08);
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-hairline);
   color: var(--mk-ink);
   font-family: var(--font-sans);
   line-height: 1.5;
-  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
 }
 /* Sıfır özgüllük: hap düğmenin (.pill) beyaz yazısını ve yuvarlaklığını ezmez. */
@@ -30,10 +27,12 @@
   color: inherit;
   text-decoration: none;
 }
-:where(.top a:focus-visible) {
-  outline: none;
-  border-radius: 4px;
-  box-shadow: var(--mk-focus-ring);
+/* Odak halkası gerçek outline (WCAG 1.4.11, ≥3:1): katı bantta mavi, degrade
+   üstünde beyaz. Pill'lerin kendi `.pill.pill:focus-visible` kuralı daha özgül. */
+.top a:focus-visible {
+  outline: 2px solid var(--mk-blue);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 .topIn {
   display: flex;
@@ -43,7 +42,12 @@
   width: min(1240px, 100% - 48px);
   margin: 0 auto;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
+}
+/* Logo + menü: normalde bant düzenine karışır (contents); hero üstünde tek
+   buzlu hap (#1531). */
+.brand {
+  display: contents;
 }
 .nav {
   display: flex;
@@ -51,7 +55,7 @@
 }
 .nav a:hover,
 .login:hover {
-  color: var(--mk-link);
+  color: var(--mk-blue);
 }
 .acts {
   display: flex;
@@ -59,10 +63,117 @@
   gap: 22px;
 }
 
+/* Ana sayfa (#1531): bant tüm sayfa boyunca hero/içerik ÜSTÜNDE sabit durur,
+   hiç katı beyaza dönmez. Hero kendi üst dolgusuna --site-header-h ekler, bu
+   yüzden bant yer ayırmaz. Aşağı kaydırınca yukarı kayıp gizlenir, yukarı
+   kaydırınca geri gelir (yalnız transform: akış değişmez). Logo + menü, sayfanın
+   ortasında tek koyu buzlu hap: hem kobalt hero'da hem beyaz bölümlerde okunur. */
+.overlay {
+  position: fixed;
+  left: 0;
+  right: 0;
+  background: transparent;
+  border-bottom: 0;
+  color: var(--mk-surface);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hidden {
+  transform: translateY(-100%);
+}
+.overlay .brand {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--hero-3) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.overlay .nav {
+  font-weight: 500;
+}
+.overlay .nav a:hover {
+  color: var(--mk-surface);
+  text-decoration: underline;
+}
+/* Yeterli genişlikte hap sayfa ortasında durur (sağdaki düğmelerden bağımsız);
+   daha darda hap solda, düğmeler sağda (space-between). */
+@media (min-width: 1240px) {
+  .overlay .topIn {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .overlay .brand {
+    grid-column: 2;
+  }
+  .overlay .acts {
+    grid-column: 3;
+    justify-self: end;
+  }
+}
+/* Sağdaki düğmeler pille aynı boy (44px) ve köşe (8px). "Giriş yap" pille aynı
+   koyu buzlu zemin; "Ücretsiz deneyin" birincil mavi dolgu. */
+.overlay.overlay .acts [data-slot="button"],
+.overlay.overlay .acts [data-slot="button"]:focus-visible {
+  border-radius: 8px;
+  font-size: 15px;
+}
+.overlay .login,
+.overlay.overlay .loginPill {
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgb(255 255 255 / 0.15);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--hero-3) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: none;
+  color: var(--mk-surface);
+  font-size: 15px;
+  font-weight: 600;
+}
+.overlay .login {
+  display: inline-flex;
+}
+/* Telefon "Giriş yap" hapı yalnız ≤640px'te (aşağıda); masaüstünde metin düğmesi. */
+.overlay.overlay .acts .loginPill {
+  display: none;
+}
+/* "Ücretsiz deneyin" zemine göre renk değiştirir (tone: kit .pillOnGradient /
+   birincil mavi); geçiş 0.2s. */
+.overlay .trialNav [data-slot="button"],
+.overlay .trialNavPlain [data-slot="button"] {
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+.overlay .login:hover,
+.overlay.overlay .loginPill:hover {
+  background: color-mix(in srgb, var(--hero-3) 96%, transparent);
+  color: var(--mk-surface);
+}
+/* Arka plan her an değişebilir (kobalt/beyaz): çift halka. Beyaz outline koyu
+   zeminde, 2px lacivert iç halka beyaz bölümde görünür. Pill'in kendi
+   `.pill.pill:focus-visible` kuralından daha özgül. */
+.overlay.overlay a:focus-visible {
+  outline: 2px solid var(--mk-surface);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--hero-3);
+}
+
 /* Tablet: kaynakta mobil menü yok, menü gizlenir. */
 @media (max-width: 960px) {
   .nav {
     display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  /* Menü yok: sola yaslı kompakt hap (yalnız logo) + sağda düğmeler. */
+  .overlay .brand {
+    padding: 0 14px;
   }
 }
 
@@ -83,10 +194,12 @@
   .topIn {
     width: calc(100% - 32px);
   }
-  .login {
+  .login,
+  .overlay .login {
     display: none;
   }
-  .acts .loginPill {
+  .acts .loginPill,
+  .overlay.overlay .acts .loginPill {
     display: inline-flex;
   }
   .acts .trialNav {
@@ -98,5 +211,13 @@
 @media print {
   .top {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .overlay .trialNav [data-slot="button"],
+  .overlay .trialNavPlain [data-slot="button"] {
+    transition: none;
   }
 }
