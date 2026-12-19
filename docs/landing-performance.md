@@ -70,6 +70,19 @@ iki kaçış yolu da JS gerektirmez:
    Kural `<head>`te stylesheet bağlantısından SONRA basılır; seçici özgüllüğü
    aynı olduğu için kaynak sırası belirleyicidir, sıra bozulursa kural ezilmez.
 
+## Landing kaydırma efekti (#1540)
+
+- `Reveal deferred`: SSR çıktısı hiçbir şeyi gizlemez; gizlilik (`data-reveal="pending"`)
+  hidrasyondan sonra yalnız ilk ekranın altındaki ögeye JS ile verilir. 500 ms,
+  `cubic-bezier(.22,1,.36,1)`, 16px yukarı + solma. Kart ızgarasında (özellikler)
+  60 ms'lik kademe, en çok 5 adım.
+- Hero telefonu: saf CSS scroll-driven animasyon (`animation-timeline: scroll()`,
+  `@supports` + `no-preference` içinde), 0 → 100svh boyunca 48px aşağı kayar
+  (sayfadan geç kalır; alt kenar overflow ile kesilir). Aynı işi `translate`
+  özelliğiyle yapmak yükleme sırasında 0.2 CLS üretti — `transform` kullan.
+- Ölçüm (prod build, 5 koşu medyanı): 390x844 LCP 48 ms / CLS 0.0072; 1440x900
+  LCP 60 ms / CLS 0.0034 (#1531 tabanı: 52/60 ms, 0.007/0.003).
+
 ## Asistan paneli talep üzerine iner
 
 `site-assistant.tsx` paneli `next/dynamic` ile ayırır. Panel zaten yalnız `open`

@@ -12,7 +12,7 @@ export function Move() {
   return (
     <section id="gecis" className={styles.sec} aria-labelledby="gecis-t">
       <div className={styles.wrap}>
-        <Reveal className={styles.move}>
+        <Reveal deferred className={styles.move}>
           <div>
             <h2 id="gecis-t" className={cn(styles.moveTitle, DISPLAY_HEAD)}>
               {MOVE.title} <span className={styles.dim}>{MOVE.dim}</span>

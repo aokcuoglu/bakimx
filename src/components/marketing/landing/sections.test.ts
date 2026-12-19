@@ -177,3 +177,30 @@ test("üst bant yalnız ana sayfada üste biner, aşağı kaydırınca gizlenir,
   // katı bantta (diğer sayfalar) odak: mavi outline
   expect(css).toMatch(/\.top a:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--mk-blue\)/)
 })
+
+test("kaydırma efekti: sunucu HTML'i gizlemez, gizlilik hidrasyon sonrası ve hareket tercihine bağlı (#1540)", () => {
+  const html = render(createElement(Features), createElement(Move), createElement(Price))
+  expect(html).not.toContain("data-reveal")
+  expect(html).not.toMatch(/opacity:\s*0/)
+
+  const reveal = readFileSync(join(process.cwd(), "src/components/shared/reveal.tsx"), "utf8")
+  expect(reveal).toContain("deferred")
+  expect(reveal).toMatch(/deferred\s*\?\s*undefined/)
+
+  const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8")
+  const motion = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ""
+  expect(motion).toContain('[data-reveal="pending"]')
+  expect(motion).toContain("cubic-bezier(0.22, 1, 0.36, 1)")
+
+  const landingCss = readFileSync(join(process.cwd(), "src/components/marketing/landing/landing.module.css"), "utf8")
+  expect(landingCss).toMatch(
+    /@supports \(animation-timeline: scroll\(\)\)\s*\{\s*@media \(prefers-reduced-motion: no-preference\)\s*\{[\s\S]*?animation-timeline: scroll\(/,
+  )
+})
+
+test("landing framer-motion içe aktarmaz (BAK-165)", () => {
+  const dir = join(process.cwd(), "src/components/marketing/landing")
+  for (const f of ["features", "move", "price", "hero", "faq", "final-cta"]) {
+    expect(readFileSync(join(dir, `${f}.tsx`), "utf8")).not.toContain("framer-motion")
+  }
+})

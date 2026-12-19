@@ -80,6 +80,26 @@
   aspect-ratio: 1672 / 941;
   transform: translateX(-50%);
 }
+/* Kaydırmada telefon sayfadan biraz geç kayar (parallax). Yalnız transform ve saf CSS: ilk boyama normal konumda, JS yok
+   (`translate` özelliğiyle denendi: yükleme sırasında 0.2 CLS üretti). Aşağı
+   doğru kayar; hero'nun alt kenarı overflow ile kesildiği için boşluk açılmaz. */
+@keyframes handParallax {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(-50%) translateY(48px);
+  }
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hand {
+      animation: handParallax linear;
+      animation-timeline: scroll(root block);
+      animation-range: 0 var(--box);
+    }
+  }
+}
 .handImg {
   position: relative;
   z-index: 2;
