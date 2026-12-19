@@ -127,7 +127,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierData }) {
         <div className="space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <Truck className="size-4 text-muted-foreground" />
                 Tedarikçi Bilgileri
               </CardTitle>
@@ -261,7 +261,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierData }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <MapPin className="size-4 text-muted-foreground" />
                 Adres & Vergi Bilgileri
               </CardTitle>
@@ -321,7 +321,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierData }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <Settings2 className="size-4 text-muted-foreground" />
                 Operasyon Bilgileri
               </CardTitle>
@@ -373,7 +373,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierData }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <FileText className="size-4 text-muted-foreground" />
                 Notlar
               </CardTitle>

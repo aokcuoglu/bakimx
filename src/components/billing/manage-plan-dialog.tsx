@@ -146,7 +146,7 @@ export function ManagePlanDialog({
         showCloseButton={false}
       >
         <DialogHeader className="min-h-11 justify-center border-b px-4 py-2 pr-12">
-          <DialogTitle className="flex items-center gap-2 text-sm font-medium">
+          <DialogTitle className="flex items-center gap-2">
             Paketi yönet
           </DialogTitle>
           <DialogDescription className="sr-only">

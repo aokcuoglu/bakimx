@@ -210,7 +210,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
           <div className="lg:col-span-2 space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">Müşteri Bağlantısı</CardTitle>
+                <CardTitle className="flex items-center gap-2">Müşteri Bağlantısı</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 {error && (
@@ -275,7 +275,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
 
             <Card className="mt-5">
               <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">Araç Bilgileri</CardTitle>
+                <CardTitle className="flex items-center gap-2">Araç Bilgileri</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <FormField
@@ -397,7 +397,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
 
             <Card className="mt-5">
               <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">Teknik Bilgiler</CardTitle>
+                <CardTitle className="flex items-center gap-2">Teknik Bilgiler</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <FormField
@@ -561,7 +561,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
 
             <Card className="mt-5">
               <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">Ruhsat Bilgileri</CardTitle>
+                <CardTitle className="flex items-center gap-2">Ruhsat Bilgileri</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <FormField
@@ -648,7 +648,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
 
             <Card className="mt-5">
               <CardHeader>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">Notlar</CardTitle>
+                <CardTitle className="flex items-center gap-2">Notlar</CardTitle>
               </CardHeader>
               <CardContent>
                 <FormField
@@ -681,7 +681,7 @@ export function VehicleCreateForm({ customers, initial, mode = "create", prefill
           <aside className="hidden lg:block space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">İpuçları</CardTitle>
+                <CardTitle>İpuçları</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm text-muted-foreground">
                 <div className="flex items-start gap-2">

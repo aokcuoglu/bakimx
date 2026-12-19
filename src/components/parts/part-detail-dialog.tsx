@@ -162,7 +162,7 @@ export function PartDetailDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-lg">
           <DialogHeader className="border-b p-4 pr-14 text-left">
-            <DialogTitle className="text-base">{target?.productName ?? "Parça detayı"}</DialogTitle>
+            <DialogTitle>{target?.productName ?? "Parça detayı"}</DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {target?.articleNo && (
                 <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">

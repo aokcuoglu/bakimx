@@ -283,7 +283,7 @@ export function QuoteCreateForm({
           <div className="lg:col-span-2 space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Müşteri & Araç</CardTitle>
+                <CardTitle>Müşteri & Araç</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <FormField
@@ -384,7 +384,7 @@ export function QuoteCreateForm({
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Teklif Bilgileri</CardTitle>
+                <CardTitle>Teklif Bilgileri</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <FormField
@@ -444,7 +444,7 @@ export function QuoteCreateForm({
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Parça &amp; İşçilik Kalemleri</CardTitle>
+                <CardTitle>Parça &amp; İşçilik Kalemleri</CardTitle>
               </CardHeader>
               <CardContent>
                 {/* #179 — iş emri detayındaki kalem deneyiminin aynısı: katalogdan
@@ -488,7 +488,7 @@ export function QuoteCreateForm({
             <div className="lg:sticky lg:top-24">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2">
                     <Calculator className="size-4 text-muted-foreground" />
                     Fiyat Özeti
                   </CardTitle>

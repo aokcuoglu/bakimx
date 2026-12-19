@@ -251,7 +251,7 @@ export function PartForm({
           {!isEdit && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Katalogdan Seç</CardTitle>
+                <CardTitle>Katalogdan Seç</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <PartSearchInput
@@ -282,7 +282,7 @@ export function PartForm({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Parça Bilgileri</CardTitle>
+              <CardTitle>Parça Bilgileri</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <FormField
@@ -414,7 +414,7 @@ export function PartForm({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Stok Bilgileri</CardTitle>
+              <CardTitle>Stok Bilgileri</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -491,7 +491,7 @@ export function PartForm({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Fiyat Bilgileri</CardTitle>
+              <CardTitle>Fiyat Bilgileri</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -536,7 +536,7 @@ export function PartForm({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Tedarikçiler & Alış Fiyatları</CardTitle>
+              <CardTitle>Tedarikçiler & Alış Fiyatları</CardTitle>
             </CardHeader>
             <CardContent>
               <FormField

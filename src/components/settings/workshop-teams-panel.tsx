@@ -173,7 +173,7 @@ export function WorkshopTeamsPanel({
               }}
             >
               <DialogHeader className="px-4 py-3 pr-14">
-                <DialogTitle className="text-sm font-medium">Yeni ekip</DialogTitle>
+                <DialogTitle>Yeni ekip</DialogTitle>
               </DialogHeader>
               <div className="grid gap-4 px-4 pt-4 pb-6 sm:grid-cols-2">
                 <FormField control={form.control} name="name" render={({ field }) => (

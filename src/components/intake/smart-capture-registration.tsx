@@ -363,7 +363,7 @@ export function SmartCaptureRegistration() {
         {imagePreview && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Yüklenen Ruhsat</CardTitle>
+              <CardTitle>Yüklenen Ruhsat</CardTitle>
             </CardHeader>
             <CardContent>
               <Image
@@ -380,7 +380,7 @@ export function SmartCaptureRegistration() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2">
               <CheckCircle2 className="size-4 text-foreground" />
               Okunan Bilgiler
             </CardTitle>
@@ -546,7 +546,7 @@ export function SmartCaptureRegistration() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Bilgilendirme</CardTitle>
+          <CardTitle>Bilgilendirme</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <div className="flex items-start gap-2">

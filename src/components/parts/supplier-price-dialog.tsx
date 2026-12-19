@@ -159,7 +159,7 @@ export function SupplierPriceDialog({ open, onOpenChange, part, orderId, orderIt
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 p-0 sm:max-w-lg">
         <DialogHeader className="gap-1 border-b p-4 pr-14">
-          <DialogTitle className="flex items-center gap-2 text-sm">
+          <DialogTitle className="flex items-center gap-2">
             <Store className="size-4 shrink-0 text-primary" /><span className="truncate">Tedarikçi fiyatları</span>
           </DialogTitle>
           <DialogDescription className="truncate text-xs">

@@ -181,7 +181,7 @@ export function AppointmentCreateForm({
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2">
               <User className="size-4 text-muted-foreground" />
               Müşteri & Araç
             </CardTitle>
@@ -273,7 +273,7 @@ export function AppointmentCreateForm({
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2">
               <CalendarClock className="size-4 text-muted-foreground" />
               Randevu Bilgileri
             </CardTitle>
@@ -381,7 +381,7 @@ export function AppointmentCreateForm({
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2">
               <Bell className="size-4 text-muted-foreground" />
               Hatırlatma
             </CardTitle>

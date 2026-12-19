@@ -216,7 +216,7 @@ export function CatalogProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Temel bilgiler</CardTitle>
+            <CardTitle>Temel bilgiler</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
@@ -381,7 +381,7 @@ export function CatalogProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Açıklama ve eşleşmeler</CardTitle>
+            <CardTitle>Açıklama ve eşleşmeler</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <FormField
@@ -441,7 +441,7 @@ export function CatalogProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Fiyat</CardTitle>
+            <CardTitle>Fiyat</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
@@ -509,7 +509,7 @@ export function CatalogProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Stok ve görünürlük</CardTitle>
+            <CardTitle>Stok ve görünürlük</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
@@ -595,7 +595,7 @@ export function CatalogProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Araç kapsamı</CardTitle>
+            <CardTitle>Araç kapsamı</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <FormField

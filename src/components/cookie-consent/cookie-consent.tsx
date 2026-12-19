@@ -219,7 +219,7 @@ export function CookieConsent() {
           data-slot="cookie-preferences-dialog"
         >
           <DialogHeader className="gap-1.5 border-b border-border pb-4">
-            <DialogTitle className="text-base">Çerez tercihleri</DialogTitle>
+            <DialogTitle>Çerez tercihleri</DialogTitle>
             <DialogDescription className="text-sm">
               Kategorileri ayrı ayrı yönetebilirsiniz. Ayrıntılar:{" "}
               <Link
