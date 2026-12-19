@@ -372,6 +372,35 @@ test("tonlu zeminde ikincil metin muted-foreground-strong kullanır", () => {
   expect(offenders).toEqual([])
 })
 
+/**
+ * Düz tonlu dolgular (#1529). GetirBakım paletinde `--muted-foreground` (#6b7080)
+ * düz yüzeylerde geçer (kart/muted 4.6+), ama TONLU dolgularda geçmez:
+ * `bg-accent` (#eaf0ff) 4.33:1, `bg-selected` (#dce7ff) 3.98:1, `bg-secondary`
+ * (#eef1f7) 4.36:1 (koyu temada 5.7–5.9:1, geçer). Bu zeminlerde ikincil metin
+ * `text-muted-foreground-strong` (12.2 / 11.2 / 12.3:1) olmalı. Varyantlı zemin
+ * (`hover:bg-accent`, `data-[state=open]:bg-secondary`) de sayılır: metin o anda
+ * o zeminin üstündedir. Aynı string literali kuralı yukarıdaki testle aynı
+ * (kör nokta: ebeveyn/çocuk ayrımı görünmez).
+ */
+test("accent/selected/secondary dolgusunda ikincil metin muted-foreground-strong kullanır", () => {
+  const bareMuted = /\btext-muted-foreground(?![-/\w])/
+  const solidTint = /(?<![\w-])(?:[\w[\]=:&>*()-]+:)*bg-(?:accent|selected|secondary)(?![-/\w])/
+  const offenders: string[] = []
+
+  for (const file of walk(SRC)) {
+    const rel = file.slice(SRC.length + 1)
+    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      for (const literal of line.match(/"[^"]*"|`[^`]*`/g) ?? []) {
+        if (solidTint.test(literal) && bareMuted.test(literal)) {
+          offenders.push(`${rel}:${i + 1} → ${literal.slice(0, 90)}`)
+        }
+      }
+    })
+  }
+
+  expect(offenders).toEqual([])
+})
+
 /* ------------------------------------------------------------------------- *
  * Opaklık modifier'lı METİN sınıfları (BAK-156)
  *
@@ -625,16 +654,6 @@ const OPACITY_UTILITY_EXCEPTIONS: OpacityUtilityException[] = [
       "Çipin ✕ kaldırma düğmesi; içinde metin yok (yalnız `XIcon`), silinecek etiket " +
       "aynı çipte tam opaklıkta duruyor ve hover'da tam opaklığa çıkıyor.",
   },
-
-  // --- Ölçülebilen ve geçen tek durak
-  {
-    file: "components/layout/app-shell.tsx",
-    className: "opacity-60",
-    reason:
-      "Kenar çubuğunda 'yakında' menü öğesi; opaklık bu öğenin TEK ayırt edici " +
-      "işareti (rozet yok), kaldırılsa bilgi kaybolur. Ölçüldü: sidebar zemininde " +
-      "`sidebar-foreground` %60'ta 7.14:1 — AA'nın epey üstünde.",
-  },
 ]
 
 test("tek başına opacity-* durağan öğede kullanılmaz", () => {
@@ -759,4 +778,35 @@ test(".tone-neutral rozeti iki temada da AA (4.5:1)", () => {
     if (ratio < 4.5) failures.push(`${which === "root" ? "açık" : "koyu"} ${ratio.toFixed(2)}:1`)
   }
   expect(failures).toEqual([])
+})
+
+test("-subtle yüzeylerde -strong metin iki temada AA (4.5:1) geçer (#1529)", () => {
+  const pairs: Array<[string, string]> = [
+    ["success-subtle", "success-strong"],
+    ["warning-subtle", "warning-strong"],
+    ["destructive-subtle", "destructive-strong"],
+    ["info-subtle", "primary-strong"],
+  ]
+  const failures: string[] = []
+  for (const which of ["root", "dark"] as const) {
+    const vars = themeBlock(which)
+    for (const [surface, text] of pairs) {
+      const bg = vars[surface]
+      const fg = vars[text]
+      if (!bg || !fg) {
+        failures.push(`${which}/${surface}+${text}: token eksik`)
+        continue
+      }
+      const ratio = contrast(bg, fg)
+      if (ratio < 4.5) failures.push(`${which}/${text} ${surface} üzerinde ${ratio.toFixed(2)}:1`)
+    }
+  }
+  expect(failures).toEqual([])
+})
+
+test("--control-border kart ve zeminde ≥3:1, muted-foreground --tint üzerinde ≥4.5:1 (#1529)", () => {
+  const root = themeBlock("root")
+  expect(contrast(root.card, root["control-border"])).toBeGreaterThanOrEqual(3)
+  expect(contrast(root.background, root["control-border"])).toBeGreaterThanOrEqual(3)
+  expect(contrast(root.tint, root["muted-foreground"])).toBeGreaterThanOrEqual(4.5)
 })
