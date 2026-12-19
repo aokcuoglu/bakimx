@@ -16,7 +16,7 @@ import styles from "./detail-surface.module.css"
  */
 
 /**
- * Panel: kart dışında bölüm başlığı (22px) + çerçevesiz beyaz kart. `count`
+ * Panel: kart dışında bölüm başlığı (22px) + ince halkalı (--surface-ring) beyaz kart. `count`
  * başlığın yanında soluk sayı, `aside` sağda bağlantı/hap (`DetailPanelLink`).
  */
 export function DetailPanel({

@@ -140,13 +140,12 @@ export function ManagePlanDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "flex h-[min(92dvh,880px)] max-h-[min(92dvh,880px)] !w-[min(808px,calc(100%-1.5rem))] !max-w-[808px] flex-col gap-0 overflow-hidden rounded-[var(--radius-dialog)] bg-card p-0 sm:!max-w-[808px]",
+          "flex h-[min(92dvh,880px)] max-h-[min(92dvh,880px)] !w-[min(808px,calc(100%-1.5rem))] !max-w-[808px] flex-col gap-0 overflow-hidden bg-card p-0 sm:!max-w-[808px]",
         )}
-        overlayClassName="bg-foreground/25"
         showCloseButton={false}
       >
         <DialogHeader className="min-h-11 justify-center border-b px-4 py-2 pr-12">
-          <DialogTitle className="flex items-center gap-2 text-sm font-medium">
+          <DialogTitle className="flex items-center gap-2">
             Paketi yönet
           </DialogTitle>
           <DialogDescription className="sr-only">

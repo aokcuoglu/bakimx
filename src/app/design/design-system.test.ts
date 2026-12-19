@@ -47,13 +47,31 @@ describe("design system radius contract", () => {
       "rounded-t-(--radius-dialog)"
     )
 
+    // GetirBakım yönetim paneliyle birebir yüzeyler (#1541).
     const card = read("src/components/ui/card.tsx")
-    expect(card).toContain("rounded-lg")
-    expect(card).not.toContain("ring-foreground/10")
+    expect(card).toContain("rounded-xl bg-card")
+    expect(card).toContain("ring-1 ring-foreground/10")
+    expect(card).not.toContain("ring-foreground/[0.05]")
 
-    const dialog = read("src/components/ui/dialog.tsx")
-    expect(dialog).toContain("rounded-[var(--radius-dialog)] bg-popover")
-    expect(dialog).toContain("shadow-[var(--shadow-dialog)]")
+    for (const file of ["src/components/ui/dialog.tsx", "src/components/ui/alert-dialog.tsx"]) {
+      const dialog = read(file)
+      expect(dialog).toContain("rounded-xl bg-popover")
+      expect(dialog).toContain("ring-1 ring-foreground/10")
+      expect(dialog).not.toContain("shadow-[var(--shadow-dialog)]")
+      expect(dialog).not.toContain("ring-popover/60")
+    }
+
+    for (const file of ["src/components/ui/dropdown-menu.tsx", "src/components/ui/select.tsx"]) {
+      const menu = read(file)
+      expect(menu).toContain("rounded-lg bg-popover")
+      expect(menu).toContain("shadow-md ring-1 ring-foreground/10")
+      expect(menu).not.toContain("shadow-(--shadow-dropdown)")
+    }
+
+    expect(read("src/app/globals.css")).toContain("--surface-ring:")
+    expect(read("src/components/dashboard/surface.module.css")).toContain("var(--surface-ring)")
+    expect(read("src/components/shared/detail-header.module.css")).toContain("var(--surface-ring)")
+    expect(read("src/components/orders/order-detail.module.css")).toContain("var(--surface-ring)")
   })
 
   test("DESIGN.md documents palette and /design gallery exists", () => {

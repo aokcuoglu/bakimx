@@ -69,7 +69,7 @@ export default async function EditCatalogProductPage(props: { params: Promise<{ 
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Denetim kaydı</CardTitle>
+          <CardTitle>Denetim kaydı</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {audit.length === 0 ? (

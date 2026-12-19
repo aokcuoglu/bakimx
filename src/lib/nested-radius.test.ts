@@ -65,7 +65,7 @@ const CONTAINER_TAGS = new Set([
   "SelectContent",
   "DetailPanel",
 ])
-// Diyalog kabuğu (18px) önceki kapları sıfırlar ve kendisi tek kap olur; içindeki kutu iç kutudur.
+// Diyalog kabuğu (16.8px) önceki kapları sıfırlar ve kendisi tek kap olur; içindeki kutu iç kutudur.
 const RESET_TAGS = new Set(["DialogContent", "AlertDialogContent", "SheetContent"])
 // Yüzen/kap öğenin kendi köşesi kontrol edilmez (kabuk olarak köşesi serbest).
 const FLOATING_TAGS = new Set(["PopoverContent", "DropdownMenuContent", "SelectContent"])
@@ -99,7 +99,7 @@ function classText(attributes: ts.JsxAttributes): string {
 export function findNestedRadiusOffenders(source: string, fileName = "x.tsx"): number[] {
   const parsed = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const lines: number[] = []
-  let depth = 0 // açık 12-18px kap sayısı (diyalog kabuğunda 1'e sıfırlanır)
+  let depth = 0 // açık 12-16.8px kap sayısı (diyalog kabuğunda 1'e sıfırlanır)
 
   const check = (opening: ts.JsxOpeningElement | ts.JsxSelfClosingElement) => {
     const tag = opening.tagName.getText(parsed)
@@ -187,7 +187,7 @@ export const E = () => (
 )`
   expect(findNestedRadiusOffenders(ok)).toEqual([])
 
-  // Diyalog kabuğu içindeki kutu iç kutudur (18px kap)
+  // Diyalog kabuğu içindeki kutu iç kutudur (16.8px kap)
   const inDialog = `export const F = () => (
   <DialogContent>
     <div className="rounded-lg border p-3" />

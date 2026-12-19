@@ -77,7 +77,7 @@ export function QuickSupplierModal({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-sm">Yeni Tedarikçi</DialogTitle>
+          <DialogTitle>Yeni Tedarikçi</DialogTitle>
           <DialogDescription className="text-xs">
             Cari kaydı hemen açılır; detayları sonra Tedarikçiler ekranından tamamlayabilirsiniz.
           </DialogDescription>

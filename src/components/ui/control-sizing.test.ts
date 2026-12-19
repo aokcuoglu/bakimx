@@ -407,7 +407,7 @@ describe("diyalog kapatma düğmesi dokunma ölçüsünde (#1077)", () => {
       const close = source.slice(source.indexOf(`data-slot="${slot}" asChild`))
       expect(close.slice(0, close.indexOf("</Button>"))).toMatch(/size="icon"\s/)
     }
-    expect(read("./dialog.tsx")).toContain('"flex flex-col gap-1.5 border-b border-border pb-3 pr-10"')
+    expect(read("./dialog.tsx")).toContain('"flex flex-col gap-2 pr-10"')
   })
 
   /** Kendi kapatma düğmesini çizen (`showCloseButton={false}`) diyaloglar. */

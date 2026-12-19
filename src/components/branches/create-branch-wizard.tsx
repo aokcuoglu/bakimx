@@ -328,7 +328,7 @@ export function CreateBranchWizard({
       }}
     >
       <DialogContent returnFocusFallback={returnFocusFallback} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto sm:max-w-xl">
-        <DialogHeader className="border-b border-border pb-4">
+        <DialogHeader className="pb-4">
           <DialogTitle>Yeni şube oluştur</DialogTitle>
           <DialogDescription>
             {exhausted ? "Şube hakkınız doldu." : `Adım ${step + 1}/${STEPS.length}: ${STEPS[step]?.description}`}

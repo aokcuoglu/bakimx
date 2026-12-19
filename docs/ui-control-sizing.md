@@ -21,7 +21,7 @@ kullanıcı kararı 22 Kasım 2026. **Telefonda iOS dokunma ölçüsü, `md` (76
 | Button `tile` | içerik | içerik | görsel küçük resmi / fotoğraf ekle karosu (#889): dolgusuz, `flex-col`, taşanı kırpar, 8px köşe; oranı çağrı yeri verir (`aspect-square w-full`) |
 | Button `kiosk` | en az 96px | en az 96px | teknisyen iş ekranı kutucuğu (#1036): `flex-col`, ikon (24px) üstte, 15 / 14px etiket altta, 10px köşe (`rounded-lg`); eldivenli tek dokunuş için tek ölçek, genişliği çağrı yeri verir (`w-full`) |
 | Button `dock` | en az 44px | en az 36px | yapışkan işlem şeridi düğmesi (#1143): `flex-col`, ikon (20px) üstte, 14 / 12px kısa etiket altta, 8px köşe (`rounded-md`), yatay dolgu 4px — dar telefonda dört düğme yan yana; genişliği çağrı yeri verir |
-| Input / InputGroup `default` | 44px | 36px | 10px köşe (md+ 8px, `--control-radius`), 17px / 15px metin — her form, diyalog ve arama alanı |
+| Input / InputGroup `default` | 44px | 36px | 12px köşe (`--control-radius`, tek ölçek), 17px / 15px metin — her form, diyalog ve arama alanı |
 | Input / InputGroup `sm` | 36px | 32px | köşe ve metin `default` ile aynı — yoğun filtre araç çubuğu, tablo başlığı süzgeci |
 | Input / InputGroup `compact` | 32px | 28px | 16px / 14px metin (`--control-fs-field-xs`) — tablo satırı içi düzenleyici |
 | Input / InputGroup `lg` | 50px | 44px | köşe ve metin `default` ile aynı — tek başına duran büyük giriş (plaka, teslim kodu) |
@@ -30,8 +30,8 @@ kullanıcı kararı 22 Kasım 2026. **Telefonda iOS dokunma ölçüsü, `md` (76
 | `ToggleGroupItem` `size="row"` | en az 44px | en az 36px | seçenek kartı (ikon + başlık + açıklama, #889): Button `row` ile aynı ölçü |
 | `Tabs` — `TabsList size="control"` (segment) | 44px | 36px | trigger yüksekliği; şerit `h-auto`; seçili tetikleyici gri rayda beyaz kart (`bg-card`, koyuda `bg-input/30` — Toggle `segment` ile aynı, #854) |
 | `Tabs` — `TabsList variant="line" size="control"` | 44px | 36px | sayfa sekmesi (#854): şerit `h-auto`, metin `--control-fs` (17 / 15px), yatay dolgu 12px; seçili sekme dolgusuz, mavi metin + 2px mavi alt çizgi (e-santral, `.tab` kalıbı) |
-| Textarea | `min-h-16` | `min-h-16` | 10px köşe (md+ 8px, `--control-radius`) |
-| `Accordion` `default` / `card` / `disclosure` | tetikleyici en az 44px | en az 36px | görünüm kökte `variant` (#926): `default` alt çizgili liste (SSS); `card` her öğe ayrı 12px kart, e-santral kartı gibi kenarlıksız — `ui/card.tsx`'in halkası (`rounded-lg bg-card ring-1 ring-foreground/[0.05]`), tetikleyici `px-4 py-3` ve kartın köşesi (12px), durum tonu halka rengiyle (`ring-warning/30`); `disclosure` kart görünümlü tek açılır başlık (`bg-card`, Card halkası, koyu ok), içerik kartın altında akar |
+| Textarea | `min-h-16` | `min-h-16` | 12px köşe (`--control-radius`) |
+| `Accordion` `default` / `card` / `disclosure` | tetikleyici en az 44px | en az 36px | görünüm kökte `variant` (#926): `default` alt çizgili liste (SSS); `card` her öğe ayrı 16.8px kart, GetirBakım paneli gibi kenarlıksız — `ui/card.tsx`'in ince halkası (`rounded-xl bg-card ring-1 ring-foreground/10`, #1541), tetikleyici `px-4 py-3` ve kartın köşesi (16.8px), durum tonu halka rengiyle (`ring-warning/30`); `disclosure` kart görünümlü tek açılır başlık (`bg-card`, Card halkası, koyu ok), içerik kartın altında akar |
 
 **Input / InputGroup `size`** `--control-h`, `--control-fs` ve `--field-px`
 değişkenlerini öğenin kendisinde yeniden bağlar; taban sınıflar aynı kalır.
@@ -229,19 +229,24 @@ telefonda 13 / 16 / 17px, masaüstünde 12 / 15 / 16px. Gövde `text-base`.
 
 ## Köşe yarıçapı
 
-Uygulama içi köşeler e-santral kalıbının bir kademe altıdır (karar 25-11, #878).
-Dört token, hepsi `globals.css`:
+Uygulama içi köşeler GetirBakım yönetim paneliyle birebirdir (#1529, #1530, #1541).
+Token'ların hepsi `globals.css`te:
 
 | Token | Değer | Nerede |
 | --- | --- | --- |
-| `--radius` | 12px (`0.75rem`) | Card, Popover; `rounded-lg` buna bağlıdır |
-| `--radius-panel` | 14px (`0.875rem`) | Panel, KPI kartı (`var(--radius-panel)` / `rounded-(--radius-panel)`) |
-| `--radius-dialog` | 18px (`1.125rem`) | Dialog, AlertDialog, mobil BottomSheet üst köşesi |
-| `--control-radius` | 10px telefon / 8px md+ | Input, Select tetikleyicisi, Textarea, InputGroup, Alert |
+| `--radius` | 12px (`0.75rem`) | Popover, Select, DropdownMenu içeriği; `rounded-lg` buna bağlıdır |
+| `--radius-xl` | 16.8px (`--radius * 1.4`) | Card, Dialog, AlertDialog, akordeon kartı (`rounded-xl`) |
+| `--radius-panel` | 16.8px (`--radius * 1.4`) | Panel, KPI kartı (`var(--radius-panel)` / `rounded-(--radius-panel)`) |
+| `--radius-dialog` | 16.8px (`--radius * 1.4`) | mobil BottomSheet üst köşesi |
+| `--control-radius` | 12px, tek ölçek | Düğme, Input, Select tetikleyicisi, Textarea, InputGroup, Alert |
+
+Kart, panel ve diyalog gölgesizdir; ayrımı 1px ince halka verir — Tailwind'de
+`ring-1 ring-foreground/10`, CSS modüllerinde `box-shadow: var(--surface-ring)`.
+Gölge yalnız açılır menüde (`shadow-md`, Popover/Select/DropdownMenu) kalır.
 
 Düğme girdiyle aynı köşeyi taşır: `rounded-(--control-radius)` (12px, #1530);
 `xs` / `compact` / `icon-xs` / `icon-compact` bir kademe küçük (`rounded-md`).
-Hap yalnız rozet/çip (`Badge`) ve avatarlarda kalır. `--radius-sm/md/xl` sabit değerlerdir (6 / 8 / 12px).
+Hap yalnız rozet/çip (`Badge`) ve avatarlarda kalır. `--radius-sm/md` sabit değerlerdir (6 / 8px); `--radius-xl` 16.8px'tir (`--radius * 1.4`).
 
 **Bilinçli istisna — InputGroup içindeki düğme.** `InputGroupButton`'ın `xs`
 (varsayılan) ve `icon-xs` boyutları hap değildir: grubun köşesini eş merkezli
@@ -257,7 +262,7 @@ Pazarlama yüzeyi bu token'lara bağlı değildir; `--mk-r-*` ölçeğini kullan
 Bir kutunun içindeki kutu dıştakinden daha az yuvarlak olmalı; aynı köşe iki
 kutuyu "aynı yarıçap" gibi gösterir ve çerçeve köşeye çarpar (#898).
 
-- Card (12) / panel (14) / Popover (12) / Dialog (18) içindeki kutu — bilgi
+- Card (16.8) / panel (16.8) / Popover (12) / Dialog (16.8) içindeki kutu — bilgi
   kutusu, satır, bildirim, segment sarmalayıcı — `rounded-md` (8px).
 - O kutunun içindeki kutu `rounded-sm` (6px).
 - `rounded-lg`, `rounded-xl` ve `rounded-(--radius-panel)` yalnız **kaptır**:
@@ -279,7 +284,7 @@ istisnalar dosyadaki `ALLOWLIST`te gerekçesiyle durur.
 
 Kayıt detay sayfaları (#1366) tek yüzeyi paylaşır:
 `src/components/shared/detail-surface.tsx`. Başlık kartın dışında, 22px
-(`DetailPanel` — `title`, `count`, `aside`); içerik çerçevesiz beyaz kartta.
+(`DetailPanel` — `title`, `count`, `aside`); içerik ince halkalı (`--surface-ring`) beyaz kartta.
 Etiket/değer satırı `DetailField` (48px satır, 15px yazı, etiket solda soluk,
 değer sağda; uzun metin `stack`), liste satırı `DetailItem` (başlangıç / başlık
 / alt satır / zaman / son), başlığın yanındaki bağlantı `DetailPanelLink`

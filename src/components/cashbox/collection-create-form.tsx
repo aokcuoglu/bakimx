@@ -190,7 +190,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
           <div className="lg:col-span-2 space-y-5">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Müşteri & Araç Kabul</CardTitle>
+                <CardTitle>Müşteri & Araç Kabul</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <FormField
@@ -308,7 +308,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <Wallet className="size-4 text-muted-foreground" />
                   Tahsilat Bilgileri
                 </CardTitle>
@@ -415,7 +415,7 @@ export function CollectionCreateForm({ customers, orders, preselectedCustomerId,
           <div className="lg:col-span-1 space-y-5">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <Calculator className="size-4 text-muted-foreground" />
                   Tahsilat Özeti
                 </CardTitle>

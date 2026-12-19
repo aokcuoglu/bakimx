@@ -26,7 +26,7 @@ const toneClass: Record<Tone, string> = {
   neutral: styles["tone-neutral"],
 }
 
-/** Kart dışında gri bölüm başlığı + çerçevesiz beyaz kart. */
+/** Kart dışında gri bölüm başlığı + ince halkalı (--surface-ring) beyaz kart. */
 export function DashPanel({
   title,
   meta,

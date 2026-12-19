@@ -141,7 +141,7 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
           <div className="lg:col-span-2 space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Müşteri & Araç</CardTitle>
+                <CardTitle>Müşteri & Araç</CardTitle>
               </CardHeader>
               <CardContent className="pt-0 space-y-4">
                 <FormField
@@ -229,7 +229,7 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Hatırlatma Bilgileri</CardTitle>
+                <CardTitle>Hatırlatma Bilgileri</CardTitle>
               </CardHeader>
               <CardContent className="pt-0 space-y-4">
                 <FormField
@@ -379,7 +379,7 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Hatırlatma Ayarları</CardTitle>
+                <CardTitle>Hatırlatma Ayarları</CardTitle>
               </CardHeader>
               <CardContent className="pt-0 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -446,7 +446,7 @@ export function ReminderCreateForm({ customers, vehicles, initial, mode = "creat
           <aside className="space-y-5">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">Özet</CardTitle>
+                <CardTitle>Özet</CardTitle>
               </CardHeader>
               <CardContent className="pt-0 space-y-3 text-sm">
                 <div>

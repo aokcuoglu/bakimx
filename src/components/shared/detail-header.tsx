@@ -111,7 +111,7 @@ export function DetailHeader({
    * aksiyonlarında çağrılmaz — sayfa değişir, dönülecek pencere yok.
    */
   rememberOpener?: (opener: HTMLElement | null) => void
-  /** `card`: çerçevesiz beyaz kart (gri zeminli içerik alanında). */
+  /** `card`: ince halkalı (--surface-ring) beyaz kart (gri zeminli içerik alanında). */
   surface?: "plain" | "card"
 }) {
   const { primary, overflow } = splitHeaderActions(actions)

@@ -99,15 +99,15 @@
   --shadow-cta: var(--elev-cta);
   --shadow-card-hover: var(--elev-card-hover);
   --shadow-popover: var(--elev-popover);
-  /* Radius sözleşmesi — uygulama içi bir kademe yumuşak (karar 25-11, #878;
-     kaynak kalıp docs/design-pattern-esantral.md): düğme ve girdi 12px
-     (--control-radius, tek ölçek; #1530), kart/panel/diyalog 16.8px
-     (--radius * 1.4: --radius-xl, --radius-panel, --radius-dialog). Pazarlama
+  /* Radius sözleşmesi — GetirBakım yönetim paneliyle birebir (#1529, #1530,
+     #1541): düğme ve girdi 12px (--control-radius, tek ölçek), Popover/Select/
+     DropdownMenu 12px (rounded-lg), kart/panel/diyalog 16.8px (--radius * 1.4:
+     --radius-xl, --radius-panel, --radius-dialog), menü satırı 8px. Pazarlama
      yüzeyi bunlara bağlı değil; kendi --mk-r-* değerlerini kullanır. */
   --radius-xs: 0.25rem; /* 4px */
   --radius-sm: 0.375rem; /* 6px — küçük iç öğe */
   --radius-md: 0.5rem; /* 8px — menü satırı */
-  --radius-lg: var(--radius); /* 12px — Card, Popover */
+  --radius-lg: var(--radius); /* 12px — Popover, Select, DropdownMenu */
   --radius-xl: calc(var(--radius) * 1.4); /* 16.8px — GetirBakım kart köşesi */
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
@@ -506,7 +506,9 @@
   --elev-card-hover: 0 18px 40px -24px rgb(19 20 25 / 0.35);
   --elev-popover: 0 28px 50px -24px rgb(19 35 94 / 0.45);
   --shadow-dialog: 0 8px 28px -6px rgb(28 40 64 / 12%), 0 18px 88px -4px rgb(28 40 64 / 16%), 0 0 1px rgb(28 40 64 / 16%);
-  --shadow-dropdown: 0 0 0 1px rgb(28 40 64 / 4%), 0 4px 8px -4px rgb(28 40 64 / 12%), 0 4px 12px -2px rgb(24 41 75 / 16%);
+  /* Yüzey halkası (#1541): Card'ın `ring-1 ring-foreground/10`'unun CSS modülü
+     karşılığı — gölgesiz, 1px, metinden türeyen ince çizgi (GetirBakım paneli). */
+  --surface-ring: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
   /* Uygulama navigasyonu: açık yüzey, nötr seçim ve ince ayraç. */
   --sidebar: #ffffff;
   --sidebar-foreground: #2a2c35;

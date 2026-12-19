@@ -150,7 +150,7 @@ export function ReminderList({ initialReminders, stats }: Props) {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <CardTitle className="flex items-center gap-2">
             <BellRing className="size-4 text-muted-foreground" />
             Hatırlatmalar
             <span className="text-xs text-muted-foreground font-normal">({filtered.length})</span>
