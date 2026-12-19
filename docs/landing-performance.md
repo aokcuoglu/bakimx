@@ -104,8 +104,10 @@ LCP (headless Chrome, 5 çalıştırma medyanı, yerel; LCP öğesi iki durumda 
 | 390x844 | 56 ms | 72 ms | 0.048 | 0.048 |
 | 1440x900 | 40 ms | 40 ms | 0.022 | 0.044 |
 
-**Bulgu:** Next/Turbopack font preload'unu sayfa başına değil `(site)` rota
-grubu başına yayar: Jakarta `<link rel="preload">` ana sayfaya ek olarak `(site)`
-altındaki tüm sayfalarda (`/login`, `/fiyatlar`, `/demo`, `/blog` …) görünür;
-uygulama (`(app)`) sayfalarında yoktur (`.next/server/next-font-manifest.json`).
-Dosya 23 kB'tır. Yalnız `/`ye daraltmak rota yapısını değiştirmeyi gerektirir.
+**Bulgu ve karar:** Next/Turbopack font preload'unu sayfa başına değil `(site)`
+rota grubu başına yayar: Jakarta `<link rel="preload">` ana sayfaya ek olarak
+`(site)` altındaki tüm sayfalarda (`/login`, `/fiyatlar`, `/demo`, `/blog` …)
+görünür; uygulama (`(app)`) sayfalarında yoktur
+(`.next/server/next-font-manifest.json`). Dosya 23 kB'tır. Sahibi bu kapsamı
+KABUL ETTİ (19-12): #1536 aynı yüzü public sayfalarda da kullanacak, yalnız
+`/`ye daraltmak rota yapısını değiştirmeyi gerektirirdi.

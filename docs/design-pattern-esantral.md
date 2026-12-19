@@ -252,6 +252,7 @@ AA'ya göre ölçer). Uygulama içi ölçek (§2) ile karıştırma: pazarlama 7
 | `--mk-app-bg` / `--mk-row-line` / `--mk-tab-line` / `--mk-tab-idle` / `--mk-avatar-bg` / `--mk-whatsapp` | `#f2f2f7` / `#f0f0f3` / `#e5e5ea` / `#8e8e93` / `#dfe7ff` / `#25d366` | telefon maketi |
 | `--mk-r-input` / `--mk-r-card` / `--mk-r-tile` / `--mk-r-box` / `--mk-r-modal` | 12 / 22 / 17 / 22 / 22px | köşeler — GetirBakım vitrin dili (#1531), breakpoint yok |
 | `--mk-hairline` | `#e8ecf3` | çerçeve/üst-alt bant ayracı (1px) |
+| `--mk-photo-bg` | `#e7e9ed` | hero fotoğrafının kendi arka planı (kart zemini) |
 | `--hero-1..3` | `#1f55f0` / `#0b2fb0` / `#06185e` | hero kobalt degradesi (`hero-gradient` utility) |
 | `--mk-h2` | `30px` | bölüm başlığı (telefonda 24px; hero H1 44/52px, telefonda 30/36px `landing.module.css`te) |
 
