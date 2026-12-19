@@ -39,10 +39,13 @@
 .pill:disabled {
   cursor: default;
 }
+/* Ölçek (#1531): telefon rahat, masaüstü sıkı (≥768px).
+   telefon: hero 48 · lg 48 · md 44 · nav 44; masaüstü: hero 48 · lg 44 · md 40 · nav 44.
+   md = bant/araç çubuğu düzeyi hap; sayfa içi birincil eylem lg'dir. */
 .pillMd {
   height: 44px;
   padding: 0 16px;
-  font-size: 14px;
+  font-size: 15px;
 }
 .pillLg {
   height: 48px;
@@ -50,15 +53,28 @@
   font-size: 16px;
 }
 .pillHero {
-  height: 56px;
+  height: 48px;
   padding: 0 28px;
   font-size: 16px;
 }
 .pillNav {
   height: 44px;
   padding: 0 16px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
+}
+@media (min-width: 768px) {
+  .pillMd {
+    height: 40px;
+  }
+  .pillLg {
+    height: 44px;
+    font-size: 15px;
+  }
+  .pillHero {
+    padding: 0 24px;
+    font-size: 15px;
+  }
 }
 /* Degrade üstü (hero): beyaz düğme, mavi yazı (#1531). */
 .pillOnGradient {

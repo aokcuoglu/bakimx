@@ -37,18 +37,25 @@ test("Wordmark başa dönüş etiketi ve X logosu", () => {
   expect(html).toContain("Bakım")
 })
 
-test("hap düğme ölçüleri GetirBakım vitrin ölçeğinde (#1531)", () => {
+test("hap düğme ölçüleri: telefon rahat, masaüstü (≥768px) sıkı (#1531)", () => {
   const css = readFileSync(new URL("./kit.module.css", import.meta.url), "utf8")
-  const rule = (name: string) => css.match(new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`))?.[1] ?? ""
-  expect(rule("pillMd")).toMatch(/height:\s*44px/)
-  expect(rule("pillLg")).toMatch(/height:\s*48px/)
-  expect(rule("pillHero")).toMatch(/height:\s*56px/)
-  expect(rule("pillNav")).toMatch(/height:\s*44px/)
-  expect(rule("pill")).toMatch(/border-radius:\s*12px/)
+  const rule = (src: string, name: string) => src.match(new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`))?.[1] ?? ""
+  const height = (src: string, name: string) => Number(rule(src, name).match(/height:\s*(\d+)px/)?.[1])
+  const fontSize = (src: string, name: string) => Number(rule(src, name).match(/font-size:\s*(\d+)px/)?.[1])
+  const desktop = css.match(/@media \(min-width: 768px\) \{\s*\.pillMd[\s\S]*?\n\}\n/)?.[0] ?? ""
+  expect(desktop).not.toBe("")
+  // telefon
+  expect([height(css, "pillHero"), height(css, "pillLg"), height(css, "pillMd"), height(css, "pillNav")]).toEqual([48, 48, 44, 44])
+  // masaüstü
+  expect([height(desktop, "pillHero") || height(css, "pillHero"), height(desktop, "pillLg"), height(desktop, "pillMd"), height(css, "pillNav")]).toEqual([48, 44, 40, 44])
+  expect(rule(css, "pill")).toMatch(/border-radius:\s*12px/)
   for (const name of ["pillMd", "pillLg", "pillHero", "pillNav"]) {
-    expect(Number(rule(name).match(/font-size:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(14)
+    expect(fontSize(css, name)).toBeGreaterThanOrEqual(14)
+    const d = fontSize(desktop, name)
+    if (d) expect(d).toBeGreaterThanOrEqual(14)
   }
-  expect(css).not.toContain(".pillNav::before")
+  // nav hapı her genişlikte 44px: ek dokunma alanı katmanı gerekmez
+  expect(desktop).not.toContain(".pillNav")
 })
 
 test("PillButton hero boyutu ve degrade tonu işlenir", () => {

@@ -19,23 +19,21 @@ export function LandingHeader({
   anchorBase = "",
   mobileAction = "login",
   overlay = false,
-  solid = false,
+  hidden = false,
 }: {
   anchorBase?: "" | "/"
   mobileAction?: "login" | "trial"
-  /** Ana sayfa: bant hero'nun üstüne biner (akıştan çıkar). */
+  /** Ana sayfa: bant içeriğin üstüne biner (akıştan çıkar), koyu buzlu hap. */
   overlay?: boolean
-  /** Overlay iken hero geçildi: katı beyaz stil. */
-  solid?: boolean
+  /** Overlay iken aşağı kaydırma: bant yukarı kayıp gizlenir. */
+  hidden?: boolean
 }) {
   const mobileLogin = mobileAction === "login"
-  const onHero = overlay && !solid
-  const tone = onHero ? "on-gradient" : "primary"
   return (
-    <header className={cn(styles.top, overlay && styles.overlay, onHero && styles.onHero)}>
+    <header className={cn(styles.top, overlay && styles.overlay, overlay && hidden && styles.hidden)}>
       <div className={styles.topIn}>
         <div className={styles.brand}>
-        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} tone={onHero ? "on-gradient" : "default"} />
+        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} tone={overlay ? "on-gradient" : "default"} />
         <nav className={styles.nav} aria-label="Ana menü">
           {NAV.map((item) =>
             anchorBase ? (
@@ -65,12 +63,12 @@ export function LandingHeader({
             {CTA.login}
           </Link>
           {mobileLogin && (
-            <PillButton href="/login" size="nav" tone={tone} className={styles.loginPill}>
+            <PillButton href="/login" size="nav" className={styles.loginPill}>
               {CTA.login}
             </PillButton>
           )}
           <span className={mobileLogin ? styles.trialNav : styles.trialNavPlain}>
-            <SignupTrigger variant="nav" tone={tone} location="header">
+            <SignupTrigger variant="nav" location="header">
               {CTA.trial}
             </SignupTrigger>
           </span>

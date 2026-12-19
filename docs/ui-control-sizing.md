@@ -208,10 +208,14 @@ Ekipler, ekip detayı, katalog içe aktarma önizlemesi. Varsayılanlar (`line`
 **Mobil alt navigasyon** bu matrisin dışındadır: `MobileNavLink` bir `Button`
 değil, `Link` (`src/components/layout/app-shell.tsx`).
 
-**Pazarlama üst bandının hapı** (`PillButton size="nav"`, `.pillNav`) her
-genişlikte gerçek 44px'tir (#1531; eski ~37px + `::before` katmanı kalktı).
-Tek "çizilen 32px / dokunma 44px" istisnası `.round32::before`dir (diyalog
-kapatma düğmesi).
+**Pazarlama hapları** (`PillButton`, `kit.module.css`; #1531): telefon rahat,
+masaüstü (≥768px) sıkı. Telefon: hero 48 · lg 48 · md 44 · nav 44; masaüstü:
+hero 48 · lg 44 · md 40 · nav 44. Etiket 15–16px (≥14), köşe 12px. `lg` sayfa
+içi birincil eylem ve pencere gönder düğmesidir; `md` bant/araç çubuğu düzeyi,
+`nav` üst bant hapıdır (her genişlikte 44px). Ana sayfada üst bant hero/içerik
+üstünde sabit durur (koyu buzlu hap + 44px düğmeler, aşağı kaydırınca gizlenir,
+yukarı kaydırınca gelir; #1531). Çizilen küçük / dokunma 44px istisnası
+`.round32::before`dir (diyalog kapatma düğmesi).
 
 **Alt sayfanın telefon geri bağlantısı** (`‹ Müşteriler`,
 `page-trail.module.css` → `.back`) görselde 18px satırdır: breadcrumb satırının

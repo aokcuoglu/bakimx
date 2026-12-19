@@ -142,21 +142,30 @@ test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakı
   expect(html.match(/Ek şube başına/g)).toHaveLength(1)
 })
 
-test("üst bant yalnız ana sayfada hero üstüne biner; odak halkası gerçek outline (#1531)", () => {
+test("üst bant yalnız ana sayfada üste biner, aşağı kaydırınca gizlenir, odak halkası çift halka (#1531)", () => {
   const dir = join(import.meta.dir)
   const site = readFileSync(join(dir, "site-header.tsx"), "utf8")
   expect(site).toContain('const overlay = pathname === "/"')
   expect(site).toContain("overlay={overlay}")
+  // kaydırma yönü: aşağı gizler, yukarı gösterir; odak bandın içindeyken görünür kalır
+  expect(site).toContain("setHidden(delta > 0)")
+  expect(site).toContain("SCROLL_DELTA")
+  expect(site).toContain("focusin")
+  expect(site).toContain("{ passive: true }")
+  expect(site).not.toMatch(/solid|pastHero|IntersectionObserver/)
   const header = readFileSync(join(dir, "landing-header.tsx"), "utf8")
   expect(header).toContain("overlay && styles.overlay")
-  expect(header).toContain("onHero && styles.onHero")
-  expect(header).toContain('tone={onHero ? "on-gradient" : "default"}')
+  expect(header).toContain("overlay && hidden && styles.hidden")
+  expect(header).toContain('tone={overlay ? "on-gradient" : "default"}')
   const css = readFileSync(join(dir, "site-header.module.css"), "utf8")
   expect(css).toMatch(/\.overlay\s*\{[^}]*position:\s*fixed/)
-  const focus = css.match(/\.top a:focus-visible\s*\{([^}]*)\}/)?.[1] ?? ""
-  expect(focus).toMatch(/outline:\s*2px solid var\(--mk-blue\)/)
-  expect(focus).toMatch(/outline-offset:\s*2px/)
-  expect(focus).not.toContain("--mk-focus-ring")
-  expect(css).toMatch(/\.top\.onHero a:focus-visible\s*\{[^}]*outline-color:\s*var\(--mk-surface\)/)
-  expect(css).not.toContain(":where(.top a:focus-visible)")
+  expect(css).toMatch(/\.overlay\s*\{[^}]*transition:\s*transform 0\.45s/)
+  expect(css).toMatch(/\.hidden\s*\{[^}]*translateY\(-100%\)/)
+  expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.overlay\s*\{\s*transition:\s*none/)
+  const focus = css.match(/\.overlay\.overlay a:focus-visible\s*\{([^}]*)\}/)?.[1] ?? ""
+  expect(focus).toMatch(/outline:\s*2px solid var\(--mk-surface\)/)
+  expect(focus).toMatch(/box-shadow:\s*0 0 0 2px var\(--hero-3\)/)
+  expect(css).not.toContain("onHero")
+  // katı bantta (diğer sayfalar) odak: mavi outline
+  expect(css).toMatch(/\.top a:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--mk-blue\)/)
 })

@@ -64,6 +64,9 @@ export function MarketingKitShowcase() {
         <TextLink tone="on-gradient">Sizi arayalım</TextLink>
       </div>
 
+      <p className="text-[13px] text-muted-foreground">
+        Hap ölçüleri (telefon / masaüstü ≥768px): md 44 / 40 · lg 48 / 44 · hero 48 / 48 · nav 44 / 44. Etiket 15–16px.
+      </p>
       <div className={`${box} flex flex-wrap items-center gap-6`}>
         <PillButton>Ücretsiz deneyin</PillButton>
         <PillButton size="lg">Ücretsiz deneyin</PillButton>
