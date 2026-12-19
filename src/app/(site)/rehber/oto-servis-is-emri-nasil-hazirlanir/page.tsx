@@ -163,7 +163,7 @@ export default function IsEmriRehberPage() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="group flex flex-col justify-between gap-4 rounded-xl border bg-background p-5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="group flex flex-col justify-between gap-4 rounded-xl border bg-card p-5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <span>
                       <span className="block font-semibold text-foreground">{item.title}</span>

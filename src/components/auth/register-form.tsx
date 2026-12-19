@@ -681,7 +681,7 @@ function SectorStep({ form }: { form: WizardForm }) {
                         variant="outline"
                         size="row"
                         onClick={() => setInterestSector(sector)}
-                        className="w-full items-start border-dashed hover:bg-muted/60"
+                        className="w-full items-start border-dashed"
                       >
                         <span className="flex w-full items-start gap-3">
                           <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">

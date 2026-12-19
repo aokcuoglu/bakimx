@@ -273,14 +273,16 @@ describe("dokunma ölçülü seçiciler — size=\"control\" (#846)", () => {
   test('`line` sekme `size="control"` ile kontrol ölçüsüne bağlanır (#854)', () => {
     const tabs = read("./tabs.tsx")
     const lineControl = "group-data-[variant=line]/tabs-list:group-data-[size=control]/tabs-list:"
-    // Tetikleyici: 44 / 36px, kontrol metni, e-santral seçili sekme (mavi metin + 2px mavi çizgi).
+    // Tetikleyici: 44 / 36px, kontrol metni, seçili sekme mürekkep metin + 2px mürekkep çizgi.
+    // Sahip kararı 19-12 (#1542): GetirBakım paneliyle birebir; e-santral'in mavi
+    // seçili sekmesi (#854) tersine çevrildi.
     for (const cls of [
       "h-(--control-h)",
       "px-3",
       "text-(length:--control-fs)",
       "data-[state=active]:bg-transparent",
-      "data-[state=active]:text-primary-strong",
-      "after:bg-primary",
+      "data-[state=active]:text-foreground",
+      "after:bg-foreground",
       // Çizgi tetikleyicinin şeffaf kenarlığına oturur: şeridin border-b'siyle arada boşluk yok.
       "group-data-horizontal/tabs:after:-bottom-px",
       "group-data-horizontal/tabs:after:h-0.5",
@@ -289,6 +291,8 @@ describe("dokunma ölçülü seçiciler — size=\"control\" (#846)", () => {
     ]) {
       expect(tabs).toContain(`${lineControl}${cls}`)
     }
+    expect(tabs).not.toContain(`${lineControl}data-[state=active]:text-primary-strong`)
+    expect(tabs).not.toContain(`${lineControl}after:bg-primary`)
     // Şerit: line'ın sabit 44px bandı yerine h-auto (yükseklik tetikleyiciden).
     const list = cn(tabsListVariants({ variant: "line", size: "control" }))
     expect(list).toContain("group-data-horizontal/tabs:h-auto")

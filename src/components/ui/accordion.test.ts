@@ -86,7 +86,9 @@ describe("Accordion görünümleri (#926)", () => {
     const trigger = slotClasses(html, "accordion-trigger")
     expect(trigger).toContain("min-h-(--control-h)")
     expect(trigger).toContain("py-3")
-    expect(trigger).not.toContain("hover:underline")
+    // Sahip kararı 19-12 (#1542): GetirBakım paneliyle birebir — default
+    // tetikleyici hover'da altı çizilir. #926'daki "alt çizgi yok" kararını tersine çevirir.
+    expect(trigger).toContain("hover:underline")
     expect(trigger).not.toContain("py-2.5")
 
     const content = contentInnerClasses(render("default", true))

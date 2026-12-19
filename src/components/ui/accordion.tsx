@@ -39,7 +39,8 @@ const ITEM_VARIANT: Record<AccordionVariant, string> = {
 // (rounded-xl, 16.8px — Card ile aynı) aynen taşır. `disclosure` kapalıyken tek başına duran bir
 // başlıktır; oku koyu tonda kalır ki telefonda dokunulabilir olduğu belli olsun.
 const TRIGGER_VARIANT: Record<AccordionVariant, string> = {
-  default: "min-h-(--control-h) py-3",
+  // GetirBakım paneli `accordion.tsx` gibi başlık hover'da altı çizilir (#1542).
+  default: "min-h-(--control-h) py-3 hover:underline",
   card: "min-h-(--control-h) rounded-xl px-4 py-3 transition-colors hover:bg-muted/50",
   disclosure:
     "min-h-(--control-h) items-center rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10 transition-colors hover:bg-muted/60 active:bg-muted **:data-[slot=accordion-trigger-icon]:text-foreground",
