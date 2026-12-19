@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test } from "bun:test"
 
@@ -32,7 +32,8 @@ test("beş metrik-uyumlu yedek yüz tam size-adjust değerleriyle tanımlı", ()
 
 test("--font-sans Manrope ile başlar, --font-display @theme'de tanımlı", () => {
   expect(css).toMatch(/--font-sans:\s*var\(--font-manrope\)/)
-  expect(css).toMatch(/@theme inline\s*\{[\s\S]*?--font-display:\s*var\(--font-display-face\)/)
+  expect(css).toMatch(/@theme inline\s*\{[\s\S]*?--font-display:\s*var\(--font-jakarta, "Jakarta Fallback"\)/)
+  expect(css).not.toContain("--font-display-face")
 })
 
 test("gövde harf aralığı yok; yalnız başlıklar sıkılaşır", () => {
@@ -41,11 +42,34 @@ test("gövde harf aralığı yok; yalnız başlıklar sıkılaşır", () => {
   expect(css).toContain(":where(h1, h2, h3, h4)")
 })
 
-test("layout: yalnız Manrope preload edilir, Geist Mono korunur", () => {
+test("layout: yalnız Manrope kökte, Geist Mono korunur; Jakarta kökte yok", () => {
   expect(layout).toContain("Geist_Mono")
   expect(layout).toContain('variable: "--font-manrope"')
-  expect(layout).toContain('variable: "--font-jakarta"')
-  expect(layout.match(/preload: false/g)?.length).toBe(1)
-  const jakarta = layout.slice(layout.indexOf("const jakarta"), layout.indexOf("const geistMono"))
-  expect(jakarta).toContain("preload: false")
+  expect(layout).not.toContain("--font-jakarta")
+  expect(layout.match(/preload: false/g)).toBeNull()
+})
+
+// #1531: Jakarta yalnız ana sayfa kapsamında; preload yalnız `/` yanıtına girer.
+test("(site)/display-font.ts Jakarta'yı preload'lu ve sayfa kapsamında kurar", () => {
+  const file = join(APP, "(site)", "display-font.ts")
+  expect(existsSync(file)).toBe(true)
+  const src = readFileSync(file, "utf8")
+  expect(src).toContain('variable: "--font-jakarta"')
+  expect(src).not.toContain("preload: false")
+  expect(readFileSync(join(APP, "(site)", "page.tsx"), "utf8")).toContain("displayFont.variable")
+})
+
+test("display-font'u uygulama, auth ve bileşenler içe aktarmaz", () => {
+  const offenders: string[] = []
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.(ts|tsx)$/.test(e.name) && !e.name.endsWith(".test.ts") && /from\s+["'][^"']*display-font["']/.test(readFileSync(p, "utf8"))) offenders.push(p)
+    }
+  }
+  for (const d of [join(APP, "(app)"), join(APP, "(site)", "(auth)"), join(APP, "..", "components")]) {
+    if (existsSync(d)) walk(d)
+  }
+  expect(offenders).toEqual([])
 })

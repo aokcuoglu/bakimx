@@ -15,14 +15,11 @@
   z-index: 50;
   flex-shrink: 0;
   height: var(--site-header-h);
-  background: color-mix(in srgb, var(--mk-surface) 85%, transparent);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid rgb(0 0 0 / 0.08);
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-hairline);
   color: var(--mk-ink);
   font-family: var(--font-sans);
   line-height: 1.5;
-  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
 }
 /* Sıfır özgüllük: hap düğmenin (.pill) beyaz yazısını ve yuvarlaklığını ezmez. */
@@ -43,7 +40,7 @@
   width: min(1240px, 100% - 48px);
   margin: 0 auto;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .nav {
   display: flex;
@@ -51,7 +48,7 @@
 }
 .nav a:hover,
 .login:hover {
-  color: var(--mk-link);
+  color: var(--mk-blue);
 }
 .acts {
   display: flex;

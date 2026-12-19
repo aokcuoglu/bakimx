@@ -1,3 +1,4 @@
+export { DISPLAY_HEAD } from "./display"
 export { trackCta, type CtaTrack } from "./cta-track"
 export { PillButton, type PillButtonProps, type PillSize } from "./pill-button"
 export { TextLink, type TextLinkProps } from "./text-link"

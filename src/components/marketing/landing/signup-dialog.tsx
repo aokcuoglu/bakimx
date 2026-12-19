@@ -55,7 +55,8 @@ export function SignupDialogProvider({ children }: { children: ReactNode }) {
 }
 
 export type SignupTriggerProps = {
-  variant: "text" | "pill" | "pill-lg" | "nav"
+  variant: "text" | "pill" | "pill-lg" | "pill-hero" | "nav"
+  tone?: "primary" | "on-gradient"
   /** Ölçümdeki `cta_location`. */
   location: string
   children: string
@@ -64,6 +65,7 @@ export type SignupTriggerProps = {
 const PILL_SIZE: Record<Exclude<SignupTriggerProps["variant"], "text">, PillSize> = {
   pill: "md",
   "pill-lg": "lg",
+  "pill-hero": "hero",
   nav: "nav",
 }
 
@@ -72,7 +74,7 @@ const PILL_SIZE: Record<Exclude<SignupTriggerProps["variant"], "text">, PillSize
  * /register'a giden gerçek bir bağlantıdır; JS ile pencereyi açar (yeni sekme
  * kısayolları hariç).
  */
-export function SignupTrigger({ variant, location, children }: SignupTriggerProps) {
+export function SignupTrigger({ variant, tone, location, children }: SignupTriggerProps) {
   const context = useContext(SignupContext)
   const track: CtaTrack = { name: "trial_cta_click", location }
   const onClick = (event: MouseEvent<HTMLElement>) => {
@@ -83,13 +85,13 @@ export function SignupTrigger({ variant, location, children }: SignupTriggerProp
 
   if (variant === "text") {
     return (
-      <TextLink href="/register" track={track} onClick={onClick}>
+      <TextLink href="/register" tone={tone} track={track} onClick={onClick}>
         {children}
       </TextLink>
     )
   }
   return (
-    <PillButton href="/register" size={PILL_SIZE[variant]} track={track} onClick={onClick}>
+    <PillButton href="/register" size={PILL_SIZE[variant]} tone={tone} track={track} onClick={onClick}>
       {children}
     </PillButton>
   )

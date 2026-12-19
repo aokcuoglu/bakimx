@@ -37,13 +37,25 @@ test("Wordmark başa dönüş etiketi ve X logosu", () => {
   expect(html).toContain("Bakım")
 })
 
-test("pillNav telefonda e-santral boyutunu korur ve 44px dokunma alanı verir", () => {
+test("hap düğme ölçüleri GetirBakım vitrin ölçeğinde (#1531)", () => {
   const css = readFileSync(new URL("./kit.module.css", import.meta.url), "utf8")
-  const phone = css.match(/@media \(max-width: 640px\)\s*\{\s*\.pillNav\s*\{([^}]*)\}/)
-  expect(phone?.[1]).toMatch(/padding:\s*8px 14px/)
-  const hit = css.match(/\.pillNav::before\s*\{([^}]*)\}/)
-  expect(hit?.[1]).toMatch(/height:\s*44px/)
-  expect(hit?.[1]).toMatch(/left:\s*0/)
-  expect(hit?.[1]).toMatch(/right:\s*0/)
-  expect(hit?.[1]).not.toMatch(/background|border/)
+  const rule = (name: string) => css.match(new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`))?.[1] ?? ""
+  expect(rule("pillMd")).toMatch(/height:\s*44px/)
+  expect(rule("pillLg")).toMatch(/height:\s*48px/)
+  expect(rule("pillHero")).toMatch(/height:\s*56px/)
+  expect(rule("pillNav")).toMatch(/height:\s*44px/)
+  expect(rule("pill")).toMatch(/border-radius:\s*12px/)
+  for (const name of ["pillMd", "pillLg", "pillHero", "pillNav"]) {
+    expect(Number(rule(name).match(/font-size:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(14)
+  }
+  expect(css).not.toContain(".pillNav::before")
+})
+
+test("PillButton hero boyutu ve degrade tonu işlenir", () => {
+  // bun CSS modülü sınıf adı üretmez: eşlemeyi kaynaktan doğrula, render'ı çökmeden dene.
+  const src = readFileSync(new URL("./pill-button.tsx", import.meta.url), "utf8")
+  expect(src).toContain("hero: styles.pillHero")
+  expect(src).toContain("styles.pillOnGradient")
+  const html = render(createElement(PillButton, { href: "/register", size: "hero", tone: "on-gradient" }, "Dene"))
+  expect(html).toContain('href="/register"')
 })

@@ -82,3 +82,30 @@ Dikkat: bunu tek başına yapmak yetmedi. `HeroAskBar` (#929'da silindi) yalnız
 ikinci bir yol açık bırakıyordu. Sabit artık `assistant-bridge.ts`te — köprü
 ikisinin de bağımlılıksız ortak zemini. **Panelden landing'e sabit/tip
 sızdırmayın; paylaşılan şey köprüye girer.**
+
+## Jakarta başlık yüzü ve preload kapsamı (#1531)
+
+Ana sayfa büyük başlıkları Plus Jakarta Sans 800 italik (`font-display`,
+`DISPLAY_HEAD`). Yüz `src/app/(site)/display-font.ts` içinde, kök layout'ta
+değil, `/` sayfa kapsamında kurulur ve `preload: false` yoktur (başlık LCP
+yolunda). Ölçüm (prod build, `next start`, `scripts/measure-landing-payload.mjs`):
+
+| | Önce | Sonra |
+|---|---|---|
+| `/` HTML (raw / gzip) | 101.3 kB / 16.7 kB | 102.3 kB / 16.9 kB |
+| `/` JS (br) | 311.7 kB | 311.9 kB |
+| `/` CSS (br) | 33.3 kB | 33.4 kB |
+| `/login` HTML (raw) | 31.0 kB | 31.0 kB |
+
+LCP (headless Chrome, 5 çalıştırma medyanı, yerel; LCP öğesi iki durumda da `IMG`):
+
+| Görünüm | LCP önce | LCP sonra | CLS önce | CLS sonra |
+|---|---|---|---|---|
+| 390x844 | 56 ms | 72 ms | 0.048 | 0.048 |
+| 1440x900 | 40 ms | 40 ms | 0.022 | 0.044 |
+
+**Bulgu:** Next/Turbopack font preload'unu sayfa başına değil `(site)` rota
+grubu başına yayar: Jakarta `<link rel="preload">` ana sayfaya ek olarak `(site)`
+altındaki tüm sayfalarda (`/login`, `/fiyatlar`, `/demo`, `/blog` …) görünür;
+uygulama (`(app)`) sayfalarında yoktur (`.next/server/next-font-manifest.json`).
+Dosya 23 kB'tır. Yalnız `/`ye daraltmak rota yapısını değiştirmeyi gerektirir.

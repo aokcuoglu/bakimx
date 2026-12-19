@@ -10,56 +10,65 @@
   gap: 0;
   white-space: nowrap;
   border: 0;
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--mk-blue);
   color: var(--mk-surface);
   font-family: inherit;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  box-shadow: none;
+  font-weight: 700;
+  letter-spacing: 0;
+  box-shadow: var(--elev-cta);
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: background-color 0.2s, transform 0.2s;
 }
 .pill:hover {
   background: var(--mk-blue-hover);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .pill:hover {
+    transform: translateY(-1px);
+  }
+}
 .pill:focus-visible {
-  outline: none;
-  box-shadow: var(--mk-focus-ring);
+  outline: 2px solid var(--mk-blue);
+  outline-offset: 2px;
+  box-shadow: var(--elev-cta);
 }
 .pill:disabled {
   cursor: default;
 }
 .pillMd {
   height: 44px;
-  padding: 0 22px;
-  font-size: 17px;
+  padding: 0 16px;
+  font-size: 14px;
 }
 .pillLg {
-  height: 50px;
+  height: 48px;
+  padding: 0 20px;
+  font-size: 16px;
+}
+.pillHero {
+  height: 56px;
   padding: 0 28px;
-  font-size: 17px;
+  font-size: 16px;
 }
 .pillNav {
-  height: auto;
-  padding: 10px 18px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.5;
-  position: relative;
-}
-/* Görsel boyut e-santral kaynağıyla birebir (telefonda ~37px); dokunma alanı
-   ise ui-control-sizing.md'nin 44px beklentisine şeffaf bir katmanla çıkar.
-   Boyamaz: odak halkası ve hover arka planı aynı kalır; yatayda taşmaz. */
-.pillNav::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
   height: 44px;
-  min-height: 100%;
-  transform: translateY(-50%);
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+/* Degrade üstü (hero): beyaz düğme, mavi yazı (#1531). */
+.pillOnGradient {
+  background: var(--mk-surface);
+  color: var(--mk-blue);
+  box-shadow: var(--elev-popover);
+}
+.pillOnGradient:hover {
+  background: var(--mk-neutral);
+}
+.pillOnGradient:focus-visible {
+  outline-color: var(--mk-surface);
+  box-shadow: var(--elev-popover);
 }
 .full {
   width: 100%;
@@ -78,6 +87,12 @@
   outline: none;
   border-radius: 4px;
   box-shadow: var(--mk-focus-ring);
+}
+.textLinkOnGradient {
+  color: var(--mk-surface);
+}
+.textLinkOnGradient:focus-visible {
+  box-shadow: 0 0 0 3px var(--mk-surface);
 }
 .textLinkButton {
   height: auto;
@@ -121,9 +136,20 @@
   height: 16px;
 }
 .round32 {
+  position: relative;
   width: 32px;
   height: 32px;
   color: var(--mk-gray);
+}
+/* Çizilen boy 32px; dokunma alanı 44px (ui-control-sizing.md). */
+.round32::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 .round32:hover {
   color: var(--mk-ink);
@@ -152,6 +178,8 @@
 }
 .wmInline {
   display: inline;
+  font-family: var(--font-sans);
+  font-style: normal;
 }
 .wmX {
   display: inline-block;
@@ -167,10 +195,6 @@
 }
 
 @media (max-width: 640px) {
-  .pillNav {
-    padding: 8px 14px;
-    font-size: 14px;
-  }
   .wmHeader {
     font-size: 20px;
   }
@@ -182,7 +206,12 @@
 .tile {
   padding: 34px 30px 36px;
   border-radius: var(--mk-r-tile);
-  background: var(--mk-soft);
+  background: var(--mk-surface);
+  border: 1px solid var(--mk-hairline);
+  transition: box-shadow 0.2s;
+}
+.tile:hover {
+  box-shadow: var(--elev-card-hover);
 }
 .tile svg {
   display: block;
@@ -198,7 +227,7 @@
   margin: 22px 0 0;
   font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
 .tileText {
   margin: 8px 0 0;
@@ -238,7 +267,6 @@
   color: var(--mk-ink);
   font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 .photoText {
   position: absolute;
@@ -251,7 +279,6 @@
   font-size: 17px;
   font-weight: 500;
   line-height: 1.4;
-  letter-spacing: -0.01em;
 }
 
 /* Kart rayı: .d-head / .d-arrows / .d-cards */
@@ -265,8 +292,7 @@
 .railTitle {
   margin: 0;
   font-size: var(--mk-h2);
-  font-weight: 700;
-  letter-spacing: -0.035em;
+  line-height: 36px;
 }
 .railArrows {
   display: flex;
@@ -333,7 +359,7 @@
   display: block;
   font-size: 19px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 .stepText {
   color: var(--mk-gray);
@@ -379,7 +405,7 @@
   margin: 0;
   font-size: clamp(40px, 5vw, 68px);
   font-weight: 700;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
   line-height: 1.04;
 }
 .priceSub {
@@ -397,7 +423,7 @@
 .amountValue {
   font-size: clamp(56px, 6vw, 80px);
   font-weight: 700;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.02em;
   line-height: 1;
 }
 .amountUnit {
@@ -497,7 +523,6 @@
   font-size: 19px;
   font-weight: 600;
   line-height: 1.5;
-  letter-spacing: -0.01em;
   text-decoration: none;
   cursor: pointer;
 }
@@ -539,7 +564,7 @@
 @media (max-width: 640px) {
   .tile {
     padding: 26px 24px 28px;
-    border-radius: 22px;
+    border-radius: var(--mk-r-tile);
   }
   .photoCard {
     width: 82vw;
@@ -555,8 +580,8 @@
   }
   .railTitle {
     padding: 0 16px;
-    font-size: 28px;
-    line-height: 1.15;
+    font-size: 24px;
+    line-height: 30px;
   }
   .rail {
     padding: 0 16px 8px;
@@ -568,7 +593,7 @@
   }
   .price {
     padding: 48px 22px 44px;
-    border-radius: 24px;
+    border-radius: 22px;
   }
   .priceTitle {
     font-size: 36px;
@@ -627,7 +652,6 @@
   color: var(--mk-ink);
   font-family: inherit;
   font-size: 17px;
-  letter-spacing: -0.01em;
   outline: none;
   box-shadow: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -688,8 +712,7 @@
   color: var(--mk-ink);
   font-size: 17px;
   line-height: 1.5;
-  letter-spacing: -0.01em;
-  box-shadow: 0 40px 100px -30px rgb(0 0 0 / 0.45);
+  box-shadow: var(--elev-popover);
   outline: none;
 }
 .dialog[data-state="open"] {
@@ -727,7 +750,7 @@
   margin: 0;
   font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.01em;
   line-height: 1.12;
 }
 .dialogLead {
@@ -774,7 +797,7 @@
     width: 100%;
     max-height: 94svh;
     margin: 0;
-    border-radius: 26px 26px 0 0;
+    border-radius: 22px 22px 0 0;
   }
   .dialogBody {
     padding: 36px 20px 28px;

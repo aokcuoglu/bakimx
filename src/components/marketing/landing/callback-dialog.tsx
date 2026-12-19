@@ -53,6 +53,7 @@ export function CallbackDialogProvider({ children }: { children: ReactNode }) {
 
 export type CallbackTriggerProps = {
   variant: "text" | "pill" | "pill-lg"
+  tone?: "primary" | "on-gradient"
   /** Ölçümdeki `cta_location`. */
   location: string
   children: string
@@ -62,7 +63,7 @@ export type CallbackTriggerProps = {
  * "Sizi arayalım" tetikleyicisi. JS yüklenmeden ya da sağlayıcı yokken /demo'ya
  * giden gerçek bir bağlantıdır; JS ile pencereyi açar (yeni sekme kısayolları hariç).
  */
-export function CallbackTrigger({ variant, location, children }: CallbackTriggerProps) {
+export function CallbackTrigger({ variant, tone, location, children }: CallbackTriggerProps) {
   const context = useContext(CallbackContext)
   const track: CtaTrack = { name: "demo_cta_click", location, destination: context ? "callback_modal" : "form" }
   const onClick = (event: MouseEvent<HTMLElement>) => {
@@ -73,7 +74,7 @@ export function CallbackTrigger({ variant, location, children }: CallbackTrigger
 
   if (variant === "text") {
     return (
-      <TextLink href="/demo" track={track} onClick={onClick}>
+      <TextLink href="/demo" tone={tone} track={track} onClick={onClick}>
         {children}
       </TextLink>
     )

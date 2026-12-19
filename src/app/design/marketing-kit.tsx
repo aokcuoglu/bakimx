@@ -27,6 +27,7 @@ const TOKENS = [
   ["--mk-soft", "#f5f7fb", "Gri kutular, alt bant"],
   ["--mk-hero", "#f5f8ff", "Hero zemini"],
   ["--mk-line", "#c4c8d3", "Ayırıcı çizgi"],
+  ["--mk-hairline", "#e8ecf3", "Çerçeve, üst/alt bant ayracı"],
   ["--mk-link", "#1843be", "Metin bağlantısı"],
   ["--mk-blue", "#1e50da", "Birincil eylem"],
   ["--mk-blue-hover", "#1843be", "Birincil hover (AA)"],
@@ -56,9 +57,17 @@ export function MarketingKitShowcase() {
         ))}
       </div>
 
+      <div className="hero-gradient flex flex-wrap items-center gap-6 rounded-(--mk-r-box) p-6">
+        <PillButton size="hero" tone="on-gradient">
+          Ücretsiz deneyin
+        </PillButton>
+        <TextLink tone="on-gradient">Sizi arayalım</TextLink>
+      </div>
+
       <div className={`${box} flex flex-wrap items-center gap-6`}>
         <PillButton>Ücretsiz deneyin</PillButton>
         <PillButton size="lg">Ücretsiz deneyin</PillButton>
+        <PillButton size="hero">Ücretsiz deneyin</PillButton>
         <PillButton size="nav">Ücretsiz deneyin</PillButton>
         <TextLink>Sizi arayalım</TextLink>
         <RoundIconButton label="Önceki kart">‹</RoundIconButton>

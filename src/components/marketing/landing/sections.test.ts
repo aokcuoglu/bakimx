@@ -29,6 +29,15 @@ test("hero başlığı sunucu HTML'inde görünür ve gizli başlamaz", () => {
   expect(html).toMatch(/fetchpriority="high"/i)
 })
 
+test("hero Jakarta 800 italik başlık ve kobalt degrade taşır; fiyat başlığı taşımaz (#1531)", () => {
+  const hero = render(createElement(Hero))
+  const h1Class = hero.match(/<h1[^>]*class="([^"]*)"/)?.[1] ?? ""
+  for (const token of ["font-display", "font-extrabold", "italic"]) expect(h1Class).toContain(token)
+  expect(hero.match(/<section[^>]*class="([^"]*)"/)?.[1]).toContain("hero-gradient")
+  const priceHeading = render(createElement(Price)).match(/<h2[^>]*id="fiyat-t"[^>]*>/)?.[0] ?? ""
+  expect(priceHeading).not.toContain("font-display")
+})
+
 test("çapalar, CTA hedefleri ve yasal bağlantılar", () => {
   const html = render(createElement(LandingHeader), createElement(Price), createElement(LandingFooter))
   for (const href of ['href="#nasil"', 'href="#ozellikler"', 'href="#fiyat"', 'href="#sorular"', 'href="/login"', 'href="/register"', 'href="/kvkk"', 'href="/privacy"', 'href="/terms"']) {

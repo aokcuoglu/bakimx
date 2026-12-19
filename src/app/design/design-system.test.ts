@@ -127,13 +127,13 @@ describe("design system radius contract", () => {
 
 describe("pazarlama köşeleri değişmedi (#878)", () => {
   // Uygulama ölçeği bir kademe indi; landing ve pazarlama kiti piksel piksel aynı kalır.
-  test("--mk-r-* değerleri e-santral kaynağında", () => {
+  test("--mk-r-* değerleri GetirBakım vitrin köşelerinde (#1531)", () => {
     const css = read("src/app/globals.css")
     expect(css).toContain("--mk-r-input: 12px;")
-    expect(css).toContain("--mk-r-card: 24px;")
-    expect(css).toContain("--mk-r-tile: 28px;")
-    expect(css).toContain("--mk-r-box: 32px;")
-    expect(css).toContain("--mk-r-modal: 30px;")
+    expect(css).toContain("--mk-r-card: 22px;")
+    expect(css).toContain("--mk-r-tile: 17px;")
+    expect(css).toContain("--mk-r-box: 22px;")
+    expect(css).toContain("--mk-r-modal: 22px;")
   })
 
   test("/design pazarlama vitrini --radius'u 16px'e sabitler", () => {

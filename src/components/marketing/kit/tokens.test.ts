@@ -46,6 +46,16 @@ test("pazarlama metin/zemin çiftleri AA (4.5:1) geçer", () => {
   }
 })
 
+test("hero degrade durakları :root'ta hex, koyu temada yok; beyaz yazı ilk durakta AA (#1531)", () => {
+  for (const n of ["1", "2", "3"]) {
+    expect(block(":root")).toMatch(new RegExp(`--hero-${n}:\\s*#[0-9a-fA-F]{6}\\s*;`))
+    expect(block(".dark")).not.toContain(`--hero-${n}`)
+  }
+  const hero1 = block(":root").match(/--hero-1:\s*(#[0-9a-fA-F]{6})/)?.[1] ?? ""
+  expect(contrast("#ffffff", hero1)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(tok("blue"), tok("surface"))).toBeGreaterThanOrEqual(4.5)
+})
+
 test("pazarlama token'ları yalnız açık temada tanımlı", () => {
   expect(block(":root")).toContain("--mk-ink")
   expect(block(".dark")).not.toContain("--mk-")

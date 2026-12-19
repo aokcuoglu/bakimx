@@ -1,4 +1,6 @@
 import { Reveal } from "@/components/shared/reveal"
+import { cn } from "@/lib/utils"
+import { DISPLAY_HEAD } from "../kit/display"
 import { NumberedSteps } from "../kit/numbered-steps"
 import { CallbackTrigger } from "./callback-dialog"
 import { CTA, MOVE } from "./content"
@@ -12,7 +14,7 @@ export function Move() {
       <div className={styles.wrap}>
         <Reveal className={styles.move}>
           <div>
-            <h2 id="gecis-t" className={styles.moveTitle}>
+            <h2 id="gecis-t" className={cn(styles.moveTitle, DISPLAY_HEAD)}>
               {MOVE.title} <span className={styles.dim}>{MOVE.dim}</span>
             </h2>
             <p className={styles.moveText}>{MOVE.text}</p>

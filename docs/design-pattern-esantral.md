@@ -250,8 +250,10 @@ AA'ya göre ölçer). Uygulama içi ölçek (§2) ile karıştırma: pazarlama 7
 | `--mk-success-bg` / `--mk-success` | `#e6f5ea` / `#1b7a3d` | başarı durumu |
 | `--mk-info-bg` / `--mk-warn-bg` / `--mk-warn` | `#e8f0fe` / `#fff4e0` / `#a05a00` | maket durum hapları |
 | `--mk-app-bg` / `--mk-row-line` / `--mk-tab-line` / `--mk-tab-idle` / `--mk-avatar-bg` / `--mk-whatsapp` | `#f2f2f7` / `#f0f0f3` / `#e5e5ea` / `#8e8e93` / `#dfe7ff` / `#25d366` | telefon maketi |
-| `--mk-r-input` / `--mk-r-card` / `--mk-r-tile` / `--mk-r-box` / `--mk-r-modal` | 12 / 24 / 28 / 32 / 30px | köşeler (telefonda kutu 22, büyük kutu 24) |
-| `--mk-h1` / `--mk-h2` | `clamp(32px, min(5.4vw, 7svh), 76px)` / `clamp(32px, 3.4vw, 48px)` | başlık ölçeği (telefonda H1 `min(34px, 8.4vw)`, H2 28px) |
+| `--mk-r-input` / `--mk-r-card` / `--mk-r-tile` / `--mk-r-box` / `--mk-r-modal` | 12 / 22 / 17 / 22 / 22px | köşeler — GetirBakım vitrin dili (#1531), breakpoint yok |
+| `--mk-hairline` | `#e8ecf3` | çerçeve/üst-alt bant ayracı (1px) |
+| `--hero-1..3` | `#1f55f0` / `#0b2fb0` / `#06185e` | hero kobalt degradesi (`hero-gradient` utility) |
+| `--mk-h2` | `30px` | bölüm başlığı (telefonda 24px; hero H1 44/52px, telefonda 30/36px `landing.module.css`te) |
 
 ### Ölçüler
 

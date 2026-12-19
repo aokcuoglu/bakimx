@@ -6,7 +6,6 @@
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: 400 17px/1.5 var(--font-sans);
-  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   /* clip (hidden değil): kaydırma kabı oluşturmaz, yapışkan üst bant çalışır */
   overflow-x: clip;
@@ -35,13 +34,12 @@
    telefon görseli kayboluyordu. */
 .hero {
   --box: max(560px, calc(100svh - 68px));
-  --text: 380px;
+  --text: 400px;
   --h: calc((var(--box) - var(--text)) / 0.67);
   position: relative;
   width: 100%;
   height: var(--box);
   margin: 0;
-  background: var(--mk-hero);
   overflow: hidden;
   text-align: center;
 }
@@ -51,17 +49,16 @@
   padding: clamp(24px, 5.8svh, 64px) 20px 0;
 }
 .heroTitle {
-  font-size: var(--mk-h1);
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  line-height: 1.04;
+  font-size: 44px;
+  line-height: 52px;
+  color: var(--mk-surface);
 }
 .heroSub {
   margin-top: clamp(8px, 1.5svh, 16px);
   font-size: clamp(16px, min(1.7vw, 2.2svh), 23px);
   font-weight: 500;
   line-height: 1.35;
-  color: var(--mk-gray-hero);
+  color: color-mix(in srgb, var(--mk-surface) 90%, transparent);
 }
 .cta {
   display: flex;
@@ -79,6 +76,10 @@
   height: var(--h);
   aspect-ratio: 1672 / 941;
   transform: translateX(-50%);
+  /* Fotoğrafın opak gri zemini degradeye erir (#1531): elips maske kenarı
+     şeffaflaştırır, eller ve telefon (merkez) tam opak kalır. Dosya değişmez. */
+  -webkit-mask-image: radial-gradient(ellipse at 50% 56%, #000 38%, transparent 66%);
+  mask-image: radial-gradient(ellipse at 50% 56%, #000 38%, transparent 66%);
 }
 .handImg {
   position: relative;
@@ -369,9 +370,7 @@
 .title {
   margin-bottom: 36px;
   font-size: var(--mk-h2);
-  font-weight: 700;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
+  line-height: 36px;
 }
 
 /* Diğer özellikler: .tiles */
@@ -392,16 +391,13 @@
   background: var(--mk-soft);
 }
 .moveTitle {
-  font-size: clamp(32px, 3.6vw, 50px);
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
+  font-size: 30px;
+  line-height: 36px;
 }
 .dim {
   display: block;
   margin-top: 0.12em;
   font-size: 0.72em;
-  letter-spacing: -0.03em;
   color: var(--mk-gray);
 }
 .moveText {
@@ -430,15 +426,15 @@
   text-align: center;
 }
 .finalTitle {
-  font-size: clamp(36px, 4.4vw, 60px);
-  font-weight: 700;
-  letter-spacing: -0.045em;
+  font-size: 30px;
+  line-height: 36px;
 }
 
 /* Alt bilgi: .foot */
 .foot {
   padding: 22px 0 34px;
-  background: var(--mk-soft);
+  background: var(--mk-surface);
+  border-top: 1px solid var(--mk-hairline);
   font-size: 13px;
   color: var(--mk-gray);
 }
@@ -478,7 +474,7 @@
 .footNav a:hover,
 .footLegal a:hover,
 .cookieButton:hover {
-  color: var(--mk-ink);
+  color: var(--mk-blue);
 }
 
 .page a:focus-visible {
@@ -510,7 +506,8 @@
     padding-top: 40px;
   }
   .heroTitle {
-    font-size: min(34px, 8.4vw);
+    font-size: 30px;
+    line-height: 36px;
   }
   .heroSub {
     font-size: 17px;
@@ -521,7 +518,7 @@
   }
   .hero {
     --box: max(560px, calc(100svh - 58px));
-    --text: 360px;
+    --text: 380px;
   }
   .strip {
     width: 100%;
@@ -531,7 +528,8 @@
     padding-top: 72px;
   }
   .title {
-    font-size: 28px;
+    font-size: 24px;
+    line-height: 30px;
     margin-bottom: 24px;
   }
   .tiles {
@@ -541,10 +539,11 @@
   .move {
     gap: 28px;
     padding: 40px 22px;
-    border-radius: 24px;
+    border-radius: 22px;
   }
   .moveTitle {
-    font-size: 30px;
+    font-size: 24px;
+    line-height: 30px;
   }
   .moveText {
     font-size: 17px;
@@ -560,7 +559,8 @@
     padding-bottom: 72px;
   }
   .finalTitle {
-    font-size: 32px;
+    font-size: 24px;
+    line-height: 30px;
   }
   .finalCta {
     flex-direction: column;
@@ -569,6 +569,9 @@
   .finalCta > :first-child {
     width: 100%;
     max-width: 320px;
+  }
+  .foot {
+    font-size: 12px;
   }
   .footIn {
     flex-direction: column;

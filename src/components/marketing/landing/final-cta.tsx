@@ -1,5 +1,6 @@
 import { getSupportWhatsAppUrl } from "@/lib/support-whatsapp"
 import { cn } from "@/lib/utils"
+import { DISPLAY_HEAD } from "../kit/display"
 import { TextLink } from "../kit/text-link"
 import { Wordmark } from "../kit/wordmark"
 import { CTA, FINAL } from "./content"
@@ -10,7 +11,7 @@ import styles from "./landing.module.css"
 export function FinalCta() {
   return (
     <section className={styles.final} aria-labelledby="final-t">
-      <h2 id="final-t" className={styles.finalTitle}>
+      <h2 id="final-t" className={cn(styles.finalTitle, DISPLAY_HEAD)}>
         <Wordmark variant="inline" />
         {FINAL.titleAfterMark}
       </h2>
