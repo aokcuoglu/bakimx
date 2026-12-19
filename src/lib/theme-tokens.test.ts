@@ -810,3 +810,13 @@ test("--control-border kart ve zeminde ≥3:1, muted-foreground --tint üzerinde
   expect(contrast(root.background, root["control-border"])).toBeGreaterThanOrEqual(3)
   expect(contrast(root.tint, root["muted-foreground"])).toBeGreaterThanOrEqual(4.5)
 })
+
+test("birincil düğme hover'ı (primary /90) beyaz metinle AA geçer (#1530)", () => {
+  const root = themeBlock("root")
+  const fg = toRgb(root["primary-foreground"])
+  for (const ground of [root.card, root.background]) {
+    const hover = mixSrgb(toRgb(ground), toRgb(root.primary), 0.9)
+    expect(contrastRgb(hover, fg)).toBeGreaterThanOrEqual(4.5)
+  }
+  // /80 ölçümü (19-12): kart 4.34:1, zemin 4.44:1 — düğme bu yüzden /90'da kalır.
+})

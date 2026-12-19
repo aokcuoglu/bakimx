@@ -489,7 +489,7 @@
   --chart-4: #d42b2e;
   --chart-5: #9498a6;
   /* Köşe ölçeği (#1529, GetirBakım): kart/panel/diyalog 16.8px (--radius * 1.4),
-     girdi 12px (--control-radius); düğme hap (rounded-full). */
+     düğme ve girdi 12px (--control-radius); yalnız rozet/çip hap. */
   --radius: 0.75rem;
   --radius-panel: calc(var(--radius) * 1.4);
   --radius-dialog: calc(var(--radius) * 1.4);

@@ -19,8 +19,8 @@ function walkSrc(dir = join(root, "src"), out: string[] = []) {
 }
 
 describe("design system radius contract", () => {
-  // GetirBakım köşe ölçeği (#1529): düğme hap, girdi 12px, kart/panel/diyalog
-  // --radius * 1.4 (16.8px). --radius 12px kalır.
+  // GetirBakım köşe ölçeği (#1529, #1530): düğme ve girdi 12px, rozet hap,
+  // kart/panel/diyalog --radius * 1.4 (16.8px). --radius 12px kalır.
   test("globals.css locks surface=12px, panel/dialog/xl = radius*1.4", () => {
     const css = read("src/app/globals.css")
     expect(css).toContain("--radius-sm: 0.375rem")
@@ -32,9 +32,11 @@ describe("design system radius contract", () => {
   })
 
   test("shared controls and surfaces keep their measured radii", () => {
-    // Düğme köşesi = telefon yüksekliğinin yarısı (hap); ikon düğmeleri daire.
-    expect(read("src/components/ui/button.tsx")).toContain("rounded-[22px]")
-    expect(read("src/components/ui/button.tsx")).toContain("rounded-full")
+    // Düğme girdiyle aynı 12px köşeyi taşır (#1530); hap yalnız rozet/çip.
+    const button = read("src/components/ui/button.tsx")
+    expect(button).toContain("rounded-(--control-radius)")
+    expect(button).not.toContain("rounded-[22px]")
+    expect(button).not.toContain("rounded-full")
     expect(read("src/components/ui/input.tsx")).toContain("rounded-(--control-radius)")
     expect(read("src/components/ui/textarea.tsx")).toContain("rounded-(--control-radius)")
     expect(read("src/components/ui/select.tsx")).toContain(
@@ -96,12 +98,12 @@ describe("design system radius contract", () => {
       })
     }
 
-    // 22px yalnız düğme hap köşesidir (telefon yüksekliğinin yarısı); pazarlama kendi ölçeğinde.
-    const hint = "rounded-[22px] yerine düğmede rounded-full, panelde rounded-(--radius-panel) kullan"
+    // Uygulamada 22px köşe yok (düğme de 12px, #1530); pazarlama kendi ölçeğinde.
+    const hint = "rounded-[22px] yerine düğmede size/variant, panelde rounded-(--radius-panel) kullan"
     const offenders: string[] = []
     for (const file of walkSrc()) {
       const rel = file.replace(root + "/", "")
-      if (rel === "src/components/ui/button.tsx" || rel.startsWith("src/components/marketing/")) continue
+      if (rel.startsWith("src/components/marketing/")) continue
       if (readFileSync(file, "utf8").includes("rounded-[22px]")) offenders.push(`${rel}: ${hint}`)
     }
     expect(offenders).toEqual([])

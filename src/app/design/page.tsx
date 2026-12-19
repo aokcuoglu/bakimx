@@ -483,7 +483,8 @@ export default function DesignSystemPage() {
             <code className="rounded-sm bg-muted px-1 font-mono text-[12px]">
               foreground
             </code>
-            . Parlak primary dolgu CTA değildir.
+            . Parlak primary dolgu CTA değildir. Biçim (#1530, GetirBakım paneli):
+            köşe 12px, düz dolgu, gölge yok.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {(
@@ -491,6 +492,7 @@ export default function DesignSystemPage() {
                 ["navy", "Navy — public CTA"],
                 ["foreground", "Foreground — kayıt/kurulum"],
                 ["outline", "Outline — ikincil"],
+                ["secondary", "Secondary — gri zemin, ikincil"],
                 ["ghost", "Ghost — geri / kapat"],
                 ["default", "Default primary — kaçın"],
                 ["whatsapp", "WhatsApp"],
