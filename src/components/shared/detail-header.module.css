@@ -17,7 +17,7 @@
 .crumbLink:focus-visible { box-shadow:0 0 0 2px var(--ring); }
 .crumbCurrent { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--foreground); font-weight:500; }
 .titleRow { grid-area:title; display:flex; flex-direction:column; align-items:flex-start; gap:10px; min-width:0; }
-.title { min-width:0; font-size:30px; font-weight:700; line-height:1.08; letter-spacing:-0.035em; color:var(--foreground); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.title { min-width:0; font-size:30px; font-weight:700; line-height:1.08; letter-spacing:-0.02em; color:var(--foreground); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 /* `bun test` CSS modülünde `styles.sub` String.prototype.sub döner — ad `subline`. */
 .subline { grid-area:sub; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; min-width:0; font-size:17px; line-height:1.35; color:var(--muted-foreground); }
 .subText { min-width:0; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
@@ -40,4 +40,4 @@
 }
 /* `titleAs="h2"`: sayfanın h1'i PageFrame'de; içerik başlığı bölüm başlığı ölçeğinde
    (customer-detail.module.css `.editTitle` ile aynı), 640'ta büyümez. */
-.title.titleCompact { font-size:22px; line-height:26px; letter-spacing:-0.025em; }
+.title.titleCompact { font-size:22px; line-height:26px; letter-spacing:-0.02em; }

@@ -626,7 +626,7 @@ function NavMenuItem({
           asChild
           isActive={isActive}
           tooltip={isLocked && item.feature ? `${item.label} · ${lockedFeatureLabels(item.feature).description}` : item.label}
-          className={cn(APP_NAV_TEXT, isSoon && !isActive && "opacity-60")}
+          className={cn(APP_NAV_TEXT, isSoon && !isActive && "text-muted-foreground")}
         >
           <Link href={item.href} {...(NAV_TOUR_ATTR[item.href] ? { "data-tour": NAV_TOUR_ATTR[item.href] } : {})}>
             <Icon className="size-4" />
@@ -652,7 +652,7 @@ function NavMenuItem({
           <SidebarMenuButton
             isActive={isActive}
             tooltip={isLocked && item.feature ? `${item.label} · ${lockedFeatureLabels(item.feature).description}` : item.label}
-            className={cn(APP_NAV_TEXT, isSoon && !isActive && "opacity-60")}
+            className={cn(APP_NAV_TEXT, isSoon && !isActive && "text-muted-foreground")}
           >
             <Icon className="size-4" />
             <span className="flex-1">{item.label}</span>

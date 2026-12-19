@@ -19,17 +19,16 @@ function walkSrc(dir = join(root, "src"), out: string[] = []) {
 }
 
 describe("design system radius contract", () => {
-  // e-santral kalıbının bir kademe altı (karar 25-11, #878; kaynak kalıp
-  // docs/design-pattern-esantral.md): düğme hap, girdi 10px (md+ 8px),
-  // kart 12px, panel/KPI 14px, diyalog ve mobil sheet 18px.
-  test("globals.css locks surface=12px panel=14px dialog=18px", () => {
+  // GetirBakım köşe ölçeği (#1529): düğme hap, girdi 12px, kart/panel/diyalog
+  // --radius * 1.4 (16.8px). --radius 12px kalır.
+  test("globals.css locks surface=12px, panel/dialog/xl = radius*1.4", () => {
     const css = read("src/app/globals.css")
     expect(css).toContain("--radius-sm: 0.375rem")
     expect(css).toContain("--radius-md: 0.5rem")
-    expect(css).toContain("--radius-xl: 0.75rem")
+    expect(css).toContain("--radius-xl: calc(var(--radius) * 1.4)")
     expect(css).toContain("--radius: 0.75rem;")
-    expect(css).toContain("--radius-panel: 0.875rem;")
-    expect(css).toContain("--radius-dialog: 1.125rem;")
+    expect(css).toContain("--radius-panel: calc(var(--radius) * 1.4);")
+    expect(css).toContain("--radius-dialog: calc(var(--radius) * 1.4);")
   })
 
   test("shared controls and surfaces keep their measured radii", () => {

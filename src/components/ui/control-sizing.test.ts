@@ -374,9 +374,9 @@ describe("köşe yarıçapı", () => {
     expect(globals).toContain("--radius: 0.75rem;")
   })
 
-  test("--control-radius telefonda 10px, md+ 8px (#878)", () => {
-    expect(globals).toMatch(/(?:^|\n):root\s*\{[^}]*--control-radius: 0\.625rem;/)
-    expect(globals).toMatch(/@media \(min-width: 768px\)\s*\{\s*:root\s*\{[^}]*--control-radius: 0\.5rem;/)
+  test("--control-radius 12px, tek ölçek (#1529)", () => {
+    expect(globals).toMatch(/(?:^|\n):root\s*\{[^}]*--control-radius: 0\.75rem;/)
+    expect(globals).not.toMatch(/@media \(min-width: 768px\)\s*\{\s*:root\s*\{[^}]*--control-radius/)
   })
 
   test("Input, Select, Textarea, InputGroup ve Alert köşeyi değişkenden alır", () => {

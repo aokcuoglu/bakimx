@@ -19,20 +19,20 @@ import landing from "@/components/marketing/landing/landing.module.css"
 
 /** `globals.css` --mk-* token'ları (docs/design-pattern-esantral.md §7). */
 const TOKENS = [
-  ["--mk-ink", "#1d1d1f", "Birincil metin"],
-  ["--mk-gray", "#6e6e73", "İkincil metin"],
-  ["--mk-gray-hero", "#646469", "Hero alt metni (AA)"],
-  ["--mk-gray-3", "#86868b", "Maket metni, alan çerçevesi"],
+  ["--mk-ink", "#131419", "Birincil metin"],
+  ["--mk-gray", "#6b7080", "İkincil metin"],
+  ["--mk-gray-hero", "#6b7080", "Hero alt metni (AA)"],
+  ["--mk-gray-3", "#848a98", "Maket metni, alan çerçevesi"],
   ["--mk-surface", "#ffffff", "Sayfa / kart"],
-  ["--mk-soft", "#f5f5f7", "Gri kutular, alt bant"],
-  ["--mk-hero", "#e7e9ed", "Hero zemini"],
-  ["--mk-line", "#d2d2d7", "Ayırıcı çizgi"],
-  ["--mk-link", "#0066cc", "Metin bağlantısı"],
-  ["--mk-blue", "#0071e3", "Birincil eylem"],
-  ["--mk-blue-hover", "#0066cc", "Birincil hover (AA)"],
-  ["--mk-neutral", "#e8e8ed", "Nötr yuvarlak düğme"],
-  ["--mk-error-text", "#d70015", "Hata metni"],
-  ["--mk-success", "#1b7a3d", "Başarı ikonu"],
+  ["--mk-soft", "#f5f7fb", "Gri kutular, alt bant"],
+  ["--mk-hero", "#f5f8ff", "Hero zemini"],
+  ["--mk-line", "#c4c8d3", "Ayırıcı çizgi"],
+  ["--mk-link", "#1843be", "Metin bağlantısı"],
+  ["--mk-blue", "#1e50da", "Birincil eylem"],
+  ["--mk-blue-hover", "#1843be", "Birincil hover (AA)"],
+  ["--mk-neutral", "#eaf0ff", "Nötr yuvarlak düğme"],
+  ["--mk-error-text", "#9b1c1f", "Hata metni"],
+  ["--mk-success", "#16793c", "Başarı ikonu"],
 ] as const
 
 const box = "rounded-lg border border-border p-6"

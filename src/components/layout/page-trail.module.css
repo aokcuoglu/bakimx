@@ -57,7 +57,7 @@
   /* Breadcrumb satırıyla aynı yükseklik. */
   line-height: calc(13px * 1.4);
   white-space: nowrap;
-  /* Düz --primary #f2f2f7 zeminde AA'nın altında kalır (≈4.2:1). */
+  /* Düz --primary #f5f7fb zeminde AA'nın altında kalabilir. */
   color: var(--primary-strong);
   border-radius: 4px;
 }

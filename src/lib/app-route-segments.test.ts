@@ -49,6 +49,7 @@ const ROOT_NON_APP: Record<string, string> = {
   "admin-login": "platform personelinin oturumsuz Google SSO kapısı (BAK-94) — public",
   actions: "rota yok; paylaşılan server action modülleri",
   api: "API dalı middleware'de host'tan bağımsız ele alınır",
+  fonts: "rota yok; next/font/local yazı tipi dosyaları (#1529)",
   design: "tasarım vitrin sayfası — public",
   invite: "davet bağlantısı oturumsuz açılır — public (/invite/)",
   "llms.txt": "LLM tarayıcıları için düz metin — public",

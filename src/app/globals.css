@@ -26,6 +26,7 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
+  --font-display: var(--font-display-face);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -74,9 +75,9 @@
   --color-item-labor-strong: var(--item-labor-strong);
   --color-item-external: var(--item-external);
   --color-item-external-strong: var(--item-external-strong);
-  --color-navy: #071F49;
+  --color-navy: #06185e;
   --color-navy-foreground: #FFFFFF;
-  --color-navy-light: #031432;
+  --color-navy-light: #040f3d;
   --color-brand: #2F84FF;
   /* WhatsApp paylaş yüzeyi. Değer WhatsApp'ın kurumsal buton yeşili; sahibin
      kararı (alpkaan, 2026-08-20, BAK-160): marka tanınırlığı erişilebilirlik
@@ -85,18 +86,29 @@
      biçimde altında. Bilinçli ve belgeli bir istisna; `theme-tokens.test.ts`
      içindeki `BRAND_PAIR_EXCEPTIONS` bunu gerekçesiyle taşır. Buradan
      kopyalayarak yeni bir marka rengi tanımlama — istisna WhatsApp'a özgü. */
+  --color-tint: var(--tint);
+  --color-selected: var(--selected);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-control-border: var(--control-border);
+  --shadow-cta: var(--elev-cta);
+  --shadow-card-hover: var(--elev-card-hover);
+  --shadow-popover: var(--elev-popover);
   --color-whatsapp: #25D366;
   --color-whatsapp-foreground: #FFFFFF;
   /* Radius sözleşmesi — uygulama içi bir kademe yumuşak (karar 25-11, #878;
      kaynak kalıp docs/design-pattern-esantral.md): düğme hap (rounded-full),
-     girdi 10px / md+ 8px (--control-radius), kart lg 12px (= --radius),
-     panel 14px (--radius-panel), diyalog 18px (--radius-dialog). Pazarlama
+     girdi 12px (--control-radius, tek ölçek), kart/panel/diyalog 16.8px
+     (--radius * 1.4: --radius-xl, --radius-panel, --radius-dialog). Pazarlama
      yüzeyi bunlara bağlı değil; kendi --mk-r-* değerlerini kullanır. */
   --radius-xs: 0.25rem; /* 4px */
   --radius-sm: 0.375rem; /* 6px — küçük iç öğe */
   --radius-md: 0.5rem; /* 8px — menü satırı */
   --radius-lg: var(--radius); /* 12px — Card, Popover (= --radius-xl) */
-  --radius-xl: 0.75rem; /* 12px — sabit; --radius'tan bağımsız */
+  --radius-xl: calc(var(--radius) * 1.4); /* 16.8px — GetirBakım kart köşesi */
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -112,6 +124,14 @@
   --ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
+
+/* Metric-matched local fallbacks (font-display: swap keeps line breaks stable while the faces load; size-adjust measured on Turkish copy, GetirBakım #1779).
+   Manrope / Plus Jakarta Sans themselves come from next/font/local (layout.tsx). */
+@font-face { font-family: "Manrope Fallback"; src: local("Arial"); font-weight: 400 500; size-adjust: 101.6%; ascent-override: 104.9%; descent-override: 29.5%; line-gap-override: 0%; }
+@font-face { font-family: "Manrope Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"); font-weight: 600 800; size-adjust: 100.4%; ascent-override: 106.2%; descent-override: 29.9%; line-gap-override: 0%; }
+@font-face { font-family: "Manrope Fallback Roboto"; src: local("Roboto"); font-weight: 400 800; size-adjust: 103.5%; ascent-override: 103%; descent-override: 29%; line-gap-override: 0%; }
+@font-face { font-family: "Jakarta Fallback"; src: local("Arial Bold Italic"), local("Arial-BoldItalicMT"); font-weight: 700 800; font-style: italic; size-adjust: 102.3%; ascent-override: 101.5%; descent-override: 21.7%; line-gap-override: 0%; }
+@font-face { font-family: "Jakarta Fallback Roboto"; src: local("Roboto"); font-weight: 700 800; font-style: italic; size-adjust: 106.4%; ascent-override: 97.6%; descent-override: 20.9%; line-gap-override: 0%; }
 
 /* Teknisyen "Yapılacak İşler" listesinde dokunma geri bildirimi (BAK-21).
    Tik iyimser olarak ANINDA basılıyor; bu iki animasyon o anı görünür kılıyor —
@@ -377,23 +397,25 @@
   --control-fs-xs: 14px;
   --field-px: 0.875rem;
   /* Girdi köşesi (Input, Select, Textarea, InputGroup, Alert) — #878. */
-  --control-radius: 0.625rem; /* 10 */
+  --control-radius: 0.75rem; /* 12 — tek ölçek, md+ ezmesi yok (GetirBakım) */
   --fs-xs: 0.8125rem; /* 13px */
   --fs-sm: 1rem; /* 16px */
   --fs-base: 1.0625rem; /* 17px — iOS gövde */
-  /* Sistem fontu — e-santral.com/bakimx style.css ile birebir aynı yığın
-     (docs/design-pattern-esantral.md). Apple'da SF Pro; diğer platformlarda
-     system-ui (Windows Segoe UI, Android Roboto). Web fontu indirilmez. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter",
-    "Helvetica Neue", system-ui, sans-serif;
-  /* e-santral kalıbı (22 Kasım 2026): iOS gruplu zemin, Apple mürekkep/gri/mavi. */
-  --background: #f2f2f7;
-  --foreground: #1d1d1f;
+  /* GetirBakım yazı tipi (#1529): Manrope gövde (next/font/local, layout.tsx),
+     Plus Jakarta Sans 800 italik yalnız pazarlama başlığı (--font-display).
+     Metrik-uyumlu yedekler globals.css başındaki @font-face blokları. CSS
+     modülleri de --font-sans okur, bu yüzden :root'ta durur. */
+  --font-sans: var(--font-manrope), "Manrope Fallback", "Manrope Fallback Roboto", ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display-face: var(--font-jakarta), "Jakarta Fallback", "Jakarta Fallback Roboto", var(--font-sans);
+  /* GetirBakım paleti (#1529): soğuk gri zemin #f5f7fb, mürekkep #131419, mavi #1e50da. */
+  --background: #f5f7fb;
+  --foreground: #131419;
   --card: #ffffff;
-  --card-foreground: #1d1d1f;
+  --card-foreground: #131419;
   --popover: #ffffff;
-  --popover-foreground: #1d1d1f;
-  --primary: #0071e3;
+  --popover-foreground: #131419;
+  --primary: #1e50da;
   --primary-foreground: #ffffff;
   /* Yabancı plaka renkleri (`Plate`, #818) — fiziksel plakanın rengi: Hollanda
      sarı zemin, Belçika kırmızı yazı + çerçeve. `.dark` bloğunda bilinçli olarak
@@ -409,22 +431,22 @@
      altına düşüyordu: kartta 4.51:1 (kılpayı), sayfa zemininde 4.27:1,
      bg-muted panelde 4.05:1. Yani aynı sınıf çifti yerine göre geçip yerine
      göre kalıyordu (BAK-160). -strong bu dört yüzeyin dördünde de ≥5.5:1. */
-  /* #0071e3 için yeniden ölçüldü (22-11): kart 6.95, gruplu zemin 6.23,
-     muted 6.38, primary/10 tonlu zemin 6.07 ve gruplu zeminde tonlu 5.46:1. */
-  --primary-strong: #0058b0;
-  /* Nötr dolgu düğmesi (e-santral #e8e8ed). */
-  --secondary: #e8e8ed;
-  --secondary-foreground: #1d1d1f;
-  --muted: #f5f5f7;
+  /* #1843be: kart, zemin, muted ve primary/10 tonlu yüzeylerde ≥4.5:1
+     (kapı: theme-tokens.test.ts). */
+  --primary-strong: #1843be;
+  /* Nötr dolgu düğmesi. */
+  --secondary: #eef1f7;
+  --secondary-foreground: #2a2c35;
+  --muted: #f5f7fb;
   /* #682: Attio hiyerarşisi, açık yüzeylerde AA kontrastlı nötr gri.
      Tonlu yüzeylerde -strong sözleşmesi korunur (BAK-189). */
-  /* e-santral grisi: kart 5.07, gruplu zemin 4.54, muted 4.66:1. Tonlu
-     yüzeylerde (4.43:1) -strong sözleşmesi geçerli (BAK-189). */
-  --muted-foreground: #6e6e73;
-  --muted-foreground-strong: #1d1d1f;
-  --accent: #ededf0;
-  --accent-foreground: #1d1d1f;
-  --destructive: oklch(0.577 0.245 27.325);
+  /* #6b7080: düz yüzeylerde ≥4.5:1 (kapı: theme-tokens.test.ts). Tonlu
+     yüzeylerde -strong sözleşmesi geçerli (BAK-189). */
+  --muted-foreground: #6b7080;
+  --muted-foreground-strong: #2a2c35;
+  --accent: #eaf0ff;
+  --accent-foreground: #1843be;
+  --destructive: #d42b2e;
   /* Dolu destructive zemin üzerindeki metin/ikon. Koyu temadaki karşılığı .dark
      bloğunda lacivert-siyaha döner (kırmızı orada açıldığı için) — success ve
      warning ile aynı desen.
@@ -432,92 +454,96 @@
      bilinçli: kırmızı zeminde o değer 4.49:1 ile AA eşiğinin (4.5) kılpayı
      altında kalıyor, saf beyaz 4.77:1 ile geçiyor. Bandın metni text-xs olduğu
      için büyük-metin istisnası uygulanmıyor. */
-  --destructive-foreground: oklch(1 0 0);
+  --destructive-foreground: #ffffff;
   /* AÇIK YÜZEY ÜZERİNDEKİ METİN/İKON tonu. Fill renkleri (--success vb.)
      canlı olmak zorunda — özellikle warning'in kehribar kalması gerek, yoksa
      kahverengiye döner. Ama aynı canlı ton beyaz/tonlu zeminde metin olarak
      AA'yı geçmiyordu (warning 2.69:1, success 3.67:1, destructive tonluda
      3.99:1). Bu yüzden metin için ayrı, koyulaştırılmış ton: L=0.47.
      Koyu temada temel renkler zaten AA geçiyor, orada -strong = temel renk. */
-  --destructive-strong: oklch(0.47 0.245 27.325);
-  --border: #e5e5ea;
-  --input: #d2d2d7;
-  --ring: #0071e3;
-  /* Apple'ın yüksek kontrastlı systemGreen ailesi (22-11, e-santral). Birebir
-     iOS yeşili #34C759 beyaz metinle yalnız 2.22:1 veriyor; yeşil zeminde
-     BEYAZ metin istendiği için ton AA'yı geçecek kadar koyulaştırıldı:
-     #238636 + beyaz = 4.63:1. (Önceki yeşil oklch(0.60 0.18 145) beyazla 3.47:1
-     kaldığı için metni koyu lacivertti.) */
-  --success: #238636;
+  --destructive-strong: #9b1c1f;
+  --border: #e8ecf3;
+  --input: #c4c8d3;
+  --ring: #1e50da;
+  /* GetirBakım yeşili #16793c: yeşil zeminde BEYAZ metin AA'yı geçer. */
+  --success: #16793c;
   --success-foreground: #ffffff;
-  --success-strong: oklch(0.47 0.18 145);
-  --warning: oklch(0.70 0.18 85);
-  --warning-foreground: oklch(0.20 0.04 260);
-  --warning-strong: oklch(0.47 0.18 85);
+  --success-strong: #126a33;
+  --warning: #f5a00b;
+  --warning-foreground: #131419;
+  --warning-strong: #9a5300;
   /* Kalem türü kategori tonları (BAK-178). Dolgu tonu aksan şeridi/çip zemini,
      -strong tonu çip metni içindir. ÖLÇÜM (kart / sayfa / muted zemin ve her
      birinin `/10` tonlu hâli): işçilik 6.87–5.63:1, dış işçilik 7.65–6.05:1. */
-  --item-labor: oklch(0.70 0.18 85);
-  --item-labor-strong: oklch(0.47 0.18 85);
+  --item-labor: #f5a00b;
+  --item-labor-strong: #9a5300;
   --item-external: oklch(0.60 0.22 292);
   --item-external-strong: oklch(0.47 0.22 292);
-  --chart-1: oklch(0.543 0.213 260);
-  --chart-2: oklch(0.70 0.18 230);
-  --chart-3: oklch(0.45 0.15 260);
-  --chart-4: oklch(0.35 0.10 260);
-  --chart-5: oklch(0.15 0.05 260);
-  /* Köşe ölçeği (karar 25-11, #878 — e-santral'in bir kademe altı): kart 12px
-     (--radius), panel/KPI 14px (--radius-panel), diyalog ve mobil sheet 18px
-     (--radius-dialog); düğme hap (rounded-full). Girdi köşesi --control-radius. */
+  --chart-1: #1e50da;
+  --chart-2: #18a058;
+  --chart-3: #f5a00b;
+  --chart-4: #d42b2e;
+  --chart-5: #9498a6;
+  /* Köşe ölçeği (#1529, GetirBakım): kart/panel/diyalog 16.8px (--radius * 1.4),
+     girdi 12px (--control-radius); düğme hap (rounded-full). */
   --radius: 0.75rem;
-  --radius-panel: 0.875rem;
-  --radius-dialog: 1.125rem;
+  --radius-panel: calc(var(--radius) * 1.4);
+  --radius-dialog: calc(var(--radius) * 1.4);
+  /* GetirBakım yüzeyleri (#1529) — yalnız token; bileşenler sonraki PR'larda benimser. */
+  --tint: #f5f8ff;
+  --selected: #dce7ff;
+  --success-subtle: #e6f6ec;
+  --warning-subtle: #fff4df;
+  --info: #1e50da;
+  --info-subtle: #eaf0ff;
+  --destructive-subtle: #fdecec;
+  --control-border: #848a98;
+  --elev-cta: 0 10px 24px -10px rgb(30 80 218 / 0.7);
+  --elev-card-hover: 0 18px 40px -24px rgb(19 20 25 / 0.35);
+  --elev-popover: 0 28px 50px -24px rgb(19 35 94 / 0.45);
   --shadow-dialog: 0 8px 28px -6px rgb(28 40 64 / 12%), 0 18px 88px -4px rgb(28 40 64 / 16%), 0 0 1px rgb(28 40 64 / 16%);
   --shadow-dropdown: 0 0 0 1px rgb(28 40 64 / 4%), 0 4px 8px -4px rgb(28 40 64 / 12%), 0 4px 12px -2px rgb(24 41 75 / 16%);
   /* Uygulama navigasyonu: açık yüzey, nötr seçim ve ince ayraç. */
   --sidebar: #ffffff;
-  --sidebar-foreground: #1d1d1f;
-  --sidebar-primary: #1d1d1f;
+  --sidebar-foreground: #2a2c35;
+  --sidebar-primary: #1e50da;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f0f0f3;
-  --sidebar-accent-foreground: #1d1d1f;
-  --sidebar-border: #e5e5ea;
-  --sidebar-ring: oklch(0.54 0.20 258);
+  --sidebar-accent: #eaf0ff;
+  --sidebar-accent-foreground: #1843be;
+  --sidebar-border: #e8ecf3;
+  --sidebar-ring: #1e50da;
 
-  /* Pazarlama kiti (#781) — e-santral.com/bakimx style.css?v=12 değerleri
-     (docs/design/esantral-reference/style.css). Pazarlama yüzeyi kaynaktaki gibi
+  /* Pazarlama kiti (#781) — e-santral değerleri, #1529'da GetirBakım paletine geçti. Pazarlama yüzeyi kaynaktaki gibi
      YALNIZ AÇIK temadır: bu değişkenler .dark bloğunda bilinçli olarak yeniden
      tanımlanmaz (src/components/marketing/kit/tokens.test.ts bekçiler).
-     Kaynaktan iki sapma, ikisi de WCAG AA için:
-     - --mk-gray-hero: hero alt metni kaynakta #6e6e73/#e7e9ed = 4.17:1 → 4.84:1.
-     - --mk-blue-hover: kaynakta #0077ed, beyaz metinle 4.32:1 → #0066cc 5.57:1. */
-  --mk-ink: #1d1d1f;
-  --mk-gray: #6e6e73;
-  --mk-gray-hero: #646469;
-  --mk-gray-3: #86868b;
+     --mk-gray-hero artık --mk-gray ile aynı (#6b7080). */
+  --mk-ink: #131419;
+  --mk-gray: #6b7080;
+  --mk-gray-hero: #6b7080;
+  --mk-gray-3: #848a98;
   --mk-surface: #ffffff;
-  --mk-soft: #f5f5f7;
-  --mk-hero: #e7e9ed;
-  --mk-line: #d2d2d7;
-  --mk-link: #0066cc;
-  --mk-blue: #0071e3;
-  --mk-blue-hover: #0066cc;
-  --mk-neutral: #e8e8ed;
-  --mk-neutral-hover: #dcdce1;
-  --mk-focus-ring: 0 0 0 4px rgb(0 113 227 / 0.18);
-  --mk-error: #e30000;
-  --mk-error-text: #d70015;
-  --mk-error-ring: 0 0 0 4px rgb(227 0 0 / 0.1);
-  --mk-success-bg: #e6f5ea;
-  --mk-success: #1b7a3d;
-  --mk-info-bg: #e8f0fe;
-  --mk-warn-bg: #fff4e0;
-  --mk-warn: #a05a00;
-  --mk-app-bg: #f2f2f7;
-  --mk-row-line: #f0f0f3;
-  --mk-tab-line: #e5e5ea;
-  --mk-tab-idle: #8e8e93;
-  --mk-avatar-bg: #dfe7ff;
+  --mk-soft: #f5f7fb;
+  --mk-hero: #f5f8ff;
+  --mk-line: #c4c8d3;
+  --mk-link: #1843be;
+  --mk-blue: #1e50da;
+  --mk-blue-hover: #1843be;
+  --mk-neutral: #eaf0ff;
+  --mk-neutral-hover: #dce7ff;
+  --mk-focus-ring: 0 0 0 4px rgb(30 80 218 / 0.18);
+  --mk-error: #d42b2e;
+  --mk-error-text: #9b1c1f;
+  --mk-error-ring: 0 0 0 4px rgb(212 43 46 / 0.1);
+  --mk-success-bg: #e6f6ec;
+  --mk-success: #16793c;
+  --mk-info-bg: #eaf0ff;
+  --mk-warn-bg: #fff4df;
+  --mk-warn: #9a5300;
+  --mk-app-bg: #f5f7fb;
+  --mk-row-line: #eef1f7;
+  --mk-tab-line: #e8ecf3;
+  --mk-tab-idle: #848a98;
+  --mk-avatar-bg: #dce7ff;
   --mk-whatsapp: #25d366;
   --mk-r-input: 12px;
   --mk-r-card: 24px;
@@ -545,7 +571,6 @@
     --control-fs-field-xs: 14px;
     --control-fs-xs: 12px;
     --field-px: 0.75rem;
-    --control-radius: 0.5rem; /* 8 */
     --fs-xs: 0.75rem; /* 12px */
     --fs-sm: 0.9375rem; /* 15px */
     --fs-base: 1rem; /* 16px */
@@ -553,60 +578,65 @@
 }
 
 .dark {
-  --background: oklch(0.15 0.05 260);
-  --foreground: oklch(0.96 0.01 250);
-  --card: oklch(0.20 0.05 260);
+  --background: #0e1016;
+  --foreground: #e8eaf0;
+  --card: #171a22;
   --card-foreground: oklch(0.96 0.01 250);
-  --popover: oklch(0.20 0.05 260);
+  --popover: #171a22;
   --popover-foreground: oklch(0.96 0.01 250);
-  --primary: oklch(0.63 0.20 258);
-  --primary-foreground: oklch(0.15 0.05 260);
+  --primary: #7ea2ff;
+  --primary-foreground: #0e1016;
   /* Diğer -strong tonlarının aksine koyu temada temel renkle AYNI BIRAKILAMAZ:
      --primary (L 0.63) tonlu `bg-muted` zeminde 3.71:1'de kalıyor. L 0.70 dört
      yüzeyin dördünde de AA geçiyor (en düşük tint/muted 4.67:1). */
-  --primary-strong: oklch(0.70 0.20 258);
-  --secondary: oklch(0.27 0.04 260);
+  --primary-strong: #9ab4ff;
+  --secondary: #232733;
   --secondary-foreground: oklch(0.96 0.01 250);
-  --muted: oklch(0.27 0.04 260);
-  --muted-foreground: oklch(0.70 0.02 260);
+  --muted: #1d2029;
+  --muted-foreground: #9aa0b0;
   /* Koyu temada yön ters: -strong AÇILIR, koyulaşmaz. Temel ton burada
      zaten geçiyor (en kötü 4.78:1), -strong onu 6.37:1'e taşır. */
-  --muted-foreground-strong: oklch(0.78 0.02 260);
-  --accent: oklch(0.27 0.04 250);
-  --accent-foreground: oklch(0.96 0.01 250);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.15 0.05 260);
+  --muted-foreground-strong: #c4c8d3;
+  --accent: #1a2340;
+  --accent-foreground: #9ab4ff;
+  --destructive: #ff8a8c;
+  --destructive-foreground: #0e1016;
   /* Koyu temada temel renk zaten okunaklı; -strong onunla aynı. */
-  --destructive-strong: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.63 0.20 258);
-  --success: oklch(0.70 0.18 145);
-  --success-foreground: oklch(0.15 0.05 260);
-  --success-strong: oklch(0.70 0.18 145);
-  --warning: oklch(0.75 0.15 85);
-  --warning-foreground: oklch(0.15 0.05 260);
-  --warning-strong: oklch(0.75 0.15 85);
+  --destructive-strong: #ff8a8c;
+  --border: #262a35;
+  --input: #3a3f4d;
+  --ring: #7ea2ff;
+  --success: #5fd38a;
+  --success-foreground: #0e1016;
+  --success-strong: #5fd38a;
+  --warning: #f5b44a;
+  --warning-foreground: #0e1016;
+  --warning-strong: #f5b44a;
   /* Koyu temada işçilik tonu temel renkle aynı (success/warning deseni);
      dış işçiliğin moru metin olarak biraz açılmak zorunda — ÖLÇÜM 6.95–4.95:1
      (en kötü durum: `bg-item-external/10` tonlu `muted` panel). */
-  --item-labor: oklch(0.75 0.15 85);
-  --item-labor-strong: oklch(0.75 0.15 85);
+  --item-labor: #f5b44a;
+  --item-labor-strong: #f5b44a;
   --item-external: oklch(0.70 0.18 292);
   --item-external-strong: oklch(0.72 0.16 292);
-  --chart-1: oklch(0.63 0.20 258);
-  --chart-2: oklch(0.55 0.22 260);
-  --chart-3: oklch(0.45 0.15 260);
-  --chart-4: oklch(0.35 0.10 260);
-  --chart-5: oklch(0.25 0.05 260);
-  --sidebar: oklch(0.18 0.03 260);
-  --sidebar-foreground: oklch(0.96 0.01 250);
-  --sidebar-primary: oklch(0.96 0.01 250);
-  --sidebar-primary-foreground: oklch(0.18 0.03 260);
-  --sidebar-accent: oklch(0.27 0.04 260);
-  --sidebar-accent-foreground: oklch(0.96 0.01 250);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.54 0.20 258);
+  --chart-1: #7ea2ff;
+  --chart-2: #5fd38a;
+  --chart-3: #f5b44a;
+  --chart-4: #ff8a8c;
+  --chart-5: #9aa0b0;
+  --sidebar: #12141b;
+  --sidebar-foreground: #c4c8d3;
+  --sidebar-primary: #7ea2ff;
+  --sidebar-primary-foreground: #0e1016;
+  --sidebar-accent: #1a2340;
+  --sidebar-accent-foreground: #9ab4ff;
+  --sidebar-border: #262a35;
+  --sidebar-ring: #7ea2ff;
+  --success-subtle: #0f2a1a;
+  --warning-subtle: #2e2108;
+  --info: #7ea2ff;
+  --info-subtle: #1a2340;
+  --destructive-subtle: #2e1214;
 }
 
 /* Geçici Sonner bildirimleri, sayfa içi Alert ile aynı yoğunluk ve semantik
@@ -738,8 +768,13 @@
   }
   body {
     @apply bg-background text-base text-foreground;
-    /* e-santral kalıbı: gövde harf aralığı −0.01em (SF Pro ile ölçüldü). */
+  }
+  /* Manrope: gövde harf aralığı 0; yalnız başlıklar sıkılaşır (GetirBakım). */
+  :where(h1, h2, h3, h4) {
     letter-spacing: -0.01em;
+  }
+  :where(h2) {
+    letter-spacing: -0.02em;
   }
   html {
     @apply font-sans scroll-smooth;
@@ -765,5 +800,5 @@
   font-size: 1.75rem;
   line-height: 1.15;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }

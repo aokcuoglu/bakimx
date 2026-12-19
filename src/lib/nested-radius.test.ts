@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import ts from "typescript"
 
-// İç içe köşe kapısı (#898): kart/panel/popover (12-14px) içindeki bir iç kutu
+// İç içe köşe kapısı (#898): kart/panel/popover içindeki (köşe #1529'dan beri ~17px; kural aynı) bir iç kutu
 // aynı köşeyi taşırsa iç içe iki kutu "aynı yarıçap" gibi görünür. İç kutu bir
 // kademe küçük olmalı: `rounded-md`, onun içindeki `rounded-sm`.
 // Sınır: yalnız AYNI dosyadaki sözcüksel iç içelik taranır — bileşen sınırını
