@@ -33,21 +33,19 @@ export function Hero() {
         </div>
       </div>
       <div className={styles.hand} data-hand>
-        <div className={styles.handStage}>
-          <div className={styles.handScreen} data-hand-screen>
-            <AppMockup />
-          </div>
-          <Image
-            className={styles.handImg}
-            src={HERO.image.src}
-            alt={HERO.image.alt}
-            width={HERO.image.width}
-            height={HERO.image.height}
-            loading="eager"
-            fetchPriority="high"
-            sizes="(max-width: 640px) 200vw, 100vw"
-          />
+        <div className={styles.handScreen} data-hand-screen>
+          <AppMockup />
         </div>
+        <Image
+          className={styles.handImg}
+          src={HERO.image.src}
+          alt={HERO.image.alt}
+          width={HERO.image.width}
+          height={HERO.image.height}
+          loading="eager"
+          fetchPriority="high"
+          sizes="(max-width: 640px) 200vw, 100vw"
+        />
       </div>
       <HeroFit />
     </section>

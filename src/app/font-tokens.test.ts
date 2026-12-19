@@ -49,8 +49,8 @@ test("layout: yalnız Manrope kökte, Geist Mono korunur; Jakarta kökte yok", (
   expect(layout.match(/preload: false/g)).toBeNull()
 })
 
-// #1531: Jakarta yalnız ana sayfa kapsamında; preload yalnız `/` yanıtına girer.
-test("(site)/display-font.ts Jakarta'yı preload'lu ve sayfa kapsamında kurar", () => {
+// #1531: Jakarta (site) rota grubunda kurulur; preload (site) sayfalarına girer, (app)e girmez.
+test("(site)/display-font.ts Jakarta'yı preload'lu kurar", () => {
   const file = join(APP, "(site)", "display-font.ts")
   expect(existsSync(file)).toBe(true)
   const src = readFileSync(file, "utf8")

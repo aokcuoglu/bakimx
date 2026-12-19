@@ -28,9 +28,12 @@
     transform: translateY(-1px);
   }
 }
-.pill:focus-visible {
+/* Çift sınıf: landing'deki `.page a:focus-visible` (0,2,1) odak halkasını ve
+   köşeyi ezmesin (#1531). */
+.pill.pill:focus-visible {
   outline: 2px solid var(--mk-blue);
   outline-offset: 2px;
+  border-radius: 12px;
   box-shadow: var(--elev-cta);
 }
 .pill:disabled {
@@ -66,8 +69,9 @@
 .pillOnGradient:hover {
   background: var(--mk-neutral);
 }
-.pillOnGradient:focus-visible {
-  outline-color: var(--mk-surface);
+.pillOnGradient.pillOnGradient:focus-visible {
+  outline: 2px solid var(--mk-surface);
+  outline-offset: 2px;
   box-shadow: var(--elev-popover);
 }
 .full {
@@ -76,6 +80,7 @@
 
 /* Metin bağlantısı: .d-more */
 .textLink {
+  position: relative;
   color: var(--mk-link);
   white-space: nowrap;
   text-decoration: none;
@@ -91,8 +96,20 @@
 .textLinkOnGradient {
   color: var(--mk-surface);
 }
-.textLinkOnGradient:focus-visible {
-  box-shadow: 0 0 0 3px var(--mk-surface);
+.textLinkOnGradient.textLinkOnGradient:focus-visible {
+  outline: 2px solid var(--mk-surface);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+/* Görünüm aynı, dokunma alanı 44px (şeffaf katman; `.round32::before` kalıbı). */
+.textLink::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
 }
 .textLinkButton {
   height: auto;

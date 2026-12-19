@@ -35,9 +35,7 @@
 .hero {
   --box: max(560px, calc(100svh - 68px));
   --text: 326px;
-  --pad: 28px;
-  --card: calc(var(--box) - var(--text) - var(--pad));
-  --h: calc(var(--card) / 0.88);
+  --h: calc((var(--box) - var(--text)) / 0.866);
   position: relative;
   width: 100%;
   height: var(--box);
@@ -70,25 +68,14 @@
   margin-top: clamp(14px, 2.2svh, 24px);
   font-size: 17px;
 }
-/* Fotoğraf açık bir kartın içinde (#1531): kartın zemini fotoğrafın kendi
-   arka planıdır, kenar görünmez. Kart degradenin alt kısmına oturur. */
+/* Dekupe fotoğraf (#1531) doğrudan degradenin üstünde durur; alt kenarı hero'nun
+   alt kenarıyla çakışır (kollar hero'nun altından yükselir). Üstteki ~%13 şeffaftır,
+   bu yüzden yükseklik metin bloğunun altına o payla oturacak şekilde hesaplanır. */
 .hand {
   --s: 0.7;
   position: absolute;
   left: 50%;
-  bottom: var(--pad);
-  width: min(calc(var(--h) * 1672 / 941), 100% - 32px);
-  height: var(--card);
-  transform: translateX(-50%);
-  overflow: hidden;
-  border-radius: var(--mk-r-box);
-  background: var(--mk-photo-bg);
-  box-shadow: var(--elev-popover);
-}
-.handStage {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--h) * -0.12);
+  bottom: 0;
   height: var(--h);
   aspect-ratio: 1672 / 941;
   transform: translateX(-50%);
@@ -531,7 +518,6 @@
   .hero {
     --box: max(560px, calc(100svh - 58px));
     --text: 332px;
-    --pad: 20px;
   }
   .strip {
     width: 100%;
@@ -584,7 +570,15 @@
     max-width: 320px;
   }
   .foot {
-    font-size: 12px;
+    font-size: 13px;
+  }
+  /* Telefonda her bağlantı en az 44px'lik satır (dokunma alanı). */
+  .footNav a,
+  .footLegal a,
+  .cookieButton {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .footIn {
     flex-direction: column;
@@ -592,7 +586,19 @@
   }
   .footNav {
     flex-wrap: wrap;
-    gap: 10px 18px;
+    gap: 0 18px;
+  }
+  .footLegal {
+    gap: 0 18px;
+    padding-top: 0;
+  }
+}
+
+/* 360px altı: CTA'lar taşmasın, alt alta ortalı dizilsin. */
+@media (max-width: 359px) {
+  .cta {
+    flex-direction: column;
+    gap: 6px;
   }
 }
 

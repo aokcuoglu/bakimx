@@ -208,10 +208,10 @@ Ekipler, ekip detayı, katalog içe aktarma önizlemesi. Varsayılanlar (`line`
 **Mobil alt navigasyon** bu matrisin dışındadır: `MobileNavLink` bir `Button`
 değil, `Link` (`src/components/layout/app-shell.tsx`).
 
-**Pazarlama üst bandının hapı** (`PillButton size="nav"`, `.pillNav`) görselde
-e-santral kaynağıyla birebirdir: telefonda ~37px (`8px 14px`). Dokunma alanı
-şeffaf bir `::before` katmanıyla 44px'e çıkar (#810). Görünür boyutu 44px'e
-büyütme; ihlal değil, bilinçli istisna.
+**Pazarlama üst bandının hapı** (`PillButton size="nav"`, `.pillNav`) her
+genişlikte gerçek 44px'tir (#1531; eski ~37px + `::before` katmanı kalktı).
+Tek "çizilen 32px / dokunma 44px" istisnası `.round32::before`dir (diyalog
+kapatma düğmesi).
 
 **Alt sayfanın telefon geri bağlantısı** (`‹ Müşteriler`,
 `page-trail.module.css` → `.back`) görselde 18px satırdır: breadcrumb satırının

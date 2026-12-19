@@ -59,3 +59,12 @@ test("PillButton hero boyutu ve degrade tonu işlenir", () => {
   const html = render(createElement(PillButton, { href: "/register", size: "hero", tone: "on-gradient" }, "Dene"))
   expect(html).toContain('href="/register"')
 })
+
+test("degrade üstü odak halkası beyaz outline ve landing'in `.page a:focus-visible` kuralını yener (#1531)", () => {
+  const css = readFileSync(new URL("./kit.module.css", import.meta.url), "utf8")
+  for (const name of ["pillOnGradient", "textLinkOnGradient"]) {
+    const rule = css.match(new RegExp(`\\.${name}\\.${name}:focus-visible\\s*\\{([^}]*)\\}`))?.[1] ?? ""
+    expect(rule).toMatch(/outline:\s*2px solid var\(--mk-surface\)/)
+    expect(rule).not.toMatch(/--mk-focus-ring/)
+  }
+})

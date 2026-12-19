@@ -10,8 +10,8 @@ import { MarketingAnalytics } from "@/components/analytics/marketing-analytics"
 import { CookieConsent } from "@/components/cookie-consent/cookie-consent"
 
 // GetirBakım ile aynı yüzler (#1529). Gövde: Manrope (her yerde preload).
-// Pazarlama başlığı Plus Jakarta Sans 800 italik burada DEĞİL: yalnız ana sayfa
-// kullanır, `src/app/(site)/display-font.ts` ile sayfa kapsamında yüklenir (#1531).
+// Pazarlama başlığı Plus Jakarta Sans 800 italik burada DEĞİL: `src/app/(site)/
+// display-font.ts` ile (site) rota grubunda yüklenir, (app)'e inmez (#1531).
 const manrope = localFont({
   src: "./fonts/Manrope-Variable.subset.woff2",
   weight: "400 800",

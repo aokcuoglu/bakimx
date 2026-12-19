@@ -80,7 +80,7 @@ export function CallbackTrigger({ variant, tone, location, children }: CallbackT
     )
   }
   return (
-    <PillButton href="/demo" size={variant === "pill-lg" ? "lg" : "md"} track={track} onClick={onClick}>
+    <PillButton href="/demo" size={variant === "pill-lg" ? "lg" : "md"} tone={tone} track={track} onClick={onClick}>
       {children}
     </PillButton>
   )

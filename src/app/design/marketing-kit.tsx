@@ -25,7 +25,7 @@ const TOKENS = [
   ["--mk-gray-3", "#848a98", "Maket metni, alan çerçevesi"],
   ["--mk-surface", "#ffffff", "Sayfa / kart"],
   ["--mk-soft", "#f5f7fb", "Gri kutular, alt bant"],
-  ["--mk-hero", "#f5f8ff", "Hero zemini"],
+  ["--mk-hero", "#f5f8ff", "Giriş sayfası zemini (landing hero'su hero-gradient)"],
   ["--mk-line", "#c4c8d3", "Ayırıcı çizgi"],
   ["--mk-hairline", "#e8ecf3", "Çerçeve, üst/alt bant ayracı"],
   ["--mk-link", "#1843be", "Metin bağlantısı"],
