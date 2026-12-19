@@ -100,8 +100,8 @@
   --shadow-card-hover: var(--elev-card-hover);
   --shadow-popover: var(--elev-popover);
   /* Radius sözleşmesi — uygulama içi bir kademe yumuşak (karar 25-11, #878;
-     kaynak kalıp docs/design-pattern-esantral.md): düğme hap (rounded-full),
-     girdi 12px (--control-radius, tek ölçek), kart/panel/diyalog 16.8px
+     kaynak kalıp docs/design-pattern-esantral.md): düğme ve girdi 12px
+     (--control-radius, tek ölçek; #1530), kart/panel/diyalog 16.8px
      (--radius * 1.4: --radius-xl, --radius-panel, --radius-dialog). Pazarlama
      yüzeyi bunlara bağlı değil; kendi --mk-r-* değerlerini kullanır. */
   --radius-xs: 0.25rem; /* 4px */

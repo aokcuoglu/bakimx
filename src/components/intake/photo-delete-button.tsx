@@ -62,7 +62,7 @@ export function PhotoDeleteButton({
       {variant === "overlay" ? (
         <Button
           type="button"
-          // Fotoğrafın üstünde opak nötr daire (#889: yüzey variant'tan, yarı
+          // Fotoğrafın üstünde opak nötr kare (#889: yüzey variant'tan, yarı
           // saydam zemin ezmesi yok).
           variant="secondary"
           size="icon-xs"

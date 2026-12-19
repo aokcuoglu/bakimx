@@ -239,16 +239,14 @@ Dört token, hepsi `globals.css`:
 | `--radius-dialog` | 18px (`1.125rem`) | Dialog, AlertDialog, mobil BottomSheet üst köşesi |
 | `--control-radius` | 10px telefon / 8px md+ | Input, Select tetikleyicisi, Textarea, InputGroup, Alert |
 
-Köşe md'de değişen tek token `--control-radius`'tur; `--control-*` ailesi gibi
-`@media (min-width: 768px)` bloğunda kırılır, bileşende `md:rounded-` yazılmaz.
 Düğme girdiyle aynı köşeyi taşır: `rounded-(--control-radius)` (12px, #1530);
 `xs` / `compact` / `icon-xs` / `icon-compact` bir kademe küçük (`rounded-md`).
 Hap yalnız rozet/çip (`Badge`) ve avatarlarda kalır. `--radius-sm/md/xl` sabit değerlerdir (6 / 8 / 12px).
 
 **Bilinçli istisna — InputGroup içindeki düğme.** `InputGroupButton`'ın `xs`
 (varsayılan) ve `icon-xs` boyutları hap değildir: grubun köşesini eş merkezli
-izler, `calc(var(--control-radius) - 3px)` = telefonda 7px, md+ 5px (kbd
-rozeti `- 5px` = 5 / 3px). Kutunun içinde duran düğme kutudan yuvarlak olursa
+izler, `calc(var(--control-radius) - 3px)` = 9px, tek ölçek (kbd
+rozeti `- 5px` = 7px). Kutunun içinde duran düğme kutudan yuvarlak olursa
 köşesi çerçeveye çarpar; iç köşe her zaman dış köşeden küçüktür (#878).
 `icon-sm` de aynı eş merkezli köşeyi alır (#1530); `sm` grup yüksekliğinde
 durduğu için `Button`'ın kendi köşesini taşır.
