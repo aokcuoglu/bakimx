@@ -1,5 +1,5 @@
-/* Paylaşılan detay sayfası yüzeyi (#1366) — kart dışında panel başlığı + çerçevesiz
-   beyaz kart, etiket/değer satırı, gruplu liste satırı. Kurallar iş emri detayından
+/* Paylaşılan detay sayfası yüzeyi (#1366) — kart dışında panel başlığı + ince halkalı
+   (--surface-ring, #1541) beyaz kart, etiket/değer satırı, gruplu liste satırı. Kurallar iş emri detayından
    (order-detail.module.css, #848/#913) birebir taşındı; iş emri görünümü değişmez.
    Panel başlığı, kart, hap ve ok `dashboard/surface.module.css`ten gelir.
    `bun test` CSS modülünde `.sub/.link/.big/.small/.bold` String.prototype döner — bu adlar yok. */

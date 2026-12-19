@@ -55,9 +55,10 @@ describe("Accordion görünümleri (#926)", () => {
     const root = slotClasses(html, "accordion")
     expect(root).toContain("gap-2")
 
-    // e-santral kartı: kenarlık yok, ui/card.tsx'in soluk halkası.
+    // GetirBakım paneli kartı (#1541): kenarlık yok, ui/card.tsx'in ince halkası.
     const item = slotClasses(html, "accordion-item")
-    for (const cls of ["rounded-lg", "bg-card", "ring-1", "ring-foreground/[0.05]"]) expect(item).toContain(cls)
+    for (const cls of ["rounded-xl", "bg-card", "ring-1", "ring-foreground/10"]) expect(item).toContain(cls)
+    expect(item).not.toContain("ring-foreground/[0.05]")
     expect(item.some((cls) => /^border(?:-|$)/.test(cls))).toBe(false)
 
     const trigger = slotClasses(html, "accordion-trigger")
@@ -65,7 +66,8 @@ describe("Accordion görünümleri (#926)", () => {
     expect(trigger).not.toContain("hover:underline")
     expect(trigger.some((cls) => /^h-/.test(cls))).toBe(false)
     // Kenarlık olmadığı için tetikleyici kartın köşesini aynen taşır.
-    expect(trigger).toContain("rounded-lg")
+    expect(trigger).toContain("rounded-xl")
+    expect(trigger).not.toContain("rounded-lg")
     expect(trigger.some((cls) => cls.startsWith("rounded-["))).toBe(false)
 
     const content = contentInnerClasses(render("card", true))
@@ -98,7 +100,7 @@ describe("Accordion görünümleri (#926)", () => {
     expect(slotClasses(html, "accordion-item")).toEqual([])
 
     const trigger = slotClasses(html, "accordion-trigger")
-    for (const cls of ["min-h-(--control-h)", "items-center", "bg-card", "px-4", "ring-1", "ring-foreground/[0.05]"]) {
+    for (const cls of ["min-h-(--control-h)", "items-center", "rounded-xl", "bg-card", "px-4", "ring-1", "ring-foreground/10"]) {
       expect(trigger).toContain(cls)
     }
     expect(trigger).not.toContain("items-start")

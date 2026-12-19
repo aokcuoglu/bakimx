@@ -275,23 +275,23 @@ const RADIUS = [
     token: "lg",
     px: "12",
     className: "rounded-lg",
-    use: "Card, Popover",
+    use: "Popover, Select, açılır menü",
   },
   {
     token: "xl",
-    px: "12",
+    px: "16.8",
     className: "rounded-xl",
-    use: "Sabit 12px — --radius'tan bağımsız; açılır menü/liste",
+    use: "Card, Dialog, akordeon kartı (GetirBakım paneli)",
   },
   {
     token: "panel",
-    px: "14",
+    px: "16.8",
     className: "rounded-(--radius-panel)",
     use: "Panel, KPI kartı",
   },
   {
     token: "dialog",
-    px: "18",
+    px: "16.8",
     className: "rounded-[var(--radius-dialog)]",
     use: "Dialog, mobil sheet",
   },
@@ -640,7 +640,7 @@ export default function DesignSystemPage() {
         <Section id="cards" index="04" title="Cards & Containers" eyebrow="Cards">
           <RecordPatterns />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="border border-border shadow-none ring-0">
+            <Card>
               <CardHeader className="border-b">
                 <CardTitle>feature-card</CardTitle>
                 <CardDescription>
@@ -659,7 +659,7 @@ export default function DesignSystemPage() {
               </CardFooter>
             </Card>
 
-            <Card className="border border-border shadow-none ring-0">
+            <Card>
               <CardHeader className="border-b">
                 <CardTitle>status · Alert</CardTitle>
                 <CardDescription>
@@ -809,7 +809,7 @@ export default function DesignSystemPage() {
             <div className="space-y-3">
               <h3 className="text-sm font-medium text-foreground">Radius</h3>
               <p className="text-xs text-muted-foreground">
-                Düğme ve girdi 12px (tek ölçek), Card 12px, panel ve diyalog 16.8px. Hap yalnız rozet.
+                Düğme, girdi ve açılır menü 12px; Card, panel ve diyalog 16.8px. Hap yalnız rozet.
               </p>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {RADIUS.map((row) => (
@@ -847,17 +847,17 @@ export default function DesignSystemPage() {
             {(
               [
                 ["Level 0", "bg-background", "Düz sayfa", "shadow-none"],
-                ["Level 1", "bg-card border", "Card / panel", "shadow-none + border"],
-                ["Level 2", "bg-card", "Popover / dropdown", "shadow-md"],
-                ["Level 3", "bg-card", "Dialog / sheet", "shadow-lg"],
+                ["Level 1", "bg-card ring-1 ring-foreground/10", "Card / panel", "gölge yok"],
+                ["Level 2", "bg-popover ring-1 ring-foreground/10", "Popover / menü", "shadow-md"],
+                ["Level 3", "bg-popover ring-1 ring-foreground/10", "Dialog", "gölge yok, bulanık örtü"],
               ] as const
             ).map(([level, surface, use, shadow]) => (
               <div
                 key={level}
                 className={cn(
-                  "rounded-lg border border-border bg-card p-4",
-                  shadow === "shadow-md" && "shadow-md",
-                  shadow === "shadow-lg" && "shadow-lg"
+                  "rounded-xl bg-card p-4",
+                  level !== "Level 0" && "ring-1 ring-foreground/10",
+                  shadow === "shadow-md" && "shadow-md"
                 )}
               >
                 <p className="font-mono text-xs font-medium text-foreground">
@@ -872,7 +872,8 @@ export default function DesignSystemPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Ağır <code className="font-mono text-[12px]">shadow-2xl</code>{" "}
-            yok; hiyerarşi border + sınırlı gölge ile kurulur.
+            yok; hiyerarşi ince halka (ring-foreground/10) + yalnız açılır
+            menüde shadow-md ile kurulur.
           </p>
         </Section>
 

@@ -23,7 +23,7 @@
 /* #912 — Ödeme kartındaki "Kalem dökümü" açılır satırı: dikey dolguyu Accordion tetikleyicisi taşır. */
 .disclosure { padding:4px 18px; }
 .block + .disclosure, .disclosure + .block, :global([data-slot="detail-empty"]) + .block { border-top:1px solid var(--dash-sep); }
-.shell { border-radius:var(--radius-panel); background:var(--card); }
+.shell { border-radius:var(--radius-panel); background:var(--card); box-shadow:var(--surface-ring); }
 /* Sayfa PageFrame içinde değil (/orders/[id] kayıtlı başlık yolu değil): 1440 sınırı burada.
    #911 — iki kolona görünüm alanı değil İÇERİK genişliğiyle geçilir (`@container detail`):
    aynı ekranda sidebar açık/kapalı çok farklı alan bırakır.

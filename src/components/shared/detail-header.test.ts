@@ -48,10 +48,11 @@ test("bağlantı aksiyonları gerçek <a>: birincil Button asChild, menüde Drop
 test("CSS modülünde `.sub` adı yok (bun testte String.prototype.sub döner)", () => {
   expect(CSS).not.toMatch(/^\.sub\s*\{/m)
   expect(CSS).toContain(".subline {")
-  // Kart yüzeyi çerçevesiz beyaz.
+  // Kart yüzeyi ince halkalı beyaz (GetirBakım paneli, #1541): kenarlık değil halka.
   const card = CSS.slice(CSS.indexOf(".card {"), CSS.indexOf("}", CSS.indexOf(".card {")))
   expect(card).toContain("background:var(--card)")
   expect(card).toContain("var(--radius-panel)")
+  expect(card).toContain("box-shadow:var(--surface-ring)")
   expect(card).not.toContain("border:")
 })
 
