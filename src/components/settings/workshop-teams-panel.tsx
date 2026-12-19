@@ -155,7 +155,6 @@ export function WorkshopTeamsPanel({
         if (!nextOpen) form.reset()
       }}>
         <DialogContent
-          overlayClassName="bg-foreground/25"
           className="gap-0 p-0 sm:top-[calc(15vh-0.375rem)] sm:max-w-[700px] sm:translate-y-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
@@ -172,7 +171,7 @@ export function WorkshopTeamsPanel({
                 }
               }}
             >
-              <DialogHeader className="px-4 py-3 pr-14">
+              <DialogHeader className="border-b px-4 py-3 pr-14">
                 <DialogTitle>Yeni ekip</DialogTitle>
               </DialogHeader>
               <div className="grid gap-4 px-4 pt-4 pb-6 sm:grid-cols-2">

@@ -218,7 +218,7 @@ export function CookieConsent() {
           showCloseButton
           data-slot="cookie-preferences-dialog"
         >
-          <DialogHeader className="gap-1.5 border-b border-border pb-4">
+          <DialogHeader>
             <DialogTitle>Çerez tercihleri</DialogTitle>
             <DialogDescription className="text-sm">
               Kategorileri ayrı ayrı yönetebilirsiniz. Ayrıntılar:{" "}

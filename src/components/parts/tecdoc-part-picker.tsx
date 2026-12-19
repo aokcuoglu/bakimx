@@ -547,7 +547,7 @@ export function TecdocPartPicker({
                 </Button>
               )}
               <div className="min-w-0">
-                <DialogTitle className="truncate leading-snug">
+                <DialogTitle className="truncate">
                   {stack.length > 0
                     ? stack[stack.length - 1].name
                     : bakimxOnly

@@ -6,7 +6,7 @@
 .noCrumb { grid-template-areas:"title" "sub" "actions"; }
 .noSub { grid-template-areas:"crumb" "title" "actions"; }
 .noCrumb.noSub { grid-template-areas:"title" "actions"; }
-/* Kayıtlı alt sayfalarda (PageFrame başlığı çizer) çerçevesiz beyaz kart yüzeyi. */
+/* Kayıtlı alt sayfalarda (PageFrame başlığı çizer) ince halkalı (--surface-ring) beyaz kart yüzeyi. */
 .card { padding:16px 18px; border-radius:var(--radius-panel); background:var(--card); box-shadow:var(--surface-ring); }
 .crumb { grid-area:crumb; display:flex; align-items:center; gap:6px; min-width:0; font-size:15px; line-height:20px; color:var(--muted-foreground); }
 .hit { position:relative; }

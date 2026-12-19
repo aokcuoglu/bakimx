@@ -53,7 +53,7 @@ export function PendingPaymentNotice({ order, canPurchase = false }: { order: Pe
       {order.method === "card" && (
       <Dialog open={paymentOpen} onOpenChange={setPaymentOpen}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[640px]">
-          <DialogHeader className="py-3 pr-14 pl-4 sm:pl-5">
+          <DialogHeader className="border-b py-3 pr-14 pl-4 sm:pl-5">
             <DialogTitle>Ödemeyi tamamla</DialogTitle>
             <DialogDescription>Bekleyen kart ödemenizin bilgilerini girin.</DialogDescription>
           </DialogHeader>
