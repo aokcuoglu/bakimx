@@ -50,7 +50,9 @@ const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-muted",
+        // --muted == --background (#f5f7fb): sayfa zeminindeki ray kenarını kaybetmesin diye
+        // yerleşimi değiştirmeyen iç hairline (#1529).
+        default: "bg-muted ring-1 ring-inset ring-border",
         line: "gap-1 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-11 group-data-vertical/tabs:gap-2",
       },
       size: {
@@ -103,8 +105,8 @@ function TabsTrigger({
         "group-data-[size=control]/tabs-list:h-(--control-h)",
         // Segment (`default`) seçili tetikleyici gri ray üstünde beyaz kart —
         // Toggle `variant="segment"` ile aynı token'lar (#854): açıkta `bg-card`,
-        // koyuda `bg-input/30`. `bg-background` (#f5f7fb) `bg-muted` rayda
-        // (#f5f7fb) kayboluyordu. `line` kendi seçili zeminini daha özgül verir.
+        // koyuda `bg-input/30`. `bg-background` ile `bg-muted` aynı
+        // değer (#f5f7fb) olduğundan seçili sekme rayda kayboluyordu. `line` kendi seçili zeminini daha özgül verir.
         "data-[state=active]:bg-card data-[state=active]:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-7px] group-data-horizontal/tabs:after:h-px group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-px group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100",
         // `line` + `size="control"` (#854): e-santral sayfa sekmesi —
