@@ -85,11 +85,11 @@ export function PartsAnalyticsSection({ analytics }: { analytics: PartsAnalytics
             <div className="min-w-0">
               <Table aria-label="Stok Risk Listesi">
                 <TableHeader>
-                  <TableRow className="bg-muted/50 hover:bg-muted/50">
-                    <TableHead className="px-4 text-xs text-muted-foreground">Parça</TableHead>
-                    <TableHead className="px-4 text-right text-xs text-muted-foreground">Stok</TableHead>
-                    <TableHead className="px-4 text-right text-xs text-muted-foreground">Kritik</TableHead>
-                    <TableHead className="px-4 text-right text-xs text-muted-foreground">Durum</TableHead>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="px-4">Parça</TableHead>
+                    <TableHead className="px-4 text-right">Stok</TableHead>
+                    <TableHead className="px-4 text-right">Kritik</TableHead>
+                    <TableHead className="px-4 text-right">Durum</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

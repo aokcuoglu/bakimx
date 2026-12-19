@@ -29,9 +29,21 @@ kullanıcı kararı 22 Kasım 2026. **Telefonda iOS dokunma ölçüsü, `md` (76
 | `ToggleGroup` / `Toggle` `size="control"` | 44px | 36px | öğe yüksekliği; ray kendi dolgusunu ekler |
 | `ToggleGroupItem` `size="row"` | en az 44px | en az 36px | seçenek kartı (ikon + başlık + açıklama, #889): Button `row` ile aynı ölçü |
 | `Tabs` — `TabsList size="control"` (segment) | 44px | 36px | trigger yüksekliği; şerit `h-auto`; seçili tetikleyici gri rayda beyaz kart (`bg-card`, koyuda `bg-input/30` — Toggle `segment` ile aynı, #854) |
-| `Tabs` — `TabsList variant="line" size="control"` | 44px | 36px | sayfa sekmesi (#854): şerit `h-auto`, metin `--control-fs` (17 / 15px), yatay dolgu 12px; seçili sekme dolgusuz, mavi metin + 2px mavi alt çizgi (e-santral, `.tab` kalıbı) |
+| `Tabs` — `TabsList variant="line" size="control"` | 44px | 36px | sayfa sekmesi (#854): şerit `h-auto`, metin `--control-fs` (17 / 15px), yatay dolgu 12px; seçili sekme dolgusuz, mürekkep metin (`text-foreground`) + 2px mürekkep alt çizgi (`after:bg-foreground`) — GetirBakım paneli `tabs.tsx` `line` gibi (sahip kararı 19-12, #1542; e-santral'in mavi seçili sekmesinin yerine) |
+| Tablo (`ui/table.tsx`) | başlık 40px | başlık 40px | GetirBakım paneli `table.tsx` ile aynı (#1542): başlık `h-10` `font-medium` `text-foreground` (kalın değil, gri değil), hücre `p-2`, satır hover `bg-muted/50`; zebra (`even:`) yok; sayılar çağrı yerinde `text-right tabular-nums`; tablo her zaman bir kartın (`bg-card`) içinde durur |
 | Textarea | `min-h-16` | `min-h-16` | 12px köşe (`--control-radius`) |
-| `Accordion` `default` / `card` / `disclosure` | tetikleyici en az 44px | en az 36px | görünüm kökte `variant` (#926): `default` alt çizgili liste (SSS); `card` her öğe ayrı 16.8px kart, GetirBakım paneli gibi kenarlıksız — `ui/card.tsx`'in ince halkası (`rounded-xl bg-card ring-1 ring-foreground/10`, #1541), tetikleyici `px-4 py-3` ve kartın köşesi (16.8px), durum tonu halka rengiyle (`ring-warning/30`); `disclosure` kart görünümlü tek açılır başlık (`bg-card`, Card halkası, koyu ok), içerik kartın altında akar |
+| `Accordion` `default` / `card` / `disclosure` | tetikleyici en az 44px | en az 36px | görünüm kökte `variant` (#926): `default` alt çizgili liste (SSS), başlık hover'da altı çizilir (`hover:underline`, GetirBakım paneli `accordion.tsx` gibi — #1542, #926'daki "alt çizgi yok" kararını tersine çevirir; pazarlama SSS'i `kit.module.css` ile kendi hover'ını korur); `card` her öğe ayrı 16.8px kart, GetirBakım paneli gibi kenarlıksız — `ui/card.tsx`'in ince halkası (`rounded-xl bg-card ring-1 ring-foreground/10`, #1541), tetikleyici `px-4 py-3` ve kartın köşesi (16.8px), durum tonu halka rengiyle (`ring-warning/30`); `disclosure` kart görünümlü tek açılır başlık (`bg-card`, Card halkası, koyu ok), içerik kartın altında akar |
+
+**Hover yüzeyi (#1542):** `--muted` sayfa zeminiyle (`--background`, #f5f7fb)
+aynı tondadır. `hover:bg-muted(/N)` yalnız beyaz yüzeyde (`bg-card`, popover)
+görünür; gri zeminde duran satır ya da bağlantı kartı ya kart yüzeyine alınır
+(`bg-card` + `hover:bg-muted/60`) ya da `hover:bg-secondary` + `foreground`
+metin alır (aynı literalde `text-muted-foreground` varsa `-strong` tonu —
+`theme-tokens.test.ts`). Yatay kaydırmalı tablodaki `sticky` hücrenin hover'ı
+opaktır: `group-hover:bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]`
+(yarı saydam `bg-muted/60` arkadan kayan içeriği gösterir). Aynı varyant
+zincirinde iki `hover:bg-*` yazılmaz (biri ölüdür). Kapı:
+`src/lib/hover-surface.test.ts`.
 
 **Input / InputGroup `size`** `--control-h`, `--control-fs` ve `--field-px`
 değişkenlerini öğenin kendisinde yeniden bağlar; taban sınıflar aynı kalır.

@@ -89,8 +89,8 @@ function IncludedTable({ label = "Pakete dahil olanlar" }: { label?: string }) {
     <Table aria-label={label} className="table-fixed">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead scope="col" className="w-[62%] px-4 text-xs font-medium text-muted-foreground">Özellik ve limit</TableHead>
-          <TableHead scope="col" className="px-4 text-center text-xs font-medium text-muted-foreground">{PACKAGE.name}</TableHead>
+          <TableHead scope="col" className="w-[62%] px-4">Özellik ve limit</TableHead>
+          <TableHead scope="col" className="px-4 text-center">{PACKAGE.name}</TableHead>
         </TableRow>
       </TableHeader>
       {PLAN_COMPARISON.map((category) => (

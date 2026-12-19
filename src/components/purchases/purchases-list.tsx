@@ -109,7 +109,7 @@ export function PurchasesList({ rows, kpis }: { rows: PurchaseRow[]; kpis: Kpis 
                     {r.purchasePriceKurus != null ? formatTRY(r.purchasePriceKurus) : <span className="text-muted-foreground font-normal">—</span>}
                   </td>
                   <td className="px-4 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(r.purchasedAt)}</td>
-                  <td className="px-4 py-2 sticky right-0 bg-card group-hover:bg-muted/60">
+                  <td className="px-4 py-2 sticky right-0 bg-card group-hover:bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]">
                     <div className="flex items-center justify-end">
                       <Button type="button" variant="ghost" size="icon-sm" aria-label="Detay" onClick={() => setSelected(r)}>
                         <Eye className="size-4" />

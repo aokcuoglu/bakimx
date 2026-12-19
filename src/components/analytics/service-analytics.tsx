@@ -22,9 +22,9 @@ function TopList({ title, nameLabel, icon: Icon, items, showRevenue = false }: {
       <Table aria-label={title} className="table-fixed" containerClassName="min-w-0">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="px-4 text-xs text-muted-foreground">{nameLabel}</TableHead>
-            <TableHead className="w-16 px-3 text-right text-xs text-muted-foreground">Adet</TableHead>
-            {showRevenue && <TableHead className="w-32 px-4 text-right text-xs text-muted-foreground">Gelir</TableHead>}
+            <TableHead className="px-4">{nameLabel}</TableHead>
+            <TableHead className="w-16 px-3 text-right">Adet</TableHead>
+            {showRevenue && <TableHead className="w-32 px-4 text-right">Gelir</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>

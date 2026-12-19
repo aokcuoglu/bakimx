@@ -166,7 +166,7 @@ export function AppointmentList({
                   <td className="px-4 py-3">
                     <ReminderStatusBadge status={a.reminderStatus} />
                   </td>
-                  <td className="px-4 py-3 sticky right-0 bg-card group-hover:bg-muted/60">
+                  <td className="px-4 py-3 sticky right-0 bg-card group-hover:bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]">
                     <div className="flex items-center justify-end">
                       <ActionsMenu
                         viewHref={`/appointments/${a.id}`}

@@ -55,12 +55,12 @@ export function CustomerAnalyticsSection({ analytics }: { analytics: CustomerAna
           <div className="min-w-0">
             <Table aria-label="En Yüksek Değerli Müşteriler">
               <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead className="px-4 text-xs text-muted-foreground">#</TableHead>
-                  <TableHead className="px-4 text-xs text-muted-foreground">Müşteri</TableHead>
-                  <TableHead className="px-4 text-xs text-muted-foreground">Telefon</TableHead>
-                  <TableHead className="px-4 text-right text-xs text-muted-foreground">Araç Kabul</TableHead>
-                  <TableHead className="px-4 text-right text-xs text-muted-foreground">Toplam Harcama</TableHead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="px-4">#</TableHead>
+                  <TableHead className="px-4">Müşteri</TableHead>
+                  <TableHead className="px-4">Telefon</TableHead>
+                  <TableHead className="px-4 text-right">Araç Kabul</TableHead>
+                  <TableHead className="px-4 text-right">Toplam Harcama</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

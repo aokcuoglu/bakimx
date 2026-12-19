@@ -88,13 +88,13 @@ export function TechnicianAnalyticsSection({ ranking }: { ranking: TechnicianRan
         <div className="min-w-0">
           <Table aria-label="Teknisyen Performans Özeti">
             <TableHeader>
-              <TableRow className="bg-muted/50 hover:bg-muted/50">
-                <TableHead className="px-4 text-xs text-muted-foreground">Teknisyen</TableHead>
-                <TableHead className="px-4 text-xs text-muted-foreground">Rol</TableHead>
-                <TableHead className="px-4 text-right text-xs text-muted-foreground">Aktif</TableHead>
-                <TableHead className="px-4 text-right text-xs text-muted-foreground">Tamamlanan</TableHead>
-                <TableHead className="px-4 text-right text-xs text-muted-foreground">Ort. Süre</TableHead>
-                <TableHead className="px-4 text-right text-xs text-muted-foreground">Toplam</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="px-4">Teknisyen</TableHead>
+                <TableHead className="px-4">Rol</TableHead>
+                <TableHead className="px-4 text-right">Aktif</TableHead>
+                <TableHead className="px-4 text-right">Tamamlanan</TableHead>
+                <TableHead className="px-4 text-right">Ort. Süre</TableHead>
+                <TableHead className="px-4 text-right">Toplam</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

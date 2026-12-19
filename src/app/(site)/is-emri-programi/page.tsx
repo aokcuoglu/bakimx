@@ -188,7 +188,7 @@ export default function IsEmriProgramiPage() {
                     { href: "/dijital-arac-kabul", title: "Dijital araç kabul", text: "Plaka okuma, kabul fotoğrafları ve hasar kaydı akışı." },
                     { href: "/fiyatlar", title: "Paketler ve fiyatlar", text: "Güncel paket kapsamlarını ve KDV dahil fiyatları karşılaştırın." },
                   ].map((item) => (
-                    <Link key={item.href} href={item.href} className="group flex items-center justify-between gap-4 rounded-xl border bg-background p-5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <Link key={item.href} href={item.href} className="group flex items-center justify-between gap-4 rounded-xl border bg-card p-5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                       <span>
                         <span className="block font-semibold text-foreground">{item.title}</span>
                         <span className="mt-1 block text-sm leading-6 text-muted-foreground">{item.text}</span>

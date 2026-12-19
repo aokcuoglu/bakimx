@@ -4,6 +4,16 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/**
+ * GetirBakım yönetim paneli `ui/table.tsx` ile aynı görünüm (#1542): başlık
+ * 40px (`h-10`), `font-medium` + `text-foreground`, hücre `p-2`, satır hover
+ * `bg-muted/50`. Zebra (`even:`), `numeric` prop'u ve kalın başlık YOK —
+ * GetirBakım panelinde de yok. Sayı sütunu hizası ve `tabular-nums` çağrı
+ * yerinde verilir (`text-right tabular-nums`). Tablo her zaman bir kartın
+ * (`bg-card`) içinde durur: `--muted` sayfa zeminiyle aynı tondadır, gri
+ * zemindeki satırın hover'ı görünmez (docs/ui-control-sizing.md → Tablo).
+ */
+
 function Table({
   className,
   containerClassName,
@@ -84,7 +94,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-9 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

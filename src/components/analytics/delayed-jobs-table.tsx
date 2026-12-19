@@ -43,13 +43,13 @@ export function DelayedJobsTable({ jobs }: { jobs: DelayedJobRow[] }) {
       <div className="min-w-0">
         <Table aria-label="Geciken Araç Kabulleri">
           <TableHeader>
-            <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead className="px-4 text-xs text-muted-foreground">Araç Kabul</TableHead>
-              <TableHead className="px-4 text-xs text-muted-foreground">Gecikme</TableHead>
-              <TableHead className="px-4 text-xs text-muted-foreground hidden sm:table-cell">Müşteri</TableHead>
-              <TableHead className="px-4 text-xs text-muted-foreground hidden md:table-cell">Araç</TableHead>
-              <TableHead className="px-4 text-xs text-muted-foreground hidden lg:table-cell">Teknisyen</TableHead>
-              <TableHead className="px-4 text-right text-xs text-muted-foreground">Tutar</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-4">Araç Kabul</TableHead>
+              <TableHead className="px-4">Gecikme</TableHead>
+              <TableHead className="px-4 hidden sm:table-cell">Müşteri</TableHead>
+              <TableHead className="px-4 hidden md:table-cell">Araç</TableHead>
+              <TableHead className="px-4 hidden lg:table-cell">Teknisyen</TableHead>
+              <TableHead className="px-4 text-right">Tutar</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
