@@ -33,8 +33,8 @@
    Kaynaktan tek sapma: --box en az 560px — kısa/yatay ekranda --h negatif olup
    telefon görseli kayboluyordu. */
 .hero {
-  --box: max(560px, calc(100svh - 68px));
-  --text: 326px;
+  --box: max(calc(560px + var(--site-header-h)), 100svh);
+  --text: 394px;
   --h: calc((var(--box) - var(--text)) / 0.866);
   position: relative;
   width: 100%;
@@ -46,7 +46,7 @@
 .heroIn {
   position: relative;
   z-index: 3;
-  padding: clamp(24px, 5.8svh, 64px) 20px 0;
+  padding: calc(clamp(24px, 5.8svh, 64px) + var(--site-header-h)) 20px 0;
 }
 .heroTitle {
   font-size: 44px;
@@ -502,7 +502,7 @@
     width: calc(100% - 32px);
   }
   .heroIn {
-    padding-top: 40px;
+    padding-top: calc(40px + var(--site-header-h));
   }
   .heroTitle {
     font-size: 30px;
@@ -516,8 +516,8 @@
     font-size: 16px;
   }
   .hero {
-    --box: max(560px, calc(100svh - 58px));
-    --text: 332px;
+    --box: max(calc(560px + var(--site-header-h)), 100svh);
+    --text: 390px;
   }
   .strip {
     width: 100%;

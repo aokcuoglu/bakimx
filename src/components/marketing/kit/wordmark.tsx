@@ -11,6 +11,8 @@ export type WordmarkProps = {
    * `<Link>` ile istemci geçişi yapar.
    */
   href?: string
+  /** `on-gradient`: kobalt degrade üstünde beyaz (yazı ve X; X şekli değişmez). */
+  tone?: "default" | "on-gradient"
 }
 
 const VARIANT_CLASS = {
@@ -20,8 +22,8 @@ const VARIANT_CLASS = {
 } as const
 
 /** "Bakım" yazısı + mavi X logosu (e-santral `.mark`). */
-export function Wordmark({ variant, href }: WordmarkProps) {
-  const className = cn(styles.wordmark, VARIANT_CLASS[variant])
+export function Wordmark({ variant, href, tone = "default" }: WordmarkProps) {
+  const className = cn(styles.wordmark, VARIANT_CLASS[variant], tone === "on-gradient" && styles.wmOnGradient)
   const content = (
     <>
       Bakım

@@ -101,13 +101,13 @@ LCP (headless Chrome, 5 çalıştırma medyanı, yerel; LCP öğesi iki durumda 
 
 | Görünüm | LCP önce | LCP sonra | CLS önce | CLS sonra |
 |---|---|---|---|---|
-| 390x844 | 56 ms | 40 ms | 0.048 | 0.000 |
-| 1440x900 | 40 ms | 40 ms | 0.022 | 0.000 |
+| 390x844 | 56 ms | 52 ms | 0.048 | 0.000 |
+| 1440x900 | 40 ms | 48 ms | 0.022 | 0.000 |
 
 Hero fotoğrafı arka planı şeffaf bir dekupedir (`eller-telefon-dekupe.webp`,
 57.9 kB; eski opak dosya 57.6 kB, `scripts/assets/cutout-hero-photo.ts` ile
 yeniden üretilir). `HeroFit`'in hidrasyon öncesi `--text` varsayılanları
-(masaüstü 326px, telefon 332px) yalnız ölçülen görünümlerde (390x844, 1440x900)
+(masaüstü 394px, telefon 390px; üst bant hero'nun üstüne bindiği için bant yüksekliğini de içerir) yalnız ölçülen görünümlerde (390x844, 1440x900)
 tam tutar; başka genişlikte ilk boyamada hafif kayma olabilir, hidrasyondan sonra
 `HeroFit` gerçek yüksekliği yazar.
 

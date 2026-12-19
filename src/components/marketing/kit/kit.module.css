@@ -198,6 +198,13 @@
   font-family: var(--font-sans);
   font-style: normal;
 }
+/* Degrade üstü: yazı ve X beyaz (SVG filtreyle, şekil aynı). */
+.wmOnGradient {
+  color: var(--mk-surface);
+}
+.wmOnGradient .wmX {
+  filter: brightness(0) invert(1);
+}
 .wmX {
   display: inline-block;
   width: auto;

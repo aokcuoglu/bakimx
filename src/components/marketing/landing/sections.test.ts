@@ -141,3 +141,22 @@ test("fiyat bölümü pakete ek olarak canlı ek özellik fiyatlarını ve Yakı
   expect(html.match(/Yakında/g)).toHaveLength(offers.filter((o) => !o.live).length)
   expect(html.match(/Ek şube başına/g)).toHaveLength(1)
 })
+
+test("üst bant yalnız ana sayfada hero üstüne biner; odak halkası gerçek outline (#1531)", () => {
+  const dir = join(import.meta.dir)
+  const site = readFileSync(join(dir, "site-header.tsx"), "utf8")
+  expect(site).toContain('const overlay = pathname === "/"')
+  expect(site).toContain("overlay={overlay}")
+  const header = readFileSync(join(dir, "landing-header.tsx"), "utf8")
+  expect(header).toContain("overlay && styles.overlay")
+  expect(header).toContain("onHero && styles.onHero")
+  expect(header).toContain('tone={onHero ? "on-gradient" : "default"}')
+  const css = readFileSync(join(dir, "site-header.module.css"), "utf8")
+  expect(css).toMatch(/\.overlay\s*\{[^}]*position:\s*fixed/)
+  const focus = css.match(/\.top a:focus-visible\s*\{([^}]*)\}/)?.[1] ?? ""
+  expect(focus).toMatch(/outline:\s*2px solid var\(--mk-blue\)/)
+  expect(focus).toMatch(/outline-offset:\s*2px/)
+  expect(focus).not.toContain("--mk-focus-ring")
+  expect(css).toMatch(/\.top\.onHero a:focus-visible\s*\{[^}]*outline-color:\s*var\(--mk-surface\)/)
+  expect(css).not.toContain(":where(.top a:focus-visible)")
+})

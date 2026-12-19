@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { cn } from "@/lib/utils"
 import { PillButton } from "../kit/pill-button"
 import { Wordmark } from "../kit/wordmark"
 import { CTA, NAV } from "./content"
@@ -17,15 +18,24 @@ import styles from "./site-header.module.css"
 export function LandingHeader({
   anchorBase = "",
   mobileAction = "login",
+  overlay = false,
+  solid = false,
 }: {
   anchorBase?: "" | "/"
   mobileAction?: "login" | "trial"
+  /** Ana sayfa: bant hero'nun üstüne biner (akıştan çıkar). */
+  overlay?: boolean
+  /** Overlay iken hero geçildi: katı beyaz stil. */
+  solid?: boolean
 }) {
   const mobileLogin = mobileAction === "login"
+  const onHero = overlay && !solid
+  const tone = onHero ? "on-gradient" : "primary"
   return (
-    <header className={styles.top}>
+    <header className={cn(styles.top, overlay && styles.overlay, onHero && styles.onHero)}>
       <div className={styles.topIn}>
-        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} />
+        <div className={styles.brand}>
+        <Wordmark variant="header" href={anchorBase ? "/" : "#hero"} tone={onHero ? "on-gradient" : "default"} />
         <nav className={styles.nav} aria-label="Ana menü">
           {NAV.map((item) =>
             anchorBase ? (
@@ -39,6 +49,7 @@ export function LandingHeader({
             ),
           )}
         </nav>
+        </div>
         {/*
           /login istek anında üretilir; varsayılan Link onu önceden yüklemez ve
           tıklama sunucuyu bekler. Bant her sayfada göründüğü için tam önceden
@@ -54,12 +65,12 @@ export function LandingHeader({
             {CTA.login}
           </Link>
           {mobileLogin && (
-            <PillButton href="/login" size="nav" className={styles.loginPill}>
+            <PillButton href="/login" size="nav" tone={tone} className={styles.loginPill}>
               {CTA.login}
             </PillButton>
           )}
           <span className={mobileLogin ? styles.trialNav : styles.trialNavPlain}>
-            <SignupTrigger variant="nav" location="header">
+            <SignupTrigger variant="nav" tone={tone} location="header">
               {CTA.trial}
             </SignupTrigger>
           </span>

@@ -56,6 +56,14 @@ test("hero degrade durakları :root'ta hex, koyu temada yok; beyaz yazı ilk dur
   expect(contrast(tok("blue"), tok("surface"))).toBeGreaterThanOrEqual(4.5)
 })
 
+test("hero üstü buzlu hapta beyaz yazı AA (#1531)", () => {
+  // Hap: %10 beyaz kaplama; en açık zemin --hero-1.
+  const hero1 = block(":root").match(/--hero-1:\s*(#[0-9a-fA-F]{6})/)?.[1] ?? ""
+  const mix = [0, 1, 2].map((i) => Math.round(parseInt(hero1.slice(1 + i * 2, 3 + i * 2), 16) * 0.9 + 255 * 0.1))
+  const pill = `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("")}`
+  expect(contrast("#ffffff", pill)).toBeGreaterThanOrEqual(4.5)
+})
+
 test("pazarlama token'ları yalnız açık temada tanımlı", () => {
   expect(block(":root")).toContain("--mk-ink")
   expect(block(".dark")).not.toContain("--mk-")
